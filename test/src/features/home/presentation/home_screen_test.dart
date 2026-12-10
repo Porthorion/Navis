@@ -7006,7 +7006,16 @@ void main() {
       );
       expect(text.style?.color, Colors.white);
       expect(
-        (tester.widget<Ink>(tile).decoration! as BoxDecoration).gradient,
+        (tester
+                    .widget<DecoratedBox>(
+                      find.descendant(
+                        of: tile,
+                        matching: find.byType(DecoratedBox),
+                      ),
+                    )
+                    .decoration
+                as BoxDecoration)
+            .gradient,
         isA<LinearGradient>(),
       );
     });

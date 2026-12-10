@@ -168,9 +168,9 @@ class HomeNoticeCard extends StatelessWidget {
           if (hasActions)
             Padding(
               // The close button's own box keeps the end inset smaller.
-              padding: EdgeInsets.only(
+              padding: EdgeInsetsDirectional.only(
                 top: NavisSpace.sm,
-                right: onDismiss == null || labelledDismiss ? 0 : NavisSpace.xs,
+                end: onDismiss == null || labelledDismiss ? 0 : NavisSpace.xs,
               ),
               child: Row(
                 children: <Widget>[

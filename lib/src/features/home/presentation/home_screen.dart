@@ -4850,7 +4850,8 @@ class _RandomAlbumsHeroCarouselState
           },
         ),
         // The phone shelf has no dots; this empty marker keeps the current
-        // page observable under the same key.
+        // page observable under the same key. Kept for tests that locate the
+        // current page.
         if (phone)
           SizedBox.shrink(key: ValueKey<String>(currentPageLabel))
         else

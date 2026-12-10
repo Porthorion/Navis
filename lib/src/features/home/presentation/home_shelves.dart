@@ -378,39 +378,44 @@ class _GenreTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     const foreground = Colors.white;
-    return Ink(
+    // Own clipped Material: Ink would paint on the ancestor Material and
+    // escape the scroll viewport.
+    return ClipRRect(
       key: ValueKey<String>('homeGenre-${genre.key}'),
-      decoration: BoxDecoration(
-        gradient: homeTileGradient(genre.key),
-        borderRadius: NavisRadius.mdAll,
-      ),
-      child: InkWell(
-        borderRadius: NavisRadius.mdAll,
-        onTap: () => NavService.openGenreDetail(context, ref, genre.key),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                genre.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: foreground,
-                  fontWeight: FontWeight.w700,
-                ),
+      borderRadius: NavisRadius.mdAll,
+      child: DecoratedBox(
+        decoration: BoxDecoration(gradient: homeTileGradient(genre.key)),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: NavisRadius.mdAll,
+            onTap: () => NavService.openGenreDetail(context, ref, genre.key),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    genre.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    l10n.playlistsSongCount(genre.songCount),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: foreground.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                l10n.playlistsSongCount(genre.songCount),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: foreground.withValues(alpha: 0.8),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -441,7 +446,14 @@ class HomeDecadeChips extends StatefulWidget {
 
 class _HomeDecadeChipsState extends State<HomeDecadeChips> {
   final GlobalKey _selectedKey = GlobalKey();
+  final ScrollController _controller = ScrollController();
   bool _first = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _revealSelected() {
     final first = _first;
@@ -449,11 +461,30 @@ class _HomeDecadeChipsState extends State<HomeDecadeChips> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final chip = _selectedKey.currentContext;
       if (!mounted || chip == null) return;
-      Scrollable.ensureVisible(
-        chip,
-        alignment: 0.5,
-        duration: first ? Duration.zero : const Duration(milliseconds: 200),
-      );
+      // Only this row scrolls: Scrollable.ensureVisible would also move the
+      // vertical Home list.
+      final box = chip.findRenderObject();
+      final viewport = _controller.hasClients
+          ? _controller.position.context.storageContext.findRenderObject()
+          : null;
+      if (box is! RenderBox || viewport is! RenderBox) return;
+      final position = _controller.position;
+      final chipStart = box.localToGlobal(Offset.zero, ancestor: viewport).dx;
+      final target =
+          (position.pixels +
+                  chipStart +
+                  box.size.width / 2 -
+                  viewport.size.width / 2)
+              .clamp(position.minScrollExtent, position.maxScrollExtent);
+      if (first) {
+        position.jumpTo(target);
+      } else {
+        position.animateTo(
+          target,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+        );
+      }
     });
   }
 
@@ -474,6 +505,7 @@ class _HomeDecadeChipsState extends State<HomeDecadeChips> {
     final l10n = AppLocalizations.of(context)!;
     return MouseDragScroll(
       child: SingleChildScrollView(
+        controller: _controller,
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
         child: Row(
@@ -593,57 +625,64 @@ class _RadioTile extends StatelessWidget {
             children: <Widget>[
               SizedBox.square(
                 dimension: extent,
-                child: Ink(
-                  decoration: BoxDecoration(
-                    gradient: homeTileGradient('${station.id}${station.name}'),
-                    borderRadius: NavisRadius.lgAll,
-                  ),
-                  child: InkWell(
-                    borderRadius: NavisRadius.lgAll,
-                    onTap: onTap,
-                    child: Stack(
-                      children: <Widget>[
-                        Center(
-                          child: Icon(
-                            playing ? Icons.radio : Icons.radio_outlined,
-                            size: extent * 0.28,
-                            color: foreground,
-                          ),
-                        ),
-                        PositionedDirectional(
-                          bottom: 8,
-                          start: 8,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.45),
-                              borderRadius: NavisRadius.smAll,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.circle,
-                                    size: 6,
-                                    color: colors.error,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    l10n.radioLive,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: foreground,
-                                    ),
-                                  ),
-                                ],
+                // Own clipped Material: Ink would escape the scroll clip.
+                child: ClipRRect(
+                  borderRadius: NavisRadius.lgAll,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: homeTileGradient(
+                        '${station.id}${station.name}',
+                      ),
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: NavisRadius.lgAll,
+                        onTap: onTap,
+                        child: Stack(
+                          children: <Widget>[
+                            Center(
+                              child: Icon(
+                                playing ? Icons.radio : Icons.radio_outlined,
+                                size: extent * 0.28,
+                                color: foreground,
                               ),
                             ),
-                          ),
+                            PositionedDirectional(
+                              bottom: 8,
+                              start: 8,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  borderRadius: NavisRadius.smAll,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.circle,
+                                        size: 6,
+                                        color: colors.error,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        l10n.radioLive,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(color: foreground),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
