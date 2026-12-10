@@ -415,17 +415,16 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
       ),
     );
     final left = size.height - gap - controls.height;
+    // The peek's slot is tight: the cover and controls are placed from it, not
+    // from the list drawn in it (a short queue ends the list sooner and
+    // leaves them where they are). The peek child aligns itself to the top.
+    final slot = math.max(
+      minPeek,
+      math.min(left - cover, left - NowPlayingPhoneLayout.artFloorMin),
+    );
     final peek = layoutChild(
       peekId,
-      BoxConstraints.loose(
-        Size(
-          size.width,
-          math.max(
-            minPeek,
-            math.min(left - cover, left - NowPlayingPhoneLayout.artFloorMin),
-          ),
-        ),
-      ),
+      BoxConstraints(maxWidth: size.width, minHeight: slot, maxHeight: slot),
     );
     final art = math.max(0.0, math.min(cover, left - peek.height));
     layoutChild(coverId, BoxConstraints.tight(Size.square(art)));

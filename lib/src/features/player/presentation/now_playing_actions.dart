@@ -372,6 +372,9 @@ class NowPlayingActionRow extends StatelessWidget {
     // The width is read here: inside the FittedBox it is unbounded.
     return LayoutBuilder(
       builder: (context, c) {
+        // ponytail: 48 px per button; the radio Equalizer button is a bit wider
+        // (no shared width constant), so the compact tail may switch in a few
+        // px late and the FittedBox scales the row. Measure it if that shows.
         final buttonsW = buttons.length * 48.0;
         final needed =
             buttonsW + buttons.length * _quietGap + _quietTrailingWidth;

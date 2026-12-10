@@ -4220,6 +4220,36 @@ void main() {
         );
       }, skip: !sqliteAvailable);
 
+      // NP-o2 fix round 1: the controls and the cover stay put whatever the
+      // queue length; the list just ends sooner.
+      for (final size in const <Size>[
+        Size(1366, 1024), // side form
+        Size(800, 1280), // stack form
+        Size(1768, 2208), // stack form, many rows
+      ]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}: Play and '
+            'the cover hold still from 30 songs down to 4', (tester) async {
+          final tops = <(double, double)>[];
+          for (final length in const <int>[30, 8, 6, 5, 4]) {
+            await pump(
+              tester,
+              size,
+              wide: true,
+              playback: playbackAt(1, length: length),
+            );
+            expect(tester.takeException(), isNull);
+            tops.add((
+              tester.getTopLeft(play).dy,
+              tester.getRect(find.byType(NowPlayingUpNextPeek)).top,
+            ));
+          }
+          for (final t in tops) {
+            expect(t.$1, closeTo(tops.first.$1, 0.5), reason: '$tops');
+            expect(t.$2, closeTo(tops.first.$2, 0.5), reason: '$tops');
+          }
+        }, skip: !sqliteAvailable);
+      }
+
       testWidgets('1366x1024 side form, nothing left: the empty line, no '
           'crash', (tester) async {
         await pump(

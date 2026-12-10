@@ -3635,7 +3635,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: <Widget>[
                                   controls(sideUpNextRoom, width: g.column),
-                                  Flexible(child: wideUpNext(topGap: 20)),
+                                  // A tight, top-aligned slot: a short queue
+                                  // ends the list sooner instead of
+                                  // re-centring the controls.
+                                  Flexible(
+                                    fit: FlexFit.tight,
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: wideUpNext(topGap: 20),
+                                    ),
+                                  ),
                                 ],
                               ),
                             )
@@ -3669,7 +3678,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         ),
                         LayoutId(
                           id: NowPlayingUpNextStackDelegate.peekId,
-                          child: SizedBox(width: g.column, child: wideUpNext()),
+                          // Top-aligned in the delegate's tight slot, so a
+                          // short queue ends the list sooner.
+                          child: SizedBox(
+                            width: g.column,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: wideUpNext(),
+                            ),
+                          ),
                         ),
                       ],
                     ),
