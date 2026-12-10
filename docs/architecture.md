@@ -6317,7 +6317,11 @@ that opens the cast picker, only with casting enabled; then Queue "n of m",
 Speed and Rating chips, the Queue chip being the only one that acts), then a
 file block titled Downloaded, Server or Remote file: a hero line of format ·
 bit depth · sample rate, a bitrate · source-note line, and Size, Play count
-and ReplayGain (track, album) below. Hosts: a root bottom sheet on phones
+and ReplayGain (track, album) below, then a closed-by-default More Details
+expander (year, track and disc number, channels, duration, BPM, genres, comment,
+the Original quality of a transcode, MusicBrainz IDs and, for admins, the server
+path; empty fields hidden, the whole expander hidden when none remain; long
+values span the width and are selectable). Hosts: a root bottom sheet on phones
 (`mediaInfoSheet`), an anchored popover (`showNavisModalSheet(anchorContext)`,
 body key `desktopMediaInfoDialog`) on desktop and tablets when the caller
 passes its anchor (the quality line and the title hold do), and a `Dialog`

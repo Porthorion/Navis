@@ -7512,6 +7512,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mediaInfoPlayCount => 'Play count';
 
   @override
+  String get mediaInfoMoreDetails => 'More Details';
+
+  @override
+  String get mediaInfoYear => 'Year';
+
+  @override
+  String get mediaInfoTrackNumber => 'Track number';
+
+  @override
+  String get mediaInfoDiscNumber => 'Disc';
+
+  @override
+  String get mediaInfoChannels => 'Channels';
+
+  @override
+  String get mediaInfoDuration => 'Duration';
+
+  @override
+  String get mediaInfoBpm => 'BPM';
+
+  @override
+  String get mediaInfoComment => 'Comment';
+
+  @override
+  String get mediaInfoOriginal => 'Original';
+
+  @override
+  String get mediaInfoRecordingId => 'MusicBrainz recording ID';
+
+  @override
+  String get mediaInfoAlbumId => 'MusicBrainz release ID';
+
+  @override
+  String get mediaInfoArtistId => 'MusicBrainz artist ID';
+
+  @override
+  String get mediaInfoServerPath => 'File path on server';
+
+  @override
   String get mediaInfoReplayGain => 'ReplayGain';
 
   @override

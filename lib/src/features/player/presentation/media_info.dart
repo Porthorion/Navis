@@ -193,11 +193,17 @@ class MediaInfoView extends ConsumerWidget {
         songId != null &&
         ref.watch(songDownloadStateProvider(songId)).status ==
             SongDownloadStatus.downloaded;
+    final albumId = song?.albumId;
+    final isAdmin = ref.watch(serverUserIsAdminProvider).asData?.value ?? false;
     final info = song == null
         ? null
         : buildMediaInfo(
             l10n: l10n,
             song: song,
+            albumYear: albumId == null
+                ? null
+                : ref.watch(albumProvider(albumId)).asData?.value?.album.year,
+            isAdmin: isAdmin,
             mediaItem: ref.watch(currentMediaItemProvider).asData?.value,
             details: detailsAsync?.asData?.value,
             downloaded: downloaded,
@@ -350,9 +356,14 @@ class MediaInfoView extends ConsumerWidget {
                       ),
                     ),
                   if (info.hasStats) ...<Widget>[
-                    const Divider(height: NavisSpace.lg * 2),
+                    const Divider(height: NavisSpace.xl),
                     _MediaInfoStats(info: info),
                   ],
+                  if (info.more.isNotEmpty)
+                    _MoreDetails(
+                      fields: info.more,
+                      title: l10n.mediaInfoMoreDetails,
+                    ),
                   if (detailsNote != null)
                     Padding(
                       padding: const EdgeInsets.only(top: NavisSpace.xs),
@@ -653,16 +664,22 @@ class _InfoChip extends StatelessWidget {
 }
 
 /// Size and play count side by side, ReplayGain below.
-class _MediaInfoStats extends StatelessWidget {
-  const new({required this.info});
+/// One label/value cell of the sheet's grids. [selectable] values can be
+/// copied (the More Details fields).
+class _StatCell extends StatelessWidget {
+  const new(this.label, this.value, {this.selectable = false});
 
-  final MediaInfo info;
+  final String label;
+  final String value;
+  final bool selectable;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    Widget stat(String label, String value) => Semantics(
+    final style = theme.textTheme.titleSmall?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    return Semantics(
       container: true,
       label: '$label: $value',
       excludeSemantics: true,
@@ -675,15 +692,112 @@ class _MediaInfoStats extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          Text(
-            value,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          if (selectable)
+            SelectableText(value, style: style)
+          else
+            Text(value, style: style),
         ],
       ),
     );
+  }
+}
+
+/// The collapsed "More Details" expander under the stats grid: closed every
+/// time the sheet opens. Short fields sit two to a row, long ones (genres,
+/// comment, IDs, path) take the full width and wrap.
+class _MoreDetails extends StatefulWidget {
+  const new({required this.fields, required this.title});
+
+  final List<MediaInfoField> fields;
+  final String title;
+
+  @override
+  State<_MoreDetails> createState() => _MoreDetailsState();
+}
+
+class _MoreDetailsState extends State<_MoreDetails> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final rows = <Widget>[];
+    final pending = <MediaInfoField>[];
+    void flush() {
+      for (var i = 0; i < pending.length; i += 2) {
+        rows.add(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (final f in pending.skip(i).take(2))
+                Expanded(child: _StatCell(f.label, f.value, selectable: true)),
+              if (pending.length - i == 1) const Spacer(),
+            ],
+          ),
+        );
+      }
+      pending.clear();
+    }
+
+    for (final f in widget.fields) {
+      if (f.wide) {
+        flush();
+        rows.add(_StatCell(f.label, f.value, selectable: true));
+      } else {
+        pending.add(f);
+      }
+    }
+    flush();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: InkWell(
+            key: const ValueKey<String>('mediaInfoMoreDetails'),
+            borderRadius: NavisRadius.smAll,
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              // 44, not 48: the closed sheet must still fit 320x640 unscrolled.
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Icon(_open ? Icons.expand_less : Icons.expand_more),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open)
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: NavisSpace.sm),
+              child: row,
+            ),
+      ],
+    );
+  }
+}
+
+class _MediaInfoStats extends StatelessWidget {
+  const new({required this.info});
+
+  final MediaInfo info;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    Widget stat(String label, String value) => _StatCell(label, value);
     final top = <Widget>[
       if (info.size case final size?) stat(l10n.mediaInfoSize, size),
       if (info.playCount case final plays?)
@@ -742,6 +856,14 @@ class _MediaInfoStats extends StatelessWidget {
   }
 }
 
+/// A More Details field; [wide] ones (long values) take the full width.
+class MediaInfoField {
+  const new(this.label, this.value, {this.wide = false});
+  final String label;
+  final String value;
+  final bool wide;
+}
+
 enum MediaInfoOrigin { downloaded, server, remote }
 
 /// What the sheet shows, resolved from the library row, the player's stream
@@ -759,6 +881,7 @@ class MediaInfo {
     required this.playCount,
     required this.trackGain,
     required this.albumGain,
+    required this.more,
   });
 
   final MediaInfoOrigin origin;
@@ -780,6 +903,9 @@ class MediaInfo {
   final String? trackGain;
   final String? albumGain;
 
+  /// The fields behind the More Details expander, empty ones dropped.
+  final List<MediaInfoField> more;
+
   bool get hasStats =>
       size != null ||
       playCount != null ||
@@ -793,8 +919,10 @@ class MediaInfo {
 MediaInfo buildMediaInfo({
   required AppLocalizations l10n,
   required SongsTableData song,
+  required int? albumYear,
   required MediaItem? mediaItem,
   required Map<String, dynamic>? details,
+  required bool isAdmin,
   required bool downloaded,
 }) {
   String? text(Object? raw) {
@@ -847,6 +975,8 @@ MediaInfo buildMediaInfo({
       ? positive(server?['bitDepth'])
       : null;
   final size = positive(song.size);
+  final channels = positive(server?['channelCount']);
+  final duration = positive(song.duration);
 
   final streamedFormat =
       audioFormatLabel(
@@ -899,5 +1029,42 @@ MediaInfo buildMediaInfo({
     playCount: positive(song.playCount),
     trackGain: gain(song.replayGainTrackGain),
     albumGain: gain(song.replayGainAlbumGain),
+    more: <MediaInfoField>[
+      if (albumYear != null && albumYear > 0)
+        MediaInfoField(l10n.mediaInfoYear, '$albumYear'),
+      if (positive(song.track) case final number?)
+        MediaInfoField(l10n.mediaInfoTrackNumber, '$number'),
+      if (positive(song.discNumber) case final disc?)
+        MediaInfoField(l10n.mediaInfoDiscNumber, '$disc'),
+      if (channels != null) MediaInfoField(l10n.mediaInfoChannels, '$channels'),
+      if (duration != null)
+        MediaInfoField(l10n.mediaInfoDuration, formatSeconds(duration)),
+      if (positive(server?['bpm']) case final bpm?)
+        MediaInfoField(l10n.mediaInfoBpm, '$bpm'),
+      if (song.genres case final genres? when genres.isNotEmpty)
+        MediaInfoField(l10n.libraryTabGenres, genres.join(', '), wide: true),
+      if (text(server?['comment']) case final comment?)
+        MediaInfoField(l10n.mediaInfoComment, comment, wide: true),
+      if (replaced)
+        MediaInfoField(
+          l10n.mediaInfoOriginal,
+          <String>[
+            ?sourceFormat,
+            if (bitDepth != null) l10n.mediaInfoBitDepthValue(bitDepth),
+            if (sampleRate != null) formatSampleRate(sampleRate),
+            if (sourceBitRate != null) formatBitRate(sourceBitRate),
+          ].join(' • '),
+          wide: true,
+        ),
+      if (text(song.recordingMbid) case final id?)
+        MediaInfoField(l10n.mediaInfoRecordingId, id, wide: true),
+      if (text(song.albumMbid) case final id?)
+        MediaInfoField(l10n.mediaInfoAlbumId, id, wide: true),
+      if (text(song.artistMbid) case final id?)
+        MediaInfoField(l10n.mediaInfoArtistId, id, wide: true),
+      if (isAdmin)
+        if (text(server?['path']) case final path?)
+          MediaInfoField(l10n.mediaInfoServerPath, path, wide: true),
+    ],
   );
 }

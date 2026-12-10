@@ -221,8 +221,9 @@ const List<ChangelogVersion> changelogs = [
         'Track Info is one sheet: who is playing it (cast device), Queue '
         'position, speed and rating chips, then the format, bit depth, '
         'sample rate, bitrate, size, play count and ReplayGain. It opens as a '
-        'popover on tablets and desktop. MusicBrainz IDs, genres, BPM, '
-        'comment and the server path are no longer listed.',
+        'popover on tablets and desktop. Year, track and disc number, genres, '
+        'BPM, comment, MusicBrainz IDs and the server path sit behind a '
+        'More Details expander.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

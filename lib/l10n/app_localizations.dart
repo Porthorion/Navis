@@ -11971,6 +11971,84 @@ abstract class AppLocalizations {
   /// **'Play count'**
   String get mediaInfoPlayCount;
 
+  /// No description provided for @mediaInfoMoreDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'More Details'**
+  String get mediaInfoMoreDetails;
+
+  /// No description provided for @mediaInfoYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get mediaInfoYear;
+
+  /// No description provided for @mediaInfoTrackNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Track number'**
+  String get mediaInfoTrackNumber;
+
+  /// No description provided for @mediaInfoDiscNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Disc'**
+  String get mediaInfoDiscNumber;
+
+  /// No description provided for @mediaInfoChannels.
+  ///
+  /// In en, this message translates to:
+  /// **'Channels'**
+  String get mediaInfoChannels;
+
+  /// No description provided for @mediaInfoDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration'**
+  String get mediaInfoDuration;
+
+  /// No description provided for @mediaInfoBpm.
+  ///
+  /// In en, this message translates to:
+  /// **'BPM'**
+  String get mediaInfoBpm;
+
+  /// No description provided for @mediaInfoComment.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment'**
+  String get mediaInfoComment;
+
+  /// No description provided for @mediaInfoOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Original'**
+  String get mediaInfoOriginal;
+
+  /// No description provided for @mediaInfoRecordingId.
+  ///
+  /// In en, this message translates to:
+  /// **'MusicBrainz recording ID'**
+  String get mediaInfoRecordingId;
+
+  /// No description provided for @mediaInfoAlbumId.
+  ///
+  /// In en, this message translates to:
+  /// **'MusicBrainz release ID'**
+  String get mediaInfoAlbumId;
+
+  /// No description provided for @mediaInfoArtistId.
+  ///
+  /// In en, this message translates to:
+  /// **'MusicBrainz artist ID'**
+  String get mediaInfoArtistId;
+
+  /// No description provided for @mediaInfoServerPath.
+  ///
+  /// In en, this message translates to:
+  /// **'File path on server'**
+  String get mediaInfoServerPath;
+
   /// No description provided for @mediaInfoReplayGain.
   ///
   /// In en, this message translates to:

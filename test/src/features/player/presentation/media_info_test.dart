@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:navis/src/api/models/models.dart' show ArtistRef;
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -166,6 +167,7 @@ void main() {
     PlaybackAdjustments adjustments = const PlaybackAdjustments(),
     VoidCallback? onOpenQueue,
     Future<Map<String, dynamic>?> Function()? detailsLoader,
+    int? albumYear,
   }) async {
     setAdaptiveTestViewport(tester, size);
     final fake = FakeCastController();
@@ -183,6 +185,24 @@ void main() {
                 detailsLoader != null ? detailsLoader() : Future.value(details),
           ),
           serverUserIsAdminProvider.overrideWith((ref) async => admin),
+          albumProvider.overrideWith(
+            (ref, id) => Stream.value(
+              albumYear == null
+                  ? null
+                  : AlbumWithSongs(
+                      album: AlbumsTableData(
+                        id: id,
+                        name: 'Some Album',
+                        year: albumYear,
+                        artists: const <ArtistRef>[],
+                        songsHydrated: true,
+                        isProvisional: false,
+                        isExternal: false,
+                      ),
+                      songs: const <SongsTableData>[],
+                    ),
+            ),
+          ),
           songDownloadStateProvider.overrideWith(
             (ref, id) => SongDownloadState(
               status: downloaded
@@ -297,7 +317,7 @@ void main() {
       expect(find.text('ReplayGain'), findsOneWidget);
       expect(find.text('Track -6.8 dB'), findsOneWidget);
       expect(find.text('Album -6.2 dB'), findsOneWidget);
-      // Dropped from the old sheet.
+      // Behind the collapsed More Details expander.
       for (final gone in <String>[
         'Channels',
         'Duration',
@@ -735,6 +755,193 @@ void main() {
       expect(find.byIcon(Icons.star_border), findsNWidgets(5));
       expect(find.bySemanticsLabel('Rating: No Rating'), findsOneWidget);
       handle.dispose();
+    });
+  });
+
+  group('More Details', () {
+    final richSong = downloadedFlac96.copyWith(
+      albumId: const Value('al1'),
+      genres: const Value(<String>['Jazz', 'Funk']),
+      track: const Value(9),
+      discNumber: const Value(3),
+      recordingMbid: const Value('mbid-recording'),
+      albumMbid: const Value('mbid-release'),
+      artistMbid: const Value('mbid-artist'),
+    );
+    final header = find.text('More Details');
+
+    Future<void> open(WidgetTester tester, {bool admin = false}) => pump(
+      tester,
+      song: richSong,
+      admin: admin,
+      details: _flacDetails,
+      albumYear: 1999,
+    );
+
+    Future<void> expand(WidgetTester tester) async {
+      await tester.ensureVisible(header);
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is collapsed by default; fields appear on tap', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(header, findsOneWidget);
+      for (final hidden in <String>['Genres', 'Comment', 'BPM', 'Year']) {
+        expect(find.text(hidden), findsNothing, reason: hidden);
+      }
+      await expand(tester);
+      expect(find.text('Genres'), findsOneWidget);
+      await expand(tester);
+      expect(find.text('Genres'), findsNothing);
+      expectNoOverflow(tester);
+    });
+
+    testWidgets('a reopened sheet is collapsed again', (tester) async {
+      await open(tester);
+      await expand(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(header, findsOneWidget);
+      expect(find.text('Genres'), findsNothing);
+    });
+
+    testWidgets('expanded: year, track, disc, genres, BPM, comment, MBIDs', (
+      tester,
+    ) async {
+      await open(tester);
+      await expand(tester);
+      for (final shown in <String>[
+        'Year',
+        '1999',
+        'Track number',
+        '9',
+        'Disc',
+        '3',
+        'Channels',
+        '2',
+        'Duration',
+        'Genres',
+        'Jazz, Funk',
+        'BPM',
+        '120',
+        'Comment',
+        'hello',
+        'MusicBrainz recording ID',
+        'mbid-recording',
+        'MusicBrainz release ID',
+        'mbid-release',
+        'MusicBrainz artist ID',
+        'mbid-artist',
+      ]) {
+        expect(find.text(shown), findsOneWidget, reason: shown);
+      }
+      expect(find.text('File path on server'), findsNothing);
+      expectNoOverflow(tester);
+    });
+
+    testWidgets('the server path is for admins only', (tester) async {
+      await open(tester, admin: true);
+      await expand(tester);
+      expect(find.text('File path on server'), findsOneWidget);
+      expect(find.text('/music/a/aurora.flac'), findsOneWidget);
+    });
+
+    testWidgets('Original is shown for a transcoded stream', (tester) async {
+      await pump(tester, mediaItem: _opusStream, details: _flacDetails);
+      await expand(tester);
+      expect(find.text('Original'), findsOneWidget);
+      expect(find.textContaining('FLAC • 24-bit'), findsOneWidget);
+    });
+
+    testWidgets('no Original line for a plain stream', (tester) async {
+      await pump(tester, mediaItem: _flacStream, details: _flacDetails);
+      await expand(tester);
+      expect(find.text('Channels'), findsOneWidget);
+      expect(find.text('Original'), findsNothing);
+    });
+
+    testWidgets('remote tracks never show server fields', (tester) async {
+      await pump(tester, song: _remoteSong, details: _flacDetails);
+      await expand(tester);
+      expect(find.text('Duration'), findsOneWidget);
+      for (final gone in <String>['BPM', 'Comment', 'Channels']) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+    });
+
+    testWidgets('hidden when there are no extra fields', (tester) async {
+      await pump(tester, song: _bareSong);
+      expect(header, findsNothing);
+    });
+
+    testWidgets('text 2.0 expanded at 320 has no overflow', (tester) async {
+      await pump(
+        tester,
+        song: richSong,
+        admin: true,
+        details: _flacDetails,
+        albumYear: 1999,
+        desktop: false,
+        size: const Size(320, 640),
+        padding: const EdgeInsets.only(top: 24, bottom: 48),
+        textScale: 2,
+      );
+      await expand(tester);
+      await tester.ensureVisible(find.text('/music/a/aurora.flac'));
+      expectNoOverflow(tester);
+      expect(maxScroll(tester), greaterThan(0));
+    });
+
+    testWidgets('semantics: expanded state and "label: value"', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await tester.ensureVisible(header);
+      for (final expanded in <bool>[false, true]) {
+        expect(
+          tester.getSemantics(header),
+          isSemantics(
+            label: 'More Details',
+            isButton: true,
+            hasExpandedState: true,
+            isExpanded: expanded,
+            hasTapAction: true,
+            hasFocusAction: true,
+            isFocusable: true,
+          ),
+        );
+        if (!expanded) await tester.tap(header);
+        await tester.pumpAndSettle();
+      }
+      expect(find.bySemanticsLabel('Genres: Jazz, Funk'), findsOneWidget);
+      expect(find.bySemanticsLabel('BPM: 120'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('keyboard: Tab reaches it, Enter and Space toggle', (
+      tester,
+    ) async {
+      await open(tester);
+      bool onHeader() =>
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<InkWell>()
+              ?.key ==
+          const ValueKey<String>('mediaInfoMoreDetails');
+      for (var i = 0; i < 12 && !onHeader(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(onHeader(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Genres'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(find.text('Genres'), findsNothing);
     });
   });
 
