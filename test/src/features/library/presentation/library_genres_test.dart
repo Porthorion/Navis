@@ -348,6 +348,40 @@ void main() {
   group('wide windows', () {
     Finder card(String key) => find.byKey(ValueKey<String>('genre-row-$key'));
 
+    for (final size in const [Size(1280, 800), Size(1920, 1080)]) {
+      testWidgets('desktop ${size.width.toInt()}: toolbar with count, field, '
+          'sort and Downloaded; capped at 1200', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        await tester.pumpWidget(
+          _app(<Object?>[..._commonOverrides(genres: many)]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining(RegExp(r'^\d+ genres?$')), findsOneWidget);
+        expect(find.byType(FloatingActionButton), findsNothing);
+        expect(find.widgetWithText(TextField, 'Search genres'), findsOneWidget);
+        final bar = tester.getRect(
+          find.byKey(const ValueKey<String>('libraryDesktopToolbar')),
+        );
+        expect(bar.width, lessThanOrEqualTo(1200));
+
+        await _pickNameSort(tester);
+        await tester.pumpAndSettle();
+        expect(_requests.last.sort, GenreSortOrder.name);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('libraryPillDownloaded')),
+        );
+        await tester.pumpAndSettle();
+        expect(_requests.last.downloadedOnly, isTrue);
+
+        await tester.enterText(find.byType(TextField), 'roc');
+        await tester.pumpAndSettle();
+        expect(_requests.last.query, 'roc');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('show uniform cards in a grid and open the genre', (
       tester,
     ) async {
@@ -374,12 +408,13 @@ void main() {
         for (final genre in many) tester.getTopLeft(card(genre.key)).dy,
       };
       expect(tops.length, lessThan(many.length));
-      final geometry = ContentLayout.genres(1400 - 48);
+      // The page stops at 1200 and centres: (1400 - 1200) / 2 = 100 margin.
+      final geometry = ContentLayout.genres(1200 - 48);
       expect(
         <double>[
           for (final genre in many) tester.getTopLeft(card(genre.key)).dx,
         ].reduce((a, b) => a < b ? a : b),
-        closeTo(24 + (1352 - geometry.occupiedWidth) / 2, 0.01),
+        closeTo(100 + 24 + (1152 - geometry.occupiedWidth) / 2, 0.01),
       );
       expect(find.text('40 songs • 5 albums'), findsOneWidget);
 
@@ -408,14 +443,17 @@ void main() {
         final rects = <Rect>[
           for (final genre in genres) tester.getRect(card(genre.key)),
         ];
-        final inset = ContentLayout.padding(width);
+        // The page stops at 1200 and centres.
+        final page = width > 1200 ? 1200.0 : width;
+        final margin = (width - page) / 2;
+        final inset = ContentLayout.padding(page);
         expect(
           rects.map((r) => r.left).reduce((a, b) => a < b ? a : b),
-          closeTo(inset, 0.01),
+          closeTo(margin + inset, 0.01),
         );
         expect(
           rects.map((r) => r.right).reduce((a, b) => a > b ? a : b),
-          closeTo(width - inset, 0.01),
+          closeTo(width - margin - inset, 0.01),
         );
       });
     }
@@ -441,14 +479,16 @@ void main() {
         final rects = <Rect>[
           for (final genre in genres) tester.getRect(card(genre.key)),
         ];
-        final inset = ContentLayout.padding(width);
+        final page = width > 1200 ? 1200.0 : width;
+        final margin = (width - page) / 2;
+        final inset = ContentLayout.padding(page);
         expect(
           rects.map((r) => r.left).reduce((a, b) => a < b ? a : b),
-          closeTo(inset, 0.01),
+          closeTo(margin + inset, 0.01),
         );
         expect(
           rects.map((r) => r.right).reduce((a, b) => a > b ? a : b),
-          closeTo(width - inset - 28, 0.01),
+          closeTo(width - margin - inset - 28, 0.01),
         );
       });
     }

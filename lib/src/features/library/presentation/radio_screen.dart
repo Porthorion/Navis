@@ -191,7 +191,7 @@ class _RadioTabContentState extends ConsumerState<RadioTabContent> {
     final emptyStateAdds =
         local.isEmpty && (stationsAsync.value?.isEmpty ?? false);
     // A hidden field must not keep filtering stations that appear later.
-    if (!showFilterField && _filterController.text.isNotEmpty) {
+    if (!desktopMode && !showFilterField && _filterController.text.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _filterController.clear();
@@ -237,23 +237,33 @@ class _RadioTabContentState extends ConsumerState<RadioTabContent> {
             ),
           ),
         ),
-        // Touch layouts add stations from the toolbar's plus.
-        if (desktopMode)
-          Positioned(
-            bottom: 16,
-            // Clear of a right system strip (iPhone Duo cover screen).
-            right: 16 + rightSystemInsetFor(context),
-            child: FloatingActionButton(
-              key: const ValueKey<String>('radioAddFab'),
-              heroTag: 'library_radio_fab',
-              onPressed: () => showRadioStationEditor(context, ref),
-              tooltip: l10n.radioAddStation,
-              child: const Icon(Icons.add),
-            ),
-          ),
       ],
     );
-    if (desktopMode) return content;
+    if (desktopMode) {
+      return LibraryDesktopPage(
+        title: librarySectionLabel(l10n, LibrarySection.radio),
+        count: libraryCountLabel(
+          l10n.libraryCountStations,
+          ref.watch(librarySectionCountProvider(LibrarySection.radio)),
+        ),
+        controller: _filterController,
+        hint: l10n.radioFilterHint,
+        typedQuery: widget.typeFilterQuery,
+        onChanged: (_) => setState(() {}),
+        onClear: _clearFilter,
+        onClearTyped: () => widget.onClearTypeFilter?.call(),
+        actions: <Widget>[
+          if (!emptyStateAdds)
+            FilledButton.icon(
+              key: const ValueKey<String>('radioAddFab'),
+              onPressed: () => showRadioStationEditor(context, ref),
+              icon: const Icon(Icons.add),
+              label: Text(l10n.radioAddStation),
+            ),
+        ],
+        child: content,
+      );
+    }
     return Column(
       children: [
         LibraryToolbar(

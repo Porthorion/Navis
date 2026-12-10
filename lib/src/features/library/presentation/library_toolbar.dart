@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/routing/library_section_navigation_scope.dart';
 
 /// A filter the page applies, listed under the toolbar so a shortened list is
 /// never unexplained. [onRemove] switches it off.
@@ -33,10 +35,15 @@ class LibraryToolbar extends StatefulWidget {
     this.onClear,
     this.actions = const <Widget>[],
     this.filters = const <LibraryActiveFilter>[],
+    this.inset,
   });
 
   /// The count line ("412 albums"); null hides it.
   final String? count;
+
+  /// The start inset; null follows [ContentLayout.padding], like a grid. Pass
+  /// 16 above rows that sit on the fixed list inset (the artists list).
+  final double? inset;
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onChanged;
@@ -68,7 +75,8 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
     final open = _open && controller != null;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final inset = ContentLayout.padding(constraints.maxWidth);
+        final inset =
+            widget.inset ?? ContentLayout.padding(constraints.maxWidth);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -139,6 +147,209 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Desktop pages stop here and centre: the toolbar and the content under it
+/// line up on wide windows.
+const double kLibraryDesktopMaxWidth = 1200;
+
+/// A Library page on desktop: the per-page toolbar (title and count left, a
+/// search field and the page's [actions] right) over [child], the whole page
+/// capped at [kLibraryDesktopMaxWidth] and centred.
+///
+/// The field shares [controller] with the page, which reads it like the touch
+/// field. Text typed on the page (type-to-filter, [typedQuery]) is mirrored
+/// into the field; editing the field takes the query over from it
+/// ([onClearTyped]).
+class LibraryDesktopPage extends StatefulWidget {
+  const new({
+    super.key,
+    required this.title,
+    required this.controller,
+    required this.hint,
+    required this.typedQuery,
+    required this.onChanged,
+    required this.onClear,
+    required this.onClearTyped,
+    required this.child,
+    this.count,
+    this.actions = const <Widget>[],
+    this.inset,
+  });
+
+  final String title;
+
+  /// The start inset; null follows [ContentLayout.padding] (see
+  /// [LibraryToolbar.inset]).
+  final double? inset;
+
+  /// The count line ("412 albums"); null hides it.
+  final String? count;
+  final TextEditingController controller;
+  final String hint;
+
+  /// The page's type-to-filter query ('' when none).
+  final String typedQuery;
+  final ValueChanged<String> onChanged;
+
+  /// Clears the field's text and the typed query.
+  final VoidCallback onClear;
+
+  /// Drops the typed query when the field takes over.
+  final VoidCallback onClearTyped;
+
+  /// Controls right of the field, in focus order.
+  final List<Widget> actions;
+  final Widget child;
+
+  @override
+  State<LibraryDesktopPage> createState() => _LibraryDesktopPageState();
+}
+
+class _LibraryDesktopPageState extends State<LibraryDesktopPage> {
+  @override
+  void didUpdateWidget(LibraryDesktopPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final typed = widget.typedQuery;
+    final previous = oldWidget.typedQuery;
+    if (typed == previous) return;
+    // After the frame: the field's own listeners must not rebuild mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final controller = widget.controller;
+      if (typed.isNotEmpty) {
+        controller.value = TextEditingValue(
+          text: typed,
+          selection: TextSelection.collapsed(offset: typed.length),
+        );
+      } else if (controller.text == previous) {
+        // Cleared from the page; a field the person edited keeps its text.
+        // The page reads the field now, so it rebuilds without the query.
+        controller.clear();
+        widget.onChanged('');
+      }
+      setState(() {});
+    });
+  }
+
+  void _changed(String text) {
+    if (widget.typedQuery.isNotEmpty) widget.onClearTyped();
+    widget.onChanged(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // The old Library bar (sidebar without sections, or icons only) already
+    // names the page.
+    final showTitle =
+        LibrarySectionNavigationScope.sidebarShowsSections(context) &&
+        !DesktopNavigationPresentationScope.iconsOnlyOf(context);
+    final count = widget.count;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        key: const ValueKey<String>('libraryDesktopPage'),
+        constraints: const BoxConstraints(maxWidth: kLibraryDesktopMaxWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            LayoutBuilder(
+              builder: (context, constraints) => Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal:
+                      widget.inset ??
+                      ContentLayout.padding(constraints.maxWidth),
+                  vertical: 8,
+                ),
+                child: Wrap(
+                  key: const ValueKey<String>('libraryDesktopToolbar'),
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 16,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    if (showTitle || count != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: <Widget>[
+                          if (showTitle)
+                            Text(
+                              widget.title,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          if (showTitle && count != null)
+                            const SizedBox(width: 12),
+                          if (count != null)
+                            Text(
+                              count,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 260,
+                          child: ListFilterField(
+                            controller: widget.controller,
+                            hint: widget.hint,
+                            dense: true,
+                            onChanged: _changed,
+                            onClear: widget.onClear,
+                          ),
+                        ),
+                        ...widget.actions,
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: widget.child),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A Liked or Downloaded pill of the desktop toolbar: accent while on.
+class LibraryFilterPill extends StatelessWidget {
+  const new({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+  final bool selected;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: onChanged,
+      showCheckmark: false,
+      avatar: Icon(selected ? selectedIcon : icon, size: 18),
     );
   }
 }

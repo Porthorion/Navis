@@ -42,6 +42,7 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
 import 'package:navis/src/features/library/presentation/library_screen.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
@@ -604,8 +605,12 @@ Future<void> _pickPage(WidgetTester tester, LibrarySection section) async {
 Future<void> _goToPage(WidgetTester tester, String name) async {
   if (find.byType(TabBar).evaluate().isNotEmpty ||
       _pickerButton.evaluate().isEmpty) {
-    await tester.ensureVisible(find.text(name));
-    await tester.tap(find.text(name));
+    // A desktop page's Liked pill reads like the Liked tab: pick the tab.
+    final tab = find.byType(TabBar).evaluate().isEmpty
+        ? find.text(name)
+        : find.descendant(of: find.byType(TabBar), matching: find.text(name));
+    await tester.ensureVisible(tab);
+    await tester.tap(tab);
     await tester.pumpAndSettle();
     return;
   }
@@ -4060,10 +4065,10 @@ void main() {
     );
 
     _testWidgetsWithCleanup(
-      'Liked tab desktop typing filters without a field; Esc restores',
+      'Liked tab desktop typing filters and shows in the field; Esc restores',
       (tester) async {
         await pumpLikedTab(tester, const Size(1280, 1200));
-        expect(find.byType(TextField), findsNothing);
+        expect(find.byType(TextField), findsOneWidget);
 
         for (final char in 'rih'.split('')) {
           await tester.sendKeyEvent(
@@ -4075,10 +4080,12 @@ void main() {
         expect(find.text('Filtering: "rih"'), findsOneWidget);
         expect(find.text('Rihanna'), findsOneWidget);
         expect(find.text('Halo'), findsNothing);
+        expect(find.widgetWithText(TextField, 'rih'), findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(find.text('Halo'), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'rih'), findsNothing);
 
         for (final char in 'zzz'.split('')) {
           await tester.sendKeyEvent(LogicalKeyboardKey.keyZ, character: char);
@@ -4104,6 +4111,7 @@ void main() {
       bool? desktop,
       TextScaler? textScaler,
       List<Object>? seen,
+      bool sidebarShowsSections = false,
     }) async {
       setAdaptiveTestViewport(tester, size);
       final pageLimits = <int>[];
@@ -4132,6 +4140,7 @@ void main() {
         tester,
         adaptiveFromViewport: true,
         textScaler: textScaler,
+        sidebarShowsSections: sidebarShowsSections,
         desktopRuntime: desktop ?? size.width > 900,
         overrides: [
           librarySyncControllerProvider.overrideWith(
@@ -4420,19 +4429,6 @@ void main() {
         expect(tester.getRect(searchAlbums).height, lessThanOrEqualTo(56));
         expect(tester.takeException(), isNull);
       });
-
-      _testWidgetsWithCleanup(
-        'desktop keeps today controls: no toolbar, sort row stays',
-        (tester) async {
-          await pumpAlbumsArtists(tester, const Size(1280, 900));
-          expect(searchIcon, findsNothing);
-          expect(find.text('3 albums'), findsNothing);
-          expect(
-            find.byKey(const ValueKey<String>('libraryAlbumSortControl')),
-            findsOneWidget,
-          );
-        },
-      );
 
       _testWidgetsWithCleanup(
         'Playlists: count, search and a bare plus replace the FAB',
@@ -4775,9 +4771,10 @@ void main() {
         await pumpAlbumsArtists(tester, const Size(1000, 500));
         expect(
           find.byType(TextField),
-          findsNothing,
-          reason: 'desktop 1000x500',
+          findsOneWidget,
+          reason: 'desktop 1000x500 has the toolbar field, not the funnel',
         );
+        expect(find.byTooltip('Filters'), findsNothing);
         expect(find.text('Library'), findsOneWidget);
       },
     );
@@ -4915,11 +4912,237 @@ void main() {
       expect(find.byType(TextField), findsNothing);
     });
 
+    group('desktop toolbars (L1b P2a)', () {
+      Finder field() => find.byType(TextField);
+      Finder pill(String key) => find.byKey(ValueKey<String>(key));
+      bool pillOn(WidgetTester tester, String key) => tester
+          .widget<FilterChip>(
+            find.descendant(of: pill(key), matching: find.byType(FilterChip)),
+          )
+          .selected;
+
+      for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
+        _testWidgetsWithCleanup(
+          'Albums at ${size.width.toInt()}: title, count, field, pills, sort; '
+          'toolbar capped at 1200 and centred',
+          (tester) async {
+            await pumpAlbumsArtists(tester, size, sidebarShowsSections: true);
+            expect(find.text('Albums'), findsOneWidget);
+            expect(find.text('3 albums'), findsOneWidget);
+            expect(
+              find.widgetWithText(TextField, 'Search albums...'),
+              findsOne,
+            );
+            expect(pill('libraryPillLiked'), findsOneWidget);
+            expect(pill('libraryPillDownloaded'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey<String>('libraryAlbumSortControl')),
+              findsOneWidget,
+            );
+            expect(find.byType(FloatingActionButton), findsNothing);
+            expect(find.byType(LibrarySortFilterRow<Object?>), findsNothing);
+            final bar = tester.getRect(
+              find.byKey(const ValueKey<String>('libraryDesktopToolbar')),
+            );
+            expect(bar.width, lessThanOrEqualTo(1200));
+            // Capped and centred: the title and toolbar line up with it.
+            final page = tester.getRect(
+              find.byKey(const ValueKey<String>('libraryDesktopPage')),
+            );
+            expect(page.width, lessThanOrEqualTo(1200));
+            expect(page.center.dx, closeTo(size.width / 2, 1));
+            expect(bar.left, greaterThanOrEqualTo(page.left));
+            expect(bar.right, lessThanOrEqualTo(page.right));
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
+      _testWidgetsWithCleanup(
+        'without sidebar sections the old Library bar names the page: no title',
+        (tester) async {
+          await pumpAlbumsArtists(tester, const Size(1280, 800));
+          expect(find.text('3 albums'), findsOneWidget);
+          expect(find.text('Albums'), findsOneWidget, reason: 'the tab only');
+        },
+      );
+
+      _testWidgetsWithCleanup(
+        'Albums field filters like type-to-filter and a focused field is not '
+        'doubled by page typing',
+        (tester) async {
+          await pumpAlbumsArtists(tester, const Size(1280, 800));
+          await tester.enterText(field(), 'abb');
+          await tester.pumpAndSettle();
+          expect(find.text('Abbey Road'), findsOneWidget);
+          expect(find.text('Lemonade'), findsNothing);
+          expect(find.textContaining('Filtering:'), findsNothing);
+
+          // The page key handler leaves a focused field alone.
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyZ, character: 'z');
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Filtering:'), findsNothing);
+          expect(find.text('Abbey Road'), findsOneWidget);
+
+          // Clearing from the field restores the list.
+          await tester.tap(find.byIcon(Icons.close));
+          await tester.pumpAndSettle();
+          expect(find.text('Lemonade'), findsOneWidget);
+
+          // Type-to-filter, then editing the field takes the query over.
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyL, character: 'l');
+          await tester.pumpAndSettle();
+          expect(find.widgetWithText(TextField, 'l'), findsOneWidget);
+          await tester.enterText(field(), 'lem');
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Filtering:'), findsNothing);
+          expect(find.text('Lemonade'), findsOneWidget);
+          expect(find.text('Abbey Road'), findsNothing);
+        },
+      );
+
+      _testWidgetsWithCleanup(
+        'Albums Liked and Downloaded pills toggle the filters',
+        (tester) async {
+          final seen = <Object>[];
+          await pumpAlbumsArtists(tester, const Size(1280, 800), seen: seen);
+          expect(pillOn(tester, 'libraryPillLiked'), isFalse);
+          await tester.tap(pill('libraryPillLiked'));
+          await tester.pumpAndSettle();
+          expect(pillOn(tester, 'libraryPillLiked'), isTrue);
+          expect(
+            seen.whereType<({AlbumSortOrder sort, bool likedOnly})>().any(
+              (r) => r.likedOnly,
+            ),
+            isTrue,
+          );
+          await tester.tap(pill('libraryPillLiked'));
+          await tester.pumpAndSettle();
+          expect(pillOn(tester, 'libraryPillLiked'), isFalse);
+
+          await tester.tap(pill('libraryPillDownloaded'));
+          await tester.pumpAndSettle();
+          expect(pillOn(tester, 'libraryPillDownloaded'), isTrue);
+          await tester.tap(pill('libraryPillDownloaded'));
+          await tester.pumpAndSettle();
+          expect(pillOn(tester, 'libraryPillDownloaded'), isFalse);
+        },
+      );
+
+      _testWidgetsWithCleanup('Albums sort menu changes the sort', (
+        tester,
+      ) async {
+        final seen = <Object>[];
+        await pumpAlbumsArtists(tester, const Size(1280, 800), seen: seen);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('libraryAlbumSortControl')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Name').last);
+        await tester.pumpAndSettle();
+        expect(
+          seen.whereType<({AlbumSortOrder sort, int limit})>().any(
+            (r) => r.sort == AlbumSortOrder.name,
+          ),
+          isTrue,
+        );
+      });
+
+      _testWidgetsWithCleanup(
+        'Artists: field, Liked and Downloaded pills, List/Grid pair via the DAO',
+        (tester) async {
+          await tester.runAsync(
+            () => _testDatabase.appSettingsDao.updateArtistViewMode('list'),
+          );
+          await pumpAlbumsArtists(tester, const Size(1280, 800));
+          await _goToPage(tester, 'Artists');
+          expect(find.text('2 artists'), findsOneWidget);
+          expect(find.widgetWithText(TextField, 'Search artists...'), findsOne);
+          expect(pill('libraryPillLiked'), findsOneWidget);
+          expect(pill('libraryPillDownloaded'), findsOneWidget);
+          expect(find.byType(FilterChip), findsNWidgets(2));
+
+          await tester.tap(pill('libraryPillLiked'));
+          await tester.pumpAndSettle();
+          expect(find.text('Rihanna'), findsOneWidget);
+          expect(find.text('Beyoncé'), findsNothing);
+          await tester.tap(pill('libraryPillLiked'));
+          await tester.pumpAndSettle();
+
+          await tester.enterText(field(), 'bey');
+          await tester.pumpAndSettle();
+          expect(find.text('Rihanna'), findsNothing);
+          expect(find.text('Beyoncé'), findsOneWidget);
+
+          await tester.tap(find.byTooltip('Switch to Artist Grid View'));
+          await tester.runAsync(() async {
+            final row = await _testDatabase.appSettingsDao.getSettings();
+            expect(row!.artistViewMode, 'grid');
+          });
+          await tester.tap(find.byTooltip('Switch to Artist List View'));
+          await tester.runAsync(() async {
+            final row = await _testDatabase.appSettingsDao.getSettings();
+            expect(row!.artistViewMode, 'list');
+          });
+        },
+      );
+
+      _testWidgetsWithCleanup('Liked: count and search only', (tester) async {
+        await pumpAlbumsArtists(tester, const Size(1280, 800));
+        await _goToPage(tester, 'Liked');
+        expect(field(), findsOneWidget);
+        expect(find.byType(FilterChip), findsNothing);
+        expect(find.byType(FloatingActionButton), findsNothing);
+      });
+
+      for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
+        _testWidgetsWithCleanup(
+          'Playlists at ${size.width.toInt()}: New Playlist button opens the '
+          'dialog, no FAB, toolbar capped',
+          (tester) async {
+            await _pumpPlaylistsTab(
+              tester,
+              viewport: size,
+              items: const <PlaylistLibraryItem>[
+                PlaylistLibraryItem.normal(_roadTrip),
+              ],
+            );
+            expect(find.text('1 playlist'), findsOneWidget);
+            expect(field(), findsOneWidget);
+            expect(find.byType(FloatingActionButton), findsNothing);
+            final bar = tester.getRect(
+              find.byKey(const ValueKey<String>('libraryDesktopToolbar')),
+            );
+            expect(bar.width, lessThanOrEqualTo(1200));
+            await tester.tap(find.widgetWithText(FilledButton, 'New Playlist'));
+            await tester.pumpAndSettle();
+            expect(find.byType(AlertDialog), findsOneWidget);
+          },
+        );
+      }
+
+      _testWidgetsWithCleanup(
+        'text scale 2.0 at 1100 wide: Albums and Artists toolbars do not overflow',
+        (tester) async {
+          await pumpAlbumsArtists(
+            tester,
+            const Size(1100, 800),
+            textScaler: const TextScaler.linear(2),
+          );
+          expect(tester.takeException(), isNull);
+          await _goToPage(tester, 'Artists');
+          expect(tester.takeException(), isNull);
+        },
+      );
+    });
+
     _testWidgetsWithCleanup(
-      'desktop Albums and Artists have no field; type-to-filter still filters',
+      'desktop Albums and Artists: type-to-filter filters and fills the field',
       (tester) async {
         await pumpAlbumsArtists(tester, const Size(1280, 900));
-        expect(find.byType(TextField), findsNothing);
+        expect(find.byType(TextField), findsOneWidget);
 
         for (final char in 'abb'.split('')) {
           await tester.sendKeyEvent(
@@ -4931,10 +5154,12 @@ void main() {
         expect(find.text('Filtering: "abb"'), findsOneWidget);
         expect(find.text('Abbey Road'), findsOneWidget);
         expect(find.text('Lemonade'), findsNothing);
+        expect(find.widgetWithText(TextField, 'abb'), findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(find.text('Lemonade'), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'abb'), findsNothing);
 
         await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
@@ -4947,7 +5172,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Rihanna'), findsOneWidget);
         expect(find.text('Beyoncé'), findsNothing);
-        expect(find.byType(TextField), findsNothing);
+        expect(find.widgetWithText(TextField, 'rih'), findsOneWidget);
       },
     );
 
@@ -5526,22 +5751,21 @@ void main() {
             );
             await _switchToArtistsTab(tester);
 
-            // Desktop keeps its chips; touch widths get the toolbar count.
-            final count = tester
-                .getTopLeft(
-                  width >= 1920
-                      ? find.byType(FilterChip).first
-                      : find.text('1 artist'),
-                )
-                .dx;
+            // Desktop (1920) caps and centres the page at 1200: the toolbar
+            // title and the content share that page's left edge.
+            final left = width >= 1920 ? (width - 1200) / 2 : 0.0;
+            final pageWidth = width >= 1920 ? 1200.0 : width;
+            final count = tester.getTopLeft(find.text('1 artist')).dx;
             final header = tester.getTopLeft(find.text('A').first).dx;
             final firstItem = tester.getTopLeft(find.byType(ArtistCard)).dx;
-            final inset = mode == 'grid' ? ContentLayout.padding(width) : 16.0;
-            // The toolbar sits on the page inset like the grids.
-            expect(count, width >= 1920 ? inset : ContentLayout.padding(width));
-            expect(header, inset);
+            final inset = mode == 'grid'
+                ? ContentLayout.padding(pageWidth)
+                : 16.0;
+            // The toolbar sits on the same inset as the content below it.
+            expect(count, left + inset);
+            expect(header, left + inset);
             // List rows run edge to edge; only grid cells sit on the inset.
-            if (mode == 'grid') expect(firstItem, inset);
+            if (mode == 'grid') expect(firstItem, left + inset);
           },
         );
       }

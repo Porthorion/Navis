@@ -482,15 +482,6 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
       ),
   ];
 
-  /// The chips and sort as the scrolling strip of a short window's one
-  /// control row ([LibraryFilterField.shortControls]); show this row only
-  /// outside that mode. The sort gets a fixed width because a strip that
-  /// scrolls has none to share.
-  List<Widget> shortControls(AppLocalizations l10n) => <Widget>[
-    ..._chips(l10n),
-    SizedBox(width: 180, child: _sortDropdown()),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;

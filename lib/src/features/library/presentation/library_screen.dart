@@ -328,7 +328,28 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     required Widget child,
     List<Widget> actions = const <Widget>[],
     List<LibraryActiveFilter> filters = const <LibraryActiveFilter>[],
+    double? inset,
+    LibrarySection? desktopSection,
+    List<Widget> desktopActions = const <Widget>[],
   }) {
+    if (desktopSection != null) {
+      return LibraryDesktopPage(
+        title: librarySectionLabel(
+          AppLocalizations.of(context)!,
+          desktopSection,
+        ),
+        count: count,
+        controller: controller,
+        hint: hint,
+        typedQuery: typeFilterQuery,
+        onChanged: (_) => _onTouchFilterChanged(controller),
+        onClear: () => _clearTouchFilter(controller),
+        onClearTyped: clearTypeFilter,
+        actions: desktopActions,
+        inset: inset,
+        child: child,
+      );
+    }
     if (!show) {
       if (controller.text.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -349,11 +370,36 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           onClear: () => _clearTouchFilter(controller),
           actions: actions,
           filters: filters,
+          inset: inset,
         ),
         Expanded(child: child),
       ],
     );
   }
+
+  /// The Liked and Downloaded pills of a desktop toolbar.
+  List<Widget> _desktopPills(
+    AppLocalizations l10n, {
+    required bool liked,
+    required ValueChanged<bool> onLiked,
+  }) => <Widget>[
+    LibraryFilterPill(
+      key: const ValueKey<String>('libraryPillLiked'),
+      label: l10n.libraryLikedOnlyFilter,
+      icon: Icons.favorite_border_outlined,
+      selectedIcon: Icons.favorite,
+      selected: liked,
+      onChanged: onLiked,
+    ),
+    LibraryFilterPill(
+      key: const ValueKey<String>('libraryPillDownloaded'),
+      label: l10n.libraryDownloadedOnlyFilter,
+      icon: Icons.download_outlined,
+      selectedIcon: Icons.download_done,
+      selected: _downloadedOnly,
+      onChanged: _updateDownloadedOnly,
+    ),
+  ];
 
   /// The active Liked and Downloaded filters as the toolbar's removable chips.
   List<LibraryActiveFilter> _activeFilters(
@@ -980,6 +1026,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         ref.watch(artistsProvider).asData?.value.isNotEmpty != false;
     return _withTouchToolbar(
       show: toolbarShown,
+      desktopSection: desktopMode ? LibrarySection.artists : null,
+      desktopActions: <Widget>[
+        ..._desktopPills(
+          l10n,
+          liked: _artistsLikedOnly,
+          onLiked: (value) => setState(() => _artistsLikedOnly = value),
+        ),
+        _artistViewPair(l10n, isGridMode),
+      ],
+      // List rows start at 16, grids at the page inset.
+      inset: isGridMode ? null : 16,
       controller: _artistsFilter,
       hint: l10n.libraryArtistsFilterHint,
       count: libraryCountLabel(
@@ -1004,32 +1061,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         onRemoveLiked: () => setState(() => _artistsLikedOnly = false),
         downloaded: _downloadedOnly,
       ),
-      child: _buildArtistsContent(context, showChips: desktopMode),
+      child: _buildArtistsContent(context),
     );
   }
 
-  /// The desktop chips row above the artists; touch layouts use the toolbar's
-  /// funnel instead.
-  List<Widget> _artistChips(AppLocalizations l10n) => <Widget>[
-    FilterChip(
-      label: Text(l10n.libraryDownloadedOnlyFilter),
-      selected: _downloadedOnly,
-      onSelected: _updateDownloadedOnly,
-      avatar: Icon(
-        _downloadedOnly ? Icons.download_done : Icons.download_outlined,
-        size: 18,
-      ),
-    ),
-    FilterChip(
-      label: Text(l10n.libraryLikedOnlyFilter),
-      selected: _artistsLikedOnly,
-      onSelected: (value) => setState(() => _artistsLikedOnly = value),
-      avatar: Icon(
-        _artistsLikedOnly ? Icons.favorite : Icons.favorite_border_outlined,
-        size: 18,
-      ),
-    ),
-  ];
+  Future<void> _setArtistViewMode(String mode) =>
+      ref.read(navisDatabaseProvider).appSettingsDao.updateArtistViewMode(mode);
 
   Widget _artistViewToggle(AppLocalizations l10n, bool isGridMode) {
     return IconButton(
@@ -1037,16 +1074,36 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       tooltip: isGridMode
           ? l10n.librarySwitchToArtistList
           : l10n.librarySwitchToArtistGrid,
-      onPressed: () async {
-        await ref
-            .read(navisDatabaseProvider)
-            .appSettingsDao
-            .updateArtistViewMode(isGridMode ? 'list' : 'grid');
-      },
+      onPressed: () => _setArtistViewMode(isGridMode ? 'list' : 'grid'),
     );
   }
 
-  Widget _buildArtistsContent(BuildContext context, {required bool showChips}) {
+  /// The desktop List/Grid pair; the active mode is highlighted.
+  Widget _artistViewPair(AppLocalizations l10n, bool isGridMode) {
+    Widget button({required bool grid}) {
+      final selected = grid == isGridMode;
+      final icon = Icon(grid ? Icons.grid_view : Icons.view_list);
+      final tooltip = grid
+          ? l10n.librarySwitchToArtistGrid
+          : l10n.librarySwitchToArtistList;
+      void onPressed() => _setArtistViewMode(grid ? 'grid' : 'list');
+      return selected
+          ? IconButton.filledTonal(
+              tooltip: tooltip,
+              isSelected: true,
+              onPressed: onPressed,
+              icon: icon,
+            )
+          : IconButton(tooltip: tooltip, onPressed: onPressed, icon: icon);
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[button(grid: false), button(grid: true)],
+    );
+  }
+
+  Widget _buildArtistsContent(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final artists = ref.watch(
       _artistsLikedOnly ? likedArtistsProvider : artistsProvider,
@@ -1059,30 +1116,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     return Column(
       children: <Widget>[
-        if (showChips)
-          LayoutBuilder(
-            // Above a grid the chips sit on its page inset; list rows keep 16.
-            builder: (context, constraints) {
-              final inset = isGridMode
-                  ? ContentLayout.padding(constraints.maxWidth)
-                  : 16.0;
-              return Padding(
-                padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _artistChips(l10n),
-                      ),
-                    ),
-                    _artistViewToggle(l10n, isGridMode),
-                  ],
-                ),
-              );
-            },
-          ),
         Expanded(
           child: NavisRefreshIndicator(
             onRefresh: _refreshLibrary,
@@ -1309,6 +1342,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     final totalAlbums = ref.watch(albumCountProvider).asData?.value;
     return _withTouchToolbar(
       show: !desktopMode && totalAlbums != 0,
+      desktopSection: desktopMode ? LibrarySection.albums : null,
+      desktopActions: <Widget>[
+        ..._desktopPills(
+          l10n,
+          liked: _albumsLikedOnly,
+          onLiked: (value) => setState(() => _albumsLikedOnly = value),
+        ),
+        _albumSortMenu(l10n),
+      ],
       controller: _albumsFilter,
       hint: l10n.libraryAlbumsFilterHint,
       count: libraryCountLabel(
@@ -1347,7 +1389,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         onRemoveLiked: () => setState(() => _albumsLikedOnly = false),
         downloaded: _downloadedOnly,
       ),
-      child: _buildAlbumsContent(context, sortInToolbar: !desktopMode),
+      child: _buildAlbumsContent(context),
     );
   }
 
@@ -1364,51 +1406,36 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
   }
 
-  LibrarySortFilterRow<_AlbumSort> _albumSortRow(
-    AppLocalizations l10n, {
-    bool alignWithGrid = true,
-  }) {
-    return LibrarySortFilterRow<_AlbumSort>(
-      alignWithGrid: alignWithGrid,
-      sortLabel: l10n.libraryAlbumsSortLabel,
-      sortValue: _albumSort,
-      sortItems: <DropdownMenuItem<_AlbumSort>>[
-        DropdownMenuItem(
-          value: _AlbumSort.recentlyAdded,
-          child: Text(l10n.librarySortRecentlyAdded),
-        ),
-        DropdownMenuItem(
-          value: _AlbumSort.newest,
-          child: Text(l10n.librarySortNewest),
-        ),
-        DropdownMenuItem(
-          value: _AlbumSort.name,
-          child: Text(l10n.librarySortName),
-        ),
-        DropdownMenuItem(
-          value: _AlbumSort.artist,
-          child: Text(l10n.librarySortArtist),
-        ),
-        DropdownMenuItem(
-          value: _AlbumSort.byYear,
-          child: Text(l10n.librarySortByYear),
-        ),
-      ],
-      onSortChanged: (value) {
-        if (value != null) _setAlbumSort(value);
-      },
-      downloadedOnly: _downloadedOnly,
-      onDownloadedOnlyChanged: _updateDownloadedOnly,
+  /// The desktop toolbar's sort menu (touch has the same options in the funnel).
+  Widget _albumSortMenu(AppLocalizations l10n) {
+    return SizedBox(
+      width: 168,
+      child: DropdownButton<_AlbumSort>(
+        key: const ValueKey<String>('libraryAlbumSortControl'),
+        value: _albumSort,
+        isExpanded: true,
+        isDense: true,
+        items: <DropdownMenuItem<_AlbumSort>>[
+          for (final (sort, label) in <(_AlbumSort, String)>[
+            (_AlbumSort.recentlyAdded, l10n.librarySortRecentlyAdded),
+            (_AlbumSort.newest, l10n.librarySortNewest),
+            (_AlbumSort.name, l10n.librarySortName),
+            (_AlbumSort.artist, l10n.librarySortArtist),
+            (_AlbumSort.byYear, l10n.librarySortByYear),
+          ])
+            DropdownMenuItem(value: sort, child: Text(label)),
+        ],
+        onChanged: (value) {
+          if (value != null) _setAlbumSort(value);
+        },
+      ),
     );
   }
 
-  Widget _buildAlbumsContent(
-    BuildContext context, {
-    required bool sortInToolbar,
-  }) {
+  Widget _buildAlbumsContent(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     if (_albumSort == _AlbumSort.byYear) {
-      return _buildAlbumsByYearTab(context, sortInToolbar: sortInToolbar);
+      return _buildAlbumsByYearTab(context);
     }
 
     final pageSize = ref.watch(albumPageSizeProvider);
@@ -1509,8 +1536,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     controller: _albumsScrollController,
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: <Widget>[
-                      if (!sortInToolbar)
-                        SliverToBoxAdapter(child: _albumSortRow(l10n)),
                       if (typeFiltered.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
@@ -1612,10 +1637,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     );
   }
 
-  Widget _buildAlbumsByYearTab(
-    BuildContext context, {
-    required bool sortInToolbar,
-  }) {
+  Widget _buildAlbumsByYearTab(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     if (_downloadedOnly) {
       ref.watch(downloadedContentIdsProvider);
@@ -1651,7 +1673,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     return Column(
       children: <Widget>[
-        if (!sortInToolbar) _albumSortRow(l10n, alignWithGrid: false),
         Expanded(
           child: NavisRefreshIndicator(
             onRefresh: _refreshLibrary,
@@ -1827,6 +1848,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _buildLikedTab(BuildContext context, {required bool desktopMode}) {
+    final body = _buildLikedBody(context, desktopMode: desktopMode);
+    if (!desktopMode) return body;
+    final l10n = AppLocalizations.of(context)!;
+    return LibraryDesktopPage(
+      title: librarySectionLabel(l10n, LibrarySection.liked),
+      count: libraryCountLabel(
+        l10n.libraryCountLikedSongs,
+        ref.watch(librarySectionCountProvider(LibrarySection.liked)),
+      ),
+      controller: _likedFilter,
+      hint: l10n.libraryLikedFilterHint,
+      typedQuery: typeFilterQuery,
+      onChanged: (_) => setState(() {}),
+      onClear: _clearLikedFilter,
+      onClearTyped: clearTypeFilter,
+      child: body,
+    );
+  }
+
+  Widget _buildLikedBody(BuildContext context, {required bool desktopMode}) {
     final l10n = AppLocalizations.of(context)!;
     final likedQuery = _likedQuery;
     final normalizedLikedQuery = normalizeSearchText(likedQuery);
@@ -1900,7 +1941,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         !desktopMode &&
         (albums.isNotEmpty || artists.isNotEmpty || songs.isNotEmpty);
     // A hidden field must not keep filtering content that appears later.
-    if (!showFilterField && _likedFilter.text.isNotEmpty) {
+    if (!desktopMode && !showFilterField && _likedFilter.text.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _likedFilter.clear();

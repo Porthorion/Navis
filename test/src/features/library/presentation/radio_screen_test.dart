@@ -761,15 +761,57 @@ void main() {
       expect(find.text('Ambient Radio'), findsOneWidget);
     });
 
-    testWidgets('desktop keeps type-to-filter and has no field', (
+    testWidgets('desktop: type-to-filter still filters; the field is there', (
       tester,
     ) async {
       await pump(tester, size: const Size(1366, 900), query: 'jazz');
-      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
       expect(find.text('Basement Jazz'), findsOneWidget);
       expect(find.text('Basement FM'), findsNothing);
       expect(find.text('Ambient Radio'), findsNothing);
     });
+
+    for (final size in const [Size(1280, 800), Size(1920, 1080)]) {
+      testWidgets('desktop ${size.width.toInt()}: count, field, labelled Add '
+          'Station; the field filters', (tester) async {
+        await pump(tester, size: size);
+        expect(find.textContaining(RegExp(r'^\d+ stations?$')), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'Search stations...'), findsOne);
+        expect(find.byType(FloatingActionButton), findsNothing);
+        final add = find.widgetWithText(FilledButton, 'Add Station');
+        expect(add, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('radioAddFab')),
+          findsOneWidget,
+          reason: 'keeps the old key',
+        );
+        final bar = tester.getRect(
+          find.byKey(const ValueKey('libraryDesktopToolbar')),
+        );
+        expect(bar.width, lessThanOrEqualTo(1200));
+        await tester.enterText(find.byType(TextField), 'jazz');
+        await tester.pumpAndSettle();
+        expect(find.text('Basement Jazz'), findsOneWidget);
+        expect(find.text('Ambient Radio'), findsNothing);
+      });
+    }
+
+    testWidgets(
+      'desktop empty radio: the empty state adds, no toolbar button',
+      (tester) async {
+        await pump(
+          tester,
+          size: const Size(1280, 800),
+          server: const [],
+          local: const [],
+        );
+        expect(find.byKey(const ValueKey('radioAddFab')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('radioEmptyAddAction')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('device stations and admin editing', () {
