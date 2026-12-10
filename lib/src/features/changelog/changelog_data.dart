@@ -218,6 +218,13 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Appearance › Colors now previews your choices on a sample screen as '
+        'you scroll: Theme Mode, Color Style, Accent Color, Dynamic Album '
+        'Color, Fine-Tune Colors, Night Schedule and Album Art Shade. Corner '
+        'Style fits on one line on small phones.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The desktop Mini Player is tidier: the controls sit on one grid '
         'under the seek bar, the volume shares the row of Like, Queue and '
         'the other buttons, Play stays centred in both window sizes, the '

@@ -169,7 +169,8 @@ void main() {
     testWidgets('sits under Color Style, above Night Schedule, and holds '
         'no rulers', (tester) async {
       await pumpScreen(tester);
-      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      // The band's tab strip repeats each label: the row's text is the last.
+      double top(String text) => tester.getTopLeft(find.text(text).last).dy;
       expect(top('Fine-Tune Colors'), greaterThan(top('Color Style')));
       expect(top('Fine-Tune Colors'), lessThan(top('Night Schedule')));
       expect(summary(tester), 'Default');

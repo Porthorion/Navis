@@ -17,6 +17,12 @@ const double kSectionPreviewBandHeight = 188;
 /// The phone band's extra zone under the stage, where the dashes sit.
 const double kSectionDashZone = 20;
 
+/// The most sections a phone band shows as dashes: at a 320 dp phone the row
+/// is 288 dp, the active dash takes flex 2 and gaps are 4 dp, so
+/// (288 - 16) / 6 ~ 45 dp keeps every dash 44 dp wide. More sections use the
+/// tab strip.
+const int kMaxSectionDashes = 5;
+
 /// The tab strip's height in the band on wider windows (what the Material
 /// tab bar asks for, so it is never a second literal).
 final double _kTabStripHeight = const TabBar(tabs: <Widget>[])
@@ -210,7 +216,10 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
       _keys = List<GlobalKey>.generate(sections.length, (_) => GlobalKey());
     }
     final adaptive = resolveAdaptiveContextFor(context);
-    _dashes = adaptive.isPhoneFormFactor && !adaptive.useDesktopShell;
+    _dashes =
+        adaptive.isPhoneFormFactor &&
+        !adaptive.useDesktopShell &&
+        sections.length <= kMaxSectionDashes;
     final column = SettingsPaneScope.maybeOf(context)?.previewColumn;
     if (column != null) {
       // The section list leads the options in Tab order, as the band does.

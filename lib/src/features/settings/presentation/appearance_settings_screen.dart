@@ -1,4 +1,3 @@
-import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
@@ -88,11 +87,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
           ? const _AppearanceRoot()
           : SettingsFocusScope(
               focus: focus,
-              child: _AppearancePageBody(
-                page: page,
-                isDesktop: isDesktop,
-                focus: focus,
-              ),
+              child: _AppearancePageBody(page: page, focus: focus),
             ),
     );
   }
@@ -173,24 +168,24 @@ class _MiniPlayerStyleOption extends StatelessWidget {
       title: l10n.appearanceMiniPlayerStyleLabel,
       description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
       insetSelector: false,
-      selector: _FullWidthSegments(
+      selector: FullWidthSegments(
         selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
         value: value,
-        segments: <(String, String, IconData)>[
+        segments: <(String, String, Widget)>[
           (
             'floating',
             l10n.appearanceMiniPlayerStyleFloating,
-            Icons.web_asset_outlined,
+            Icon(Icons.web_asset_outlined),
           ),
           (
             'docked',
             l10n.appearanceMiniPlayerStyleDocked,
-            Icons.call_to_action_outlined,
+            Icon(Icons.call_to_action_outlined),
           ),
           (
             'compact',
             l10n.appearanceMiniPlayerStyleCompact,
-            Icons.horizontal_rule,
+            Icon(Icons.horizontal_rule),
           ),
         ],
         onChanged: onChanged,
@@ -426,10 +421,9 @@ class _MiniPlayerProgressOption extends StatelessWidget {
 
 /// One Appearance page's controls, in the order of its board.
 class _AppearancePageBody extends ConsumerWidget {
-  const new({required this.page, required this.isDesktop, this.focus});
+  const new({required this.page, this.focus});
 
   final AppearancePage page;
-  final bool isDesktop;
   final SettingsSearchItem? focus;
 
   @override
@@ -438,42 +432,24 @@ class _AppearancePageBody extends ConsumerWidget {
     final sections = switch (page) {
       AppearancePage.shape => _shape(context, ref, values),
       AppearancePage.layout => _layout(context, ref, values),
-      AppearancePage.colors => null,
+      AppearancePage.colors => _colors(context, ref, values),
     };
-    final Widget content;
-    if (sections != null) {
-      content = SectionPreviewScrollView(
-        sections: sections,
-        // A search result opens at its row: build every section to find it.
-        scrollCacheExtent: focus != null
-            ? const ScrollCacheExtent.pixels(20000)
-            : null,
-      );
-    } else {
-      final children = _colors(context, ref, values);
-      content = DockInsetBuilder(
-        builder: (context, dockInset) => ListView(
-          scrollCacheExtent: focus != null
-              ? const ScrollCacheExtent.pixels(20000)
-              : null,
-          padding: EdgeInsets.only(
-            top: isDesktop ? 24 : 8,
-            bottom: (isDesktop ? 24 : 8) + dockInset,
-          ),
-          children: <Widget>[...children, const SizedBox(height: 8)],
-        ),
-      );
-    }
     return AppearanceVisitScope(
       child: SettingsPageWidth(
         // The preview column takes the whole page column.
-        fill: sections != null,
-        child: content,
+        fill: true,
+        child: SectionPreviewScrollView(
+          sections: sections,
+          // A search result opens at its row: build every section to find it.
+          scrollCacheExtent: focus != null
+              ? const ScrollCacheExtent.pixels(20000)
+              : null,
+        ),
       ),
     );
   }
 
-  List<Widget> _colors(
+  List<PreviewSection> _colors(
     BuildContext context,
     WidgetRef ref,
     _AppearanceValues values,
@@ -493,180 +469,222 @@ class _AppearancePageBody extends ConsumerWidget {
       :options,
     ) = values;
 
-    return <Widget>[
-      // ── Looks ───────────────────────────────────────────────
-      const AppearanceLooksOption(),
-      const Divider(height: 32),
-
-      // ── Theme ───────────────────────────────────────────────
-      AppearanceHeading(
-        title: l10n.appearanceSectionTheme,
-        level: AppearanceHeadingLevel.section,
-        topPadding: NavisSpace.xs,
+    const stage = MiniScreenPreviewStage();
+    return <PreviewSection>[
+      PreviewSection(
+        label: l10n.appearanceLooksLabel,
+        stage: stage,
+        children: <Widget>[
+          const AppearanceLooksOption(),
+          const Divider(height: 32),
+        ],
       ),
-      SettingsSearchTarget(
-        item: SettingsSearchItem.themeMode,
-        child: AppearanceHeading(title: l10n.appearanceThemeModeLabel),
+      PreviewSection(
+        label: l10n.appearanceThemeModeLabel,
+        stage: stage,
+        children: <Widget>[
+          AppearanceHeading(
+            title: l10n.appearanceSectionTheme,
+            level: AppearanceHeadingLevel.section,
+            topPadding: NavisSpace.xs,
+          ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.themeMode,
+            child: AppearanceHeading(title: l10n.appearanceThemeModeLabel),
+          ),
+          ThemeModeSelector(
+            currentMode: currentMode,
+            onChanged: (mode) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateThemeMode(mode);
+            },
+          ),
+          ...options.buildAll(const <AppearanceOptionKind>[
+            AppearanceOptionKind.oledForAuto,
+          ]),
+          AutoThemeSourceOption(
+            visible: currentMode == 'system',
+            source: autoSource,
+            window: ref.watch(autoDarkScheduleProvider),
+            onSourceChanged: (source) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateAutoTheme(source: source);
+            },
+            onWindowChanged: (window) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateAutoTheme(
+                darkStartMinutes: window.startMinutes,
+                darkEndMinutes: window.endMinutes,
+              );
+            },
+          ),
+          AutoLooksOption(
+            visible: currentMode == 'system',
+            looks: ref.watch(
+              appearanceLooksControllerProvider.select((s) => s.looks),
+            ),
+            enabled: ref.watch(autoLooksEnabledProvider),
+            lightId: ref.watch(autoLightLookIdProvider),
+            darkId: ref.watch(autoDarkLookIdProvider),
+            onEnabledChanged: (enabled) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateAutoLooks(enabled: enabled);
+            },
+            onLightChanged: (id) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateAutoLooks(lightLookId: id ?? '');
+            },
+            onDarkChanged: (id) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateAutoLooks(darkLookId: id ?? '');
+            },
+          ),
+          const Divider(height: 32),
+        ],
       ),
-      ThemeModeSelector(
-        currentMode: currentMode,
-        onChanged: (mode) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateThemeMode(mode);
-        },
+      PreviewSection(
+        label: l10n.appearanceColorStyleLabel,
+        stage: stage,
+        children: <Widget>[
+          AppearanceHeading(
+            title: l10n.appearanceSectionColor,
+            level: AppearanceHeadingLevel.section,
+            topPadding: 0,
+          ),
+          ColorStyleOption(
+            currentStyle: currentStyle,
+            seed: previewSeed,
+            brightness: previewBrightness,
+            oled: previewOled,
+            onChanged: (style) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateColorStyle(style.storageKey);
+            },
+          ),
+        ],
       ),
-      ...options.buildAll(const <AppearanceOptionKind>[
-        AppearanceOptionKind.oledForAuto,
-      ]),
-      AutoThemeSourceOption(
-        visible: currentMode == 'system',
-        source: autoSource,
-        window: ref.watch(autoDarkScheduleProvider),
-        onSourceChanged: (source) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateAutoTheme(source: source);
-        },
-        onWindowChanged: (window) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateAutoTheme(
-            darkStartMinutes: window.startMinutes,
-            darkEndMinutes: window.endMinutes,
-          );
-        },
+      PreviewSection(
+        label: l10n.appearanceColorSchemeLabel,
+        stage: stage,
+        children: <Widget>[
+          SettingsSearchTarget(
+            item: SettingsSearchItem.colorScheme,
+            child: AppearanceHeading(
+              title: l10n.appearanceColorSchemeLabel,
+              topPadding: NavisSpace.md,
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppearanceLayout.gutterOf(context),
+              vertical: 8,
+            ),
+            child: Text(
+              l10n.appearanceColorSchemeSub,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          ColorSchemeGrid(
+            currentSeed: currentSeed,
+            style: currentStyle,
+            dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
+            customPresets: customPresets,
+            onSelected: (seed) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateColorSchemeSeed(
+                _normalizeColorSchemeSeed(seed),
+              );
+            },
+            onCustomColorPicked: (colorValue) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateColorSchemeSeed(
+                _normalizeColorSchemeSeed(colorValue),
+              );
+            },
+            onSavePreset: (colorValue) async {
+              if (_normalizeColorSchemeSeed(colorValue) == null) return;
+              final db = ref.read(navisDatabaseProvider);
+              final updated = {
+                ...customPresets,
+                colorValue,
+              }.toList(growable: false);
+              await db.appSettingsDao.updateCustomColorPresets(
+                jsonEncode(updated),
+              );
+              if (context.mounted) {
+                AppNoticeMessenger.of(context).clearSnackBars();
+                showAppNotice(
+                  context,
+                  message: l10n.appearanceColorPresetSaved,
+                  level: AppNoticeLevel.success,
+                );
+              }
+            },
+            onDeletePreset: (colorValue) async {
+              final confirmed = await showConfirmDialog(
+                context,
+                title: l10n.appearanceColorDeletePreset,
+                message: l10n.appearanceColorDeletePresetConfirm,
+                confirmLabel: l10n.appearanceColorDeletePreset,
+              );
+              if (!confirmed || !context.mounted) return;
+              final db = ref.read(navisDatabaseProvider);
+              final updated = List<int>.from(customPresets)..remove(colorValue);
+              await db.appSettingsDao.updateCustomColorPresets(
+                updated.isEmpty ? null : jsonEncode(updated),
+              );
+              if (currentSeed == colorValue) {
+                await db.appSettingsDao.updateColorSchemeSeed(null);
+              }
+              if (context.mounted) {
+                AppNoticeMessenger.of(context).clearSnackBars();
+                showAppNotice(
+                  context,
+                  message: l10n.appearanceColorPresetDeleted,
+                  level: AppNoticeLevel.success,
+                );
+              }
+            },
+          ),
+        ],
       ),
-      AutoLooksOption(
-        visible: currentMode == 'system',
-        looks: ref.watch(
-          appearanceLooksControllerProvider.select((s) => s.looks),
-        ),
-        enabled: ref.watch(autoLooksEnabledProvider),
-        lightId: ref.watch(autoLightLookIdProvider),
-        darkId: ref.watch(autoDarkLookIdProvider),
-        onEnabledChanged: (enabled) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateAutoLooks(enabled: enabled);
-        },
-        onLightChanged: (id) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateAutoLooks(lightLookId: id ?? '');
-        },
-        onDarkChanged: (id) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateAutoLooks(darkLookId: id ?? '');
-        },
+      PreviewSection(
+        label: l10n.appearanceDynamicAlbumColorLabel,
+        stage: stage,
+        children: <Widget>[
+          NavisSwitchListTile(
+            contentPadding: appearanceSwitchPadding(context),
+            title: Text(l10n.appearanceDynamicAlbumColorLabel),
+            subtitle: Text(l10n.appearanceDynamicAlbumColorSub),
+            value: dynamicAlbumColorEnabled,
+            onChanged: (enabled) async {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateDynamicAlbumColorEnabled(
+                enabled: enabled,
+              );
+            },
+          ),
+        ],
       ),
-      const Divider(height: 32),
-
-      // ── Color ───────────────────────────────────────────────
-      AppearanceHeading(
-        title: l10n.appearanceSectionColor,
-        level: AppearanceHeadingLevel.section,
-        topPadding: 0,
+      PreviewSection(
+        label: l10n.appearanceColorTuningLabel,
+        stage: stage,
+        children: options.buildAll(const <AppearanceOptionKind>[
+          AppearanceOptionKind.colorTuning,
+        ]),
       ),
-      ColorStyleOption(
-        currentStyle: currentStyle,
-        seed: previewSeed,
-        brightness: previewBrightness,
-        oled: previewOled,
-        onChanged: (style) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateColorStyle(style.storageKey);
-        },
+      PreviewSection(
+        label: l10n.appearanceNightScheduleLabel,
+        stage: stage,
+        children: options.buildAll(const <AppearanceOptionKind>[
+          AppearanceOptionKind.nightSchedule,
+        ]),
       ),
-      SettingsSearchTarget(
-        item: SettingsSearchItem.colorScheme,
-        child: AppearanceHeading(
-          title: l10n.appearanceColorSchemeLabel,
-          topPadding: NavisSpace.md,
-        ),
+      PreviewSection(
+        label: l10n.appearanceAlbumArtShadeLabel,
+        stage: const AlbumArtShadePreviewStage(),
+        children: <Widget>[options.buildAlbumArtShade()],
       ),
-      Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: AppearanceLayout.gutterOf(context),
-          vertical: 8,
-        ),
-        child: Text(
-          l10n.appearanceColorSchemeSub,
-          style: theme.textTheme.bodySmall,
-        ),
-      ),
-      ColorSchemeGrid(
-        currentSeed: currentSeed,
-        style: currentStyle,
-        dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
-        customPresets: customPresets,
-        onSelected: (seed) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateColorSchemeSeed(
-            _normalizeColorSchemeSeed(seed),
-          );
-        },
-        onCustomColorPicked: (colorValue) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateColorSchemeSeed(
-            _normalizeColorSchemeSeed(colorValue),
-          );
-        },
-        onSavePreset: (colorValue) async {
-          if (_normalizeColorSchemeSeed(colorValue) == null) return;
-          final db = ref.read(navisDatabaseProvider);
-          final updated = {
-            ...customPresets,
-            colorValue,
-          }.toList(growable: false);
-          await db.appSettingsDao.updateCustomColorPresets(jsonEncode(updated));
-          if (context.mounted) {
-            AppNoticeMessenger.of(context).clearSnackBars();
-            showAppNotice(
-              context,
-              message: l10n.appearanceColorPresetSaved,
-              level: AppNoticeLevel.success,
-            );
-          }
-        },
-        onDeletePreset: (colorValue) async {
-          final confirmed = await showConfirmDialog(
-            context,
-            title: l10n.appearanceColorDeletePreset,
-            message: l10n.appearanceColorDeletePresetConfirm,
-            confirmLabel: l10n.appearanceColorDeletePreset,
-          );
-          if (!confirmed || !context.mounted) return;
-          final db = ref.read(navisDatabaseProvider);
-          final updated = List<int>.from(customPresets)..remove(colorValue);
-          await db.appSettingsDao.updateCustomColorPresets(
-            updated.isEmpty ? null : jsonEncode(updated),
-          );
-          if (currentSeed == colorValue) {
-            await db.appSettingsDao.updateColorSchemeSeed(null);
-          }
-          if (context.mounted) {
-            AppNoticeMessenger.of(context).clearSnackBars();
-            showAppNotice(
-              context,
-              message: l10n.appearanceColorPresetDeleted,
-              level: AppNoticeLevel.success,
-            );
-          }
-        },
-      ),
-      NavisSwitchListTile(
-        contentPadding: appearanceSwitchPadding(context),
-        title: Text(l10n.appearanceDynamicAlbumColorLabel),
-        subtitle: Text(l10n.appearanceDynamicAlbumColorSub),
-        value: dynamicAlbumColorEnabled,
-        onChanged: (enabled) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateDynamicAlbumColorEnabled(
-            enabled: enabled,
-          );
-        },
-      ),
-      ...options.buildAll(const <AppearanceOptionKind>[
-        AppearanceOptionKind.colorTuning,
-        AppearanceOptionKind.nightSchedule,
-      ]),
-      options.buildAlbumArtShade(),
     ];
   }
 
@@ -798,11 +816,19 @@ class _AppearancePageBody extends ConsumerWidget {
               topPadding: NavisSpace.md,
             ),
           ),
-          _FullWidthSegments(
+          FullWidthSegments(
             value: ref.watch(artistViewModeProvider),
-            segments: <(String, String, IconData)>[
-              ('list', l10n.appearanceArtistViewModeList, Icons.view_list),
-              ('grid', l10n.appearanceArtistViewModeGrid, Icons.grid_view),
+            segments: <(String, String, Widget)>[
+              (
+                'list',
+                l10n.appearanceArtistViewModeList,
+                Icon(Icons.view_list),
+              ),
+              (
+                'grid',
+                l10n.appearanceArtistViewModeGrid,
+                Icon(Icons.grid_view),
+              ),
             ],
             onChanged: dao.updateArtistViewMode,
           ),
@@ -1931,87 +1957,15 @@ class _ShapeSelector extends ConsumerWidget {
     final selectedValue = includeCircle
         ? value
         : (value == 'square' ? 'square' : 'rounded');
-    return _FullWidthSegments(
+    return FullWidthSegments(
       value: selectedValue,
       onChanged: onChanged,
-      segments: <(String, String, IconData)>[
-        ('square', l10n.shapeSquare, Icons.crop_square),
-        ('rounded', l10n.shapeRounded, Icons.rounded_corner),
-        if (includeCircle) ('circle', l10n.shapeCircle, Icons.circle_outlined),
+      segments: <(String, String, Widget)>[
+        ('square', l10n.shapeSquare, Icon(Icons.crop_square)),
+        ('rounded', l10n.shapeRounded, Icon(Icons.rounded_corner)),
+        if (includeCircle)
+          ('circle', l10n.shapeCircle, Icon(Icons.circle_outlined)),
       ],
-    );
-  }
-}
-
-/// A full-width segmented selector with an icon and a one-line label per
-/// segment, like Corner Style's. A segment too narrow for icon and label
-/// together (360 dp phones) drops its icon rather than wrap or cut the label,
-/// the same rule [ThemeModeSelector] applies to its compact layout; at large
-/// text scales the label still ellipsizes.
-class _FullWidthSegments extends StatelessWidget {
-  const new({
-    required this.segments,
-    required this.value,
-    required this.onChanged,
-    this.selectorKey,
-  });
-
-  final List<(String value, String label, IconData icon)> segments;
-
-  /// Key of the [SegmentedButton], for tests and search targets.
-  final Key? selectorKey;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  /// What a segment spends besides its label: padding (12 dp each side), the
-  /// icon (18 dp), its gap (8 dp) and the dividers (measured ~4 dp).
-  static const double _iconSegmentChrome = 54;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style
-        .merge(Theme.of(context).textTheme.labelLarge);
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppearanceLayout.gutterOf(context),
-        vertical: 8,
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final room = constraints.maxWidth / segments.length;
-          final withIcons = segments.every((e) {
-            final painter = TextPainter(
-              text: TextSpan(text: e.$2, style: style),
-              textDirection: direction,
-              textScaler: scaler,
-            )..layout();
-            return painter.width + _iconSegmentChrome <= room;
-          });
-          return SegmentedButton<String>(
-            key: selectorKey,
-            expandedInsets: EdgeInsets.zero,
-            showSelectedIcon: false,
-            segments: <ButtonSegment<String>>[
-              for (final e in segments)
-                ButtonSegment<String>(
-                  value: e.$1,
-                  label: Text(
-                    e.$2,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  icon: withIcons ? Icon(e.$3) : null,
-                ),
-            ],
-            selected: {value},
-            onSelectionChanged: (selection) {
-              if (selection.isNotEmpty) onChanged(selection.first);
-            },
-          );
-        },
-      ),
     );
   }
 }

@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
@@ -18,6 +19,7 @@ import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
 import '../../../../helpers/test_database.dart';
@@ -91,6 +93,8 @@ void main() {
       const DensityRowsPreviewStage(),
       const GridPreviewStage(),
       const NowPlayingLayoutPreviewStage(),
+      const MiniScreenPreviewStage(),
+      const AlbumArtShadePreviewStage(),
     ]) {
       await pumpStage(tester, stage);
       expect(tester.takeException(), isNull, reason: '${stage.runtimeType}');
@@ -554,6 +558,234 @@ void main() {
         find.byKey(const ValueKey<String>('gridPreviewArtistList')),
         findsOneWidget,
       );
+    });
+  });
+
+  group('Colors stages', () {
+    Future<void> pumpColors(
+      WidgetTester tester,
+      Widget stage, {
+      ThemeData? theme,
+      Size size = const Size(358, 140),
+      double textScale = 1,
+      bool reduced = false,
+      List<Override> overrides = const <Override>[],
+    }) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [...withTestDatabase(database), ...overrides],
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: testTheme(
+              theme ?? buildLightTheme(defaultColorSchemeSeedColor),
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(textScale),
+                disableAnimations: reduced,
+              ),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox.fromSize(size: size, child: stage),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    final themes =
+        <String, ThemeData Function(Color, {NavisColorStyle style, bool flat})>{
+          'light': buildLightTheme,
+          'oled': buildOledTheme,
+        };
+
+    for (final MapEntry(key: name, value: build) in themes.entries) {
+      for (final seed in <Color>[Colors.teal, Colors.deepOrange]) {
+        testWidgets(
+          'Mini screen follows the $name theme and seed ${seed.toARGB32().toRadixString(16)}',
+          (tester) async {
+            final theme = build(seed);
+            await pumpColors(
+              tester,
+              const MiniScreenPreviewStage(),
+              theme: theme,
+            );
+            final play = tester.widget<DecoratedBox>(
+              find.byKey(const ValueKey<String>('miniScreenPlay')),
+            );
+            expect(
+              (play.decoration as BoxDecoration).color,
+              theme.colorScheme.primary,
+            );
+            final surface = tester.widget<DecoratedBox>(
+              find.byKey(const ValueKey<String>('miniScreenSurface')),
+            );
+            expect(
+              (surface.decoration as BoxDecoration).color,
+              theme.scaffoldBackgroundColor,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('Mini screen: OLED paints a black surface', (tester) async {
+      await pumpColors(
+        tester,
+        const MiniScreenPreviewStage(),
+        theme: buildOledTheme(Colors.teal),
+      );
+      final surface = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey<String>('miniScreenSurface')),
+      );
+      expect((surface.decoration as BoxDecoration).color, Colors.black);
+    });
+
+    testWidgets('both stages build in every colour style, mode and flat text', (
+      tester,
+    ) async {
+      for (final style in NavisColorStyle.values) {
+        for (final build in themes.values) {
+          for (final flat in <bool>[false, true]) {
+            for (final stage in <Widget>[
+              const MiniScreenPreviewStage(),
+              const AlbumArtShadePreviewStage(),
+            ]) {
+              await pumpColors(
+                tester,
+                stage,
+                theme: build(Colors.teal, style: style, flat: flat),
+              );
+              expect(
+                tester.takeException(),
+                isNull,
+                reason: '${stage.runtimeType} ${style.name} flat=$flat',
+              );
+            }
+          }
+        }
+      }
+    });
+
+    testWidgets('Mini screen shows the real title, artist, tiles and dock', (
+      tester,
+    ) async {
+      await pumpColors(tester, const MiniScreenPreviewStage());
+      expect(find.text('Low Tide'), findsOneWidget);
+      expect(find.text('M. Vey'), findsWidgets);
+      expect(find.byType(AlbumCardContent), findsNWidgets(2));
+      expect(find.byType(MiniDockCard), findsOneWidget);
+    });
+
+    // Legibility numbers: the title's drawn height after the FittedBox scale.
+    for (final (width, minHeight) in <(double, double)>[(358, 13), (288, 13)]) {
+      testWidgets('Mini screen title stays legible in a $width dp band', (
+        tester,
+      ) async {
+        await pumpColors(
+          tester,
+          const MiniScreenPreviewStage(),
+          size: Size(width, 140),
+        );
+        final title = tester.getRect(
+          find.byKey(const ValueKey<String>('miniScreenTitle')),
+        );
+        expect(title.height, greaterThanOrEqualTo(minHeight));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+      'text scale 2 changes nothing: no overflow, stage text clamped',
+      (tester) async {
+        final title = find.byKey(const ValueKey<String>('miniScreenTitle'));
+        await pumpColors(tester, const MiniScreenPreviewStage());
+        final base = tester.getRect(title);
+        await pumpColors(tester, const MiniScreenPreviewStage(), textScale: 2);
+        expect(tester.getRect(title), base);
+        await pumpColors(
+          tester,
+          const AlbumArtShadePreviewStage(),
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    group('Album Art Shade stage', () {
+      final dark = find.byKey(const ValueKey<String>('albumCardDarkShade'));
+      final layer = find.byKey(const ValueKey<String>('albumCardCaptionLayer'));
+      Future<void> pumpShade(
+        WidgetTester tester,
+        AlbumTitleShade mode, {
+        ThemeData? theme,
+        bool reduced = false,
+      }) => pumpColors(
+        tester,
+        const AlbumArtShadePreviewStage(),
+        theme: theme,
+        reduced: reduced,
+        overrides: <Override>[
+          albumTitleShadeModeProvider.overrideWithValue(mode),
+        ],
+      );
+
+      testWidgets('three tiles with the real caption for each shade', (
+        tester,
+      ) async {
+        await pumpShade(tester, AlbumTitleShade.classic);
+        expect(find.byType(AlbumCardContent), findsNWidgets(3));
+        expect(dark, findsNWidgets(3));
+        await pumpShade(tester, AlbumTitleShade.dark);
+        await tester.pump(const Duration(seconds: 1));
+        expect(dark, findsNothing);
+        expect(layer, findsNothing);
+        expect(find.text('Low Tide'), findsOneWidget);
+        await pumpShade(tester, AlbumTitleShade.color);
+        await tester.pump(const Duration(seconds: 1));
+        expect(layer, findsNWidgets(3));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Flat text over artwork puts the caption under the cover', (
+        tester,
+      ) async {
+        await pumpShade(
+          tester,
+          AlbumTitleShade.classic,
+          theme: buildLightTheme(defaultColorSchemeSeedColor, flat: true),
+        );
+        expect(dark, findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('albumCardCaptionBelow')),
+          findsNWidgets(3),
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a shade change fades, instant when Reduce Motion is on', (
+        tester,
+      ) async {
+        Duration fade() => tester
+            .widget<AnimatedSwitcher>(
+              find.descendant(
+                of: find.byType(AlbumArtShadePreviewStage),
+                matching: find.byType(AnimatedSwitcher),
+              ),
+            )
+            .duration;
+        await pumpShade(tester, AlbumTitleShade.classic, reduced: true);
+        expect(fade(), Duration.zero);
+        await pumpShade(tester, AlbumTitleShade.classic);
+        expect(fade(), isNot(Duration.zero));
+      });
     });
   });
 }
