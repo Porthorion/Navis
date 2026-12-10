@@ -218,6 +218,7 @@ class SonosRig {
             required supportsSetNext,
             required flags,
             required persistSupportsSetNext,
+            required servedBytes,
           }) {
             factoryFlags = flags;
             factoryGena = gena;
@@ -230,6 +231,7 @@ class SonosRig {
               supportsSetNext: supportsSetNext,
               flags: flags,
               persistSupportsSetNext: persistSupportsSetNext,
+              servedBytes: servedBytes,
             );
           },
     );

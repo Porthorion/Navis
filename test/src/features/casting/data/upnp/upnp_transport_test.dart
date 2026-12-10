@@ -225,6 +225,7 @@ class Rig {
         if (entry.media.renderedFile case final f?) presentedFiles.add(f.path);
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
+        if (servedDefault case final bytes?) served[url.toString()] = bytes;
         return (url: url, didl: 'didl${entry.token}', art: null, served: null);
       },
       unregister: unregistered.add,
@@ -234,6 +235,7 @@ class Rig {
       flags: flags,
       persistSupportsSetNext: ({required supported}) =>
           persisted.add(supported),
+      servedBytes: (url) => served[url.toString()],
       clock: () => async.elapsed,
     );
     t.events.listen(events.add);
@@ -248,6 +250,12 @@ class Rig {
   final presentedFiles = <String>[];
   final failTokens = <int>{};
   final rejectTokens = <int>{};
+
+  /// What the relay served per URL (a missing key is an unknown URL: null).
+  final served = <String, int>{};
+
+  /// When set, every presented URL starts with this many bytes served.
+  int? servedDefault;
 
   /// Tokens whose entries carry a rendered WAV.
   final rendered = <int>{};
@@ -2036,6 +2044,152 @@ void main() {
       expect(rig.count('setUri'), 2);
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     });
+
+    // BE-17 A: PLAYING with RelTime 0:00:00 and no bytes fetched is the
+    // gmrender wedge.
+    rigTest('live: PLAYING with 0 bytes served for 15 s -> Stop, SetURI same '
+        'URL, Play', (rig) {
+      rig.servedDefault = 0;
+      rig.loadLive(1);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(3);
+      expect(rig.count('stop'), 1);
+      rig.seconds(2);
+      expect(rig.count('setUri'), 2);
+      expect(rig.r.calls.where((c) => c == 'setUri:${rig.u(1)}'), hasLength(2));
+      expect(rig.presented[1], hasLength(1));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: 0 bytes after each recovery -> RemoteFailed at the cap, no '
+        'forgiveness', (rig) {
+      rig.servedDefault = 0;
+      rig.loadLive(1);
+      rig.seconds(70);
+      expect(rig.count('stop'), 2);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      final polls = rig.r.calls.length;
+      rig.seconds(30);
+      expect(rig.r.calls.length, polls, reason: 'no polling after failing');
+    });
+
+    rigTest('live: bytes served -> no recovery for 60 s', (rig) {
+      rig.servedDefault = 0;
+      rig.loadLive(1);
+      for (var i = 0; i < 60; i++) {
+        rig.served[rig.u(1)] = rig.served[rig.u(1)]! + 4096;
+        rig.seconds(1);
+      }
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: bytes flowed, then stopped -> no byte recovery', (rig) {
+      rig.servedDefault = 0;
+      rig.loadLive(1);
+      rig.seconds(2);
+      rig.served[rig.u(1)] = 4096;
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: an unknown URL (no signal) -> no recovery', (rig) {
+      rig.loadLive(1);
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      rig.servedDefault = 0;
+      rig.loadLive(2);
+      rig.served.remove(rig.u(2)); // the count goes unknown after the SetURI
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: resume after good streaming, then 0 new bytes -> '
+        'recovers', (rig) {
+      rig.servedDefault = 0;
+      rig.loadLive(1);
+      rig.seconds(2);
+      rig.served[rig.u(1)] = 4096;
+      rig.seconds(3);
+      unawaited(rig.t.pause());
+      rig.pump();
+      unawaited(rig.t.play());
+      rig.seconds(5);
+      final stops = rig.count('stop');
+      expect(rig.count('setUri'), 2);
+      rig.seconds(20); // the baseline is 4096 again: nothing moved since
+      expect(rig.count('stop'), stops + 1);
+      expect(rig.count('setUri'), 3);
+    });
+
+    rigTest('live: TRANSITIONING then PLAYING with 0 bytes: the window starts '
+        'at PLAYING', (rig) {
+      rig.servedDefault = 0;
+      rig.r.playingAfter = const Duration(seconds: 10);
+      rig.loadLive(1);
+      rig.seconds(24); // 15 s from SetURI would have fired at ~16 s
+      expect(rig.count('stop'), 0);
+      rig.seconds(5);
+      expect(rig.count('stop'), 1);
+    });
+
+    rigTest('live: a foreign trackUri while PLAYING never triggers the byte '
+        'rule', (rig) {
+      rig.servedDefault = 0;
+      rig.loadLive(1);
+      rig.r.trackUri = 'http://other/stream';
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('track: 0 bytes but RelTime moving -> no recovery', (rig) {
+      rig.servedDefault = 0;
+      rig.load(1);
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: a recovery waits at least 1 s between Stop and SetURI', (
+      rig,
+    ) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      drop(rig);
+      rig.seconds(8);
+      final stop = rig.r.callTimes['stop']!.last;
+      final setUri = rig.r.callTimes['setUri']!.last;
+      expect(rig.count('setUri'), 2);
+      expect(setUri - stop, greaterThanOrEqualTo(_s));
+    });
+
+    rigTest('live: pause then an immediate play waits out the settle', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      unawaited(rig.t.pause());
+      rig.pump();
+      unawaited(rig.t.play());
+      rig.seconds(3);
+      final stop = rig.r.callTimes['stop']!.first;
+      expect(rig.count('setUri'), 2);
+      expect(rig.r.callTimes['setUri']!.last - stop, greaterThanOrEqualTo(_s));
+    });
+
+    rigTest('plain load sends SetURI with no settle delay', (rig) {
+      rig.load(1);
+      rig.load(2);
+      rig.seconds(1);
+      final setUris = rig.r.callTimes['setUri']!;
+      expect(setUris, hasLength(2));
+      expect(
+        setUris.last - rig.r.callTimes['play']!.first,
+        lessThan(const Duration(milliseconds: 100)),
+      );
+    });
   });
 
   group('resume (the app came back from the background)', () {
@@ -2231,6 +2385,9 @@ void main() {
       rig.load(1, next: null);
       rig.seconds(30);
       rig.r.stalled = true;
+      // The recovery's 1 s settle ends on a poll tick: a slow Seek keeps its
+      // queued poll behind the STOPPED set below.
+      rig.r.delays['seek'] = const Duration(milliseconds: 500);
       for (var i = 0; i < 3000 && rig.count('seek') < 1; i++) {
         rig.pump(const Duration(milliseconds: 10));
       }

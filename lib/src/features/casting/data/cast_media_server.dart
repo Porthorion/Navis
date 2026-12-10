@@ -139,6 +139,10 @@ class _Entry {
   /// Set by `unregister`: a response that detaches after it (no cutter was
   /// registered yet) cuts itself.
   bool revoked = false;
+
+  /// Body bytes written to renderers for this entry (a fresh registration
+  /// starts at 0).
+  int served = 0;
 }
 
 /// One raw GENA `NOTIFY`: the `SID` and `SEQ` headers (`''` and `-1` when
@@ -789,6 +793,22 @@ class CastMediaSession {
     }
   }
 
+  /// The entry key of a media [url] this session minted, else null.
+  String? _entryKeyOf(Uri url) {
+    final segments = url.pathSegments;
+    return segments.length > 2 && segments[1] == _token
+        ? segments.skip(2).join('/')
+        : null;
+  }
+
+  /// Body bytes served so far for the media entry at [url]; null for an
+  /// unknown or unregistered entry, a foreign token, a GENA path or a closed
+  /// session.
+  int? servedBytes(Uri url) => switch (_entryKeyOf(url)) {
+    final key? => _entries[key]?.served,
+    _ => null,
+  };
+
   /// Stops serving [url]; in-flight responses finish, except live ones (they
   /// never would), which are cut.
   void unregister(Uri url) {
@@ -801,8 +821,8 @@ class CastMediaSession {
         _revocations++;
         unawaited(channel.close());
       }
-    } else if (segments.length > 2 && segments[1] == _token) {
-      final entry = _entries.remove(segments.skip(2).join('/'));
+    } else if (_entryKeyOf(url) case final key?) {
+      final entry = _entries.remove(key);
       if (entry != null) {
         _revocations++;
         entry.revoked = true;
@@ -1250,6 +1270,7 @@ class CastMediaSession {
               return;
             }
             _bytes += bytes.length;
+            entry.served += bytes.length;
             try {
               if (chunked) {
                 socket.add(

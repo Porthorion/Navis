@@ -55,6 +55,7 @@ typedef UpnpTransportFactory = RemoteTransport Function({
   required Set<String> flags,
   required FutureOr<void> Function({required bool supported})
   persistSupportsSetNext,
+  required int? Function(Uri url)? servedBytes,
 });
 
 const _mp3 = 'audio/mpeg';
@@ -1029,6 +1030,7 @@ class UpnpCastController implements CastController {
         flags: flags,
         persistSupportsSetNext: ({required supported}) =>
             _persistSetNext(deviceId, supported),
+        servedBytes: hostSession?.servedBytes,
       );
       _wire(transport, hostSession);
       final sonos = _sonos = link?.client;
