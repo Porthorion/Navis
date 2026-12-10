@@ -441,11 +441,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return null;
   }
 
-  /// Wide windows show the quiet branded backdrop behind the page.
+  /// Wide windows show the quiet branded backdrop behind the page (the hero
+  /// already carries the name).
   Widget _wideBackdrop(Widget page) => LayoutBuilder(
     builder: (context, constraints) =>
         constraints.maxWidth >= kAdaptiveMediumWidth
-        ? OnboardingBackdrop(child: page)
+        ? OnboardingBackdrop(showBrand: false, child: page)
         : page,
   );
 
