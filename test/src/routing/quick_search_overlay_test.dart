@@ -22,8 +22,10 @@ import 'package:navis/src/features/integrations/presentation/integrations_notice
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
+import 'package:navis/src/features/search/presentation/quick_search_preview.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -34,6 +36,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 
+import '../../helpers/fake_playback_handler.dart';
 import '../../helpers/reachability_fakes.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_theme.dart';
@@ -57,6 +60,20 @@ class _IdleDownloadService extends Fake implements DownloadService {
 
   @override
   Stream<DownloadFolderProblem> get folderNotices => const Stream.empty();
+}
+
+class _FailingRadioHandler extends InertPlaybackHandler {
+  @override
+  Future<void> playRadioStream({
+    required String stationId,
+    required String stationName,
+    required String streamUrl,
+    String? homePageUrl,
+  }) async {
+    // Fails after the overlay has closed, as a real connect timeout does.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    throw StateError('stream down');
+  }
 }
 
 class _StaticShortcutBindings extends DesktopShortcutBindingsNotifier {
@@ -94,8 +111,10 @@ final _rows = find.byWidgetPredicate((widget) {
 Future<ProviderContainer> _pumpShell(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
+  bool desktop = true,
   int songs = 8,
   List<InternetRadioStation> stations = const <InternetRadioStation>[],
+  NavisPlaybackHandler? handler,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -118,7 +137,7 @@ Future<ProviderContainer> _pumpShell(
       dismissedUpdateProvider.overrideWith((ref) async => null),
       integrationsNoticeVisibleProvider.overrideWithValue(false),
       initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
-      desktopPresentationRuntimeProvider.overrideWithValue(true),
+      desktopPresentationRuntimeProvider.overrideWithValue(desktop),
       networkTypeProvider.overrideWithValue(NetworkType.wifi),
       desktopShortcutBindingsProvider.overrideWith(_StaticShortcutBindings.new),
       serverConfigStateProvider.overrideWithValue(
@@ -156,6 +175,7 @@ Future<ProviderContainer> _pumpShell(
         _NoopScrobbleDispatchController.new,
       ),
       playbackSnapshotProvider.overrideWith((ref) => Stream.value(_playback)),
+      if (handler != null) audioHandlerProvider.overrideWithValue(handler),
     ],
   );
   addTearDown(() async {
@@ -215,6 +235,37 @@ void _test(String name, Future<void> Function(WidgetTester tester) body) =>
     });
 
 void main() {
+  group('phone Search tab', () {
+    _test('the field rides on the keyboard, not above the dock slot', (
+      tester,
+    ) async {
+      final container = await _pumpShell(
+        tester,
+        size: const Size(390, 844),
+        desktop: false,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      container.read(appRouterProvider).go(AppRoutes.search);
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(field, findsOneWidget);
+      final idleBottom = tester.getBottomLeft(field).dy;
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+
+      // The shell Scaffold shrinks the body above the keyboard (top 544).
+      const keyboardTop = 844 - 300;
+      final bottom = tester.getBottomLeft(field).dy;
+      expect(bottom, lessThanOrEqualTo(keyboardTop));
+      expect(
+        keyboardTop - bottom,
+        lessThan(16),
+        reason: 'no dock slot between field and keyboard (idle $idleBottom)',
+      );
+    });
+  });
+
   group('quick-search overlay', () {
     _test('the card is 640 wide, 120 from the top, at 1280 and 1920', (
       tester,
@@ -313,6 +364,94 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(_card, findsNothing);
       expect(_location(container), AppRoutes.artist('artist-z'));
+    });
+
+    _test('a station row opens with a context that outlives the overlay', (
+      tester,
+    ) async {
+      await _pumpShell(
+        tester,
+        handler: _FailingRadioHandler(),
+        stations: const <InternetRadioStation>[
+          InternetRadioStation(
+            id: 'st-1',
+            name: 'Zeta Radio',
+            streamUrl: 'https://radio.example/zeta',
+          ),
+        ],
+      );
+      await _openOverlay(tester);
+      await _type(tester, 'zeta radio');
+      await tester.tap(find.byKey(const ValueKey('quickSearchRow-0')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(_card, findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
+      // The failure notice needs the opening context to be mounted when the
+      // stream fails, so the overlay's own context cannot do the opening.
+      expect(find.text('Could not play this radio station.'), findsOneWidget);
+    });
+
+    _test('arrows pressed while stale rows load never arm Enter', (
+      tester,
+    ) async {
+      final container = await _pumpShell(tester);
+      await _openOverlay(tester);
+      await _type(tester, 'low tide');
+      expect(_rows, findsNWidgets(5));
+      await tester.enterText(_field, 'zeta');
+      await tester.pump(const Duration(milliseconds: 50));
+      // The old five rows are still listed while 'zeta' loads.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(_rows, findsNWidgets(2));
+      expect(
+        tester
+            .widget<Material>(find.byKey(const ValueKey('quickSearchRow-0')))
+            .color,
+        isNot(Colors.transparent),
+        reason: 'the highlight starts over on new rows',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(container.read(searchQueryProvider), 'zeta');
+      expect(_card, findsNothing);
+    });
+
+    _test('the highlighted row scrolls into view and is selected', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpShell(tester, size: const Size(1280, 560));
+      await _openOverlay(tester);
+      await _type(tester, 'low tide');
+      final list = tester.getRect(find.byType(QuickSearchPreviewList));
+      final last = find.byKey(const ValueKey('quickSearchRow-4'));
+      expect(
+        tester.getRect(last).bottom,
+        greaterThan(list.bottom),
+        reason: 'the window is short enough to hide the last row',
+      );
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(list.bottom + 0.5));
+      expect(tester.getSemantics(last), isSemantics(isSelected: true));
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('quickSearchRow-0'))),
+        isNot(isSemantics(isSelected: true)),
+      );
+      // Up past the first row wraps to the last, Down back to the top.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('quickSearchRow-0'))).top,
+        greaterThanOrEqualTo(list.top),
+      );
+      semantics.dispose();
     });
 
     _test('Enter without arrows submits to the Search tab', (tester) async {

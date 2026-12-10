@@ -401,7 +401,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   /// Phone: large title top left; the field and chips sit at the bottom in
   /// thumb reach, riding on the keyboard, with recents and results above.
   Widget _buildPhone(AppLocalizations l10n, bool hasQuery) {
-    final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     final dockInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       body: SafeArea(
@@ -409,6 +408,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final height = constraints.maxHeight;
+            // The shells' Scaffolds strip the view insets from MediaQuery
+            // and shrink this body above the keyboard instead, so ask the
+            // view; the body's new constraints rebuild this builder.
+            final keyboardUp = View.of(context).viewInsets.bottom > 0;
             final showChips = hasQuery && height >= _kSearchFiltersMinHeight;
             final showTitle = height >= _kSearchFiltersMinHeight * 2;
             return Column(
@@ -477,6 +480,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final l10n = AppLocalizations.of(context)!;
 
     if (results.hasError && !results.isLoading) {
+      _lastShown = null;
       return ErrorState(
         title: l10n.searchLoadError,
         onRetry: () => ref.invalidate(debouncedSearchProvider),
@@ -493,6 +497,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       _lastShown = state;
     } else if (state == null || loading) {
       state = _lastShown;
+    } else {
+      // A settled empty pass ends the session's old results.
+      _lastShown = null;
     }
     if (state == null) {
       return const ShimmerListPage(count: 8);

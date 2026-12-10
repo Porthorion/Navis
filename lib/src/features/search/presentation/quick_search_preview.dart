@@ -94,7 +94,7 @@ void openQuickSearchHit(BuildContext context, WidgetRef ref, Object hit) {
 
 /// The preview rows under the overlay's chips, with a header where the group
 /// changes. [selected] is the highlighted row; a tap calls [onOpen].
-class QuickSearchPreviewList extends StatelessWidget {
+class QuickSearchPreviewList extends StatefulWidget {
   const new({
     required this.hits,
     required this.selected,
@@ -105,6 +105,42 @@ class QuickSearchPreviewList extends StatelessWidget {
   final List<Object> hits;
   final int selected;
   final void Function(Object hit) onOpen;
+
+  @override
+  State<QuickSearchPreviewList> createState() => _QuickSearchPreviewListState();
+}
+
+class _QuickSearchPreviewListState extends State<QuickSearchPreviewList> {
+  final _rowKeys = <int, GlobalKey>{};
+
+  List<Object> get hits => widget.hits;
+  int get selected => widget.selected;
+  void Function(Object hit) get onOpen => widget.onOpen;
+
+  @override
+  void didUpdateWidget(QuickSearchPreviewList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected == selected) return;
+    final movedUp = selected < oldWidget.selected;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rowKeys[selected]?.currentContext;
+      if (!mounted || row == null) return;
+      const duration = Duration(milliseconds: 100);
+      if (selected == 0) {
+        // The first row's group header scrolls into view with it.
+        final position = Scrollable.maybeOf(row)?.position;
+        position?.animateTo(0, duration: duration, curve: Curves.ease);
+        return;
+      }
+      Scrollable.ensureVisible(
+        row,
+        duration: duration,
+        alignmentPolicy: movedUp
+            ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+            : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -139,41 +175,49 @@ class QuickSearchPreviewList extends StatelessWidget {
   ) {
     final (title, subtitle) = _texts(l10n, hit);
     final shape = NavisShapeData.of(context).mdAll;
-    return Material(
-      key: ValueKey<String>('quickSearchRow-$index'),
-      color: index == selected
-          ? colors.primary.withValues(alpha: 0.12)
-          : Colors.transparent,
-      borderRadius: shape,
-      child: InkWell(
+    return Semantics(
+      selected: index == selected,
+      child: Material(
+        key: ValueKey<String>('quickSearchRow-$index'),
+        color: index == selected
+            ? colors.primary.withValues(alpha: 0.12)
+            : Colors.transparent,
         borderRadius: shape,
-        onTap: () => onOpen(hit),
-        child: SizedBox(
-          height: kQuickSearchRowHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              spacing: 12,
-              children: <Widget>[
-                _leading(context, hit),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      if (subtitle.isNotEmpty)
+        child: InkWell(
+          borderRadius: shape,
+          onTap: () => onOpen(hit),
+          child: SizedBox(
+            key: _rowKeys.putIfAbsent(index, GlobalKey.new),
+            height: kQuickSearchRowHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                spacing: 12,
+                children: <Widget>[
+                  _leading(context, hit),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
                         Text(
-                          subtitle,
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colors.onSurfaceVariant),
                         ),
-                    ],
+                        if (subtitle.isNotEmpty)
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -7,7 +7,7 @@ class _DesktopQuickSearchOverlay extends ConsumerStatefulWidget {
     required this.controller,
     required this.focusNode,
     required this.onDismiss,
-    required this.onOpened,
+    required this.onOpen,
     required this.onSubmitted,
   });
 
@@ -17,8 +17,9 @@ class _DesktopQuickSearchOverlay extends ConsumerStatefulWidget {
   /// Esc or a click outside: closes and hands focus back.
   final VoidCallback onDismiss;
 
-  /// A preview row was opened: closes without returning focus.
-  final VoidCallback onOpened;
+  /// A preview row was chosen. The shell opens it with its own context, which
+  /// outlives this overlay, and closes the overlay without returning focus.
+  final void Function(Object hit) onOpen;
   final void Function(
     String, {
     SearchResultType? filter,
@@ -74,6 +75,13 @@ class _DesktopQuickSearchOverlayState
     });
   }
 
+  /// New rows start over: no arrowed highlight carries onto a different list.
+  void _resetArrows(List<Object> next) {
+    if (identical(next, _lastHits)) return;
+    _highlight = 0;
+    _arrowed = false;
+  }
+
   bool get _composing => widget.controller.value.composing.isValid;
 
   /// Scrolls the selected chip into view; focus stays in the text field, so
@@ -114,10 +122,7 @@ class _DesktopQuickSearchOverlayState
     );
   }
 
-  void _open(Object hit) {
-    openQuickSearchHit(context, ref, hit);
-    widget.onOpened();
-  }
+  void _open(Object hit) => widget.onOpen(hit);
 
   /// Enter in the field: opens the row the arrows moved to, else submits.
   void _onFieldSubmitted(List<Object> hits) {
@@ -128,7 +133,7 @@ class _DesktopQuickSearchOverlayState
     }
   }
 
-  KeyEventResult _onKey(KeyEvent event, List<Object> hits) {
+  KeyEventResult _onKey(KeyEvent event, List<Object> hits, bool loading) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
@@ -146,6 +151,9 @@ class _DesktopQuickSearchOverlayState
     if (hits.isNotEmpty &&
         (key == LogicalKeyboardKey.arrowDown ||
             key == LogicalKeyboardKey.arrowUp)) {
+      // Rows still on screen belong to the previous query: Enter must never
+      // open one the user did not see for this one.
+      if (loading) return KeyEventResult.handled;
       final step = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
       setState(() {
         _highlight = (_highlight + step + hits.length) % hits.length;
@@ -227,8 +235,10 @@ class _DesktopQuickSearchOverlayState
     if (query.isEmpty) {
       _lastHits = const <Object>[];
     } else if (preview.hasValue) {
+      _resetArrows(preview.requireValue);
       _lastHits = preview.requireValue;
     } else if (preview.hasError) {
+      _resetArrows(const <Object>[]);
       _lastHits = const <Object>[];
     }
     final hits = _lastHits;
@@ -307,7 +317,7 @@ class _DesktopQuickSearchOverlayState
                               Expanded(
                                 child: Focus(
                                   onKeyEvent: (node, event) =>
-                                      _onKey(event, hits),
+                                      _onKey(event, hits, loading),
                                   child: TextField(
                                     key: const ValueKey(
                                       'desktopQuickSearchField',

@@ -1049,6 +1049,46 @@ void main() {
       },
     );
 
+    testWidgets('a settled no-results pass ends the session: no old results', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final database = createTestDatabase();
+      await _insertArtist(database, id: 'abba', name: 'Abba');
+      var calls = 0;
+      final pending = Completer<SearchResult3>();
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient((_) {
+          calls++;
+          return calls <= 2
+              ? Future<SearchResult3>.value(const SearchResult3())
+              : pending.future;
+        }),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      await _pumpSearchScreen(tester, container);
+      await _enterSearchQuery(tester, 'ab');
+      await _pumpUntilFound(tester, find.text('Abba'));
+      await _pumpUntilGone(tester, find.byType(LinearProgressIndicator));
+
+      await _enterSearchQuery(tester, 'zzz');
+      await _pumpUntilFound(tester, find.text('No results for "zzz"'));
+      await _pumpUntilGone(tester, find.byType(LinearProgressIndicator));
+
+      await _enterSearchQuery(tester, 'zzzq');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Abba'), findsNothing);
+      expect(find.byType(ShimmerListPage), findsOneWidget);
+
+      pending.complete(const SearchResult3());
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
     testWidgets('the first query of a session shows the shimmer', (
       tester,
     ) async {

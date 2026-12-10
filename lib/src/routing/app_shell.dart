@@ -183,6 +183,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _restoreQueueFocusOnDismiss = false;
   bool _desktopStageLyrics = false;
   bool _showQuickSearchOverlay = false;
+  final GlobalKey _quickSearchOpenKey = GlobalKey();
   // What had focus when the quick search opened; Esc and click-outside
   // return to it.
   FocusNode? _quickSearchReturnFocus;
@@ -711,6 +712,14 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// Closes the quick search. [restoreFocus] hands focus back to the node that
   /// had it before opening; a submit or an opened row moves on instead, so the
   /// shell takes focus.
+  /// Opens a quick-search row from the shell's own context (the overlay's is
+  /// gone by the time a radio failure notice wants one), then closes the card.
+  void _openQuickSearchHit(Object hit) {
+    final openContext = _quickSearchOpenKey.currentContext;
+    if (openContext != null) openQuickSearchHit(openContext, ref, hit);
+    _closeQuickSearchOverlay(restoreFocus: false);
+  }
+
   void _closeQuickSearchOverlay({bool restoreFocus = true}) {
     if (!_showQuickSearchOverlay) {
       return;
@@ -2992,6 +3001,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 ),
                               ),
                             ),
+                          // Stays mounted, under the notice scope, so a chosen row's
+                          // action keeps a live context after the overlay closes.
+                          Positioned(
+                            width: 0,
+                            height: 0,
+                            child: SizedBox.shrink(key: _quickSearchOpenKey),
+                          ),
                           if (_showQuickSearchOverlay &&
                               adaptiveInputPolicy.enableDesktopCommandShortcuts)
                             Positioned.fill(
@@ -2999,9 +3015,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 controller: _quickSearchController,
                                 focusNode: _quickSearchFocusNode,
                                 onDismiss: _closeQuickSearchOverlay,
-                                onOpened: () => _closeQuickSearchOverlay(
-                                  restoreFocus: false,
-                                ),
+                                onOpen: _openQuickSearchHit,
                                 onSubmitted: submitQuickSearch,
                               ),
                             ),
