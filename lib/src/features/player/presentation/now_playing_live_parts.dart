@@ -168,6 +168,7 @@ class _ActionRow extends ConsumerWidget {
     this.castCaption = false,
     this.trailing,
     this.trailingCompact,
+    this.denseTrailing = false,
     this.quiet = false,
     this.phoneGrid = false,
     this.phoneHalfSpan,
@@ -179,6 +180,7 @@ class _ActionRow extends ConsumerWidget {
   final bool showLyrics;
   final Widget? trailing;
   final Widget? trailingCompact;
+  final bool denseTrailing;
   final VoidCallback? onLyricsToggle;
   final bool wideEmbeddedMode;
   final VoidCallback? onOpenQueuePanel;
@@ -201,6 +203,7 @@ class _ActionRow extends ConsumerWidget {
     phoneHalfSpan: phoneHalfSpan,
     trailing: trailing,
     trailingCompact: trailingCompact,
+    denseTrailing: denseTrailing,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () => _toggleLike(ref, vm),
     onLyrics: onLyricsToggle,

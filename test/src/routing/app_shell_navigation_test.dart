@@ -2481,9 +2481,10 @@ void main() {
       expect(volume, findsOneWidget);
       expect(like, findsOneWidget);
       final volumeRect = tester.getRect(volume);
-      expect(volumeRect.width, greaterThan(220));
+      expect(volumeRect.width, greaterThanOrEqualTo(120));
       expect(volumeRect.left, greaterThan(300));
-      expect(volumeRect.top, greaterThanOrEqualTo(tester.getRect(like).bottom));
+      // One secondary row: the volume shares the Like button's row.
+      expect(volumeRect.center.dy, closeTo(tester.getRect(like).center.dy, 4));
       expect(
         find.byKey(const ValueKey<String>('desktopMiniPlayerTightPlayback')),
         findsNothing,
@@ -7101,96 +7102,107 @@ void main() {
     );
   });
 
-  testWidgets('560x360 active Mini Player centers metadata and keeps volume', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(560, 360);
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-    final windowController = DesktopWindowController.fallback(
-      desktopRuntime: true,
-    );
-    await windowController.setMiniPlayerMode(true);
-    final container = _createContainerWithDatabase(
-      overrides: <Override>[
-        ..._authenticatedShellOverrides(desktopRuntime: true),
-        desktopWindowControllerProvider.overrideWith((ref) => windowController),
-      ],
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(container: container, child: testNavisApp),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    '560x360 active Mini Player start-aligns metadata and keeps volume',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(560, 360);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final windowController = DesktopWindowController.fallback(
+        desktopRuntime: true,
+      );
+      await windowController.setMiniPlayerMode(true);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          desktopWindowControllerProvider.overrideWith(
+            (ref) => windowController,
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .getSize(
-            find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
-          )
-          .width,
-      greaterThan(160),
-    );
-    expect(find.byKey(const ValueKey('miniPlayerExitButton')), findsOneWidget);
-    expect(find.byKey(const ValueKey('miniPlayerAlwaysOnTop')), findsOneWidget);
-    expect(
-      tester
-          .widget<MarqueeText>(
-            find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
-          )
-          .textAlign,
-      TextAlign.center,
-    );
-    expect(
-      tester
-          .widget<MarqueeText>(
-            find.byKey(const ValueKey<String>('desktopMiniPlayerArtist')),
-          )
-          .textAlign,
-      TextAlign.center,
-    );
-    final floatingControls = tester.getRect(
-      find.byKey(const ValueKey<String>('miniPlayerFloatingWindowControls')),
-    );
-    final title = tester.getRect(
-      find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
-    );
-    final pin = tester.getRect(
-      find.byKey(const ValueKey<String>('miniPlayerAlwaysOnTop')),
-    );
-    expect(
-      floatingControls.left,
-      greaterThan(
+      expect(
+        find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+        findsOneWidget,
+      );
+      expect(
         tester
-                .getSize(
-                  find.byKey(
-                    const ValueKey<String>('desktopMiniPlayerSurface'),
-                  ),
-                )
-                .width *
-            .8,
-      ),
-    );
-    expect(title.overlaps(floatingControls), isFalse);
-    expect(pin.left, greaterThanOrEqualTo(floatingControls.left));
+            .getSize(
+              find.byKey(
+                const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
+              ),
+            )
+            .width,
+        greaterThan(160),
+      );
+      expect(
+        find.byKey(const ValueKey('miniPlayerExitButton')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('miniPlayerAlwaysOnTop')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<MarqueeText>(
+              find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
+            )
+            .textAlign,
+        TextAlign.start,
+      );
+      expect(
+        tester
+            .widget<MarqueeText>(
+              find.byKey(const ValueKey<String>('desktopMiniPlayerArtist')),
+            )
+            .textAlign,
+        TextAlign.start,
+      );
+      final floatingControls = tester.getRect(
+        find.byKey(const ValueKey<String>('miniPlayerFloatingWindowControls')),
+      );
+      final title = tester.getRect(
+        find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
+      );
+      final pin = tester.getRect(
+        find.byKey(const ValueKey<String>('miniPlayerAlwaysOnTop')),
+      );
+      expect(
+        floatingControls.left,
+        greaterThan(
+          tester
+                  .getSize(
+                    find.byKey(
+                      const ValueKey<String>('desktopMiniPlayerSurface'),
+                    ),
+                  )
+                  .width *
+              .8,
+        ),
+      );
+      expect(title.overlaps(floatingControls), isFalse);
+      expect(pin.left, greaterThanOrEqualTo(floatingControls.left));
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('miniPlayerAlwaysOnTop')),
-    );
-    await tester.pump();
-    expect(windowController.miniAlwaysOnTop, isTrue);
-    expect(tester.takeException(), isNull);
-    await expectLater(
-      find.byKey(const ValueKey('desktopMiniPlayerSurface')),
-      matchesGoldenFile('goldens/mini_player_active_560x360.png'),
-    );
-  });
+      await tester.tap(
+        find.byKey(const ValueKey<String>('miniPlayerAlwaysOnTop')),
+      );
+      await tester.pump();
+      expect(windowController.miniAlwaysOnTop, isTrue);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byKey(const ValueKey('desktopMiniPlayerSurface')),
+        matchesGoldenFile('goldens/mini_player_active_560x360.png'),
+      );
+    },
+  );
 
   testWidgets('560x360 Mini Player preserves remote-source provenance', (
     tester,
@@ -7289,6 +7301,375 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  const radioMiniPlayback = PlaybackSnapshot(
+    queueSongIds: <String>[],
+    currentSongId: null,
+    currentIndex: null,
+    playing: true,
+    processingState: AudioProcessingState.ready,
+    position: Duration.zero,
+    duration: Duration.zero,
+    bufferedPosition: Duration.zero,
+    shuffleMode: AudioServiceShuffleMode.none,
+    repeatMode: AudioServiceRepeatMode.none,
+    radioStation: RadioStationMetadata(
+      stationId: 'radio-1',
+      stationName: 'Test Radio',
+      streamUrl: 'https://example.com/radio',
+    ),
+  );
+
+  Future<void> pumpTightMini(
+    WidgetTester tester, {
+    PlaybackSnapshot? playback,
+    List<Override> extra = const <Override>[],
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(560, 360);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final windowController = DesktopWindowController.fallback(
+      desktopRuntime: true,
+    );
+    await windowController.setMiniPlayerMode(true);
+    final container = _createContainerWithDatabase(
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(
+          desktopRuntime: true,
+          playback: playback ?? _activePlayback,
+        ),
+        desktopWindowControllerProvider.overrideWith((ref) => windowController),
+        ...extra,
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('560x360 Mini Player puts Play on the column axis, More on '
+      'its edge', (tester) async {
+    await pumpTightMini(
+      tester,
+      extra: <Override>[
+        coverArtShapeProvider.overrideWithValue('square'),
+        nowPlayingArtShapeProvider.overrideWithValue('circle'),
+      ],
+    );
+    final column = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
+    );
+    final play = tester.getCenter(find.byTooltip('Pause'));
+    final prev = tester.getCenter(find.byTooltip('Previous'));
+    final next = tester.getCenter(find.byTooltip('Next'));
+    final more = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerMoreButton')),
+    );
+    expect(play.dx, closeTo(column.center.dx, 1));
+    expect(prev.dx, lessThan(play.dx));
+    expect(next.dx, greaterThan(play.dx));
+    expect(more.left, greaterThan(next.dx));
+    expect(more.right, closeTo(column.right, 1));
+    // The volume track ends where the seek track does (track insets 24 and
+    // 10 px, so the volume box is pulled in 14).
+    final seekSlider = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerSeekSlider')),
+    );
+    final volumeSlider = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+        matching: find.byType(Slider),
+      ),
+    );
+    expect(volumeSlider.right, closeTo(seekSlider.right - 14, 1));
+    final tight = find.byKey(
+      const ValueKey<String>('desktopMiniPlayerTightPlayback'),
+    );
+    // The fixture's cover is the placeholder `_MiniRemoteArt`, a ClipRRect
+    // whose corners follow Cover Shape (`nowPlaying`: circle), not Artwork
+    // Shape (`cover`: square).
+    final art = find.descendant(of: tight, matching: find.byType(ClipRRect));
+    expect(
+      tester.getTopLeft(art.first).dx,
+      closeTo(tester.getTopLeft(tight).dx + 24, 1),
+    );
+    expect(
+      tester.widget<ClipRRect>(art.first).borderRadius.resolve(null).topLeft.x,
+      greaterThan(0),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('560x360 radio Mini Player keeps Play on the axis, Stop right, '
+      'More at the edge', (tester) async {
+    await pumpTightMini(tester, playback: radioMiniPlayback);
+    final column = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
+    );
+    final play = tester.getCenter(find.byTooltip('Pause'));
+    final stop = tester.getCenter(find.byTooltip('Stop Radio'));
+    final more = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerMoreButton')),
+    );
+    expect(find.byTooltip('Previous'), findsNothing);
+    expect(play.dx, closeTo(column.center.dx, 1));
+    expect(stop.dx, greaterThan(play.dx));
+    expect(more.left, greaterThan(stop.dx));
+    expect(more.right, closeTo(column.right, 1));
+    expect(
+      tester
+          .widget<MarqueeText>(
+            find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
+          )
+          .textAlign,
+      TextAlign.start,
+    );
+    final live = tester.getRect(find.byType(Chip));
+    expect(live.left, closeTo(column.left, 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('560x360 Mini Player Pin and Return keep 40 px hit targets', (
+    tester,
+  ) async {
+    await pumpTightMini(tester);
+    for (final key in <String>[
+      'miniPlayerAlwaysOnTop',
+      'miniPlayerExitButton',
+    ]) {
+      final size = tester.getSize(find.byKey(ValueKey<String>(key)));
+      expect(size.width, greaterThanOrEqualTo(40), reason: key);
+      expect(size.height, greaterThanOrEqualTo(40), reason: key);
+      expect(size.width, lessThanOrEqualTo(40.5), reason: key);
+      expect(
+        find
+            .descendant(
+              of: find.byKey(ValueKey<String>(key)),
+              matching: find.byType(DecoratedBox),
+            )
+            .evaluate()
+            .map((e) => (e.renderObject! as RenderBox).size)
+            .contains(const Size.square(32)),
+        isTrue,
+        reason: '$key draws a 32 px disc',
+      );
+    }
+    final surface = tester.getSize(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerSurface')),
+    );
+    final cluster = tester.getRect(
+      find.byKey(const ValueKey<String>('miniPlayerFloatingWindowControls')),
+    );
+    expect(cluster.right, lessThanOrEqualTo(surface.width - 8));
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<void> pumpWideMini(
+    WidgetTester tester, {
+    Size size = const Size(720, 405),
+    PlaybackSnapshot? playback,
+    double textScale = 1,
+    bool settle = true,
+    List<Override> extra = const <Override>[],
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final windowController = DesktopWindowController.fallback(
+      desktopRuntime: true,
+    );
+    await windowController.setMiniPlayerMode(true);
+    final container = _createContainerWithDatabase(
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(
+          desktopRuntime: true,
+          playback: playback ?? _activePlayback,
+        ),
+        desktopWindowControllerProvider.overrideWith((ref) => windowController),
+        ...extra,
+      ],
+    );
+    final app = UncontrolledProviderScope(
+      container: container,
+      child: testNavisApp,
+    );
+    await tester.pumpWidget(
+      textScale == 1
+          ? app
+          : MediaQuery(
+              data: MediaQueryData.fromView(tester.view)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              child: app,
+            ),
+    );
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      // A long title's marquee never settles.
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+  }
+
+  testWidgets(
+    '720x405 Mini Player song: Play on the seek axis, volume on the seek '
+    'edge',
+    (tester) async {
+      await pumpWideMini(tester);
+      final seek = tester.getRect(
+        find.byKey(const ValueKey<String>('nowPlayingSeekSlider')),
+      );
+      final volume = tester.getRect(
+        find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+      );
+      final play = tester.getCenter(find.byTooltip('Pause'));
+      expect(play.dx, closeTo(seek.center.dx, 1));
+      expect(volume.right, closeTo(seek.right, 1));
+      // One secondary row: the volume ends the action row.
+      expect(
+        volume.center.dy,
+        closeTo(tester.getCenter(find.byTooltip('Like')).dy, 4),
+      );
+      expect(
+        volume.left,
+        greaterThan(tester.getRect(find.byTooltip('Settings')).right),
+      );
+      expect(volume.width, greaterThanOrEqualTo(120));
+      // The title is start-aligned with the column, not centred.
+      final titleText = find.descendant(
+        of: find
+            .descendant(
+              of: find.byKey(
+                const ValueKey<String>('compact-wide-player-page'),
+              ),
+              matching: find.byType(MarqueeText),
+            )
+            .first,
+        matching: find.byType(RichText),
+      );
+      expect(tester.getRect(titleText.first).left, closeTo(seek.left, 1));
+      // The wide cover follows Cover Shape.
+      expect(
+        tester
+            .widget<CoverArtImage>(
+              find.descendant(
+                of: find.byKey(
+                  const ValueKey<String>('compact-wide-player-page'),
+                ),
+                matching: find.byType(CoverArtImage),
+              ),
+            )
+            .shape,
+        ArtworkShapeRole.nowPlaying,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('720x405 radio Mini Player: EQ, Play and Stop on the slots, '
+      'volume on its own full-width row', (tester) async {
+    await pumpWideMini(tester, playback: radioMiniPlayback);
+    final volume = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+    );
+    final play = tester.getCenter(find.byTooltip('Pause'));
+    final stop = tester.getCenter(find.byTooltip('Stop Radio'));
+    final eq = tester.getCenter(
+      find.byKey(const ValueKey<String>('nowPlayingEqualizerButton')),
+    );
+    expect(play.dx, closeTo(volume.center.dx, 1));
+    expect(stop.dx, closeTo(volume.right - 24, 1));
+    expect(eq.dx, closeTo(volume.left + 24, 1));
+    expect(volume.top, greaterThan(play.dy));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('1000x600 Mini Player ends the action row with the volume', (
+    tester,
+  ) async {
+    await pumpWideMini(tester, size: const Size(1000, 600));
+    final seek = tester.getRect(
+      find.byKey(const ValueKey<String>('nowPlayingSeekSlider')),
+    );
+    final volume = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+    );
+    expect(
+      volume.center.dy,
+      closeTo(tester.getCenter(find.byTooltip('Like')).dy, 4),
+    );
+    expect(volume.right, closeTo(seek.right, 1));
+    expect(
+      tester.getCenter(find.byTooltip('Pause')).dx,
+      closeTo(seek.center.dx, 1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('720x405 Mini Player title stays clear of Pin and Return', (
+    tester,
+  ) async {
+    await pumpWideMini(
+      tester,
+      settle: false,
+      extra: <Override>[
+        songByIdProvider.overrideWith(
+          (ref, songId) => Stream.value(
+            songId == _longMetadataSong.id ? _longMetadataSong : null,
+          ),
+        ),
+      ],
+    );
+    final cluster = tester.getRect(
+      find.byKey(const ValueKey<String>('miniPlayerFloatingWindowControls')),
+    );
+    final title = tester.getRect(find.text(_longMetadataSong.title).first);
+    expect(title.overlaps(cluster), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (size, scale) in <(Size, double)>[
+    (const Size(680, 360), 1.0),
+    (const Size(1200, 720), 1.0),
+    (const Size(720, 405), 1.3),
+  ]) {
+    testWidgets('Mini Player wide layout fits at ${size.width.toInt()}x'
+        '${size.height.toInt()} text x$scale', (tester) async {
+      await pumpWideMini(
+        tester,
+        size: size,
+        textScale: scale,
+        settle: scale == 1,
+      );
+      final seek = tester.getRect(
+        find.byKey(const ValueKey<String>('nowPlayingSeekSlider')),
+      );
+      expect(
+        tester.getCenter(find.byTooltip('Pause')).dx,
+        closeTo(seek.center.dx, 1),
+      );
+      final volume = find.byKey(
+        const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
+      );
+      expect(volume, findsOneWidget);
+      // One secondary row, with room to spare, at every size and text scale.
+      expect(
+        tester.getCenter(volume).dy,
+        closeTo(tester.getCenter(find.byTooltip('Like')).dy, 4),
+      );
+      expect(tester.getRect(volume).right, closeTo(seek.right, 1));
+      expect(tester.getSize(volume).width, greaterThanOrEqualTo(120));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('undersized Mini Player blocks the active layout safely', (
     tester,
@@ -11398,6 +11779,72 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    // Five buttons need 384 px beside the 120 px volume: the 390.6 px column at
+    // 720x405 holds them in one row; the 381.2 px column at 680x360 puts the
+    // buttons on the slot grid across the column with the volume under them.
+    for (final (size, oneRow) in <(Size, bool)>[
+      (const Size(720, 405), true),
+      (const Size(680, 360), false),
+    ]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} Mini Player '
+          'casting: cast-aware volume, ${oneRow ? 'one row' : 'slot grid'}', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        final windowController = DesktopWindowController.fallback(
+          desktopRuntime: true,
+        );
+        await windowController.setMiniPlayerMode(true);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(desktopRuntime: true),
+            desktopWindowControllerProvider.overrideWith(
+              (ref) => windowController,
+            ),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        fake.forceSession(casting(caps: const CastCapabilities(seek: true)));
+        await tester.pumpAndSettle();
+        final volume = tester.getRect(
+          find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+        );
+        final seek = tester.getRect(
+          find.byKey(const ValueKey<String>('nowPlayingSeekSlider')),
+        );
+        final queue = tester.getRect(find.byTooltip('Queue'));
+        final settings = tester.getRect(find.byTooltip('Settings'));
+        final like = tester.getRect(find.byTooltip('Like'));
+        expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+        expect(find.byTooltip('Volume is set on Living Room TV'), findsWidgets);
+        expect(volume.right, closeTo(seek.right, 1));
+        if (oneRow) {
+          expect(volume.center.dy, closeTo(like.center.dy, 4));
+          expect(volume.left, greaterThan(settings.right));
+          expect(volume.width, greaterThanOrEqualTo(120));
+        } else {
+          expect(queue.left, closeTo(seek.left, 1));
+          expect(settings.right, closeTo(seek.right, 1));
+          expect(volume.top, greaterThanOrEqualTo(like.bottom));
+          expect(volume.left, closeTo(seek.left, 1));
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     for (final enabled in <bool>[false, true]) {
       testWidgets('desktop mini window overflow: cast entry flag '

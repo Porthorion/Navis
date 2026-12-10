@@ -218,6 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The desktop Mini Player is tidier: the controls sit on one grid '
+        'under the seek bar, the volume shares the row of Like, Queue and '
+        'the other buttons, Play stays centred in both window sizes, the '
+        'title and artist start-align, the cover follows Cover Shape, and '
+        'Pin and Return are round buttons.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Tablets: the Up Next list in Now Playing fills the height it has '
         '(at least two rows, no longer capped at six). On the desktop, Just '
         'the Music puts Cast at the top right, before the side panel and Mini '

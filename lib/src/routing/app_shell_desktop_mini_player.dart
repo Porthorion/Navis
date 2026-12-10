@@ -67,7 +67,7 @@ class _DesktopMiniPlayerSurfaceState
                           child: NowPlayingScreen(
                             wideEmbeddedMode: true,
                             compactWideLandscapeMode: true,
-                            showEmbeddedVolumeBelowActions: true,
+                            miniPlayerWindow: true,
                             onShowQueue: () => _queueRequest?.call(),
                             onBackInterceptorChanged:
                                 widget.onBackInterceptorChanged,
@@ -114,7 +114,7 @@ class _DesktopMiniPlayerSurfaceState
   }
 }
 
-/// Compact, transparent edge controls sit in the top-right corner. They are
+/// The Pin and Return buttons float in the top-right corner. They are
 /// removed while an embedded panel is active so Queue, Lyrics, and settings
 /// controls own their full surface.
 class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
@@ -133,17 +133,14 @@ class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
         ? l10n.desktopMiniPlayerStopOnTop
         : l10n.desktopMiniPlayerKeepOnTop;
     final iconButtonStyle = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll<Size>(Size(28, 28)),
-      maximumSize: const WidgetStatePropertyAll<Size>(Size(28, 28)),
+      // A 40 px hit target around a 32 px translucent disc ([disc]).
+      minimumSize: const WidgetStatePropertyAll<Size>(Size(40, 40)),
+      maximumSize: const WidgetStatePropertyAll<Size>(Size(40, 40)),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
-        EdgeInsets.all(5),
+        EdgeInsets.zero,
       ),
-      shape: const WidgetStatePropertyAll<OutlinedBorder>(
-        RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-      ),
-      // Keep hover/focus feedback on the glyph itself: a floating circular
-      // ink background makes these intentionally lightweight edge actions
-      // look heavier than the Mini Player's other controls.
+      // Hover/focus feedback stays on the glyph, not an ink splash.
       foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
         if (states.contains(WidgetState.disabled)) {
           return colors.onSurface.withValues(alpha: 0.38);
@@ -156,6 +153,14 @@ class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
         return colors.onSurfaceVariant;
       }),
       overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+    );
+
+    Widget disc(IconData icon) => DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: const CircleBorder(),
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.6),
+      ),
+      child: SizedBox.square(dimension: 32, child: Icon(icon, size: 18)),
     );
 
     return SafeArea(
@@ -179,14 +184,13 @@ class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
                         !controller.miniAlwaysOnTop,
                       ),
                     ),
-              icon: Icon(
+              icon: disc(
                 controller.miniAlwaysOnTop
                     ? Icons.push_pin_rounded
                     : Icons.push_pin_outlined,
               ),
             ),
           ),
-          const SizedBox(width: 2),
           Tooltip(
             message: l10n.desktopReturnToView,
             child: IconButton(
@@ -196,7 +200,7 @@ class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
               onPressed: controller.isApplyingMode
                   ? null
                   : () => unawaited(controller.setMiniPlayerMode(false)),
-              icon: const Icon(Icons.open_in_full_rounded),
+              icon: disc(Icons.open_in_full_rounded),
             ),
           ),
         ],
@@ -295,6 +299,7 @@ class _DesktopMiniPlayerTightPlaybackState
       isExternalSource: isExternalSource,
       size: 156,
       colorScheme: colors,
+      shape: ArtworkShapeRole.nowPlaying,
     );
 
     final shuffleOn = playback.shuffleMode == AudioServiceShuffleMode.all;
@@ -340,16 +345,25 @@ class _DesktopMiniPlayerTightPlaybackState
       }
     }
 
+    // Play sits on the controls column axis: equal Expanded slots either side
+    // (Previous / an empty slot, then Next-or-Stop and More at the column's
+    // right edge), so a radio never re-centres.
     final transport = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
-        if (!playback.isRadioMode)
-          IconButton(
-            tooltip: l10n.nowPlayingPrevious,
-            onPressed: () =>
-                unawaited(ref.read(audioHandlerProvider)?.skipToPrevious()),
-            icon: const Icon(Icons.skip_previous_rounded),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: playback.isRadioMode
+                ? const SizedBox(width: 48)
+                : IconButton(
+                    tooltip: l10n.nowPlayingPrevious,
+                    onPressed: () => unawaited(
+                      ref.read(audioHandlerProvider)?.skipToPrevious(),
+                    ),
+                    icon: const Icon(Icons.skip_previous_rounded),
+                  ),
           ),
+        ),
         IconButton.filled(
           style: NavisColorStyleData.playStyleOf(context, circular: true),
           tooltip: playback.playing
@@ -365,87 +379,100 @@ class _DesktopMiniPlayerTightPlaybackState
                 .onPlayButtonFill(Theme.of(context).colorScheme),
           ),
         ),
-        IconButton(
-          tooltip: playback.isRadioMode
-              ? l10n.radioStopStation
-              : l10n.nowPlayingNext,
-          onPressed: () => unawaited(
-            playback.isRadioMode
-                ? ref.read(audioHandlerProvider)?.stopRadio()
-                : ref.read(audioHandlerProvider)?.skipToNext(),
-          ),
-          icon: Icon(
-            playback.isRadioMode ? Icons.stop_rounded : Icons.skip_next_rounded,
-          ),
-        ),
-        Builder(
-          builder: (menuContext) => PopupMenuButton<_DesktopMiniPlayerAction>(
-            key: const ValueKey<String>('desktopMiniPlayerMoreButton'),
-            tooltip: l10n.nowPlayingMore,
-            onSelected: (action) => handleSecondaryAction(menuContext, action),
-            itemBuilder: (context) =>
-                <PopupMenuEntry<_DesktopMiniPlayerAction>>[
-                  if (!playback.isRadioMode) ...[
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.shuffle,
-                      icon: Icons.shuffle,
-                      label: shuffleOn
-                          ? l10n.nowPlayingShuffle
-                          : l10n.nowPlayingShuffleOff,
-                      active: shuffleOn,
+        Expanded(
+          child: Row(
+            children: <Widget>[
+              IconButton(
+                tooltip: playback.isRadioMode
+                    ? l10n.radioStopStation
+                    : l10n.nowPlayingNext,
+                onPressed: () => unawaited(
+                  playback.isRadioMode
+                      ? ref.read(audioHandlerProvider)?.stopRadio()
+                      : ref.read(audioHandlerProvider)?.skipToNext(),
+                ),
+                icon: Icon(
+                  playback.isRadioMode
+                      ? Icons.stop_rounded
+                      : Icons.skip_next_rounded,
+                ),
+              ),
+              const Spacer(),
+              Builder(
+                builder: (menuContext) =>
+                    PopupMenuButton<_DesktopMiniPlayerAction>(
+                      key: const ValueKey<String>(
+                        'desktopMiniPlayerMoreButton',
+                      ),
+                      tooltip: l10n.nowPlayingMore,
+                      onSelected: (action) =>
+                          handleSecondaryAction(menuContext, action),
+                      itemBuilder: (context) =>
+                          <PopupMenuEntry<_DesktopMiniPlayerAction>>[
+                            if (!playback.isRadioMode) ...[
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.shuffle,
+                                icon: Icons.shuffle,
+                                label: shuffleOn
+                                    ? l10n.nowPlayingShuffle
+                                    : l10n.nowPlayingShuffleOff,
+                                active: shuffleOn,
+                              ),
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.repeat,
+                                icon: repeat.icon,
+                                label: repeatLabel,
+                                active: repeatActive,
+                              ),
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.speedPitch,
+                                icon: Icons.speed,
+                                label: l10n.desktopMiniPlayerSpeedPitchAction,
+                                enabled: castSpeedOk,
+                                subtitle: castSpeedOk
+                                    ? null
+                                    : l10n.castNotAvailableWhileCasting,
+                              ),
+                            ],
+                            if (eqSupported && castEqOk)
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.equalizer,
+                                icon: Icons.equalizer,
+                                label: l10n.eqTitle,
+                              ),
+                            if (castingEnabled)
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.cast,
+                                icon: Icons.cast,
+                                label: castBlockedByRadio
+                                    ? l10n.castRadioUnavailable
+                                    : l10n.castPickerTitle,
+                                enabled: !castBlockedByRadio,
+                              ),
+                            if (!playback.isRadioMode) ...[
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.queue,
+                                icon: Icons.queue_music_rounded,
+                                label: l10n.nowPlayingQueue,
+                              ),
+                              _miniPlayerMenuItem(
+                                context,
+                                action: _DesktopMiniPlayerAction.lyrics,
+                                icon: Icons.lyrics_outlined,
+                                label: l10n.nowPlayingLyrics,
+                              ),
+                            ],
+                          ],
+                      icon: const Icon(Icons.more_horiz_rounded),
                     ),
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.repeat,
-                      icon: repeat.icon,
-                      label: repeatLabel,
-                      active: repeatActive,
-                    ),
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.speedPitch,
-                      icon: Icons.speed,
-                      label: l10n.desktopMiniPlayerSpeedPitchAction,
-                      enabled: castSpeedOk,
-                      subtitle: castSpeedOk
-                          ? null
-                          : l10n.castNotAvailableWhileCasting,
-                    ),
-                  ],
-                  if (eqSupported && castEqOk)
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.equalizer,
-                      icon: Icons.equalizer,
-                      label: l10n.eqTitle,
-                    ),
-                  if (castingEnabled)
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.cast,
-                      icon: Icons.cast,
-                      label: castBlockedByRadio
-                          ? l10n.castRadioUnavailable
-                          : l10n.castPickerTitle,
-                      enabled: !castBlockedByRadio,
-                    ),
-                  if (!playback.isRadioMode) ...[
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.queue,
-                      icon: Icons.queue_music_rounded,
-                      label: l10n.nowPlayingQueue,
-                    ),
-                    _miniPlayerMenuItem(
-                      context,
-                      action: _DesktopMiniPlayerAction.lyrics,
-                      icon: Icons.lyrics_outlined,
-                      label: l10n.nowPlayingLyrics,
-                    ),
-                  ],
-                ],
-            icon: const Icon(Icons.more_horiz_rounded),
+              ),
+            ],
           ),
         ),
       ],
@@ -456,11 +483,11 @@ class _DesktopMiniPlayerTightPlaybackState
         constraints: const BoxConstraints(maxWidth: 720),
         child: Padding(
           key: const ValueKey<String>('desktopMiniPlayerTightPlayback'),
-          padding: const EdgeInsets.fromLTRB(16, 56, 16, 8),
+          padding: const EdgeInsets.fromLTRB(24, 56, 24, 8),
           child: Row(
             children: <Widget>[
               Flexible(child: AspectRatio(aspectRatio: 1, child: artwork)),
-              const SizedBox(width: 16),
+              const SizedBox(width: 24),
               Expanded(
                 child: _PointerHover(
                   builder: (context, hovered) => Column(
@@ -470,7 +497,7 @@ class _DesktopMiniPlayerTightPlaybackState
                       MarqueeText(
                         key: const ValueKey<String>('desktopMiniPlayerTitle'),
                         title,
-                        textAlign: TextAlign.center,
+                        textAlign: TextAlign.start,
                         passes: hovered ? null : 2,
                         style: Theme.of(context).textTheme.titleMedium!
                             .copyWith(fontWeight: FontWeight.w700),
@@ -478,21 +505,21 @@ class _DesktopMiniPlayerTightPlaybackState
                       MarqueeText(
                         key: const ValueKey<String>('desktopMiniPlayerArtist'),
                         artist,
-                        textAlign: TextAlign.center,
+                        textAlign: TextAlign.start,
                         active: hovered,
                         style: Theme.of(context).textTheme.bodyMedium!
                             .copyWith(color: colors.onSurfaceVariant),
                       ),
                       if (isExternalSource)
                         const Align(
-                          alignment: Alignment.center,
+                          alignment: AlignmentDirectional.centerStart,
                           child: RemoteSourceIndicator(
                             variant: RemoteSourceIndicatorVariant.inline,
                           ),
                         ),
                       if (playback.isRadioMode)
                         Align(
-                          alignment: Alignment.center,
+                          alignment: AlignmentDirectional.centerStart,
                           child: Chip(
                             visualDensity: VisualDensity.compact,
                             avatar: const Icon(
@@ -548,7 +575,16 @@ class _DesktopMiniPlayerTightPlaybackState
                           ),
                         ),
                       transport,
-                      const _DesktopMiniPlayerInlineVolumeControl(),
+                      // The seek track ends 24 px inside its box (the Slider's
+                      // overlay inset), the volume track 10 (its overlay
+                      // radius): pull the volume in so both tracks end on the
+                      // same x. A radio has no seek bar, so its volume spans.
+                      Padding(
+                        padding: EdgeInsets.only(
+                          right: playback.isRadioMode ? 0 : 14,
+                        ),
+                        child: const _DesktopMiniPlayerInlineVolumeControl(),
+                      ),
                     ],
                   ),
                 ),
