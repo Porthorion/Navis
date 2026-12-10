@@ -39,6 +39,7 @@ import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
 import 'package:navis/src/features/library/presentation/radio_screen.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
@@ -517,7 +518,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _tabForSection(AppLocalizations l10n, LibrarySection section) {
-    return Tab(text: _sectionLabel(l10n, section));
+    return Tab(text: librarySectionLabel(l10n, section));
   }
 
   Widget _viewForSection(
@@ -660,7 +661,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       var widestLabel = 0.0;
       for (final section in visibleSections) {
         final painter = TextPainter(
-          text: TextSpan(text: _sectionLabel(l10n, section), style: labelStyle),
+          text: TextSpan(
+            text: librarySectionLabel(l10n, section),
+            style: labelStyle,
+          ),
           textDirection: textDirection,
           textScaler: textScaler,
         )..layout();
@@ -732,7 +736,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       final toolbarTrailing = useWideLibraryNavigation
           ? (DesktopNavigationPresentationScope.iconsOnlyOf(context)
                 ? Text(
-                    _sectionLabel(l10n, activeSection),
+                    librarySectionLabel(l10n, activeSection),
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(color: colors.onSurfaceVariant),
                   )

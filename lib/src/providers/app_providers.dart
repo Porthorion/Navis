@@ -57,6 +57,7 @@ import 'package:navis/src/features/integrations/data/integration_call_recorder.d
 import 'package:navis/src/features/integrations/data/integration_json_cache.dart';
 import 'package:navis/src/features/integrations/domain/integration_artwork.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
+import 'package:navis/src/features/home/domain/home_section_ids.dart';
 import 'package:navis/src/features/library/data/annotation_sync_dispatcher.dart';
 import 'package:navis/src/features/library/data/radio_station_actions.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
@@ -3564,6 +3565,34 @@ final homeSectionsHiddenProvider = Provider<List<String>?>((ref) {
       ref.watch(appSettingsProvider).asData?.value ??
       const AppSettingsModel.defaults();
   return settings.homeSectionsHidden;
+});
+
+/// The Library pages that are off and that a Home section needs.
+final homeHiddenPagesProvider = Provider<Set<LibrarySection>>((ref) {
+  return <LibrarySection>{
+    if (!ref.watch(showArtistsPageProvider)) LibrarySection.artists,
+    if (!ref.watch(showGenresPageProvider)) LibrarySection.genres,
+    if (!ref.watch(showRadioPageProvider)) LibrarySection.radio,
+  };
+});
+
+/// The Home sections that show, in order: the saved order, minus hidden
+/// sections, minus those whose Library page is off, minus Quick Actions (the
+/// fixed block under the logo). Home, Settings and its preview all read this.
+final visibleHomeSectionIdsProvider = Provider<List<String>>((ref) {
+  final persistedOrder = ref.watch(homeSectionOrderProvider);
+  final hidden = HomeSectionIds.resolveHidden(
+    ref.watch(homeSectionsHiddenProvider),
+    persistedOrder: persistedOrder,
+  );
+  final hiddenPages = ref.watch(homeHiddenPagesProvider);
+  return <String>[
+    for (final id in HomeSectionIds.resolveOrder(persistedOrder))
+      if (id != HomeSectionIds.quickActions &&
+          !hidden.contains(id) &&
+          !hiddenPages.contains(HomeSectionIds.requiredPage(id)))
+        id,
+  ];
 });
 
 /// Ordered library pages including hidden pages.

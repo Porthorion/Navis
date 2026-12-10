@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
 
 /// Incremented whenever the user taps the Library nav icon while already on
 /// the Library screen. `LibraryScreen` watches this provider and scrolls the
@@ -21,6 +23,27 @@ final libraryScrollToTopRequestProvider =
     );
 
 enum LibrarySection { albums, liked, artists, genres, playlists, radio }
+
+/// The page's name, as the Library header, its picker and Settings show it.
+String librarySectionLabel(AppLocalizations l10n, LibrarySection section) =>
+    switch (section) {
+      LibrarySection.albums => l10n.libraryTabAlbums,
+      LibrarySection.liked => l10n.libraryTabLiked,
+      LibrarySection.artists => l10n.libraryTabArtists,
+      LibrarySection.genres => l10n.libraryTabGenres,
+      LibrarySection.playlists => l10n.navPlaylists,
+      LibrarySection.radio => l10n.navRadio,
+    };
+
+/// The page's icon in the picker and the Settings preview.
+IconData librarySectionIcon(LibrarySection section) => switch (section) {
+  LibrarySection.albums => Icons.album_rounded,
+  LibrarySection.liked => Icons.favorite_rounded,
+  LibrarySection.artists => Icons.person_rounded,
+  LibrarySection.genres => Icons.sell_rounded,
+  LibrarySection.playlists => Icons.queue_music_rounded,
+  LibrarySection.radio => Icons.radio_rounded,
+};
 
 const List<LibrarySection> defaultLibraryPageOrder = <LibrarySection>[
   LibrarySection.albums,

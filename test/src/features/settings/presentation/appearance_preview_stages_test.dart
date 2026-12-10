@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,10 @@ import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -95,6 +101,8 @@ void main() {
       const NowPlayingLayoutPreviewStage(),
       const MiniScreenPreviewStage(),
       const AlbumArtShadePreviewStage(),
+      const SongTitlesPreviewStage(),
+      const HomeSectionsPreviewStage(),
     ]) {
       await pumpStage(tester, stage);
       expect(tester.takeException(), isNull, reason: '${stage.runtimeType}');
@@ -785,6 +793,302 @@ void main() {
         expect(fade(), Duration.zero);
         await pumpShade(tester, AlbumTitleShade.classic);
         expect(fade(), isNot(Duration.zero));
+      });
+    });
+  });
+  group('Interface stages (G4)', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final counts = librarySectionCountProvider.overrideWith(
+      (ref, section) => section == LibrarySection.albums ? 42 : null,
+    );
+
+    Finder inStage<T extends Widget>(Finder what) =>
+        find.descendant(of: find.byType(T), matching: what);
+
+    // Stream updates do not reach a pumped tree under fake async, so a change
+    // is written first and the stage is built again on top of it.
+    Future<void> write(
+      WidgetTester tester,
+      Future<void> Function(AppSettingsDao dao) change, {
+      required Widget stage,
+      List<Override> overrides = const <Override>[],
+    }) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        await database.appSettingsDao.getSettings();
+        await change(database.appSettingsDao);
+      });
+      await pumpStage(tester, stage, overrides: overrides);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    Future<void> pumpHome(
+      WidgetTester tester,
+      Future<void> Function(AppSettingsDao dao) change,
+    ) => write(tester, change, stage: const HomeSectionsPreviewStage());
+
+    List<String> homeTitles(WidgetTester tester) => <String>[
+      for (final element
+          in find
+              .byWidgetPredicate(
+                (w) =>
+                    w.key is ValueKey<String> &&
+                    (w.key! as ValueKey<String>).value.startsWith(
+                      'homeStageSection-',
+                    ),
+              )
+              .evaluate())
+        (element.widget.key! as ValueKey<String>).value.substring(
+          'homeStageSection-'.length,
+        ),
+    ];
+
+    group('Home Sections', () {
+      testWidgets('shows the first two sections Home shows, in its order', (
+        tester,
+      ) async {
+        await pumpHome(tester, (_) async {});
+        expect(homeTitles(tester), <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.quickPicks,
+        ]);
+        expect(
+          find.byKey(const ValueKey<String>('homeStageFooter')),
+          findsNothing,
+        );
+      });
+
+      testWidgets('a new order changes the first title', (tester) async {
+        await pumpHome(
+          tester,
+          (dao) => dao.updateHomeSectionOrder(
+            jsonEncode(<String>[
+              HomeSectionIds.madeForYou,
+              ...HomeSectionIds.defaultOrder.where(
+                (id) => id != HomeSectionIds.madeForYou,
+              ),
+            ]),
+          ),
+        );
+        expect(homeTitles(tester).first, HomeSectionIds.madeForYou);
+        expect(homeTitles(tester), hasLength(2));
+      });
+
+      testWidgets('a hidden section leaves the stage', (tester) async {
+        await pumpHome(
+          tester,
+          (dao) => dao.updateHomeSectionsHidden(
+            jsonEncode(<String>[HomeSectionIds.jumpBackIn]),
+          ),
+        );
+        expect(homeTitles(tester), <String>[
+          HomeSectionIds.quickPicks,
+          HomeSectionIds.randomAlbums,
+        ]);
+      });
+
+      testWidgets('a section whose page is off never shows, whatever its '
+          'place in the order', (tester) async {
+        await pumpHome(tester, (dao) async {
+          await dao.updateHomeSectionOrder(
+            jsonEncode(<String>[
+              HomeSectionIds.browseByGenre,
+              ...HomeSectionIds.defaultOrder.where(
+                (id) => id != HomeSectionIds.browseByGenre,
+              ),
+            ]),
+          );
+          await dao.updateShowGenresPage(enabled: false);
+        });
+        expect(
+          homeTitles(tester),
+          isNot(contains(HomeSectionIds.browseByGenre)),
+        );
+        expect(homeTitles(tester), <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.quickPicks,
+        ]);
+        // Turning the page back on restores its place.
+        await pumpHome(
+          tester,
+          (dao) => dao.updateShowGenresPage(enabled: true),
+        );
+        expect(homeTitles(tester).first, HomeSectionIds.browseByGenre);
+      });
+
+      testWidgets('Quick Actions is never drawn', (tester) async {
+        await pumpHome(
+          tester,
+          (dao) => dao.updateHomeSectionOrder(
+            jsonEncode(<String>[
+              HomeSectionIds.quickActions,
+              ...HomeSectionIds.defaultOrder,
+            ]),
+          ),
+        );
+        final ids = ProviderScope.containerOf(
+          tester.element(find.byType(HomeSectionsPreviewStage)),
+        ).read(visibleHomeSectionIdsProvider);
+        expect(ids, isNot(contains(HomeSectionIds.quickActions)));
+        expect(
+          inStage<HomeSectionsPreviewStage>(
+            find.text(l10n.homeSectionQuickActions),
+          ),
+          findsNothing,
+        );
+      });
+
+      testWidgets('sections hidden by default stay out until the user '
+          'saves a list', (tester) async {
+        await pumpHome(tester, (_) async {});
+        final ids = ProviderScope.containerOf(
+          tester.element(find.byType(HomeSectionsPreviewStage)),
+        ).read(visibleHomeSectionIdsProvider);
+        for (final hidden in HomeSectionIds.defaultHidden) {
+          expect(ids, isNot(contains(hidden)));
+        }
+        expect(ids, contains(HomeSectionIds.jumpBackIn));
+      });
+
+      testWidgets('every section hidden leaves only the footer', (
+        tester,
+      ) async {
+        await pumpHome(
+          tester,
+          (dao) => dao.updateHomeSectionsHidden(
+            jsonEncode(HomeSectionIds.defaultOrder),
+          ),
+        );
+        expect(homeTitles(tester), isEmpty);
+        expect(find.text(l10n.homeMoreShelvesFooter), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    });
+
+    group('Page Visibility', () {
+      Future<void> pumpLibrary(
+        WidgetTester tester,
+        Future<void> Function(AppSettingsDao dao) change,
+      ) => write(
+        tester,
+        change,
+        stage: const LibraryPagesPreviewStage(),
+        overrides: <Override>[counts],
+      );
+
+      List<Container> dashes(WidgetTester tester) => tester
+          .widget<Row>(find.byKey(const ValueKey<String>('libraryStageDashes')))
+          .children
+          .cast<Container>();
+
+      List<String> rows(WidgetTester tester) => <String>[
+        for (final element
+            in find
+                .byWidgetPredicate(
+                  (w) =>
+                      w.key is ValueKey<String> &&
+                      (w.key! as ValueKey<String>).value.startsWith(
+                        'libraryStageRow-',
+                      ),
+                )
+                .evaluate())
+          (element.widget.key! as ValueKey<String>).value.substring(
+            'libraryStageRow-'.length,
+          ),
+      ];
+
+      testWidgets('all six pages on: six rows, six dashes, Albums first', (
+        tester,
+      ) async {
+        await pumpLibrary(tester, (_) async {});
+        expect(rows(tester), <String>[
+          'albums',
+          'liked',
+          'artists',
+          'genres',
+          'playlists',
+          'radio',
+        ]);
+        expect(dashes(tester), hasLength(6));
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('libraryStageTitle')),
+              )
+              .data,
+          l10n.libraryTabAlbums,
+        );
+        // The first dash is the accent, twice as long.
+        final widths = dashes(tester)
+            .map((d) => d.constraints?.maxWidth)
+            .toList();
+        expect(widths, <double>[16, 8, 8, 8, 8, 8]);
+        // A count shows where the provider has one, none where it is null.
+        expect(find.text('42'), findsOneWidget);
+      });
+
+      testWidgets('Genres off, then Radio off: the rows and dashes follow', (
+        tester,
+      ) async {
+        await pumpLibrary(
+          tester,
+          (dao) => dao.updateShowGenresPage(enabled: false),
+        );
+        expect(rows(tester), hasLength(5));
+        expect(rows(tester), isNot(contains('genres')));
+        expect(dashes(tester), hasLength(5));
+        await pumpLibrary(tester, (dao) async {
+          await dao.updateShowGenresPage(enabled: false);
+          await dao.updateShowRadioPage(enabled: false);
+        });
+        expect(rows(tester), <String>[
+          'albums',
+          'liked',
+          'artists',
+          'playlists',
+        ]);
+      });
+
+      testWidgets('a new page order reorders the picker and the title', (
+        tester,
+      ) async {
+        await pumpLibrary(
+          tester,
+          (dao) => dao.updateLibraryPageOrder(
+            jsonEncode(<String>[
+              'playlists',
+              'albums',
+              'liked',
+              'artists',
+              'genres',
+              'radio',
+            ]),
+          ),
+        );
+        expect(rows(tester).first, 'playlists');
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('libraryStageTitle')),
+              )
+              .data,
+          l10n.navPlaylists,
+        );
+      });
+
+      testWidgets('one page left: one row, one dash', (tester) async {
+        await pumpLibrary(tester, (dao) async {
+          await dao.updateShowLikedPage(enabled: false);
+          await dao.updateShowArtistsPage(enabled: false);
+          await dao.updateShowGenresPage(enabled: false);
+          await dao.updateShowPlaylistsPage(enabled: false);
+          await dao.updateShowRadioPage(enabled: false);
+        });
+        expect(rows(tester), <String>['albums']);
+        expect(dashes(tester), hasLength(1));
       });
     });
   });

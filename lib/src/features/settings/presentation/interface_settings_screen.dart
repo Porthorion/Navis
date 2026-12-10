@@ -1,4 +1,3 @@
-import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:async';
@@ -12,6 +11,10 @@ import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/home/presentation/home_section_label.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -75,8 +78,8 @@ class _InterfaceSettingsScreenState
       persistedOrder: persistedOrder,
     );
     final libraryPageOrder = ref.watch(libraryPageOrderProvider);
-    final adaptiveContext = resolveAdaptiveContextFor(context);
-    final isDesktop = adaptiveContext.useDesktopShell;
+    final isDesktop = resolveAdaptiveContextFor(context).useDesktopShell;
+    final desktopRuntime = resolveAdaptiveContextFor(context).desktopRuntime;
     // Quick Actions are now always-visible below the home logo; remove from
     // the section reorder list on all platforms.
     final displayOrder = sanitizedOrder
@@ -100,249 +103,242 @@ class _InterfaceSettingsScreenState
         focus: widget.focus,
         child: AppearanceVisitScope(
           child: SettingsPageWidth(
-            child: DockInsetBuilder(
-              builder: (context, dockInset) => ListView(
-                // A deep link to the Library pages section needs it built to
-                // scroll to. The extent is finite: an infinite one breaks the
-                // semantics tree.
-                scrollCacheExtent: widget.focus != null
-                    ? const ScrollCacheExtent.pixels(20000)
-                    : null,
-                padding: EdgeInsets.only(
-                  top: isDesktop ? 24 : 8,
-                  bottom: (isDesktop ? 24 : 8) + dockInset,
+            // The preview column takes the whole page column.
+            fill: true,
+            child: SectionPreviewScrollView(
+              // A search result opens at its row (the Library pages group
+              // for a Genres link): build every section to find it.
+              scrollCacheExtent: widget.focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
+              sections: <PreviewSection>[
+                PreviewSection(
+                  label: l10n.interfaceSongTitlesHeading,
+                  stage: const SongTitlesPreviewStage(),
+                  children: <Widget>[
+                    AppearanceHeading(
+                      title: l10n.interfaceSongTitlesHeading,
+                      level: AppearanceHeadingLevel.section,
+                      topPadding: NavisSpace.xs,
+                    ),
+                    SettingsSearchTarget(
+                      item: SettingsSearchItem.keepVersions,
+                      child: NavisSwitchListTile(
+                        contentPadding: appearanceSwitchPadding(context),
+                        title: Text(l10n.appearanceKeepTitleVersionLabel),
+                        subtitle: Text(l10n.appearanceKeepTitleVersionSub),
+                        value: ref.watch(keepTitleVersionVisibleProvider),
+                        onChanged: (enabled) async {
+                          final db = ref.read(navisDatabaseProvider);
+                          await db.appSettingsDao.updateKeepTitleVersionVisible(
+                            enabled: enabled,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                children: <Widget>[
-                  AppearanceHeading(
-                    title: l10n.interfaceSongTitlesHeading,
-                    level: AppearanceHeadingLevel.section,
-                  ),
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.keepVersions,
-                    child: NavisSwitchListTile(
-                      contentPadding: appearanceSwitchPadding(context),
-                      title: Text(l10n.appearanceKeepTitleVersionLabel),
-                      subtitle: Text(l10n.appearanceKeepTitleVersionSub),
-                      value: ref.watch(keepTitleVersionVisibleProvider),
-                      onChanged: (enabled) async {
+                PreviewSection(
+                  label: l10n.appearanceHomeSectionsLabel,
+                  stage: const HomeSectionsPreviewStage(),
+                  children: <Widget>[
+                    AppearanceHeading(
+                      title: l10n.appearanceHomeSectionsLabel,
+                      level: AppearanceHeadingLevel.section,
+                    ),
+                    if (!desktopRuntime)
+                      NavisSwitchListTile(
+                        title: Text(l10n.appearanceRecommendationsAutoAdvance),
+                        subtitle: Text(
+                          l10n.appearanceRecommendationsAutoAdvanceSub,
+                        ),
+                        value: ref.watch(
+                          homeRecommendationsAutoAdvanceProvider,
+                        ),
+                        onChanged: (value) async {
+                          await ref
+                              .read(navisDatabaseProvider)
+                              .appSettingsDao
+                              .updateHomeRecommendationsAutoAdvance(
+                                enabled: value,
+                              );
+                        },
+                      ),
+                    if (!desktopRuntime &&
+                        ref.watch(homeRecommendationsAutoAdvanceProvider))
+                      AppearanceChoiceSection(
+                        title: l10n.appearanceRecommendationsInterval,
+                        selector: SegmentedButton<int>(
+                          key: const ValueKey<String>(
+                            'recommendationsIntervalSelector',
+                          ),
+                          showSelectedIcon: false,
+                          expandedInsets: EdgeInsets.zero,
+                          segments: <ButtonSegment<int>>[
+                            for (final seconds in recommendationIntervalChoices)
+                              ButtonSegment<int>(
+                                value: seconds,
+                                label: Text(
+                                  l10n.appearanceRecommendationsIntervalSeconds(
+                                    seconds,
+                                  ),
+                                  maxLines: 1,
+                                ),
+                              ),
+                          ],
+                          selected: <int>{
+                            ref.watch(homeRecommendationsIntervalProvider),
+                          },
+                          onSelectionChanged: (selection) => ref
+                              .read(navisDatabaseProvider)
+                              .appSettingsDao
+                              .updateHomeRecommendationsIntervalSeconds(
+                                selection.first,
+                              ),
+                        ),
+                      ),
+                    _HomeSectionReorder(
+                      order: displayOrder,
+                      hidden: sanitizedHidden,
+                      hiddenPages: ref.watch(homeHiddenPagesProvider),
+                      onTurnOnPage: (page) async {
+                        final dao = ref
+                            .read(navisDatabaseProvider)
+                            .appSettingsDao;
+                        switch (page) {
+                          case LibrarySection.genres:
+                            await dao.updateShowGenresPage(enabled: true);
+                          case LibrarySection.radio:
+                            await dao.updateShowRadioPage(enabled: true);
+                          case LibrarySection.artists ||
+                              LibrarySection.albums ||
+                              LibrarySection.liked ||
+                              LibrarySection.playlists:
+                            await dao.updateShowArtistsPage(enabled: true);
+                        }
+                      },
+                      onReorder: (newOrder) async {
                         final db = ref.read(navisDatabaseProvider);
-                        await db.appSettingsDao.updateKeepTitleVersionVisible(
-                          enabled: enabled,
+                        await db.appSettingsDao.updateHomeSectionOrder(
+                          jsonEncode(newOrder),
                         );
                       },
-                    ),
-                  ),
-                  AppearanceHeading(
-                    title: l10n.appearanceHomeSectionsLabel,
-                    level: AppearanceHeadingLevel.section,
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      if (!resolveAdaptiveContextFor(context).desktopRuntime)
-                        NavisSwitchListTile(
-                          title: Text(
-                            l10n.appearanceRecommendationsAutoAdvance,
-                          ),
-                          subtitle: Text(
-                            l10n.appearanceRecommendationsAutoAdvanceSub,
-                          ),
-                          value: ref.watch(
-                            homeRecommendationsAutoAdvanceProvider,
-                          ),
-                          onChanged: (value) async {
-                            await ref
-                                .read(navisDatabaseProvider)
-                                .appSettingsDao
-                                .updateHomeRecommendationsAutoAdvance(
-                                  enabled: value,
-                                );
+                      onToggleVisibility:
+                          (sectionId, {required visible}) async {
+                            final db = ref.read(navisDatabaseProvider);
+                            final current = List<String>.from(sanitizedHidden);
+                            if (visible) {
+                              current.remove(sectionId);
+                            } else {
+                              if (!current.contains(sectionId)) {
+                                current.add(sectionId);
+                              }
+                            }
+                            // [] is "hide nothing"; null would bring the
+                            // built-in hidden sections back.
+                            await db.appSettingsDao.updateHomeSectionsHidden(
+                              jsonEncode(current),
+                            );
+                            // A hidden-by-default section the user has never
+                            // seen resolves hidden again unless the order
+                            // marks it as seen (see resolveHidden).
+                            if (visible &&
+                                HomeSectionIds.resolveHidden(
+                                  current,
+                                  persistedOrder: persistedOrder,
+                                ).contains(sectionId)) {
+                              await db.appSettingsDao.updateHomeSectionOrder(
+                                jsonEncode(sanitizedOrder),
+                              );
+                            }
                           },
+                    ),
+                  ],
+                ),
+                // ponytail: every section is banded; a SliverMainAxisGroup
+                // release is the upgrade once an unbanded section ships.
+                PreviewSection(
+                  label: l10n.appearancePagesSectionLabel,
+                  stage: const LibraryPagesPreviewStage(),
+                  children: <Widget>[
+                    SettingsSearchTarget(
+                      item: SettingsSearchItem.libraryPages,
+                      child: AppearanceHeading(
+                        title: l10n.appearancePagesSectionLabel,
+                        level: AppearanceHeadingLevel.section,
+                        adornment: Consumer(
+                          builder: (context, ref, _) =>
+                              AppearanceVisitScope.isTagged(
+                                context,
+                                ref,
+                                SetupHighlight.genresPage,
+                              )
+                              ? const NewFeatureTag()
+                              : const SizedBox.shrink(),
                         ),
-                      if (!resolveAdaptiveContextFor(context).desktopRuntime &&
-                          ref.watch(homeRecommendationsAutoAdvanceProvider))
-                        AppearanceChoiceSection(
-                          title: l10n.appearanceRecommendationsInterval,
-                          selector: SegmentedButton<int>(
-                            key: const ValueKey<String>(
-                              'recommendationsIntervalSelector',
-                            ),
-                            showSelectedIcon: false,
-                            expandedInsets: EdgeInsets.zero,
-                            segments: <ButtonSegment<int>>[
-                              for (final seconds
-                                  in recommendationIntervalChoices)
-                                ButtonSegment<int>(
-                                  value: seconds,
-                                  label: Text(
-                                    l10n.appearanceRecommendationsIntervalSeconds(
-                                      seconds,
-                                    ),
-                                    maxLines: 1,
-                                  ),
-                                ),
-                            ],
-                            selected: <int>{
-                              ref.watch(homeRecommendationsIntervalProvider),
-                            },
-                            onSelectionChanged: (selection) => ref
-                                .read(navisDatabaseProvider)
-                                .appSettingsDao
-                                .updateHomeRecommendationsIntervalSeconds(
-                                  selection.first,
-                                ),
-                          ),
-                        ),
-                      _HomeSectionReorder(
-                        order: displayOrder,
-                        hidden: sanitizedHidden,
-                        hiddenPages: <LibrarySection>{
-                          if (!ref.watch(showArtistsPageProvider))
-                            LibrarySection.artists,
-                          if (!ref.watch(showGenresPageProvider))
-                            LibrarySection.genres,
-                          if (!ref.watch(showRadioPageProvider))
-                            LibrarySection.radio,
-                        },
-                        onTurnOnPage: (page) async {
-                          final dao = ref
-                              .read(navisDatabaseProvider)
-                              .appSettingsDao;
-                          switch (page) {
-                            case LibrarySection.genres:
-                              await dao.updateShowGenresPage(enabled: true);
-                            case LibrarySection.radio:
-                              await dao.updateShowRadioPage(enabled: true);
-                            case LibrarySection.artists ||
-                                LibrarySection.albums ||
-                                LibrarySection.liked ||
-                                LibrarySection.playlists:
-                              await dao.updateShowArtistsPage(enabled: true);
-                          }
-                        },
-                        onReorder: (newOrder) async {
-                          final db = ref.read(navisDatabaseProvider);
-                          await db.appSettingsDao.updateHomeSectionOrder(
-                            jsonEncode(newOrder),
-                          );
-                        },
-                        onToggleVisibility:
-                            (sectionId, {required visible}) async {
-                              final db = ref.read(navisDatabaseProvider);
-                              final current = List<String>.from(
-                                sanitizedHidden,
-                              );
-                              if (visible) {
-                                current.remove(sectionId);
-                              } else {
-                                if (!current.contains(sectionId)) {
-                                  current.add(sectionId);
-                                }
-                              }
-                              // [] is "hide nothing"; null would bring the
-                              // built-in hidden sections back.
-                              await db.appSettingsDao.updateHomeSectionsHidden(
-                                jsonEncode(current),
-                              );
-                              // A hidden-by-default section the user has never
-                              // seen resolves hidden again unless the order
-                              // marks it as seen (see resolveHidden).
-                              if (visible &&
-                                  HomeSectionIds.resolveHidden(
-                                    current,
-                                    persistedOrder: persistedOrder,
-                                  ).contains(sectionId)) {
-                                await db.appSettingsDao.updateHomeSectionOrder(
-                                  jsonEncode(sanitizedOrder),
-                                );
-                              }
-                            },
-                      ),
-                    ],
-                  ),
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.libraryPages,
-                    child: AppearanceHeading(
-                      title: l10n.appearancePagesSectionLabel,
-                      level: AppearanceHeadingLevel.section,
-                      adornment: Consumer(
-                        builder: (context, ref, _) =>
-                            AppearanceVisitScope.isTagged(
-                              context,
-                              ref,
-                              SetupHighlight.genresPage,
-                            )
-                            ? const NewFeatureTag()
-                            : const SizedBox.shrink(),
                       ),
                     ),
-                  ),
-                  _LibraryPageReorder(
-                    highlighted: _highlightGenres
-                        ? LibrarySection.genres
-                        : null,
-                    order: libraryPageOrder,
-                    visibleSections: visibleLibrarySections(
-                      orderedSections: libraryPageOrder,
-                      showAlbums: ref.watch(showAlbumsPageProvider),
-                      showLiked: ref.watch(showLikedPageProvider),
-                      showArtists: ref.watch(showArtistsPageProvider),
-                      showGenres: ref.watch(showGenresPageProvider),
-                      showPlaylists: ref.watch(showPlaylistsPageProvider),
-                      showRadio: ref.watch(showRadioPageProvider),
-                    ).toSet(),
-                    onReorder: (newOrder) async {
-                      final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateLibraryPageOrder(
-                        jsonEncode(
-                          newOrder.map((section) => section.name).toList(),
-                        ),
-                      );
-                    },
-                    onToggleVisibility: (section, {required visible}) async {
-                      final db = ref.read(navisDatabaseProvider);
-                      switch (section) {
-                        case LibrarySection.albums:
-                          await db.appSettingsDao.updateShowAlbumsPage(
-                            enabled: visible,
-                          );
-                        case LibrarySection.liked:
-                          await db.appSettingsDao.updateShowLikedPage(
-                            enabled: visible,
-                          );
-                        case LibrarySection.artists:
-                          await db.appSettingsDao.updateShowArtistsPage(
-                            enabled: visible,
-                          );
-                        case LibrarySection.genres:
-                          await db.appSettingsDao.updateShowGenresPage(
-                            enabled: visible,
-                          );
-                        case LibrarySection.playlists:
-                          await db.appSettingsDao.updateShowPlaylistsPage(
-                            enabled: visible,
-                          );
-                        case LibrarySection.radio:
-                          await db.appSettingsDao.updateShowRadioPage(
-                            enabled: visible,
-                          );
-                      }
-                    },
-                  ),
-                  if (languageControlVisible) ...[
-                    AppearanceHeading(title: l10n.appearanceLanguageLabel),
-                    _LanguageSelector(
-                      appLocale: appLocale,
-                      enabled: languageControlEnabled,
-                      onChanged: (localeCode) async {
+                    _LibraryPageReorder(
+                      highlighted: _highlightGenres
+                          ? LibrarySection.genres
+                          : null,
+                      order: libraryPageOrder,
+                      visibleSections: ref
+                          .watch(visibleLibrarySectionsProvider)
+                          .toSet(),
+                      onReorder: (newOrder) async {
                         final db = ref.read(navisDatabaseProvider);
-                        await db.appSettingsDao.updateAppLocale(localeCode);
+                        await db.appSettingsDao.updateLibraryPageOrder(
+                          jsonEncode(
+                            newOrder.map((section) => section.name).toList(),
+                          ),
+                        );
+                      },
+                      onToggleVisibility: (section, {required visible}) async {
+                        final db = ref.read(navisDatabaseProvider);
+                        switch (section) {
+                          case LibrarySection.albums:
+                            await db.appSettingsDao.updateShowAlbumsPage(
+                              enabled: visible,
+                            );
+                          case LibrarySection.liked:
+                            await db.appSettingsDao.updateShowLikedPage(
+                              enabled: visible,
+                            );
+                          case LibrarySection.artists:
+                            await db.appSettingsDao.updateShowArtistsPage(
+                              enabled: visible,
+                            );
+                          case LibrarySection.genres:
+                            await db.appSettingsDao.updateShowGenresPage(
+                              enabled: visible,
+                            );
+                          case LibrarySection.playlists:
+                            await db.appSettingsDao.updateShowPlaylistsPage(
+                              enabled: visible,
+                            );
+                          case LibrarySection.radio:
+                            await db.appSettingsDao.updateShowRadioPage(
+                              enabled: visible,
+                            );
+                        }
                       },
                     ),
-                    const SizedBox(height: 8),
+                    if (languageControlVisible) ...[
+                      AppearanceHeading(title: l10n.appearanceLanguageLabel),
+                      _LanguageSelector(
+                        appLocale: appLocale,
+                        enabled: languageControlEnabled,
+                        onChanged: (localeCode) async {
+                          final db = ref.read(navisDatabaseProvider);
+                          await db.appSettingsDao.updateAppLocale(localeCode);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ],
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -445,51 +441,6 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
     }
   }
 
-  String _sectionLabel(String id, AppLocalizations l10n) {
-    switch (id) {
-      case HomeSectionIds.recentlyLikedAlbums:
-        return l10n.homeSectionRecentlyLikedAlbums;
-      case HomeSectionIds.likedTracks:
-        return l10n.homeSectionLikedTracks;
-      case HomeSectionIds.recentlyAdded:
-        return l10n.homeSectionRecentlyAdded;
-      case HomeSectionIds.randomAlbumList:
-        return l10n.homeSectionRandomAlbumList;
-      case HomeSectionIds.recentlyPlayed:
-        return l10n.homeSectionRecentlyPlayed;
-      case HomeSectionIds.randomAlbums:
-        return l10n.homeSectionRandomAlbums;
-      case HomeSectionIds.mostPlayed:
-        return l10n.homeSectionMostPlayed;
-      case HomeSectionIds.recentlyPlayedTracks:
-        return l10n.homeSectionRecentlyPlayedTracks;
-      case HomeSectionIds.frequentAlbums:
-        return l10n.homeSectionFrequentAlbums;
-      case HomeSectionIds.newReleases:
-        return l10n.homeSectionNewReleases;
-      case HomeSectionIds.quickActions:
-        return l10n.homeSectionQuickActions;
-      case HomeSectionIds.jumpBackIn:
-        return l10n.homeSectionJumpBackIn;
-      case HomeSectionIds.quickPicks:
-        return l10n.homeSectionQuickPicks;
-      case HomeSectionIds.yourArtists:
-        return l10n.homeSectionYourArtists;
-      case HomeSectionIds.browseByGenre:
-        return l10n.homeSectionBrowseByGenre;
-      case HomeSectionIds.madeForYou:
-        return l10n.playlistsSectionMadeForYou;
-      case HomeSectionIds.byDecade:
-        return l10n.homeSectionByDecade;
-      case HomeSectionIds.radio:
-        return l10n.homeSectionRadio;
-      case HomeSectionIds.onThisDay:
-        return l10n.homeSectionOnThisDay;
-      default:
-        return id;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -525,7 +476,7 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
               child: const Icon(Icons.drag_handle),
             ),
             title: Text(
-              _sectionLabel(id, l10n),
+              homeSectionLabel(l10n, id),
               style: isHidden || pageOff
                   ? theme.textTheme.bodyLarge?.copyWith(
                       color: theme.colorScheme.onSurface.withAlpha(100),
@@ -604,17 +555,6 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
     }
   }
 
-  String _sectionLabel(LibrarySection section, AppLocalizations l10n) {
-    return switch (section) {
-      LibrarySection.albums => l10n.libraryTabAlbums,
-      LibrarySection.liked => l10n.libraryTabLiked,
-      LibrarySection.artists => l10n.libraryTabArtists,
-      LibrarySection.genres => l10n.libraryTabGenres,
-      LibrarySection.playlists => l10n.navPlaylists,
-      LibrarySection.radio => l10n.navRadio,
-    };
-  }
-
   String? _sectionSubtitle(LibrarySection section, AppLocalizations l10n) {
     return switch (section) {
       LibrarySection.albums => null,
@@ -649,7 +589,7 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
       itemBuilder: (context, index) {
         final section = _localOrder[index];
         final visible = widget.visibleSections.contains(section);
-        final label = _sectionLabel(section, l10n);
+        final label = librarySectionLabel(l10n, section);
         final titleStyle = !visible
             ? theme.textTheme.bodyLarge?.copyWith(
                 color: theme.colorScheme.onSurface.withAlpha(100),

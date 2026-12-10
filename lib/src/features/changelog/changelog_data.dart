@@ -285,6 +285,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Settings › Home & Library now previews your choices as you scroll: '
+        'Keep Song Versions Visible on a song row, Home Sections as the shelves '
+        'Home will show, and Page Visibility as the Library page picker.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On phones, Now Playing has one row of five actions (Queue, Like, '
         'Lyrics, Cast and Settings) that sits on the bottom edge in every '
         'layout; Just the Music keeps its title centred with Like in the row.',
