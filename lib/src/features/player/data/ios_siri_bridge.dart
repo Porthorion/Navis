@@ -124,7 +124,7 @@ class IosSiriBridge {
       final request = siriPlayMediaRequest(args);
       final prepared = await _prepare(budget).timeout(budget);
       if (prepared is! NavisPlaybackHandler) return prepared as String;
-      AppLogger.info('Siri playMedia length=${request.query.length}');
+      AppLogger.info('Siri playMedia query="${request.query}"');
       if (await prepared.playFromVoiceSearch(request.query, request.extras)) {
         return 'playing';
       }

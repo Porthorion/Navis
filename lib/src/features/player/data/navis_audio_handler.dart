@@ -1021,7 +1021,7 @@ class NavisAudioHandler extends BaseAudioHandler
     String query, [
     Map<String, dynamic>? extras,
   ]) async {
-    AppLogger.info('Android Auto prepareFromSearch length=${query.length}');
+    AppLogger.info('Android Auto prepareFromSearch query="$query"');
     await _runAndroidAutoLoad(
       () => _loadFromSearch(query, extras, autoPlay: false),
       failureMessage: 'No matching music was found.',
@@ -1033,7 +1033,7 @@ class NavisAudioHandler extends BaseAudioHandler
     String query, [
     Map<String, dynamic>? extras,
   ]) async {
-    AppLogger.info('Android Auto playFromSearch length=${query.length}');
+    AppLogger.info('Android Auto playFromSearch query="$query"');
     if (!await playFromVoiceSearch(query, extras)) {
       _broadcastAndroidAutoPlaybackError('No matching music was found.');
     }
