@@ -166,17 +166,24 @@ void main() {
       });
 
       test('the heart differs per state and has no state without a track', () {
-        MediaControl heart(bool? liked) => controls(
+        MediaControl heart({bool? liked}) => controls(
           caps(),
           liked: liked,
         ).firstWhere((c) => c.customAction?.name == navisToggleLikeAction);
-        expect(heart(false).androidIcon, 'drawable/ic_navis_heart_off');
-        expect(heart(false).label, 'Like');
-        expect(heart(true).androidIcon, 'drawable/ic_navis_heart_on');
-        expect(heart(true).label, 'Unlike');
-        expect(heart(null).androidIcon, 'drawable/ic_navis_heart_disabled');
-        expect(heart(null).label, "Can't like this track");
-        expect({heart(false), heart(true), heart(null)}, hasLength(3));
+        expect(heart(liked: false).androidIcon, 'drawable/ic_navis_heart_off');
+        expect(heart(liked: false).label, 'Like');
+        expect(heart(liked: true).androidIcon, 'drawable/ic_navis_heart_on');
+        expect(heart(liked: true).label, 'Unlike');
+        expect(
+          heart(liked: null).androidIcon,
+          'drawable/ic_navis_heart_disabled',
+        );
+        expect(heart(liked: null).label, "Can't like this track");
+        expect({
+          heart(liked: false),
+          heart(liked: true),
+          heart(liked: null),
+        }, hasLength(3));
       });
 
       test('compact view only counts native controls', () {
