@@ -208,10 +208,10 @@ class _UpdateTile extends ConsumerWidget {
         return HomeNoticeCard(
           openKey: const ValueKey<String>('updateTileOpen'),
           dismissKey: const ValueKey<String>('updateTileDismiss'),
-          icon: Icons.system_update_outlined,
           title: l10n.updateReadyTitle(info.tagName),
           subtitle: body,
           dismissTooltip: l10n.updateDismiss,
+          dismissLabel: l10n.updateDismiss,
           onDismiss: () async {
             await ref
                 .read(updateCheckStoreProvider)

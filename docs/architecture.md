@@ -2154,8 +2154,8 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
   no gap. Loading keeps its shimmer slot; errors keep Retry. A quiet footer
   ("More shelves appear as you listen.") ends the page.
 - **Header:** touch Home is one row: the sync logo (pull progress and
-  refresh ring), a quiet outlined Instant Radio pill, and the Liked and
-  Downloaded toggles. Desktop keeps its brand row.
+  refresh ring), a soft borderless Instant Radio pill, and the Liked and
+  Downloaded toggles (plain icons, accent-coloured when on). Desktop keeps its brand row.
 
 ### Home: You Might Like
 
@@ -5087,6 +5087,11 @@ upgraders get each one next to its default neighbour.
   Recently Played). Quick Picks skips that album too, and shows only unfiltered:
   Liked and Downloaded hide it. Under the Downloaded filter a failed
   downloaded-ids load is an error with Retry, not a shimmer.
+- **Look.** Every section title is one style (`titleLarge`); list rows keep
+  duration and a More button on touch; Quick Picks tiles are 164 x 56 with
+  flush art; Genre and Radio tiles share `homeTileGradient` (six dark hues,
+  white text, any theme); the By Decade row scrolls the selected chip into
+  view.
 - **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own
   playlists, then recently played albums, at most 8 tiles. It stays loading until
   every source of a page that is on has a value, errors if one failed, and hides

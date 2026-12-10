@@ -224,6 +224,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Home is more consistent: one title style for every section, track '
+        'rows with a More button, larger Jump Back In and Quick Picks art, '
+        'steadier Genre and Radio tiles, a By Decade row that opens on the '
+        'selected decade, and an update notice with Install, Release Notes '
+        'and Dismiss in reading order.',
+      ),
+      ChangelogEntry(
         'Starter Looks: four ready-made Looks (Navis, Paper, Cinema, Evening) '
         'in Appearance › Colors.',
       ),

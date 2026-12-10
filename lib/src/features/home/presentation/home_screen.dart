@@ -2740,7 +2740,6 @@ class _HomeSection<T> extends StatelessWidget {
     final titleWidget = NavisSectionHeader(
       title: title,
       caption: caption,
-      compact: template == _HomeSectionTemplate.compactList,
       onSeeAll: showSeeAll ? onSeeAll : null,
     );
     final sectionBody = data.when(
@@ -5126,14 +5125,25 @@ class _SongListSection extends ConsumerWidget {
               ),
         // Shelves are sized from one-line rows.
         twoLineTitle: false,
-        actionExtent: desktopMode ? null : 0,
+        actionExtent: desktopMode ? null : 48,
         contentPadding: EdgeInsets.symmetric(
           horizontal: tabletMode ? 12 : 8,
           vertical: compactDensity ? 4 : 8,
         ),
         trailing: desktopMode
             ? DesktopSongActions(song: song, keyPrefix: 'home-song')
-            : null,
+            : Builder(
+                builder: (buttonContext) => IconButton(
+                  tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: () => showSongContextMenu(
+                    context,
+                    ref,
+                    song,
+                    anchorContext: buttonContext,
+                  ),
+                ),
+              ),
         onTap: () => onTap(song),
         onLongPress: () =>
             showSongContextMenu(context, ref, song, anchorContext: rowContext),
@@ -5297,8 +5307,26 @@ class _HomeActionRow extends ConsumerWidget {
     // Icon button constraints: pin to 40×40 so the extra 48×48 tap-target
     // padding doesn't consume layout space inside the Row.
     const iconConstraints = BoxConstraints.tightFor(width: 40, height: 40);
-    ButtonStyle toggleStyle(bool on) =>
-        NavisColorStyleData.tonalStyleOf(context, selected: on);
+    Widget likedButton(BoxConstraints? constraints) => IconButton(
+      tooltip: l10n.libraryLikedOnlyFilter,
+      constraints: constraints,
+      icon: Icon(
+        likedOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      ),
+      color: likedOnly ? colorScheme.primary : colorScheme.onSurfaceVariant,
+      onPressed: toggleLikedOnly,
+    );
+    Widget downloadedButton(BoxConstraints? constraints) => IconButton(
+      tooltip: l10n.libraryDownloadedOnlyFilter,
+      constraints: constraints,
+      icon: Icon(
+        downloadedOnly ? Icons.download_done_rounded : Icons.download_rounded,
+      ),
+      color: downloadedOnly
+          ? colorScheme.primary
+          : colorScheme.onSurfaceVariant,
+      onPressed: toggleDownloadedOnly,
+    );
 
     if (variant == _HomeActionRowVariant.desktop ||
         variant == _HomeActionRowVariant.compactWide) {
@@ -5308,31 +5336,15 @@ class _HomeActionRow extends ConsumerWidget {
             : null,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          IconButton(
-            tooltip: l10n.libraryLikedOnlyFilter,
-            constraints: variant == _HomeActionRowVariant.compactWide
+          likedButton(
+            variant == _HomeActionRowVariant.compactWide
                 ? iconConstraints
                 : null,
-            icon: Icon(
-              likedOnly
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-            ),
-            color: likedOnly ? colorScheme.primary : null,
-            onPressed: toggleLikedOnly,
           ),
-          IconButton(
-            tooltip: l10n.libraryDownloadedOnlyFilter,
-            constraints: variant == _HomeActionRowVariant.compactWide
+          downloadedButton(
+            variant == _HomeActionRowVariant.compactWide
                 ? iconConstraints
                 : null,
-            icon: Icon(
-              downloadedOnly
-                  ? Icons.download_done_rounded
-                  : Icons.download_rounded,
-            ),
-            color: downloadedOnly ? colorScheme.primary : null,
-            onPressed: toggleDownloadedOnly,
           ),
           IconButton(
             tooltip: radioState.retryCount >= 5
@@ -5364,16 +5376,18 @@ class _HomeActionRow extends ConsumerWidget {
       );
     }
 
-    // Phone: Instant Radio is a quiet outlined pill, the filters sit after it.
+    // Phone: Instant Radio is a quiet soft pill, the filters sit after it.
     return Row(
       key: const ValueKey<String>('homeMobileActionRow'),
       mainAxisAlignment: MainAxisAlignment.end,
       children: <Widget>[
         Flexible(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
+          child: FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
               iconSize: 18,
               visualDensity: VisualDensity.compact,
+              backgroundColor: colorScheme.surfaceContainerHigh,
+              foregroundColor: colorScheme.onSurface,
             ),
             onPressed: (radioAvailable || radioState.active) && !radioState.busy
                 ? startInstantRadio
@@ -5405,25 +5419,8 @@ class _HomeActionRow extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 4),
-        IconButton.filledTonal(
-          style: toggleStyle(likedOnly),
-          isSelected: likedOnly,
-          constraints: iconConstraints,
-          icon: const Icon(Icons.favorite_border_rounded),
-          selectedIcon: const Icon(Icons.favorite_rounded),
-          tooltip: l10n.libraryLikedOnlyFilter,
-          onPressed: toggleLikedOnly,
-        ),
-        const SizedBox(width: 4),
-        IconButton.filledTonal(
-          style: toggleStyle(downloadedOnly),
-          isSelected: downloadedOnly,
-          constraints: iconConstraints,
-          icon: const Icon(Icons.download_rounded),
-          selectedIcon: const Icon(Icons.download_done_rounded),
-          tooltip: l10n.libraryDownloadedOnlyFilter,
-          onPressed: toggleDownloadedOnly,
-        ),
+        likedButton(iconConstraints),
+        downloadedButton(iconConstraints),
       ],
     );
   }

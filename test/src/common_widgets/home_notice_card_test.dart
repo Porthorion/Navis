@@ -195,14 +195,18 @@ void main() {
       NavisColorStyleData.of(context).tonalControlFill(scheme),
     );
     expect(find.byKey(const ValueKey<String>('secondary')), findsOneWidget);
-    // Actions sit under the text, end-aligned.
+    // Actions sit under the text, start-aligned, primary first.
     final primaryRect = tester.getRect(
       find.byKey(const ValueKey<String>('primary')),
     );
     final titleRect = tester.getRect(find.text('Title'));
     final openRect = tester.getRect(find.byKey(const ValueKey<String>('open')));
     expect(primaryRect.top, greaterThan(titleRect.bottom));
-    expect(openRect.right - primaryRect.right, NavisSpace.md);
+    expect(primaryRect.left - openRect.left, NavisSpace.md);
+    expect(
+      tester.getRect(find.byKey(const ValueKey<String>('secondary'))).left,
+      greaterThan(primaryRect.right),
+    );
 
     await tester.tap(find.byKey(const ValueKey<String>('primary')));
     await tester.tap(find.byKey(const ValueKey<String>('secondary')));

@@ -46,7 +46,7 @@ import 'package:navis/src/features/home/domain/new_releases.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart'
-    show homePlayedDay;
+    show homePlayedDay, homeTileGradient;
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
 import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -64,7 +64,6 @@ import 'package:navis/src/common_widgets/notice_icon_disc.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
@@ -1442,7 +1441,7 @@ void main() {
       );
     }
 
-    testWidgets('shows the version title, disc and tonal action', (
+    testWidgets('shows the version title, tonal action and no icon disc', (
       tester,
     ) async {
       await pumpWith(tester, const AppSettingsModel.defaults());
@@ -1450,10 +1449,10 @@ void main() {
       expect(find.byType(MaterialBanner), findsNothing);
       expect(find.text('Navis v9.9.9 Is Ready'), findsOneWidget);
       expect(find.text('Update on Google Play'), findsOneWidget);
-      expect(find.byIcon(Icons.system_update_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.system_update_outlined), findsNothing);
       expect(
         find.descendant(of: tile, matching: find.byType(NoticeIconDisc)),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('Open in Play Store'), findsOneWidget);
       expect(find.text('Release Notes'), findsOneWidget);
@@ -1461,6 +1460,27 @@ void main() {
         find.descendant(of: tile, matching: find.byType(FilledButton)),
         findsOneWidget,
       );
+    });
+
+    testWidgets('actions read primary, Release Notes, then Dismiss', (
+      tester,
+    ) async {
+      await pumpWith(tester, const AppSettingsModel.defaults());
+      final action = tester.getTopLeft(
+        find.byKey(const ValueKey<String>('updateTileAction')),
+      );
+      final notes = tester.getTopLeft(
+        find.byKey(const ValueKey<String>('updateTileReleaseNotes')),
+      );
+      final dismiss = find.byKey(const ValueKey<String>('updateTileDismiss'));
+      expect(
+        find.descendant(of: dismiss, matching: find.text('Dismiss')),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(action.dx, lessThan(notes.dx));
+      expect(notes.dx, lessThan(tester.getTopLeft(dismiss).dx));
+      expect(action.dy, closeTo(notes.dy, 2));
     });
 
     final labels = <String, (UpdateInfo, String, String)>{
@@ -2260,6 +2280,89 @@ void main() {
       expect(gapOf(tester, HomeSectionIds.recentlyPlayedTracks), 32);
     });
 
+    testWidgets('every section title uses the same style', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: threeSections,
+          homeSectionsHidden: _hiddenExcept(threeSections),
+        ),
+        homeLikedSongs: songs,
+        likedSongs: songs,
+        mostPlayedSongs: songs,
+        recentlyPlayedSongs: songs,
+      );
+
+      final styles = <double?>{
+        for (final header in tester.widgetList<NavisSectionHeader>(
+          find.byType(NavisSectionHeader),
+        ))
+          tester
+              .widget<Text>(
+                find
+                    .descendant(
+                      of: find.byWidget(header),
+                      matching: find.text(header.title),
+                    )
+                    .first,
+              )
+              .style
+              ?.fontSize,
+      };
+      expect(find.byType(NavisSectionHeader), findsNWidgets(3));
+      expect(styles, hasLength(1));
+    });
+
+    testWidgets('phone track rows show duration and a More button', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+          homeSectionsHidden: _hiddenExcept(<String>[
+            HomeSectionIds.likedTracks,
+          ]),
+        ),
+        homeLikedSongs: songs,
+        likedSongs: songs,
+        textScaler: const TextScaler.linear(2),
+      );
+
+      expect(find.byIcon(Icons.more_vert), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('selected toggles are accent coloured', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpHomeWithAppSettings(tester, database: database);
+      await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+      await tester.pumpAndSettle();
+
+      final scheme = Theme.of(tester.element(find.byType(HomeScreen)))
+          .colorScheme;
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.favorite_rounded),
+            )
+            .color,
+        scheme.primary,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.download_rounded),
+            )
+            .color,
+        scheme.onSurfaceVariant,
+      );
+    });
+
     testWidgets('phone header is one row with a quiet Instant Radio pill', (
       tester,
     ) async {
@@ -2279,8 +2382,8 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.byType(FilledButton), findsNothing);
-        final pill = find.widgetWithText(OutlinedButton, 'Instant Radio');
+        expect(find.byType(OutlinedButton), findsNothing);
+        final pill = find.widgetWithText(FilledButton, 'Instant Radio');
         expect(pill, findsOneWidget);
         // One row: logo, pill and both toggles share a vertical band.
         final row = find.byKey(const ValueKey<String>('homePhoneHeaderRow'));
@@ -2289,7 +2392,9 @@ void main() {
           tester.getCenter(find.byIcon(Icons.favorite_border_rounded)).dy,
           closeTo(tester.getCenter(pill).dy, 2),
         );
-        expect(tester.widget<OutlinedButton>(pill).onPressed, isNotNull);
+        expect(tester.widget<FilledButton>(pill).onPressed, isNotNull);
+        // Soft and borderless: no outline side on the pill.
+        expect(tester.widget<FilledButton>(pill).style?.side, isNull);
         await tester.tap(pill);
         await tester.pump();
         expect(tester.takeException(), isNull);
@@ -2313,7 +2418,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(
-        find.widgetWithText(OutlinedButton, 'Instant Radio'),
+        find.widgetWithText(FilledButton, 'Instant Radio'),
         findsOneWidget,
       );
     });
@@ -2981,28 +3086,16 @@ void main() {
       // below the logo, not a section.
       expect(find.text('Quick actions'), findsNothing);
       expect(find.byType(FilterChip), findsNothing);
-      expect(find.byType(FilledButton), findsNothing);
-      expect(find.byType(OutlinedButton), findsOneWidget); // Instant Radio
-      // Instant Radio is a quiet outlined pill; the Liked toggle is outlined
-      // off, tonal on, so on reads stronger than off.
-      final data = NavisColorStyleData.of(
-        tester.element(find.byType(OutlinedButton)),
-      );
-      final scheme = Theme.of(tester.element(find.byType(OutlinedButton)))
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.byType(FilledButton), findsOneWidget); // Instant Radio
+      // Plain toggles: unselected is onSurfaceVariant, never a tonal chip.
+      final scheme = Theme.of(tester.element(find.byType(FilledButton)))
           .colorScheme;
-      final liked = tester
-          .widget<IconButton>(
-            find.widgetWithIcon(IconButton, Icons.favorite_border_rounded),
-          )
-          .style!;
-      expect(
-        liked.backgroundColor!.resolve(<WidgetState>{WidgetState.selected}),
-        data.tonalControlFill(scheme),
+      final liked = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.favorite_border_rounded),
       );
-      expect(
-        liked.backgroundColor!.resolve(<WidgetState>{}),
-        Colors.transparent,
-      );
+      expect(liked.color, scheme.onSurfaceVariant);
+      expect(liked.style, isNull);
       await tester.scrollUntilVisible(
         find.text('Recently Liked Albums'),
         220,
@@ -6342,6 +6435,69 @@ void main() {
       expect(spy.lastReplaceIds, <String>['jbi-song-1', 'jbi-song-2']);
     });
 
+    testWidgets('Jump Back In art is 120 and fits at text scale 2.0', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
+        textScaler: const TextScaler.linear(2),
+      );
+
+      final art = find.descendant(
+        of: find.byKey(card),
+        matching: find.byType(CoverArtImage),
+      );
+      expect(tester.getSize(art), const Size(120, 120));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Quick Picks tiles are 164 x 56 with flush art', (
+      tester,
+    ) async {
+      await pump(tester, played: albums(9), order: const <String>[qp]);
+
+      final tile = tester.getSize(pick('album', 'a2'));
+      expect(tile, const Size(164, 56));
+      final art = find.descendant(
+        of: pick('album', 'a2'),
+        matching: find.byType(CoverArtImage),
+      );
+      expect(tester.getSize(art), const Size(56, 56));
+      expect(
+        tester.getTopLeft(art).dx,
+        tester.getTopLeft(pick('album', 'a2')).dx,
+      );
+    });
+
+    testWidgets('Quick Picks fit at text scale 1.3', (tester) async {
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        textScaler: const TextScaler.linear(1.3),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(pick('album', 'a2')).height,
+        greaterThanOrEqualTo(56),
+      );
+    });
+
+    test('tile gradients use six distinct hues and are stable per key', () {
+      final hues = <int>{
+        for (var i = 0; i < 6; i++)
+          (homeTileGradient(String.fromCharCode(0x30 + i)).colors.first
+              .toARGB32()),
+      };
+      expect(hues, hasLength(6));
+      expect(
+        homeTileGradient('Rock').colors.first,
+        homeTileGradient('Rock').colors.first,
+      );
+    });
+
     testWidgets('Recently Played does not repeat the Jump Back In album', (
       tester,
     ) async {
@@ -6738,6 +6894,36 @@ void main() {
           widget.key is ValueKey<String> &&
           (widget.key! as ValueKey<String>).value.startsWith('homeGenre-'),
     );
+
+    testWidgets('genre tiles are 72 tall with white text on a gradient', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[genresId],
+        genres: <GenreSummary>[
+          for (var i = 0; i < 4; i++)
+            GenreSummary(
+              key: 'g$i',
+              name: 'Genre $i',
+              songCount: 10,
+              albumCount: 1,
+            ),
+        ],
+      );
+
+      final tile = genreTile('g0');
+      expect(tester.getSize(tile).height, 72);
+      final text = tester.widget<Text>(
+        find.descendant(of: tile, matching: find.text('Genre 0')),
+      );
+      expect(text.style?.color, Colors.white);
+      expect(
+        (tester.widget<Ink>(tile).decoration! as BoxDecoration).gradient,
+        isA<LinearGradient>(),
+      );
+    });
 
     testWidgets('Your Artists shows liked artists in a fixed-width row', (
       tester,
@@ -7285,6 +7471,26 @@ void main() {
       expect(find.text('Album mid'), findsNothing);
     });
 
+    testWidgets('the selected decade chip is fully visible at 390', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decades: <({int decade, int count})>[
+          for (var d = 1900; d <= 2010; d += 10) (decade: d, count: 1),
+          (decade: 2020, count: 9),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      final chip = tester.getRect(
+        find.byKey(const ValueKey<String>('homeDecadeChip-2020')),
+      );
+      expect(chip.left, greaterThanOrEqualTo(0));
+      expect(chip.right, lessThanOrEqualTo(390));
+    });
+
     testWidgets('By Decade forgets a chip whose decade left the list', (
       tester,
     ) async {
@@ -7450,6 +7656,26 @@ void main() {
 
       expect(handler.startedId, 'a');
       expect(handler.startedUrl, 'https://radio.example/a');
+    });
+
+    testWidgets('the Radio LIVE badge sits at the bottom-start of the tile', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[radio],
+        server: <InternetRadioStation>[station('a')],
+      );
+
+      final tile = find.byKey(const ValueKey<String>('homeRadioStation-a'));
+      final live = tester.getCenter(
+        find.descendant(of: tile, matching: find.text('LIVE')),
+      );
+      final box = tester.getRect(
+        find.descendant(of: tile, matching: find.byType(InkWell)).first,
+      );
+      expect(live.dy, greaterThan(box.center.dy));
+      expect(live.dx, lessThan(box.center.dx));
     });
 
     testWidgets('a Radio tile is one button node, selected while it plays', (
