@@ -37,7 +37,9 @@ String _subtype(String format) {
 }
 
 String? _dlnaProfile(ProtocolInfo entry) =>
-    RegExp(r'DLNA\.ORG_PN=([^;:]+)').firstMatch(entry.additionalInfo)?[1];
+    // The profile is echoed into an HTTP header: token characters only.
+    RegExp(r'DLNA\.ORG_PN=([A-Za-z0-9_.\-]+)(?:;|$)')
+        .firstMatch(entry.additionalInfo)?[1];
 
 /// Picks how to present [source] (a suffix such as `flac` or a MIME type) to
 /// a renderer whose ConnectionManager sink list is [sink]. A direct match

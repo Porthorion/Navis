@@ -1303,6 +1303,12 @@ UpnpPresenter proxyPresenter(
             ? null
             : (title) => onIcyTitle(entry, title),
       );
+      if (!plainProtocolInfo) {
+        session.setDlnaFeatures(
+          url,
+          dlnaFeatures(match, ranged: false, duration: null),
+        );
+      }
       return (
         url: url,
         art: null,
@@ -1352,6 +1358,14 @@ UpnpPresenter proxyPresenter(
         }
         artUri = art[file.path];
       }
+      final duration = entry.media.duration ?? item?.duration ?? Duration.zero;
+      final ranged = rendered != null || entry.media.ranged;
+      if (!plainProtocolInfo) {
+        session.setDlnaFeatures(
+          url,
+          dlnaFeatures(match, ranged: ranged, duration: duration),
+        );
+      }
       return (
         url: url,
         art: artUri,
@@ -1364,10 +1378,10 @@ UpnpPresenter proxyPresenter(
           title: item?.title ?? '',
           artist: item?.artist,
           album: item?.album ?? '',
-          duration: entry.media.duration ?? item?.duration ?? Duration.zero,
+          duration: duration,
           artUri: artUri?.toString(),
           format: match,
-          ranged: rendered != null || entry.media.ranged,
+          ranged: ranged,
           plainProtocolInfo: plainProtocolInfo,
         ),
       );

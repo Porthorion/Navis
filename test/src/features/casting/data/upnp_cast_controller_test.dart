@@ -108,6 +108,12 @@ class FakeSession extends Fake implements CastMediaSession {
   InternetAddress get address => InternetAddress.loopbackIPv4;
   @override
   int? servedBytes(Uri url) => null;
+
+  /// What the presenter told the server to echo per URL.
+  final dlnaFeatures = <Uri, String?>{};
+  @override
+  void setDlnaFeatures(Uri url, String? features) =>
+      dlnaFeatures[url] = features;
   @override
   CastServerStats get stats => const CastServerStats(
     requests: 0,

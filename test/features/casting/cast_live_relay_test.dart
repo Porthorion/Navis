@@ -171,6 +171,16 @@ void main() {
     },
   );
 
+  test('a live entry sends the DLNA headers it was given', () async {
+    const features =
+        'DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000';
+    final url = session.registerLiveUpstream(originUri());
+    session.setDlnaFeatures(url, features);
+    final r = await _get(url);
+    expect(r.headers['transfermode.dlna.org'], 'Streaming');
+    expect(r.headers['contentfeatures.dlna.org'], features);
+  });
+
   test('upstream credentials never reach the url, stats or json', () async {
     final url = session.registerLiveUpstream(originUri());
     await _get(url);

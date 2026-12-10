@@ -428,6 +428,130 @@ void main() {
     });
   });
 
+  group('DLNA response headers', () {
+    const features =
+        'DLNA.ORG_PN=FLAC;DLNA.ORG_OP=01;'
+        'DLNA.ORG_FLAGS=01700000000000000000000000000000';
+
+    void expectDlna(_Reply r, String expected, {String? reason}) {
+      expect(r.headers['transfermode.dlna.org'], 'Streaming', reason: reason);
+      expect(r.headers['contentfeatures.dlna.org'], expected, reason: reason);
+    }
+
+    test('a file entry sends them on GET, HEAD and a 206', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      session.setDlnaFeatures(url, features);
+      expectDlna(await _request(url), features);
+      expectDlna(await _request(url, method: 'HEAD'), features);
+      final part = await _request(url, headers: {'range': 'bytes=5-9'});
+      expect(part.status, 206);
+      expectDlna(part, features);
+      final headPart = await _request(
+        url,
+        method: 'HEAD',
+        headers: {'range': 'bytes=5-9'},
+      );
+      expect(headPart.status, 206);
+      expectDlna(headPart, features);
+    });
+
+    test('a source entry sends them', () async {
+      await open();
+      final source = _FakeSource(
+        (start, end) async => StreamAudioResponse(
+          sourceLength: 10,
+          contentLength: 10,
+          offset: null,
+          stream: Stream.value(_body.sublist(0, 10)),
+          contentType: 'audio/wav',
+        ),
+      );
+      final url = session.registerSource(source, format: 'wav');
+      session.setDlnaFeatures(url, features);
+      expectDlna(await _request(url), features);
+      expectDlna(await _request(url, method: 'HEAD'), features);
+    });
+
+    test('an upstream entry sends them', () async {
+      final o = await origin();
+      await open();
+      final url = session.registerUpstream(o.uri, format: 'flac');
+      session.setDlnaFeatures(url, features);
+      expectDlna(await _request(url), features);
+      expectDlna(
+        await _request(url, headers: {'range': 'bytes=0-9'}),
+        features,
+      );
+    });
+
+    test(
+      'an entry nobody described sends none (art, plain protocolInfo)',
+      () async {
+        await open();
+        final url = session.registerFile(mediaFile(), format: 'flac');
+        final art = session.registerArt(mediaFile());
+        for (final u in [url, art]) {
+          final r = await _request(u);
+          expect(r.headers.containsKey('transfermode.dlna.org'), isFalse);
+          expect(r.headers.containsKey('contentfeatures.dlna.org'), isFalse);
+        }
+        session.setDlnaFeatures(url, features);
+        session.setDlnaFeatures(url, null);
+        expect(
+          (await _request(url)).headers.containsKey('contentfeatures.dlna.org'),
+          isFalse,
+        );
+      },
+    );
+
+    test('a non-ranged response downgrades OP=01 to OP=00', () async {
+      final o = await origin(honourRange: false);
+      await open();
+      final url = session.registerUpstream(o.uri, format: 'flac');
+      session.setDlnaFeatures(url, features);
+      final r = await _request(url, headers: {'range': 'bytes=2-5'});
+      expect(r.status, 200);
+      expect(r.headers.containsKey('accept-ranges'), isFalse);
+      expectDlna(r, features.replaceFirst('OP=01', 'OP=00'));
+    });
+
+    test('404, 416 and 502 answers carry no DLNA headers', () async {
+      final o = await origin(
+        custom: (request) async {
+          await (request.response..statusCode = 500).close();
+        },
+      );
+      await open();
+      final file = mediaFile();
+      final fileUrl = session.registerFile(file, format: 'flac');
+      session.setDlnaFeatures(fileUrl, features);
+      final gone = session.registerFile(mediaFile(), format: 'flac');
+      session.setDlnaFeatures(gone, features);
+      session.unregister(gone);
+      final bad = session.registerUpstream(o.uri, format: 'flac');
+      session.setDlnaFeatures(bad, features);
+      final replies = [
+        (await _request(gone), 404),
+        (await _request(fileUrl, headers: {'range': 'bytes=10000-'}), 416),
+        (await _request(bad), 502),
+      ];
+      for (final (r, status) in replies) {
+        expect(r.status, status);
+        expect(r.headers.containsKey('transfermode.dlna.org'), isFalse);
+        expect(r.headers.containsKey('contentfeatures.dlna.org'), isFalse);
+      }
+    });
+
+    test('a foreign or unregistered url is ignored', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      session.unregister(url);
+      session.setDlnaFeatures(url, features); // must not throw
+      session.setDlnaFeatures(Uri.parse('http://x/y/z'), features);
+    });
+  });
+
   group('upstream entries', () {
     test('a Range is relayed as a 206', () async {
       final o = await origin();

@@ -18,6 +18,21 @@ final _invalidXml = RegExp(
 
 String _clean(String? s) => s?.replaceAll(_invalidXml, '') ?? '';
 
+/// The 4th `protocolInfo` field of a DLNA track: `DLNA.ORG_PN` when [format]
+/// has one, `OP=01` only for a [ranged] source with a known [duration] (`00`
+/// otherwise) and the pinned flags. The cast media server echoes this very
+/// string as its `contentFeatures.dlna.org` response header (Samsung
+/// renderers ignore Seek without it), so DIDL and header cannot disagree.
+String dlnaFeatures(
+  FormatMatch format, {
+  required bool ranged,
+  required Duration? duration,
+}) => [
+  if (format.dlnaProfile != null) 'DLNA.ORG_PN=${format.dlnaProfile}',
+  'DLNA.ORG_OP=${ranged && duration != null ? '01' : '00'}',
+  'DLNA.ORG_FLAGS=$dlnaAudioFlags',
+].join(';');
+
 /// DIDL-Lite for one track, ready to pass as `CurrentURIMetaData` /
 /// `NextURIMetaData` (the SOAP layer escapes it again). `protocolInfo` comes
 /// from the matched sink entry: `DLNA.ORG_PN` when it has one, `OP=01` only
@@ -42,11 +57,7 @@ String buildTrackDidl({
 }) {
   final info = plainProtocolInfo
       ? '*'
-      : [
-          if (format.dlnaProfile != null) 'DLNA.ORG_PN=${format.dlnaProfile}',
-          'DLNA.ORG_OP=${ranged && duration != null ? '01' : '00'}',
-          'DLNA.ORG_FLAGS=$dlnaAudioFlags',
-        ].join(';');
+      : dlnaFeatures(format, ranged: ranged, duration: duration);
   String? optional(String? s) => _clean(s).isEmpty ? null : _clean(s);
   var xml = MusicTrack(
     id: _clean(id),
