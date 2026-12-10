@@ -252,8 +252,10 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
                 _chip(context, look, names[look.id]!, settings, platform, (
                   selected: look.id == shown,
                   edited: look.id == edited,
+                  // The current Look stays enabled (screen readers, focus);
+                  // tapping it again does nothing.
                   onTap: look.id == selected
-                      ? null
+                      ? () {}
                       : () => unawaited(_apply(look.id, names[look.id]!)),
                 )),
               TextButton.icon(
@@ -284,7 +286,7 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
     String name,
     AppSettingsModel settings,
     Brightness platform,
-    ({bool selected, bool edited, VoidCallback? onTap}) state,
+    ({bool selected, bool edited, VoidCallback onTap}) state,
   ) {
     final l10n = AppLocalizations.of(context)!;
     final (surface, accent) = _lookColors(look.snapshot, settings, platform);
@@ -301,7 +303,7 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
         child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       // Re-choosing the shown Look does nothing; an edited one re-applies.
-      onSelected: state.onTap == null ? null : (_) => state.onTap!(),
+      onSelected: (_) => state.onTap(),
     );
   }
 }

@@ -1000,6 +1000,8 @@ void main() {
       final selected = tester.getSemantics(chip('starter.navis'));
       expect(selected.label, contains('Navis, starter Look'));
       expect(selected.flagsCollection.isSelected, Tristate.isTrue);
+      // The current Look is not announced as unavailable.
+      expect(selected.flagsCollection.isEnabled, Tristate.isTrue);
       handle.dispose();
     });
 
