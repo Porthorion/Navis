@@ -1410,6 +1410,9 @@ extension _NavisMediaSession on NavisAudioHandler {
       capabilities: capabilities,
       shuffleEnabled: _shuffleEnabled,
       repeatMode: _mapRepeatMode(_desiredLoopMode),
+      liked: currentItem?.extras?['likeable'] == false
+          ? null
+          : currentItem?.extras?['liked'] as bool? ?? false,
     );
     final state = playbackState.value.copyWith(
       controls: controls,

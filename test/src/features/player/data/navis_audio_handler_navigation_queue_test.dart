@@ -6126,6 +6126,19 @@ void main() {
       expect(player.sourceIds, ids(17));
       expect(handler.snapshot.queueSongIds, ids(60));
     });
+    test('the notification heart follows the like and the track', () async {
+      final (handler, _, _) = await windowed(3);
+      String? heartIcon() => handler.playbackState.value.controls
+          .firstWhere((c) => c.customAction?.name == navisToggleLikeAction)
+          .androidIcon;
+      await handler.replaceQueue(ids(3), expandMatchFlows: false);
+      expect(heartIcon(), 'drawable/ic_navis_heart_off');
+      await handler.toggleLike();
+      expect(heartIcon(), 'drawable/ic_navis_heart_on');
+      await handler.toggleLike();
+      expect(heartIcon(), 'drawable/ic_navis_heart_off');
+    });
+
     test('the notification like on a remote song changes nothing', () async {
       final (handler, _, database) = await windowed(3);
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
@@ -6154,6 +6167,12 @@ void main() {
       ], expandMatchFlows: false);
 
       expect(handler.snapshot.currentSongId, 'ext-deezer-song-1');
+      expect(
+        handler.playbackState.value.controls
+            .firstWhere((c) => c.customAction?.name == navisToggleLikeAction)
+            .androidIcon,
+        'drawable/ic_navis_heart_disabled',
+      );
       await handler.toggleLike();
 
       expect(
