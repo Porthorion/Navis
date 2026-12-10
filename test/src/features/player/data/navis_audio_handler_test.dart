@@ -97,6 +97,7 @@ void main() {
             MediaAction.skipToNext,
             MediaAction.custom,
             MediaAction.custom,
+            MediaAction.custom,
           ],
         );
       });
@@ -121,10 +122,12 @@ void main() {
         NavisOsControlCapabilities c, {
         bool shuffle = false,
         AudioServiceRepeatMode repeat = AudioServiceRepeatMode.none,
+        bool? liked = false,
       }) => navisNotificationControls(
         capabilities: c,
         shuffleEnabled: shuffle,
         repeatMode: repeat,
+        liked: liked,
       );
 
       test('custom actions and icons follow shuffle and repeat state', () {
@@ -142,17 +145,45 @@ void main() {
               shuffle: shuffle,
               repeat: repeat,
             ).where((c) => c.action == MediaAction.custom).toList();
+            // Android 13+ shows the first two: Like, then Repeat.
             expect(custom.map((c) => c.customAction!.name), [
-              navisToggleShuffleAction,
+              navisToggleLikeAction,
               navisCycleRepeatAction,
+              navisToggleShuffleAction,
             ]);
             expect(custom.map((c) => c.androidIcon), [
-              'drawable/$shuffleIcon',
+              'drawable/ic_navis_heart_off',
               'drawable/$repeatIcon',
+              'drawable/$shuffleIcon',
             ]);
-            expect(custom.map((c) => c.label), [shuffleLabel, repeatLabel]);
+            expect(custom.map((c) => c.label), [
+              'Like',
+              repeatLabel,
+              shuffleLabel,
+            ]);
           }
         }
+      });
+
+      test('the heart differs per state and has no state without a track', () {
+        MediaControl heart({bool? liked}) => controls(
+          caps(),
+          liked: liked,
+        ).firstWhere((c) => c.customAction?.name == navisToggleLikeAction);
+        expect(heart(liked: false).androidIcon, 'drawable/ic_navis_heart_off');
+        expect(heart(liked: false).label, 'Like');
+        expect(heart(liked: true).androidIcon, 'drawable/ic_navis_heart_on');
+        expect(heart(liked: true).label, 'Unlike');
+        expect(
+          heart(liked: null).androidIcon,
+          'drawable/ic_navis_heart_disabled',
+        );
+        expect(heart(liked: null).label, "Can't like this track");
+        expect({
+          heart(liked: false),
+          heart(liked: true),
+          heart(liked: null),
+        }, hasLength(3));
       });
 
       test('compact view only counts native controls', () {
@@ -176,7 +207,7 @@ void main() {
 
       test('unknown duration keeps the custom controls', () {
         final c = controls(caps(duration: Duration.zero));
-        expect(c.where((c) => c.action == MediaAction.custom), hasLength(2));
+        expect(c.where((c) => c.action == MediaAction.custom), hasLength(3));
       });
     });
 

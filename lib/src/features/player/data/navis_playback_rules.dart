@@ -830,6 +830,7 @@ NavisOsControlCapabilities navisOsControlCapabilitiesForSnapshot(
 /// the API 33+ media notification).
 const navisToggleShuffleAction = 'toggleShuffle';
 const navisCycleRepeatAction = 'cycleRepeatMode';
+const navisToggleLikeAction = 'toggleLike';
 
 /// The repeat mode a tap on the repeat control selects: off, all, one, off.
 AudioServiceRepeatMode nextRepeatMode(AudioServiceRepeatMode mode) =>
@@ -868,11 +869,32 @@ final _repeatOneControl = MediaControl.custom(
   name: navisCycleRepeatAction,
 );
 
+final _likeOffControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_heart_off',
+  label: 'Like',
+  name: navisToggleLikeAction,
+);
+final _likeOnControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_heart_on',
+  label: 'Unlike',
+  name: navisToggleLikeAction,
+);
+// Remote catalogue copies cannot be liked; the tap is a no-op.
+final _likeDisabledControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_heart_disabled',
+  label: "Can't like this track",
+  name: navisToggleLikeAction,
+);
+
+/// Custom controls come in this order: Android 13+ shows the first two
+/// (Like, Repeat); shuffle stays reachable for Android Auto and older
+/// Android. [liked] null means the current track cannot be liked.
 @visibleForTesting
 List<MediaControl> navisNotificationControls({
   required NavisOsControlCapabilities capabilities,
   required bool shuffleEnabled,
   required AudioServiceRepeatMode repeatMode,
+  bool? liked,
 }) {
   return <MediaControl>[
     if (capabilities.canSkipPrevious) MediaControl.skipToPrevious,
@@ -882,12 +904,17 @@ List<MediaControl> navisNotificationControls({
       MediaControl.play,
     if (capabilities.canSkipNext) MediaControl.skipToNext,
     if (capabilities.canChangeQueueMode) ...<MediaControl>[
-      shuffleEnabled ? _shuffleOnControl : _shuffleOffControl,
+      switch (liked) {
+        null => _likeDisabledControl,
+        true => _likeOnControl,
+        false => _likeOffControl,
+      },
       switch (repeatMode) {
         AudioServiceRepeatMode.all => _repeatAllControl,
         AudioServiceRepeatMode.one => _repeatOneControl,
         _ => _repeatOffControl,
       },
+      shuffleEnabled ? _shuffleOnControl : _shuffleOffControl,
     ],
   ];
 }
@@ -1155,6 +1182,8 @@ Map<String, Object?> navisResolvedPlaybackExtras({
     'resolvedSampleRate': source?.metadata.sampleRate,
     'transcodingApplied': source?.metadata.isTranscoded,
     'liked': song.starred != null,
+    // The DAO's like rule (StarSyncDao.toggleSongStarred), for the notification.
+    'likeable': isServerAddressableSongId(song.id) && !song.isExternal,
     'replayGainTrackGain': song.replayGainTrackGain,
     'replayGainAlbumGain': song.replayGainAlbumGain,
     'replayGainTrackPeak': song.replayGainTrackPeak,

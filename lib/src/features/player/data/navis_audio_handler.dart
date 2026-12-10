@@ -67,6 +67,7 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/diagnostics_build_gate.dart';
 import 'package:navis/src/utils/catalog_source.dart';
+import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/utils/genre_key.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/network_usage_meter.dart';
@@ -3833,7 +3834,7 @@ class NavisAudioHandler extends BaseAudioHandler
           : AudioServiceShuffleMode.all;
       return setShuffleMode(targetMode);
     }
-    if (name == 'toggleLike') {
+    if (name == navisToggleLikeAction) {
       return toggleLike();
     }
     return super.customAction(name, extras);
