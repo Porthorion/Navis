@@ -126,8 +126,13 @@ void main() {
       final closed = Completer<void>();
       s.listen(
         (b) => text.write(latin1.decode(b)),
-        onDone: closed.complete,
-        onError: (Object _) => closed.complete(),
+        // A reset can fire onError and then onDone.
+        onDone: () {
+          if (!closed.isCompleted) closed.complete();
+        },
+        onError: (Object _) {
+          if (!closed.isCompleted) closed.complete();
+        },
       );
       s.write(
         'NOTIFY ${gena.url.path} HTTP/1.1\r\nhost: x\r\n$dup\r\n'
@@ -161,8 +166,13 @@ void main() {
         wrong.done.ignore();
         wrong.listen(
           got.addAll,
-          onDone: end.complete,
-          onError: (Object _) => end.complete(),
+          // A reset can fire onError and then onDone.
+          onDone: () {
+            if (!end.isCompleted) end.complete();
+          },
+          onError: (Object _) {
+            if (!end.isCompleted) end.complete();
+          },
         );
         wrong.write(
           'NOTIFY ${gena.url.path} HTTP/1.1\r\nhost: x\r\nsid: s\r\nseq: 1\r\n'
