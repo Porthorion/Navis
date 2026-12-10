@@ -37,6 +37,10 @@ class ScriptedRenderer implements RendererClient {
   /// The renderer keeps a SetNext (false: it answers 200 and forgets it).
   var acceptNext = true;
 
+  /// gmrender: CurrentTrackURI follows a SetAVTransportURI only on the next
+  /// Play from STOPPED (GetMediaInfo's CurrentURI follows it at once).
+  var trackUriOnPlay = false;
+
   /// SetAVTransportURI keeps the queued NextURI (gmrender; the spec leaves it
   /// open). Default false: the renderer wipes it.
   var keepNextOnSetUri = false;
@@ -94,7 +98,8 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<void> setUri(String uri, String didl) async {
     await _act('setUri', uri);
-    trackUri = currentUri = uri;
+    currentUri = uri;
+    if (!trackUriOnPlay) trackUri = uri;
     if (!keepNextOnSetUri) nextUri = '';
     state = TransportState.stopped;
     position = Duration.zero;
@@ -109,6 +114,9 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<void> play() async {
     await _act('play');
+    if (trackUriOnPlay && state == TransportState.stopped) {
+      trackUri = currentUri;
+    }
     if (playingAfter case final wait?) {
       state = TransportState.transitioning;
       _playAt = clock() + wait;
@@ -1355,6 +1363,61 @@ void main() {
       expect(poll, greaterThan(calls.indexOf('play')));
       expect(calls.indexWhere((c) => c.startsWith('setUri')), lessThan(poll));
     }, withGena: true);
+
+    /// The cast deck's order: load without Play, a resync poll queued ahead of
+    /// the separate play() on the lane.
+    void pausedLoadThenPlay(Rig rig) {
+      rig.r.trackUriOnPlay = true;
+      rig.r.trackUri = 'http://old-session.invalid/track.mp3';
+      final gate = rig.r.gates['setUri'] = Completer<void>();
+      rig.load(1, next: null, play: false);
+      rig.gena.controller.add(staleSnapshot(GenaEventKind.resync));
+      rig.pump();
+      unawaited(rig.t.play());
+      gate.complete();
+    }
+
+    rigTest('a resync poll between a paused load and play is no takeover '
+        '(stale CurrentTrackURI)', (rig) {
+      pausedLoadThenPlay(rig);
+      rig.seconds(2);
+      final calls = rig.r.calls;
+      expect(
+        calls.indexOf('positionInfo'),
+        inInclusiveRange(
+          calls.indexWhere((c) => c.startsWith('setUri')),
+          calls.indexOf('play'),
+        ),
+        reason: 'the poll ran between SetURI and Play',
+      );
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.r.state, TransportState.playing);
+    }, withGena: true);
+
+    rigTest(
+      'a STOPPED poll with a foreign track URI and a foreign current URI is '
+      'still a takeover',
+      (rig) {
+        rig.load(1);
+        rig.r.state = TransportState.stopped;
+        rig.r.trackUri = rig.r.currentUri = 'http://other.invalid/x.mp3';
+        rig.seconds(2);
+        expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      },
+      withGena: true,
+    );
+
+    rigTest(
+      'a PLAYING poll with a foreign track URI is a takeover even when the '
+      'current URI is ours',
+      (rig) {
+        rig.load(1);
+        rig.r.trackUri = 'http://other.invalid/x.mp3';
+        rig.seconds(2);
+        expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      },
+      withGena: true,
+    );
 
     rigTest('a plain GENA change of a foreign URI is still a takeover', (rig) {
       rig.load(1);

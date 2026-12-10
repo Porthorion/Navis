@@ -907,11 +907,23 @@ class UpnpTransport implements RemoteTransport {
       if (duration != null && duration > Duration.zero) {
         _lastDuration = duration;
       }
+      var trackUri = position.trackUri;
+      if ((state == TransportState.stopped ||
+              state == TransportState.noMediaPresent) &&
+          !_namesCurrent(trackUri) &&
+          trackUri?.trim() != _nxt?.url.toString()) {
+        // gmrender moves CurrentTrackURI only on Play: between our SetURI and
+        // Play it still names the previous session. Its CurrentURI is ours.
+        final media = await _media();
+        if (!_active) return;
+        final current = media?.currentUri?.trim();
+        if (current != null && current == _cur?.url.toString()) trackUri = null;
+      }
       _feed(
         RendererReport(
           now: now,
           state: state,
-          trackUri: position.trackUri,
+          trackUri: trackUri,
           position: position.position,
           duration: duration,
         ),
