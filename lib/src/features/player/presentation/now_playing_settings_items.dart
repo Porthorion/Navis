@@ -18,11 +18,17 @@ part of 'now_playing_screen.dart';
 /// * [beforeAction] runs before the playlist, delete and download actions
 ///   (phone: dismiss the sheet; wide: nothing).
 ///
+/// [context] belongs to the screen that owns the actions, which outlive the
+/// host. Build-time lookups (strings, theme) use [buildContext], the host's
+/// own context, when given: a popover can rebuild in the frame its stage is
+/// removed, when the screen's context is already deactivated.
+///
 /// [ref] feeds the watched state; [actionRef] performs actions that outlive
 /// the host (the phone sheet is gone by then, so it passes the caller's ref).
 List<Widget> _nowPlayingSettingsItems(
   BuildContext context,
   WidgetRef ref, {
+  BuildContext? buildContext,
   required WidgetRef actionRef,
   required bool showSound,
   required SongsTableData? song,
@@ -34,7 +40,9 @@ List<Widget> _nowPlayingSettingsItems(
   required VoidCallback beforeNavigate,
   required VoidCallback beforeAction,
 }) {
-  final l10n = AppLocalizations.of(context)!;
+  final lookup = buildContext ?? context;
+  final l10n = AppLocalizations.of(lookup)!;
+  final theme = Theme.of(lookup);
   final currentSongRating = song == null
       ? null
       : ref.watch(songRatingProvider(song.id)).asData?.value;
@@ -43,8 +51,7 @@ List<Widget> _nowPlayingSettingsItems(
   final songDownloadState = song == null
       ? SongDownloadState.none
       : ref.watch(songDownloadStateProvider(song.id));
-  final disabledColor = Theme.of(context).colorScheme.onSurface
-      .withValues(alpha: 0.38);
+  final disabledColor = theme.colorScheme.onSurface.withValues(alpha: 0.38);
   final eqSupported =
       ref.watch(eqCapabilitiesProvider).supported &&
       !ref.watch(castFeatureUnavailableProvider(CastFeature.eq));
@@ -183,13 +190,10 @@ List<Widget> _nowPlayingSettingsItems(
     if (song != null &&
         songDownloadState.status == SongDownloadStatus.downloaded)
       ListTile(
-        leading: Icon(
-          Icons.delete_outlined,
-          color: Theme.of(context).colorScheme.error,
-        ),
+        leading: Icon(Icons.delete_outlined, color: theme.colorScheme.error),
         title: Text(
           l10n.deleteDownloadAction,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+          style: TextStyle(color: theme.colorScheme.error),
         ),
         onTap: () {
           beforeAction();

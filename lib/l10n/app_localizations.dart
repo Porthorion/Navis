@@ -4641,6 +4641,18 @@ abstract class AppLocalizations {
   /// **'None of the tracks in this album have been liked yet.'**
   String get albumDetailLikedTracksEmptySubtitle;
 
+  /// No description provided for @playlistDetailLikedTracksEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No Liked Tracks in This Playlist'**
+  String get playlistDetailLikedTracksEmptyTitle;
+
+  /// No description provided for @playlistDetailLikedTracksEmptySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'None of the tracks in this playlist have been liked yet.'**
+  String get playlistDetailLikedTracksEmptySubtitle;
+
   /// No description provided for @albumDetailShowAllTracksAction.
   ///
   /// In en, this message translates to:

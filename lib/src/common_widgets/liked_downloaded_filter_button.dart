@@ -133,12 +133,16 @@ class LikedDownloadedEmptyState extends StatelessWidget {
     required this.likedOnly,
     required this.downloadedOnly,
     required this.onShowAll,
+    this.inPlaylist = false,
     super.key,
   });
 
   final bool likedOnly;
   final bool downloadedOnly;
   final VoidCallback onShowAll;
+
+  /// Words the Liked empty state for a playlist instead of an album.
+  final bool inPlaylist;
 
   @override
   Widget build(BuildContext context) {
@@ -149,11 +153,15 @@ class LikedDownloadedEmptyState extends StatelessWidget {
           ? l10n.albumDetailFiltersEmptyTitle
           : downloadedOnly
           ? l10n.libraryDownloadedOnlyEmpty
+          : inPlaylist
+          ? l10n.playlistDetailLikedTracksEmptyTitle
           : l10n.albumDetailLikedTracksEmptyTitle,
       subtitle: both
           ? null
           : downloadedOnly
           ? l10n.libraryDownloadedOnlyEmptySubtitle
+          : inPlaylist
+          ? l10n.playlistDetailLikedTracksEmptySubtitle
           : l10n.albumDetailLikedTracksEmptySubtitle,
       icon: likedOnly
           ? Icons.favorite_border_outlined

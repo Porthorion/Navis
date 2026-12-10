@@ -1,4 +1,5 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -77,6 +78,7 @@ Future<ProviderContainer> _pump(
   TextScaler? textScaler,
   EdgeInsets padding = EdgeInsets.zero,
   bool casting = false,
+  ValueListenable<bool>? stageShown,
 }) async {
   setAdaptiveTestViewport(tester, size);
   tester.view.padding = FakeViewPadding(
@@ -149,12 +151,17 @@ Future<ProviderContainer> _pump(
           ),
         ),
         home: Scaffold(
-          body: desktop
-              ? const NowPlayingScreen(
-                  wideEmbeddedMode: true,
-                  desktopStage: true,
-                )
-              : const NowPlayingScreen(),
+          body: ValueListenableBuilder<bool>(
+            valueListenable: stageShown ?? ValueNotifier<bool>(true),
+            builder: (_, shown, _) => !shown
+                ? const SizedBox()
+                : desktop
+                ? const NowPlayingScreen(
+                    wideEmbeddedMode: true,
+                    desktopStage: true,
+                  )
+                : const NowPlayingScreen(),
+          ),
         ),
       ),
     ),
@@ -380,5 +387,33 @@ void main() {
       find.descendant(of: _list, matching: find.byType(ListTile)).first,
     );
     expect(toggle.top, lessThan(firstRow.top));
+  }, skip: !sqliteAvailable);
+
+  testWidgets('T11 closing the stage dismisses its open popover; reopening '
+      'shows exactly one, with no deactivated-ancestor assertion', (
+    tester,
+  ) async {
+    final shown = ValueNotifier<bool>(true);
+    addTearDown(shown.dispose);
+    await _pump(
+      tester,
+      const Size(1280, 800),
+      desktop: true,
+      stageShown: shown,
+    );
+    await _openSettings(tester);
+    expect(_popover, findsOneWidget);
+
+    shown.value = false;
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(_popover, findsNothing);
+
+    shown.value = true;
+    await _settle(tester);
+    expect(_popover, findsNothing);
+    await _openSettings(tester);
+    expect(_popover, findsOneWidget);
+    expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 }
