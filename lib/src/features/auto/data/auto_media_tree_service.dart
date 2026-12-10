@@ -467,7 +467,8 @@ class AutoMediaTreeService {
     Map<String, dynamic>? extras,
   ]) async {
     _logAndroidAutoCallback(
-      'Android Auto search query="$query" extras=$extras',
+      'Android Auto search queryLength=${query.length} '
+      'extraKeys=${extras?.keys.toList()}',
     );
     final normalizedQuery = query.trim();
     if (normalizedQuery.isEmpty) {
@@ -480,12 +481,12 @@ class AutoMediaTreeService {
     try {
       final items = await _searchImpl(normalizedQuery, extras);
       _logAndroidAutoCallback(
-        'Android Auto search query="$query" count=${items.length}',
+        'Android Auto search queryLength=${query.length} count=${items.length}',
       );
       return items;
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
-        'AutoMediaTreeService.search($query) failed: '
+        'AutoMediaTreeService.search(queryLength=${query.length}) failed: '
         '$error\n$stackTrace',
       );
       return const [];
