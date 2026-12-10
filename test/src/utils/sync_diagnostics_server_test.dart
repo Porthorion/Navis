@@ -703,6 +703,28 @@ void main() {
       })).statusCode,
       HttpStatus.notFound,
     );
+    // Starter Looks apply by id; the listing and the count stay user-only.
+    expect(
+      (await fixture.post('/v1/presentation/looks/apply', {
+        'id': 'starter.paper',
+      })).statusCode,
+      HttpStatus.ok,
+    );
+    final starterState = await fixture.get('/v1/presentation/appearance');
+    expect(starterState.body['selectedAppearanceLookId'], 'starter.paper');
+    expect(starterState.body['appearanceLookCount'], 1);
+    expect(starterState.body['colorStyle'], 'pastel');
+    expect((await fixture.get('/v1/presentation/looks')).body, {
+      'looks': [
+        {'id': look.id, 'name': look.name},
+      ],
+    });
+    expect(
+      (await fixture.post('/v1/presentation/looks/apply', {
+        'id': 'starter.missing',
+      })).statusCode,
+      HttpStatus.notFound,
+    );
     for (final body in <Map<String, Object?>>[
       {},
       {'id': 1},

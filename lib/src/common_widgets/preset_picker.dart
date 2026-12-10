@@ -84,6 +84,203 @@ class PresetPickerLabels {
   final String Function(String name) discardConfirm;
 }
 
+/// The commands a preset UI offers (save, update, rename, delete, discard),
+/// with their name dialog and confirmations, shared by [PresetPicker] and any
+/// other control that lists presets its own way (the Looks chips).
+///
+/// Widgets are named `<keyPrefix>Actions`, `SaveNew`, `Update`, `Rename`,
+/// `Delete`, `DeleteConfirm`, `Discard`, `DiscardConfirm` and `NameInput`.
+@immutable
+class PresetActions {
+  const new({
+    required this.keyPrefix,
+    required this.labels,
+    required this.onSaveNew,
+    required this.onRename,
+    required this.onDelete,
+    this.onUpdate,
+    this.onDiscard,
+  });
+
+  final String keyPrefix;
+  final PresetPickerLabels labels;
+  final Future<String?> Function(String name) onSaveNew;
+  final Future<String?> Function(String id, String name) onRename;
+  final Future<void> Function(String id) onDelete;
+  final Future<void> Function(String id)? onUpdate;
+  final Future<void> Function(String id)? onDiscard;
+
+  ValueKey<String> key(String suffix) => ValueKey<String>('$keyPrefix$suffix');
+
+  /// The name dialog: save the current values as new, or [rename] a preset.
+  Future<void> nameDialog(BuildContext context, {PresetPickerEntry? rename}) {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => TextEntryDialog(
+        title: rename == null ? labels.saveNew : labels.renameTitle,
+        initialText: rename?.label ?? '',
+        fieldKey: key('NameInput'),
+        fieldLabel: labels.nameField,
+        confirmLabel: labels.save,
+        cancelLabel: labels.cancel,
+        onSubmit: (raw) =>
+            rename == null ? onSaveNew(raw) : onRename(rename.id, raw),
+      ),
+    );
+  }
+
+  Future<void> confirmDiscard(
+    BuildContext context,
+    PresetPickerEntry preset,
+  ) async {
+    final discard = await showConfirmDialog(
+      context,
+      title: labels.discard,
+      message: labels.discardConfirm(preset.label),
+      confirmLabel: labels.discard,
+      cancelLabel: labels.cancel,
+      confirmKey: key('DiscardConfirm'),
+    );
+    if (discard && context.mounted) await onDiscard!(preset.id);
+  }
+
+  Future<void> confirmDelete(
+    BuildContext context,
+    PresetPickerEntry preset,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          labels.deleteConfirm(preset.label),
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(labels.cancel),
+          ),
+          FilledButton(
+            key: key('DeleteConfirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(labels.deleteAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) await onDelete(preset.id);
+  }
+}
+
+/// The ⋮ menu of [PresetActions]. Each command shows only for the preset it
+/// is given: a null [update], [manage] or [discard] hides its items, so a
+/// built-in preset can offer Discard but never Update, Rename or Delete. With
+/// nothing to offer the button is disabled.
+class PresetActionsMenu extends StatelessWidget {
+  const new({
+    required this.actions,
+    this.enabled = true,
+    this.showSaveNew = true,
+    this.update,
+    this.manage,
+    this.discard,
+    this.extraDelete = const <PresetPickerEntry>[],
+    super.key,
+  });
+
+  final PresetActions actions;
+  final bool enabled;
+
+  /// Whether the menu lists "Save current as new" (the Looks row has its own
+  /// button for it).
+  final bool showSaveNew;
+
+  /// The preset Update overwrites.
+  final PresetPickerEntry? update;
+
+  /// The preset Rename and Delete act on.
+  final PresetPickerEntry? manage;
+
+  /// The preset Discard re-applies, in the menu.
+  final PresetPickerEntry? discard;
+
+  /// More presets that can only be deleted.
+  final List<PresetPickerEntry> extraDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = actions.labels;
+    final canUpdate = update != null && actions.onUpdate != null;
+    final canDiscard = discard != null && actions.onDiscard != null;
+    final hasItems =
+        showSaveNew ||
+        canUpdate ||
+        canDiscard ||
+        manage != null ||
+        extraDelete.isNotEmpty;
+    Widget menuLabel(String text) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 260),
+      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    return MenuAnchor(
+      builder: (context, menu, _) => IconButton(
+        key: actions.key('Actions'),
+        tooltip: labels.actions,
+        onPressed: enabled && hasItems
+            ? () => menu.isOpen ? menu.close() : menu.open()
+            : null,
+        icon: const Icon(Icons.more_vert),
+      ),
+      menuChildren: [
+        if (showSaveNew)
+          MenuItemButton(
+            key: actions.key('SaveNew'),
+            leadingIcon: const Icon(Icons.add),
+            onPressed: () => unawaited(actions.nameDialog(context)),
+            child: Text(labels.saveNew),
+          ),
+        if (canUpdate)
+          MenuItemButton(
+            key: actions.key('Update'),
+            leadingIcon: const Icon(Icons.save_outlined),
+            onPressed: () => unawaited(actions.onUpdate!(update!.id)),
+            child: menuLabel(labels.update(update!.label)),
+          ),
+        for (final entry in extraDelete)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.delete_outline),
+            onPressed: () => unawaited(actions.confirmDelete(context, entry)),
+            child: menuLabel(labels.delete(entry.label)),
+          ),
+        if (manage case final manage?) ...[
+          MenuItemButton(
+            key: actions.key('Rename'),
+            leadingIcon: const Icon(Icons.edit_outlined),
+            onPressed: () =>
+                unawaited(actions.nameDialog(context, rename: manage)),
+            child: menuLabel(labels.rename(manage.label)),
+          ),
+          MenuItemButton(
+            key: actions.key('Delete'),
+            leadingIcon: const Icon(Icons.delete_outline),
+            onPressed: () => unawaited(actions.confirmDelete(context, manage)),
+            child: menuLabel(labels.delete(manage.label)),
+          ),
+        ],
+        if (canDiscard)
+          MenuItemButton(
+            key: actions.key('Discard'),
+            leadingIcon: const Icon(Icons.restore),
+            onPressed: () =>
+                unawaited(actions.confirmDiscard(context, discard!)),
+            child: menuLabel(labels.discard),
+          ),
+      ],
+    );
+  }
+}
+
 /// A compact preset dropdown with a ⋮ menu to save, update, rename and delete
 /// presets, independent of what a preset holds.
 ///
@@ -156,6 +353,16 @@ class _PresetPickerState extends State<PresetPicker> {
   ValueKey<String> _key(String suffix) =>
       ValueKey<String>('${widget.keyPrefix}$suffix');
 
+  PresetActions get _actions => PresetActions(
+    keyPrefix: widget.keyPrefix,
+    labels: widget.labels,
+    onSaveNew: widget.onSaveNew,
+    onRename: widget.onRename,
+    onDelete: widget.onDelete,
+    onUpdate: widget.onUpdate,
+    onDiscard: widget.onDiscard,
+  );
+
   @override
   Widget build(BuildContext context) {
     final labels = widget.labels;
@@ -189,10 +396,6 @@ class _PresetPickerState extends State<PresetPicker> {
     final shown = selected ?? _customId;
     final shownEntry = entries.where((e) => e.value == shown).firstOrNull;
     final manage = _entry(widget.manageId);
-    Widget menuLabel(String text) => ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 260),
-      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
@@ -242,7 +445,8 @@ class _PresetPickerState extends State<PresetPicker> {
               if (labelled)
                 TextButton(
                   key: _key('Discard'),
-                  onPressed: () => unawaited(_confirmDiscard(edited)),
+                  onPressed: () =>
+                      unawaited(_actions.confirmDiscard(context, edited)),
                   child: Text(
                     labels.discardShort,
                     maxLines: 1,
@@ -253,55 +457,20 @@ class _PresetPickerState extends State<PresetPicker> {
                 IconButton(
                   key: _key('Discard'),
                   tooltip: labels.discard,
-                  onPressed: () => unawaited(_confirmDiscard(edited)),
+                  onPressed: () =>
+                      unawaited(_actions.confirmDiscard(context, edited)),
                   icon: const Icon(Icons.restore),
                 ),
             const SizedBox(width: 4),
-            MenuAnchor(
-              builder: (context, menu, _) => IconButton(
-                key: _key('Actions'),
-                tooltip: labels.actions,
-                onPressed: widget.enabled
-                    ? () => menu.isOpen ? menu.close() : menu.open()
-                    : null,
-                icon: const Icon(Icons.more_vert),
-              ),
-              menuChildren: [
-                MenuItemButton(
-                  key: _key('SaveNew'),
-                  leadingIcon: const Icon(Icons.add),
-                  onPressed: () => unawaited(_nameDialog()),
-                  child: Text(labels.saveNew),
-                ),
-                if (update != null && widget.onUpdate != null)
-                  MenuItemButton(
-                    key: _key('Update'),
-                    leadingIcon: const Icon(Icons.save_outlined),
-                    onPressed: () => unawaited(widget.onUpdate!(update.id)),
-                    child: menuLabel(labels.update(update.label)),
-                  ),
-                for (final entry in widget.entries.where(
-                  (e) => !e.enabled && e.id != manage?.id,
-                ))
-                  MenuItemButton(
-                    leadingIcon: const Icon(Icons.delete_outline),
-                    onPressed: () => unawaited(_confirmDelete(entry)),
-                    child: menuLabel(labels.delete(entry.label)),
-                  ),
-                if (manage != null) ...[
-                  MenuItemButton(
-                    key: _key('Rename'),
-                    leadingIcon: const Icon(Icons.edit_outlined),
-                    onPressed: () => unawaited(_nameDialog(rename: manage)),
-                    child: menuLabel(labels.rename(manage.label)),
-                  ),
-                  MenuItemButton(
-                    key: _key('Delete'),
-                    leadingIcon: const Icon(Icons.delete_outline),
-                    onPressed: () => unawaited(_confirmDelete(manage)),
-                    child: menuLabel(labels.delete(manage.label)),
-                  ),
-                ],
+            PresetActionsMenu(
+              actions: _actions,
+              enabled: widget.enabled,
+              update: update,
+              manage: manage,
+              // Entries that are unavailable here stay deletable.
+              extraDelete: [
+                for (final entry in widget.entries)
+                  if (!entry.enabled && entry.id != manage?.id) entry,
               ],
             ),
           ],
@@ -327,63 +496,6 @@ class _PresetPickerState extends State<PresetPicker> {
     final lines = painter.computeLineMetrics().length;
     painter.dispose();
     return lines.clamp(1, 3);
-  }
-
-  Future<void> _confirmDiscard(PresetPickerEntry preset) async {
-    final labels = widget.labels;
-    final discard = await showConfirmDialog(
-      context,
-      title: labels.discard,
-      message: labels.discardConfirm(preset.label),
-      confirmLabel: labels.discard,
-      cancelLabel: labels.cancel,
-      confirmKey: _key('DiscardConfirm'),
-    );
-    if (discard && mounted) await widget.onDiscard!(preset.id);
-  }
-
-  Future<void> _confirmDelete(PresetPickerEntry preset) async {
-    final labels = widget.labels;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          labels.deleteConfirm(preset.label),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(labels.cancel),
-          ),
-          FilledButton(
-            key: _key('DeleteConfirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(labels.deleteAction),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) await widget.onDelete(preset.id);
-  }
-
-  Future<void> _nameDialog({PresetPickerEntry? rename}) {
-    final labels = widget.labels;
-    return showDialog<String>(
-      context: context,
-      builder: (context) => TextEntryDialog(
-        title: rename == null ? labels.saveNew : labels.renameTitle,
-        initialText: rename?.label ?? '',
-        fieldKey: _key('NameInput'),
-        fieldLabel: labels.nameField,
-        confirmLabel: labels.save,
-        cancelLabel: labels.cancel,
-        onSubmit: (raw) => rename == null
-            ? widget.onSaveNew(raw)
-            : widget.onRename(rename.id, raw),
-      ),
-    );
   }
 }
 

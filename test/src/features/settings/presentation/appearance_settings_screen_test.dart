@@ -503,7 +503,7 @@ void main() {
   testWidgets('color style tiles fit a phone and save the chosen style', (
     tester,
   ) async {
-    setAdaptiveTestViewport(tester, const Size(360, 800));
+    setAdaptiveTestViewport(tester, const Size(360, 1000));
     final container = await pumpAppearance(tester);
 
     final tiles = <Finder>[
@@ -1810,7 +1810,7 @@ void main() {
 
     testWidgets('time pills open the picker', (tester) async {
       await pumpAppearance(tester, nightScheduleEnabled: true);
-      await reveal(tester, find.byType(ActionChip).first);
+      await reveal(tester, find.byIcon(Icons.bedtime_outlined));
       expect(find.bySemanticsLabel(RegExp('^Starts at ')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('^Ends at ')), findsOneWidget);
       await tester.tap(find.byType(ActionChip).first);

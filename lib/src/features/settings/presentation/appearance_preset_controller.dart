@@ -75,9 +75,15 @@ final colorTuningControllerProvider =
 class AppearanceLooksState {
   new(AppSettingsModel settings)
     : looks = List.unmodifiable(settings.appearanceLooks),
+      starters = starterAppearanceLooks,
       selectedLookId = matchingAppearanceLookId(settings),
       originLookId = storedAppearanceLookId(settings);
+
+  /// The user's saved Looks.
   final List<AppearanceLook> looks;
+
+  /// The built-in Looks, listed ahead of [looks].
+  final List<AppearanceLook> starters;
   final String? selectedLookId;
 
   /// The Look the appearance is on, else (Custom) the one it was last on.
@@ -114,9 +120,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   }) => _writes.run(() async {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
-      final look = settings.appearanceLooks
-          .where((p) => p.id == id)
-          .firstOrNull;
+      final look = findAppearanceLook(settings, id);
       if (look == null) return null;
       if (only == null)
         _selectionBeforeApply = storedAppearanceLookId(settings);
@@ -135,7 +139,13 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<PresetFailure?> restore(AppearanceSnapshot previous) =>
       _writes.run(() async {
         try {
-          await _applySnapshot(previous, select: _selectionBeforeApply);
+          await _applySnapshot(
+            previous,
+            select: _selectionBeforeApply,
+            // Back to an appearance that was on no Look: do not keep the
+            // Look Undo came from as its origin.
+            forgetOrigin: _selectionBeforeApply == null,
+          );
           return null;
         } on Object {
           return PresetFailure.persistence;
@@ -145,6 +155,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<AppearanceSnapshot> _applySnapshot(
     AppearanceSnapshot snapshot, {
     String? select,
+    bool forgetOrigin = false,
   }) async {
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
     final repository = ref.read(settingsRepositoryProvider);
@@ -153,9 +164,12 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
       final before = AppearanceSnapshot.capture(await repository.getSettings());
       await dao.applyAppearanceSnapshot(snapshot);
       applied = await repository.getSettings();
-      final selected = storedAppearanceLookId(applied, prefer: select);
+      final selected = forgetOrigin
+          ? matchingAppearanceLookId(applied)
+          : storedAppearanceLookId(applied, prefer: select);
       await dao.updateAppearanceLooks(selectedLookId: selected);
-      applied = applied.copyWith(selectedAppearanceLookId: selected);
+      // Re-read: copyWith cannot clear the selection.
+      applied = await repository.getSettings();
       return before;
     });
     if (ref.mounted) ref.read(colorTuningPreviewProvider.notifier).clear();
@@ -183,6 +197,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
       final old = settings.appearanceLooks.where((p) => p.id == id).firstOrNull;
+      // Starters are not stored, so they are never an update or rename target.
       if (id != null && old == null) {
         return const PresetResult.failure(PresetFailure.notFound);
       }
@@ -191,7 +206,11 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
         label,
         presets: settings.appearanceLooks.map((p) => (id: p.id, name: p.name)),
         excludingId: id,
-        reservedNames: const {'default'},
+        // Update keeps the stored name, so a legacy Look named like a starter
+        // can still be updated; only a new or changed name is reserved.
+        reservedNames: name == null
+            ? const {'default'}
+            : reservedAppearanceLookNames,
       );
       if (failure != null) {
         return PresetResult.failure(failure);

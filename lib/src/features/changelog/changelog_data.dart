@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Starter Looks: four ready-made Looks (Navis, Paper, Cinema, Evening) '
+        'in Appearance › Colors.',
+      ),
+      ChangelogEntry(
         'On small phones with large text, the Downloads tabs scroll instead '
         'of cutting their names short.',
         type: ChangelogEntryType.fix,

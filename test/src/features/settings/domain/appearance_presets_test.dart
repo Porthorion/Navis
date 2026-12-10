@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
+import 'package:navis/src/common/preset_names.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
+import 'package:navis/src/theme/navis_theme.dart' show presetColors;
 import 'package:navis/src/features/settings/domain/navis_density.dart';
+import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/theme/navis_corner_style.dart';
 
 void main() {
   test('tuning clamps and resolves Light independently from Dark and OLED', () {
@@ -363,6 +367,187 @@ void main() {
       // The switch stays on after leaving Auto; Auto owns nothing then.
       final left = on.copyWith(themeMode: 'light');
       expect(matchingAppearanceLookId(left), isNull);
+    });
+  });
+
+  group('Starter Looks', () {
+    const defaults = AppSettingsModel.defaults();
+    AppearanceLook starter(String id) =>
+        starterAppearanceLooks.singleWhere((look) => look.id == id);
+
+    /// Settings with a starter's fields applied (all other fields untouched).
+    AppSettingsModel apply(AppSettingsModel base, AppearanceSnapshot s) =>
+        base.copyWith(
+          themeMode: s.themeMode,
+          colorStyle: s.colorStyle,
+          colorSchemeSeed: s.colorSchemeSeed,
+          controlColor: s.controlColor,
+          nowPlayingBackground: s.nowPlayingBackground == null
+              ? null
+              : NowPlayingBackground.parse(s.nowPlayingBackground),
+          nowPlayingArtShape: s.nowPlayingArtShape,
+          cornerStyle: s.cornerStyle == null
+              ? null
+              : NavisCornerStyle.values.byName(s.cornerStyle!),
+          flatSurfaces: s.flatSurfaces,
+          density: s.density == null ? null : NavisDensity.parse(s.density),
+          albumArtShade: s.albumArtShade,
+          albumArtColoredShade: s.albumArtColoredShade,
+        );
+
+    test('four starters carry exactly the briefed fields', () {
+      expect(starterAppearanceLooks.map((l) => l.id), [
+        'starter.navis',
+        'starter.paper',
+        'starter.cinema',
+        'starter.evening',
+      ]);
+      for (final look in starterAppearanceLooks) {
+        expect(look.snapshot.toJson().keys.toSet(), {
+          'themeMode',
+          'colorStyle',
+          'colorSchemeSeed',
+          'controlColor',
+          'nowPlayingBackground',
+          'nowPlayingArtShape',
+          'cornerStyle',
+          'flatSurfaces',
+          'density',
+          'albumArtShade',
+          if (look.id == 'starter.cinema') 'albumArtColoredShade',
+        }, reason: look.id);
+      }
+      expect(starter('starter.navis').snapshot.colorSchemeSeed, 0xFFFFA08C);
+      expect(starter('starter.paper').snapshot.flatSurfaces, isTrue);
+      expect(starter('starter.cinema').snapshot.albumArtColoredShade, isTrue);
+      expect(starter('starter.evening').snapshot.nowPlayingArtShape, 'circle');
+    });
+
+    test('teal, indigo and amber seeds equal their preset colours', () {
+      int seed(String name) =>
+          presetColors.singleWhere((c) => c.name == name).color.toARGB32();
+      expect(starter('starter.paper').snapshot.colorSchemeSeed, seed('Teal'));
+      expect(
+        starter('starter.cinema').snapshot.colorSchemeSeed,
+        seed('Indigo'),
+      );
+      expect(
+        starter('starter.evening').snapshot.colorSchemeSeed,
+        seed('Amber'),
+      );
+    });
+
+    test('each starter matches once applied and ignores unlisted settings', () {
+      for (final look in starterAppearanceLooks) {
+        final applied = apply(
+          defaults.copyWith(
+            dynamicAlbumColorEnabled: true,
+            nightScheduleEnabled: true,
+            miniPlayerStyle: 'compact',
+            colorVividness: 3,
+            nowPlayingLayout: 'compact',
+          ),
+          look.snapshot,
+        );
+        expect(matchingAppearanceLookId(applied), look.id, reason: look.id);
+        final json = look.snapshot.toJson();
+        for (final key in const [
+          'dynamicAlbumColorEnabled',
+          'nightScheduleEnabled',
+          'miniPlayerStyle',
+          'colorVividness',
+          'nowPlayingLayout',
+        ]) {
+          expect(json, isNot(contains(key)), reason: '${look.id} $key');
+        }
+      }
+    });
+
+    test('matching: edit a listed field is Custom with the origin kept', () {
+      final navis = starter('starter.navis').snapshot;
+      var settings = apply(
+        defaults,
+        navis,
+      ).copyWith(selectedAppearanceLookId: 'starter.navis');
+      expect(matchingAppearanceLookId(settings), 'starter.navis');
+      expect(storedAppearanceLookId(settings), 'starter.navis');
+      // A field the starter does not set keeps it selected.
+      expect(
+        matchingAppearanceLookId(settings.copyWith(coverArtShape: 'circle')),
+        'starter.navis',
+      );
+      settings = settings.copyWith(cornerStyle: NavisCornerStyle.square);
+      expect(matchingAppearanceLookId(settings), isNull);
+      expect(storedAppearanceLookId(settings), 'starter.navis');
+    });
+
+    test('a user Look identical to a starter: the chosen one stays shown', () {
+      final navis = starter('starter.navis').snapshot;
+      final settings = apply(defaults, navis).copyWith(
+        appearanceLooks: [
+          AppearanceLook(id: 'mine', name: 'Mine', snapshot: navis),
+        ],
+      );
+      expect(matchingAppearanceLookId(settings), 'starter.navis');
+      expect(matchingAppearanceLookId(settings, prefer: 'mine'), 'mine');
+      expect(
+        matchingAppearanceLookId(
+          settings.copyWith(selectedAppearanceLookId: 'mine'),
+        ),
+        'mine',
+      );
+    });
+
+    test('Auto-owned fields are ignored in Auto mode for starters', () {
+      final paper = starter('starter.paper').snapshot;
+      final settings = apply(
+        defaults,
+        paper,
+      ).copyWith(themeMode: 'system', autoLooksEnabled: true);
+      expect(matchingAppearanceLookId(settings), 'starter.paper');
+      expect(
+        matchingAppearanceLookId(settings.copyWith(autoLooksEnabled: false)),
+        isNull,
+      );
+    });
+
+    test('starters list first and their names are reserved', () {
+      final user = AppearanceLook(
+        id: 'u',
+        name: 'Mine',
+        snapshot: const AppearanceSnapshot(themeMode: 'light'),
+      );
+      expect(
+        allAppearanceLooks(defaults.copyWith(appearanceLooks: [user]))
+            .map((l) => l.id),
+        [...starterAppearanceLooks.map((l) => l.id), 'u'],
+      );
+      expect(
+        reservedAppearanceLookNames,
+        containsAll(['default', 'navis', 'paper', 'cinema', 'evening']),
+      );
+      expect(
+        validatePresetName(
+          ' PAPER ',
+          presets: const [],
+          reservedNames: reservedAppearanceLookNames,
+        ),
+        PresetFailure.reservedName,
+      );
+    });
+
+    test('a legacy user Look named Paper still decodes', () {
+      final looks = decodeAppearanceLooks(
+        jsonEncode([
+          {
+            'id': 'legacy',
+            'name': 'Paper',
+            'version': 1,
+            'snapshot': {'themeMode': 'light'},
+          },
+        ]),
+      );
+      expect(looks.single.name, 'Paper');
     });
   });
 }

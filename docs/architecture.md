@@ -1847,22 +1847,30 @@ target-selection rules.
     tap or drag leaves no outline.
   - Looks have one control, `AppearanceLooksOption` (same file), at the top of
     Appearance › Colors above Mode and tagged by
-    `SetupHighlight.appearanceLooks`: a heading, a subtitle and a
-    `PresetPicker` over the saved Looks, with "Custom" while the appearance
-    matches none and a ⋮ menu offering Save Current as New Look, Update,
-    Rename and Delete through `AppearanceLooksController`. A changed
+    `SetupHighlight.appearanceLooks`: a heading, a subtitle and a wrapping
+    row of choice chips (X1): the four starter Looks (`starterAppearanceLooks`:
+    Navis, Paper, Cinema, Evening; code, not storage, names from l10n), then
+    the saved Looks, each with a 20 dp two-tone dot (page and accent colour
+    from `buildStyledColorScheme` over the Look's snapshot, current settings
+    filling missing fields). The selected chip is tonal; starter chips read
+    "{name}, starter Look" to assistive tech. A "Save Current as New Look" text
+    button follows, then a ⋮ menu (`PresetActionsMenu`, shared with
+    `PresetPicker` through `PresetActions`) offering Update, Rename, Delete and
+    Discard through `AppearanceLooksController`; starters offer Discard only (the
+    controller refuses to update, rename or delete them). A changed
     appearance keeps the Look it came from: `selected_appearance_look_id`
     stays set while the values are Custom (`storedAppearanceLookId`; Save,
-    Update, Rename, Apply and Undo write it, Delete clears it), the picker
-    reads "{name}*" (the equalizer's convention) and Update, Rename, Delete and
+    Update, Rename, Apply and Undo write it, Delete clears it; Undo back to an
+    appearance that was on no Look clears it), the origin chip reads "{name}*"
+    (the equalizer's convention) and Update, Rename, Delete and
     Discard (re-applies the Look after a confirmation) act on that origin
     (`AppearanceLooksState.originLookId`), so they survive leaving the page and
     restarts. Choosing a Look
     applies it and raises an "Applied {name}" notice with Undo (six seconds,
     `showAppNotice`) that calls `restore` with the snapshot `apply` returned;
     a failed restore shows the existing failure notice. The clone-only apply
-    endpoint offers no Undo. With no Looks the picker reads Custom and the
-    subtitle points at the menu. Setup does not show Looks (they write settings directly).
+    endpoint offers no Undo. With nothing chosen no chip is selected (Custom).
+    Setup does not show Looks (they write settings directly).
   - Decision record:
     [decisions/2026-10-07-colour-styles.md](decisions/2026-10-07-colour-styles.md).
   - Settings › Appearance (`appearance_settings_screen.dart`,

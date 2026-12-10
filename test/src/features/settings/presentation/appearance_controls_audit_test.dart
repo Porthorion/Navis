@@ -256,13 +256,14 @@ void main() {
   AppearanceLooksState looks() =>
       container.read(appearanceLooksControllerProvider);
 
-  final dropdown = find.byKey(const ValueKey<String>('appearanceLookDropdown'));
-  String pickerText(WidgetTester tester) => tester
-      .widget<TextField>(
-        find.descendant(of: dropdown, matching: find.byType(TextField)),
-      )
-      .controller!
-      .text;
+  /// The selected Look chip's text, else Custom.
+  String pickerText(WidgetTester tester) =>
+      tester
+          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+          .where((chip) => chip.selected)
+          .map((chip) => ((chip.label as Semantics).child! as Text).data!)
+          .firstOrNull ??
+      'Custom';
 
   Future<void> openLookMenu(WidgetTester tester) async {
     await tap(

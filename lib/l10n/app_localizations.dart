@@ -7107,12 +7107,6 @@ abstract class AppLocalizations {
   /// **'Save and switch your whole appearance.'**
   String get appearanceLooksSub;
 
-  /// No description provided for @appearanceLooksSubEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'Save your whole appearance from the menu, then switch back to it any time.'**
-  String get appearanceLooksSubEmpty;
-
   /// No description provided for @appearanceLooksPicker.
   ///
   /// In en, this message translates to:
@@ -7200,8 +7194,38 @@ abstract class AppLocalizations {
   /// No description provided for @appearancePresetNameReserved.
   ///
   /// In en, this message translates to:
-  /// **'Default is reserved. Choose another name.'**
+  /// **'That name is reserved. Choose another name.'**
   String get appearancePresetNameReserved;
+
+  /// No description provided for @appearanceStarterLookNavis.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis'**
+  String get appearanceStarterLookNavis;
+
+  /// No description provided for @appearanceStarterLookPaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper'**
+  String get appearanceStarterLookPaper;
+
+  /// No description provided for @appearanceStarterLookCinema.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinema'**
+  String get appearanceStarterLookCinema;
+
+  /// No description provided for @appearanceStarterLookEvening.
+  ///
+  /// In en, this message translates to:
+  /// **'Evening'**
+  String get appearanceStarterLookEvening;
+
+  /// No description provided for @appearanceStarterLookSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, starter Look'**
+  String appearanceStarterLookSemantics(String name);
 
   /// No description provided for @appearancePresetMissing.
   ///

@@ -665,4 +665,209 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+  group('Starter Looks', () {
+    Future<
+      ({
+        ProviderContainer container,
+        AppearanceLooksController controller,
+        SettingsRepository repository,
+        dynamic database,
+      })
+    >
+    open() async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: withTestDatabase(database),
+      );
+      addTearDown(container.dispose);
+      container.listen(appearanceLooksControllerProvider, (_, _) {});
+      return (
+        container: container,
+        controller: container.read(appearanceLooksControllerProvider.notifier),
+        repository: container.read(settingsRepositoryProvider),
+        database: database,
+      );
+    }
+
+    for (final starter in starterAppearanceLooks) {
+      test('${starter.id} applies exactly its fields, Undo restores', () async {
+        final t = await open();
+        // Unlisted settings, set to non-default values.
+        await t.database.appSettingsDao.applyAppearanceSnapshot(
+          const AppearanceSnapshot(
+            themeMode: 'system',
+            dynamicAlbumColorEnabled: true,
+            nightScheduleEnabled: true,
+            nightScheduleStartMinutes: 100,
+            nightScheduleEndMinutes: 200,
+            colorVividness: 3,
+            surfaceDepthLight: -2,
+            surfaceTintDark: 4,
+            miniPlayerStyle: 'compact',
+            miniPlayerProgress: 'fill',
+            coverArtShape: 'circle',
+            gridArtworkSize: 'large',
+            artistViewMode: 'list',
+            albumGridDensity: 7,
+          ),
+        );
+        final mine = (await t.controller.saveAsNew('Mine')).value!;
+        await t.database.appSettingsDao.applyAppearanceSnapshot(
+          const AppearanceSnapshot(themeMode: 'light', cornerStyle: 'square'),
+        );
+        final before = await t.repository.getSettings();
+        final beforeSnapshot = AppearanceSnapshot.capture(before);
+        expect(before.selectedAppearanceLookId, mine.id);
+
+        final previous = await t.controller.apply(starter.id);
+        expect(previous, beforeSnapshot);
+        final after = await t.repository.getSettings();
+        final afterJson = AppearanceSnapshot.capture(after).toJson();
+        // Every listed field is written; every other field is unchanged.
+        final expected = {
+          ...beforeSnapshot.toJson(),
+          ...starter.snapshot.toJson(),
+        };
+        expect(afterJson, expected);
+        for (final unchanged in [
+          after.dynamicAlbumColorEnabled == before.dynamicAlbumColorEnabled,
+          after.nightScheduleEnabled == before.nightScheduleEnabled,
+          after.nightScheduleStartMinutes == before.nightScheduleStartMinutes,
+          after.nightScheduleEndMinutes == before.nightScheduleEndMinutes,
+          after.colorVividness == before.colorVividness,
+          after.surfaceDepthLight == before.surfaceDepthLight,
+          after.surfaceTintDark == before.surfaceTintDark,
+          after.miniPlayerStyle == before.miniPlayerStyle,
+          after.miniPlayerProgress == before.miniPlayerProgress,
+          after.nowPlayingLayout == before.nowPlayingLayout,
+          after.coverArtShape == before.coverArtShape,
+          after.gridArtworkSize == before.gridArtworkSize,
+          after.artistViewMode == before.artistViewMode,
+          after.albumGridDensity == before.albumGridDensity,
+          after.appearanceLooks.length == 1,
+        ]) {
+          expect(unchanged, isTrue);
+        }
+        final state = t.container.read(appearanceLooksControllerProvider);
+        expect(state.selectedLookId, starter.id);
+        expect(after.selectedAppearanceLookId, starter.id);
+        expect(state.starters, starterAppearanceLooks);
+        expect(state.looks.map((l) => l.id), [mine.id]);
+
+        expect(await t.controller.restore(previous!), isNull);
+        final restored = await t.repository.getSettings();
+        expect(AppearanceSnapshot.capture(restored), beforeSnapshot);
+        expect(restored.selectedAppearanceLookId, mine.id);
+        // Back on a Custom appearance, the prior selection is its origin.
+        final back = t.container.read(appearanceLooksControllerProvider);
+        expect(back.selectedLookId, isNull);
+        expect(back.originLookId, mine.id);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('Undo from a starter back to a starter selection', () async {
+      final t = await open();
+      expect(await t.controller.apply('starter.paper'), isNotNull);
+      final previous = await t.controller.apply('starter.cinema');
+      expect(
+        (await t.repository.getSettings()).selectedAppearanceLookId,
+        'starter.cinema',
+      );
+      expect(await t.controller.restore(previous!), isNull);
+      final restored = await t.repository.getSettings();
+      expect(restored.selectedAppearanceLookId, 'starter.paper');
+      expect(restored.colorStyle, 'pastel');
+    }, skip: !sqliteAvailable);
+
+    test(
+      'update, rename and delete refuse starters and write nothing',
+      () async {
+        final t = await open();
+        await t.controller.saveAsNew('Mine');
+        expect(await t.controller.apply('starter.evening'), isNotNull);
+        final before = await t.repository.getSettings();
+        final beforeLooks = jsonEncode(
+          before.appearanceLooks.map((l) => l.toJson()).toList(),
+        );
+        expect(
+          await t.controller.update('starter.evening'),
+          PresetFailure.notFound,
+        );
+        expect(
+          await t.controller.rename('starter.evening', 'Dusk'),
+          PresetFailure.notFound,
+        );
+        expect(
+          await t.controller.delete('starter.evening'),
+          PresetFailure.notFound,
+        );
+        final after = await t.repository.getSettings();
+        expect(
+          jsonEncode(after.appearanceLooks.map((l) => l.toJson()).toList()),
+          beforeLooks,
+        );
+        expect(after.selectedAppearanceLookId, 'starter.evening');
+        expect(
+          AppearanceSnapshot.capture(after),
+          AppearanceSnapshot.capture(before),
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'starter names are reserved on save and rename, case-insensitively',
+      () async {
+        final t = await open();
+        for (final name in ['paper', ' NAVIS ', 'Cinema', 'evening']) {
+          expect(
+            (await t.controller.saveAsNew(name)).failure,
+            PresetFailure.reservedName,
+          );
+        }
+        final mine = (await t.controller.saveAsNew('Mine')).value!;
+        expect(
+          await t.controller.rename(mine.id, 'PAPER'),
+          PresetFailure.reservedName,
+        );
+        expect(await t.controller.rename(mine.id, 'Other'), isNull);
+        expect(
+          (await t.repository.getSettings()).appearanceLooks.single.name,
+          'Other',
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a legacy user Look named Paper still loads, applies and updates',
+      () async {
+        final t = await open();
+        await t.database.appSettingsDao.updateAppearanceLooks(
+          selectedLookId: null,
+          looksJson: jsonEncode([
+            {
+              'id': 'legacy',
+              'name': 'Paper',
+              'version': 1,
+              'snapshot': {'themeMode': 'light', 'colorStyle': 'pastel'},
+            },
+          ]),
+        );
+        await t.container.read(appSettingsProvider.future);
+        expect(await t.controller.apply('legacy'), isNotNull);
+        expect(
+          t.container.read(appearanceLooksControllerProvider).selectedLookId,
+          'legacy',
+        );
+        expect(await t.controller.update('legacy'), isNull);
+        expect(
+          (await t.repository.getSettings()).appearanceLooks.single.name,
+          'Paper',
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+  });
 }

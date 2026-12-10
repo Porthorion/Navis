@@ -312,6 +312,98 @@ AppearanceSnapshot autoLookSnapshot(AppearanceSnapshot snapshot) =>
         ..removeWhere((key, _) => autoOwnedLookFields.contains(key)),
     );
 
+/// Built-in Looks, listed ahead of the user's saved ones. They live in code
+/// (no storage); the const [AppearanceLook.name] is the English fallback, the
+/// UI shows the l10n name. A null snapshot field leaves that setting alone.
+/// A null colour seed renders white, not Navis coral, so Navis sets the seed.
+const starterAppearanceLooks = <AppearanceLook>[
+  AppearanceLook(
+    id: 'starter.navis',
+    name: 'Navis',
+    snapshot: AppearanceSnapshot(
+      themeMode: 'oled',
+      colorStyle: 'neutral',
+      colorSchemeSeed: 0xFFFFA08C,
+      controlColor: 'accent',
+      nowPlayingBackground: 'tinted',
+      nowPlayingArtShape: 'rounded',
+      cornerStyle: 'rounded',
+      flatSurfaces: false,
+      density: 'comfortable',
+      albumArtShade: false,
+    ),
+  ),
+  AppearanceLook(
+    id: 'starter.paper',
+    name: 'Paper',
+    snapshot: AppearanceSnapshot(
+      themeMode: 'light',
+      colorStyle: 'pastel',
+      colorSchemeSeed: 0xFF009688,
+      controlColor: 'white',
+      nowPlayingBackground: 'plain',
+      nowPlayingArtShape: 'square',
+      cornerStyle: 'soft',
+      flatSurfaces: true,
+      density: 'comfortable',
+      albumArtShade: false,
+    ),
+  ),
+  AppearanceLook(
+    id: 'starter.cinema',
+    name: 'Cinema',
+    snapshot: AppearanceSnapshot(
+      themeMode: 'dark',
+      colorStyle: 'immersive',
+      colorSchemeSeed: 0xFF3F51B5,
+      controlColor: 'accent',
+      nowPlayingBackground: 'artwork',
+      nowPlayingArtShape: 'rounded',
+      cornerStyle: 'rounded',
+      flatSurfaces: false,
+      density: 'comfortable',
+      albumArtShade: true,
+      albumArtColoredShade: true,
+    ),
+  ),
+  AppearanceLook(
+    id: 'starter.evening',
+    name: 'Evening',
+    snapshot: AppearanceSnapshot(
+      themeMode: 'dark',
+      colorStyle: 'night',
+      colorSchemeSeed: 0xFFFFC107,
+      controlColor: 'accent',
+      nowPlayingBackground: 'tinted',
+      nowPlayingArtShape: 'circle',
+      cornerStyle: 'soft',
+      flatSurfaces: false,
+      density: 'comfortable',
+      albumArtShade: false,
+    ),
+  ),
+];
+
+/// Names a saved Look cannot take (save and rename only, never decoding, so
+/// older user Looks with these names still load).
+final reservedAppearanceLookNames = <String>{
+  'default',
+  for (final look in starterAppearanceLooks) look.name.toLowerCase(),
+};
+
+/// Starters first, then the user's saved Looks.
+List<AppearanceLook> allAppearanceLooks(AppSettingsModel settings) => [
+  ...starterAppearanceLooks,
+  ...settings.appearanceLooks,
+];
+
+bool isStarterAppearanceLookId(String? id) =>
+    starterAppearanceLooks.any((look) => look.id == id);
+
+/// A starter or saved Look by id.
+AppearanceLook? findAppearanceLook(AppSettingsModel settings, String id) =>
+    allAppearanceLooks(settings).where((look) => look.id == id).firstOrNull;
+
 /// The Look the current appearance is on.
 ///
 /// Several Looks can hold the same appearance, so the explicitly chosen one
@@ -329,7 +421,7 @@ String? matchingAppearanceLookId(AppSettingsModel settings, {String? prefer}) {
     (entry) => ignored.contains(entry.key) || current[entry.key] == entry.value,
   );
   final chosen = prefer ?? settings.selectedAppearanceLookId;
-  final looks = settings.appearanceLooks;
+  final looks = allAppearanceLooks(settings);
   if (chosen != null &&
       looks.any((look) => look.id == chosen && matches(look))) {
     return chosen;
@@ -344,7 +436,7 @@ String? storedAppearanceLookId(AppSettingsModel settings, {String? prefer}) {
   final matching = matchingAppearanceLookId(settings, prefer: prefer);
   if (matching != null) return matching;
   final chosen = prefer ?? settings.selectedAppearanceLookId;
-  return settings.appearanceLooks.any((look) => look.id == chosen)
+  return chosen != null && findAppearanceLook(settings, chosen) != null
       ? chosen
       : null;
 }
