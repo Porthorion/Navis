@@ -98,13 +98,13 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
 
   /// Equal-share tabs while the labels fit, scrollable ones otherwise (large
   /// text on a narrow phone), so a label is never faded out.
-  TabBar _narrowTabBar(BuildContext context, double width, List<Widget> tabs) {
-    final scrollable = !tabLabelsFit(
-      context,
-      [for (final tab in tabs) (tab as Tab).text!],
-      width,
-      32,
-    );
+  TabBar _narrowTabBar(
+    BuildContext context,
+    double width,
+    List<String> labels,
+    List<Widget> tabs,
+  ) {
+    final scrollable = !tabLabelsFit(context, labels, width, 32);
     return TabBar(
       controller: _tabController,
       isScrollable: scrollable,
@@ -122,11 +122,12 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final searchHint = tab == 0
         ? l10n.downloadsQueueSearchHint
         : l10n.downloadsSearchHint;
-    final tabs = <Widget>[
-      Tab(text: l10n.downloadsTabQueue),
-      Tab(text: l10n.downloadsTabDownloaded),
-      Tab(text: l10n.downloadsTabSettings),
+    final tabLabels = <String>[
+      l10n.downloadsTabQueue,
+      l10n.downloadsTabDownloaded,
+      l10n.downloadsTabSettings,
     ];
+    final tabs = <Widget>[for (final label in tabLabels) Tab(text: label)];
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = desktopMode || constraints.maxWidth >= _kDownloadsWideMin;
@@ -140,7 +141,12 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   // Wide touch pages put the tabs under the title, left-aligned.
                   bottom: wide
                       ? null
-                      : _narrowTabBar(context, constraints.maxWidth, tabs),
+                      : _narrowTabBar(
+                          context,
+                          constraints.maxWidth,
+                          tabLabels,
+                          tabs,
+                        ),
                 ),
           body: SettingsPageWidth(
             maxWidth: wide ? 1200 : null,
