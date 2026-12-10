@@ -2860,7 +2860,13 @@ play order, wrapping on repeat all or group, and the panel keeps its height
 with "Nothing Up Next" at the end of the queue. Phone: the layout is computed
 at the full body height and the row count drops 2, 1, 0 only while
 `artSize - peek(n) >= artFloorMin`, the cover absorbing exactly the peek (so
-the album line is never folded). Touch tablet: as many rows as the height allows, never fewer than 2, with
+the album line is never folded). The phone peek's rows are compact (56 dp, one
+title line, `nowPlayingUpNextRowHeight(compact: true)`, which `nowPlayingUpNextPeekHeight`
+and `NowPlayingUpNextPeek.compactRows` share) so two rows fit with real system bar
+insets; tablet peeks keep the song-row height. While inline lyrics show, they fill
+the content column (phone: screen less 24 each side; stack form: `g.column`) by the
+cover's height, centred where the cover was (`buildArtOrLyrics(wideLyrics: true)`,
+the stack delegate's `coverWidth`), and no control moves. Touch tablet: as many rows as the height allows, never fewer than 2, with
 no cap (`NowPlayingUpNextFit` with `minRows: 2`, no `maxRows`; the desktop stage's
 lists keep their 6 and 10). Side form: `n = max(2, floor((room - controls - 20 -
 header) / rowH))` in the controls column, which leaves 20 + two rows for the list

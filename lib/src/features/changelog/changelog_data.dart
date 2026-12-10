@@ -223,6 +223,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Cover with What\'s Next on phones keeps two upcoming songs with the '
+        'status and navigation bars showing (the rows are a little more '
+        'compact), and lyrics now use the full width of the screen there and '
+        'on foldables.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Appearance › Colors now previews your choices on a sample screen as '
         'you scroll: Theme Mode, Color Style, Accent Color, Dynamic Album '
         'Color, Fine-Tune Colors, Night Schedule and Album Art Shade. Corner '

@@ -159,12 +159,13 @@ TextStyle _rowTitleStyle(ThemeData theme) =>
       fontWeight: FontWeight.w600,
     );
 
-/// Height of the text block of a compact touch song row: two title lines, the
-/// secondary line and, with a [badge], one more line. Lines are measured with
-/// [textLineHeight], the way [MarqueeText] lays the title out.
+/// Height of the text block of a compact touch song row: [titleLines] title
+/// lines, the secondary line and, with a [badge], one more line. Lines are
+/// measured with [textLineHeight], the way [MarqueeText] lays the title out.
 double trackRowReservedContentHeight(
   BuildContext context, {
   bool badge = false,
+  int titleLines = 2,
 }) {
   final theme = Theme.of(context);
   final title = textLineHeight(context, _rowTitleStyle(theme));
@@ -172,7 +173,7 @@ double trackRowReservedContentHeight(
     context,
     theme.textTheme.bodySmall ?? const TextStyle(),
   );
-  return 2 * title + secondary + (badge ? secondary : 0);
+  return titleLines * title + secondary + (badge ? secondary : 0);
 }
 
 /// Height of a compact touch row: [trackRowReservedContentHeight] inside
@@ -184,10 +185,15 @@ double trackRowReservedHeight(
   required EdgeInsetsGeometry padding,
   bool badge = false,
   double? minHeight,
+  int titleLines = 2,
 }) => math.max(
   minHeight ?? NavisDensityScope.of(context).trackRowMinHeight,
   padding.resolve(Directionality.of(context)).vertical +
-      trackRowReservedContentHeight(context, badge: badge),
+      trackRowReservedContentHeight(
+        context,
+        badge: badge,
+        titleLines: titleLines,
+      ),
 );
 
 /// The height a song skeleton row of [rowWidth] takes: that of a loaded

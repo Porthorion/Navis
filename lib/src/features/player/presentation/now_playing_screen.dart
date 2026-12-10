@@ -2803,9 +2803,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             !widget.touchLyricsMode;
         // [bleed] (Cover First): fill the band edge to edge, the cover ignoring
         // its shape, the lyrics clear of the status bar and the controls.
+        // [wideLyrics] (Cover with What's Next): the lyrics fill the slot the
+        // caller sized (the content column by the cover's height), not a
+        // square of [size].
         Widget buildArtOrLyrics(
           double size, {
           ({Size band, double overlap})? bleed,
+          bool wideLyrics = false,
         }) {
           final band = bleed?.band;
           final artSide = band == null
@@ -2851,10 +2855,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             final content = PlaybackLyricsContent(
               key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
               songId: playback.currentSongId!,
-              maxSize: side,
+              maxSize: wideLyrics ? null : side,
             );
             return band == null
-                ? content
+                ? (wideLyrics ? SizedBox.expand(child: content) : content)
                 : SizedBox.fromSize(
                     size: band,
                     child: Align(
@@ -2884,9 +2888,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         }
 
         // Classic builds its own art at the geometry size.
+        final upNextLyrics = showInlineLyrics && upNextFit != null;
         final artOrLyrics = classicWide
             ? const SizedBox.shrink()
-            : buildArtOrLyrics(artMaxSize);
+            : buildArtOrLyrics(artMaxSize, wideLyrics: upNextLyrics);
 
         final infoPanel = isRadio
             ? null
@@ -3601,8 +3606,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             layout: phoneLayout,
             art: entrance(
               NowPlayingEntranceGroup.cover,
-              SizedBox.square(
-                dimension: phoneLayout.artSize,
+              SizedBox(
+                width: upNextLyrics
+                    ? constraints.maxWidth -
+                          2 * NowPlayingPhoneLayout.contentMargin
+                    : phoneLayout.artSize,
+                height: phoneLayout.artSize,
                 child: artOrLyrics,
               ),
             )!,
@@ -3626,6 +3635,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   ? null
                   : NowPlayingUpNextPeek(
                       rows: upNextFit.rows,
+                      compactRows: true,
                       onOpenQueue: showQueue,
                       bottomBleed: widget.bottomInset,
                     ),
@@ -3718,6 +3728,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         cover: g.cover,
                         gap: g.gap,
                         minPeek: nowPlayingUpNextPeekHeight(context, 2),
+                        coverWidth: showInlineLyrics ? g.column : null,
                       ),
                       children: <Widget>[
                         LayoutId(
@@ -3725,7 +3736,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           child: LayoutBuilder(
                             builder: (context, cc) => entrance(
                               NowPlayingEntranceGroup.cover,
-                              buildArtOrLyrics(cc.maxHeight),
+                              buildArtOrLyrics(
+                                cc.maxHeight,
+                                wideLyrics: showInlineLyrics,
+                              ),
                             )!,
                           ),
                         ),
