@@ -51,6 +51,15 @@ abstract interface class QueueBatchEditor {
   Future<QueueBatchEditResult> insertQueueRuns(List<QueueInsertRun> runs);
 }
 
+/// What the system volume keys drive while the output is a remote deck:
+/// [volume] is 0..100, and a hardware key press arrives as [onSet] (an exact
+/// level) or [onAdjust] (+1 raise, -1 lower).
+typedef RemoteVolume = ({
+  int volume,
+  void Function(int volume) onSet,
+  void Function(int direction) onAdjust,
+});
+
 /// A handler that can move playback to a remote deck: the cast controller's
 /// one seam into the player (see `NavisAudioHandler.switchOutput`). Apart from
 /// [NavisPlaybackHandler] so its many fakes need not implement it.
@@ -64,6 +73,11 @@ abstract interface class OutputSwitchingHandler {
   /// The cover file of [item] for a renderer: the art cache's file, fetched
   /// within a short cap; null without one (never throws).
   Future<File?> castArt(MediaItem item);
+
+  /// Android: reports the session as remote playback so the hardware volume
+  /// keys drive [remote]; null hands the keys back to the phone. No-op
+  /// elsewhere.
+  void setRemoteVolume(RemoteVolume? remote);
 }
 
 abstract class NavisPlaybackHandler {

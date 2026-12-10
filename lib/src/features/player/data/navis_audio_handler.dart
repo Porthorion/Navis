@@ -1067,6 +1067,53 @@ class NavisAudioHandler extends BaseAudioHandler
       _artCache?.getOrFetch(coverArtId, _onActiveAddress(artUri)) ??
       Future<String?>.value();
 
+  RemoteVolume? _remoteVolume;
+  StreamSubscription<PlaybackState>? _remoteInfoResend;
+
+  @override
+  void setRemoteVolume(RemoteVolume? remote) {
+    _remoteVolume = remote;
+    if (remote != null) {
+      // The Android session (re)starts idle -> active and forgets the volume
+      // provider, or the first send found the service down: send it again.
+      var idle =
+          playbackState.value.processingState == AudioProcessingState.idle;
+      _remoteInfoResend ??= playbackState.listen((s) {
+        final wasIdle = idle;
+        idle = s.processingState == AudioProcessingState.idle;
+        final info = androidPlaybackInfo.valueOrNull;
+        if (wasIdle && !idle && info is RemoteAndroidPlaybackInfo) {
+          androidPlaybackInfo.add(info);
+        }
+      });
+    }
+    final current = androidPlaybackInfo.valueOrNull;
+    if (remote == null) {
+      // Local again, but only if the session was ever remote.
+      if (current is RemoteAndroidPlaybackInfo) {
+        androidPlaybackInfo.add(LocalAndroidPlaybackInfo());
+      }
+      return;
+    }
+    final info = RemoteAndroidPlaybackInfo(
+      volumeControlType: AndroidVolumeControlType.absolute,
+      maxVolume: 100,
+      volume: remote.volume,
+    );
+    if (current != info) androidPlaybackInfo.add(info);
+  }
+
+  @override
+  Future<void> androidSetRemoteVolume(int volumeIndex) async =>
+      _remoteVolume?.onSet(volumeIndex);
+
+  @override
+  Future<void> androidAdjustRemoteVolume(
+    AndroidVolumeDirection direction,
+  ) async {
+    if (direction.index != 0) _remoteVolume?.onAdjust(direction.index);
+  }
+
   @override
   Future<File?> castArt(MediaItem item) async {
     final artUri = item.artUri;
@@ -3926,6 +3973,9 @@ class NavisAudioHandler extends BaseAudioHandler
     await _becomingNoisySubscription?.cancel();
     await _queueEmissionCounter?.cancel();
     await _disposePlayerListeners();
+    // Listens to this handler's own state, not a player: only dispose ends it.
+    await _remoteInfoResend?.cancel();
+    _remoteInfoResend = null;
     await Future.wait(progressStops);
     _cacheProgressSubscriptions.clear();
     _rollingCacheActivities.clear();
