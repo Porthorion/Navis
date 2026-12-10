@@ -1865,6 +1865,10 @@
   "downloadsRetryFailed": "Retry Failed",
   "downloadsErrorDetailsCopied": "Error details copied",
   "downloadsStatusFailed": "Failed",
+  "downloadsColumnStatus": "Status",
+  "@downloadsColumnStatus": {
+    "description": "Column label of the wide Downloads queue table, above each download's progress or state."
+  },
   "downloadsRetryAllFailed": "Retry All Failed Downloads",
   "downloadsErrorLoadingQueue": "Could Not Load Download Queue.",
   "downloadsClearQueue": "Clear Queue",

@@ -198,7 +198,7 @@ void main() {
     testWidgets('showing and hiding it does not remount the list rows', (
       tester,
     ) async {
-      await openIntegrationsStep(tester, const Size(412, 1360));
+      await openIntegrationsStep(tester, const Size(412, 1270));
       expect(hint, findsOneWidget);
       final row = find.text('Online Services');
       final element = tester.element(row);

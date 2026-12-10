@@ -10,6 +10,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/common_widgets/onboarding_backdrop.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
@@ -225,91 +226,100 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         body: Stack(
           children: <Widget>[
             Positioned.fill(
-              child: SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isWide = constraints.maxWidth >= kAdaptiveMediumWidth;
-                    final isShort = constraints.maxHeight < 600;
+              child: _wideBackdrop(
+                SafeArea(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isWide =
+                          constraints.maxWidth >= kAdaptiveMediumWidth;
+                      final isShort = constraints.maxHeight < 600;
 
-                    // Wide + short: side-by-side layout (landscape phones,
-                    // short desktop windows). URL field moves to left column
-                    // under the hero so only username/password/button are on
-                    // the right. Scrolls when large text or the update action
-                    // outgrow the viewport.
-                    if (isWide && isShort) {
-                      return SingleChildScrollView(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: constraints.maxHeight,
-                          ),
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 16,
-                              ),
-                              child: ConstrainedBox(
-                                // No maxHeight — let the card be its natural size so
-                                // Center can truly center it vertically.
-                                constraints: const BoxConstraints(
-                                  maxWidth: 800,
+                      // Wide + short: side-by-side layout (landscape phones,
+                      // short desktop windows). URL field moves to left column
+                      // under the hero so only username/password/button are on
+                      // the right. Scrolls when large text or the update action
+                      // outgrow the viewport.
+                      if (isWide && isShort) {
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 16,
                                 ),
-                                child: Card(
-                                  margin: EdgeInsets.zero,
-                                  clipBehavior: Clip.antiAlias,
-                                  child: buildForm(
-                                    IntrinsicHeight(
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: <Widget>[
-                                          Expanded(
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(20),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: <Widget>[
-                                                  // Compact hero: smaller icon,
-                                                  // no subtitle — saves ~70dp vs
-                                                  // the full hero section.
-                                                  const _LoginHeroSection(
-                                                    compact: true,
-                                                  ),
-                                                  const SizedBox(height: 16),
-                                                  urlField,
-                                                  const SizedBox(height: 8),
-                                                  updateAction,
-                                                ],
+                                child: ConstrainedBox(
+                                  // No maxHeight — let the card be its natural size so
+                                  // Center can truly center it vertically.
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 800,
+                                  ),
+                                  child: Card(
+                                    margin: EdgeInsets.zero,
+                                    clipBehavior: Clip.antiAlias,
+                                    child: buildForm(
+                                      IntrinsicHeight(
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: <Widget>[
+                                            Expanded(
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  20,
+                                                ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: <Widget>[
+                                                    // Compact hero: smaller icon,
+                                                    // no subtitle — saves ~70dp vs
+                                                    // the full hero section.
+                                                    const _LoginHeroSection(
+                                                      compact: true,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    urlField,
+                                                    const SizedBox(height: 8),
+                                                    updateAction,
+                                                  ],
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          VerticalDivider(
-                                            width: 1,
-                                            thickness: 1,
-                                            indent: 12,
-                                            endIndent: 12,
-                                            color: theme
-                                                .colorScheme
-                                                .outlineVariant,
-                                          ),
-                                          Expanded(
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(20),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: <Widget>[
-                                                  credentialsFields,
-                                                ],
+                                            VerticalDivider(
+                                              width: 1,
+                                              thickness: 1,
+                                              indent: 12,
+                                              endIndent: 12,
+                                              color: theme
+                                                  .colorScheme
+                                                  .outlineVariant,
+                                            ),
+                                            Expanded(
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  20,
+                                                ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: <Widget>[
+                                                    credentialsFields,
+                                                  ],
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -317,17 +327,68 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    }
+                        );
+                      }
 
-                    // Wide + tall: centered Card with full vertical layout.
-                    // Use ScrollView → ConstrainedBox(minHeight) → Center, NOT
-                    // Center → ScrollView. The minHeight ensures Center always has
-                    // a bounded space at least as tall as the viewport so the card
-                    // lands at the true visual midpoint. Symmetric vertical padding
-                    // (40dp each side) guarantees no asymmetric offset.
-                    if (isWide) {
+                      // Wide + tall: centered Card with full vertical layout.
+                      // Use ScrollView → ConstrainedBox(minHeight) → Center, NOT
+                      // Center → ScrollView. The minHeight ensures Center always has
+                      // a bounded space at least as tall as the viewport so the card
+                      // lands at the true visual midpoint. Symmetric vertical padding
+                      // (40dp each side) guarantees no asymmetric offset.
+                      if (isWide) {
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Center(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  24,
+                                  40,
+                                  24,
+                                  // Grow bottom padding when keyboard is open so
+                                  // the focused field can scroll above the keyboard.
+                                  40 + bottomInset,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 560,
+                                  ),
+                                  child: Card(
+                                    margin: EdgeInsets.zero,
+                                    clipBehavior: Clip.antiAlias,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(32),
+                                      child: buildForm(
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: <Widget>[
+                                            heroSection,
+                                            const SizedBox(height: 32),
+                                            urlField,
+                                            const SizedBox(height: 16),
+                                            credentialsFields,
+                                            const SizedBox(height: 8),
+                                            updateAction,
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
+                      // Narrow (mobile portrait): scrollable with vertical centering.
+                      // ScrollView → ConstrainedBox(minHeight) → Center ensures the
+                      // form is centred when it fits and scrolls when it doesn't.
                       return SingleChildScrollView(
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
@@ -337,82 +398,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(
                                 24,
-                                40,
                                 24,
-                                // Grow bottom padding when keyboard is open so
-                                // the focused field can scroll above the keyboard.
+                                24,
                                 40 + bottomInset,
                               ),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 480,
-                                ),
-                                child: Card(
-                                  margin: EdgeInsets.zero,
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(32),
-                                    child: buildForm(
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: <Widget>[
-                                          heroSection,
-                                          const SizedBox(height: 32),
-                                          urlField,
-                                          const SizedBox(height: 16),
-                                          credentialsFields,
-                                          const SizedBox(height: 8),
-                                          updateAction,
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                              child: buildForm(
+                                Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    heroSection,
+                                    const SizedBox(height: 32),
+                                    urlField,
+                                    const SizedBox(height: 16),
+                                    credentialsFields,
+                                    const SizedBox(height: 8),
+                                    updateAction,
+                                  ],
                                 ),
                               ),
                             ),
                           ),
                         ),
                       );
-                    }
-
-                    // Narrow (mobile portrait): scrollable with vertical centering.
-                    // ScrollView → ConstrainedBox(minHeight) → Center ensures the
-                    // form is centred when it fits and scrolls when it doesn't.
-                    return SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: Center(
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              24,
-                              24,
-                              24,
-                              40 + bottomInset,
-                            ),
-                            child: buildForm(
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  heroSection,
-                                  const SizedBox(height: 32),
-                                  urlField,
-                                  const SizedBox(height: 16),
-                                  credentialsFields,
-                                  const SizedBox(height: 8),
-                                  updateAction,
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                    },
+                  ),
                 ),
               ),
             ),
@@ -430,6 +441,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return null;
   }
 
+  /// Wide windows show the quiet branded backdrop behind the page.
+  Widget _wideBackdrop(Widget page) => LayoutBuilder(
+    builder: (context, constraints) =>
+        constraints.maxWidth >= kAdaptiveMediumWidth
+        ? OnboardingBackdrop(child: page)
+        : page,
+  );
+
   List<Widget> _secondAddressSection(
     AppLocalizations l10n,
     ThemeData theme,
@@ -443,7 +462,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         parseServerUrl(_urlController.text)!.host,
       );
       return <Widget>[
-        const SizedBox(height: 4),
+        const SizedBox(height: 8),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(

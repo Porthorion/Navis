@@ -31,6 +31,7 @@ import 'package:navis/src/features/player/presentation/play_song_in_collection.d
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart'
     show expectedDownloadBytes, isCacheQualityCompatible;
@@ -51,6 +52,16 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+
+/// Width from which Downloads uses the wide header and toolbar (touch ≥ 600).
+const double _kDownloadsWideMin = kAdaptiveMediumWidth;
+
+/// Page margin of the wide header, toolbar and lists (spacing spec §1).
+double _downloadsGutter(double width) => width >= 1280
+    ? 48
+    : width >= kAdaptiveMediumWidth
+    ? 32
+    : 24;
 
 class DownloadsScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -88,200 +99,220 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
-    final showSearch = _tabController.index != 2;
-    return Scaffold(
-      appBar: desktopMode
-          ? null
-          : AppBar(
-              automaticallyImplyLeading: !settingsInPane(context),
-              title: Text(l10n.downloadsTitle),
-              bottom: TabBar(
-                controller: _tabController,
-                tabs: <Widget>[
-                  Tab(text: l10n.downloadsTabQueue),
-                  Tab(text: l10n.downloadsTabDownloaded),
-                  Tab(text: l10n.downloadsTabSettings),
-                ],
-              ),
-            ),
-      body: Column(
-        children: <Widget>[
-          if (desktopMode)
-            _DownloadsDesktopCommandStrip(
-              controller: _tabController,
-              searchController: _searchController,
-              showSearch: showSearch,
-              searchHint: _tabController.index == 0
-                  ? l10n.downloadsQueueSearchHint
-                  : l10n.downloadsSearchHint,
-              onSearchChanged: (value) => setState(() => _query = value),
-              onClearSearch: _clearSearch,
-            ),
-          Expanded(
-            // The measure of the other settings pages.
-            child: SettingsPageWidth(
-              child: Column(
-                children: <Widget>[
-                  if (!desktopMode && showSearch)
-                    ListFilterField(
-                      controller: _searchController,
-                      hint: _tabController.index == 0
-                          ? l10n.downloadsQueueSearchHint
-                          : l10n.downloadsSearchHint,
-                      onChanged: (value) => setState(() => _query = value),
-                      onClear: _clearSearch,
-                    ),
-                  ref
-                      .watch(downloadFolderProblemProvider)
-                      .when(
-                        data: (problem) => problem == null
-                            ? const SizedBox.shrink()
-                            : _DownloadFolderHoldBanner(problem: problem),
-                        loading: () => const SizedBox.shrink(),
-                        error: (_, _) => const SizedBox.shrink(),
-                      ),
-                  Expanded(
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: <Widget>[
-                        _QueueTab(query: _query, onClearQuery: _clearSearch),
-                        _DownloadedTab(
-                          query: _query,
-                          onClearQuery: _clearSearch,
-                        ),
-                        const _DownloadSettingsTab(),
-                      ],
-                    ),
+    final tab = _tabController.index;
+    final showSearch = tab != 2;
+    final searchHint = tab == 0
+        ? l10n.downloadsQueueSearchHint
+        : l10n.downloadsSearchHint;
+    final tabs = <Widget>[
+      Tab(text: l10n.downloadsTabQueue),
+      Tab(text: l10n.downloadsTabDownloaded),
+      Tab(text: l10n.downloadsTabSettings),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = desktopMode || constraints.maxWidth >= _kDownloadsWideMin;
+        final gutter = _downloadsGutter(constraints.maxWidth);
+        return Scaffold(
+          appBar: desktopMode
+              ? null
+              : AppBar(
+                  automaticallyImplyLeading: !settingsInPane(context),
+                  title: Text(l10n.downloadsTitle),
+                  // Wide touch pages put the tabs under the title, left-aligned.
+                  bottom: wide
+                      ? null
+                      : TabBar(controller: _tabController, tabs: tabs),
+                ),
+          body: SettingsPageWidth(
+            maxWidth: wide ? 1200 : null,
+            child: Column(
+              children: <Widget>[
+                if (wide)
+                  _DownloadsDesktopCommandStrip(
+                    controller: _tabController,
+                    tabs: tabs,
+                    gutter: gutter,
+                    showTitle: desktopMode,
+                    searchController: _searchController,
+                    showSearch: showSearch,
+                    searchHint: searchHint,
+                    query: _query,
+                    onSearchChanged: (value) => setState(() => _query = value),
+                    onClearSearch: _clearSearch,
+                  )
+                else if (showSearch)
+                  ListFilterField(
+                    controller: _searchController,
+                    hint: searchHint,
+                    onChanged: (value) => setState(() => _query = value),
+                    onClear: _clearSearch,
                   ),
-                ],
-              ),
+                ref
+                    .watch(downloadFolderProblemProvider)
+                    .when(
+                      data: (problem) => problem == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: wide ? gutter - 16 : 0,
+                              ),
+                              child: _DownloadFolderHoldBanner(
+                                problem: problem,
+                              ),
+                            ),
+                      loading: () => const SizedBox.shrink(),
+                      error: (_, _) => const SizedBox.shrink(),
+                    ),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: <Widget>[
+                      _QueueTab(
+                        query: _query,
+                        onClearQuery: _clearSearch,
+                        gutter: gutter,
+                        // Phones keep the actions in a bar at the thumb.
+                        bottomBar: !wide,
+                      ),
+                      _DownloadedTab(
+                        query: _query,
+                        onClearQuery: _clearSearch,
+                        gutter: gutter,
+                      ),
+                      _DownloadSettingsTab(gutter: gutter),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
+/// The wide header: back arrow and headline (desktop), the tabs on their own
+/// row, then the toolbar: search, and on the Queue tab its actions.
 class _DownloadsDesktopCommandStrip extends StatelessWidget {
   const new({
     required this.controller,
+    required this.tabs,
+    required this.gutter,
+    required this.showTitle,
     required this.searchController,
     required this.showSearch,
     required this.searchHint,
+    required this.query,
     required this.onSearchChanged,
     required this.onClearSearch,
   });
 
   final TabController controller;
+  final List<Widget> tabs;
+  final double gutter;
+  final bool showTitle;
   final TextEditingController searchController;
   final bool showSearch;
   final String searchHint;
+  final String query;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onClearSearch;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      key: const ValueKey<String>('downloadsDesktopCommandStrip'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(
-          bottom: BorderSide(
-            color: colors.outlineVariant.withValues(alpha: 0.35),
-          ),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
-        // The title, tabs and a 304 wide search need about 840 (more with
-        // large text); a narrower strip, such as a Settings page column, puts
-        // the search on its own row.
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = MediaQuery.textScalerOf(context).scale(1);
-            final stacked = constraints.maxWidth < 840 * scale.clamp(1.0, 2.0);
-            final search = ListFilterField(
-              controller: searchController,
-              hint: searchHint,
-              onChanged: onSearchChanged,
-              onClear: onClearSearch,
-              dense: true,
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    final search = ListFilterField(
+      controller: searchController,
+      hint: searchHint,
+      onChanged: onSearchChanged,
+      onClear: onClearSearch,
+      dense: true,
+    );
+    return Padding(
+      key: showTitle
+          ? const ValueKey<String>('downloadsDesktopCommandStrip')
+          : null,
+      padding: EdgeInsets.fromLTRB(gutter, showTitle ? 20 : 8, gutter, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (showTitle)
+            Row(
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    if (!settingsInPane(context)) ...<Widget>[
-                      IconButton(
-                        key: const ValueKey<String>(
-                          'desktopDownloadsBackButton',
-                        ),
-                        icon: const Icon(Icons.arrow_back),
-                        tooltip: MaterialLocalizations.of(context)
-                            .backButtonTooltip,
-                        onPressed: () => NavService.back(
-                          context,
-                          fallback: AppRoutes.settings,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      l10n.downloadsTitle,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(width: 24),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TabBar(
-                          controller: controller,
-                          isScrollable: true,
-                          tabAlignment: TabAlignment.start,
-                          labelPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                          ),
-                          tabs: <Widget>[
-                            Tab(text: l10n.downloadsTabQueue),
-                            Tab(text: l10n.downloadsTabDownloaded),
-                            Tab(text: l10n.downloadsTabSettings),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (!stacked)
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment.centerRight,
-                        child: showSearch
-                            ? SizedBox(width: 304, child: search)
-                            : const SizedBox.shrink(),
-                      ),
-                  ],
-                ),
-                if (stacked)
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: showSearch
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: search,
-                          )
-                        : const SizedBox.shrink(),
+                if (!settingsInPane(context)) ...<Widget>[
+                  IconButton(
+                    key: const ValueKey<String>('desktopDownloadsBackButton'),
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: MaterialLocalizations.of(context)
+                        .backButtonTooltip,
+                    onPressed: () =>
+                        NavService.back(context, fallback: AppRoutes.settings),
                   ),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    l10n.downloadsTitle,
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ],
-            );
-          },
-        ),
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TabBar(
+              controller: controller,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+              tabs: tabs,
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !showSearch
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    // The field flexes and the last button ends on the
+                    // measure edge; where they do not fit (large text, a
+                    // narrow pane) the buttons go under the field.
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final stacked = constraints.maxWidth < 600 * scale;
+                        if (controller.index != 0) return search;
+                        final actions = _QueueActions(
+                          query: query,
+                          expanded: stacked,
+                        );
+                        return stacked
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  search,
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: actions,
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                children: <Widget>[
+                                  Expanded(child: search),
+                                  actions,
+                                ],
+                              );
+                      },
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -433,48 +464,192 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
 // Queue tab — shows pending / active / failed downloads
 // ---------------------------------------------------------------------------
 
-/// One of the Queue tab's action buttons: the same tonal style, an equal
-/// share of the row and a single-line label, whatever the text scale.
-class _QueueActionButton extends StatelessWidget {
-  const new({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.tooltip,
-  });
+/// The queue items matching [query] by title or artist.
+List<DownloadQueueTableData> _filterQueue(
+  WidgetRef ref,
+  List<DownloadQueueTableData> items,
+  String query,
+) {
+  if (query.isEmpty) return items;
+  final songsById =
+      ref.watch(downloadRelatedSongsProvider).asData?.value ??
+      const <String, SongsTableData>{};
+  final needle = normalizeSearchText(query);
+  return items
+      .where((item) {
+        final song = item.songId == null ? null : songsById[item.songId];
+        return searchTextMatches(needle, [
+          song?.title ?? item.songId,
+          song?.artistName,
+        ]);
+      })
+      .toList(growable: false);
+}
 
-  final IconData icon;
-  final String label;
-  final String? tooltip;
-  final VoidCallback onPressed;
+/// Pause/Resume, Retry (only with failed items) and Clear for the Queue tab:
+/// in the wide toolbar after the search field, on a phone in a bar at the
+/// thumb. [expanded] gives the buttons an equal share of the row.
+class _QueueActions extends ConsumerWidget {
+  const new({required this.query, required this.expanded, this.bar = false});
+
+  final String query;
+  final bool expanded;
+
+  /// The phone's bottom bar: text buttons instead of tonal ones.
+  final bool bar;
 
   @override
-  Widget build(BuildContext context) {
-    final button = FilledButton.tonalIcon(
-      style: NavisColorStyleData.tonalStyleOf(context).copyWith(
-        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
-          EdgeInsets.symmetric(horizontal: 10),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final items = ref.watch(downloadQueueProvider).asData?.value;
+    if (items == null) return const SizedBox.shrink();
+    final filtered = _filterQueue(ref, items, query);
+    final hasFailed = filtered.any((i) => i.status == DownloadStatus.failed);
+    if (filtered.isEmpty && !hasFailed) return const SizedBox.shrink();
+    final paused = ref.watch(downloadsPausedProvider).asData?.value ?? false;
+
+    Future<void> clearQueue() async {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: l10n.downloadsClearQueue,
+        message: l10n.downloadsClearQueueConfirm,
+        confirmLabel: l10n.downloadsClearQueue,
+      );
+      if (!confirmed) return;
+      await ref.read(downloadServiceProvider).clearQueue();
+    }
+
+    Widget button({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required VoidCallback onPressed,
+      String? tooltip,
+    }) {
+      // Shrinks rather than ellipsizes ("Resume" at 360 dp and 1.3x text).
+      final text = FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label, maxLines: 1),
+      );
+      final Widget child = bar
+          ? TextButton.icon(
+              key: key,
+              onPressed: onPressed,
+              icon: Icon(icon),
+              label: text,
+            )
+          : FilledButton.tonalIcon(
+              key: key,
+              style: NavisColorStyleData.tonalStyleOf(context).copyWith(
+                padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+                  EdgeInsets.symmetric(horizontal: 12),
+                ),
+              ),
+              onPressed: onPressed,
+              icon: Icon(icon),
+              label: text,
+            );
+      final tipped = tooltip == null
+          ? child
+          : Tooltip(message: tooltip, child: child);
+      return expanded ? Expanded(child: tipped) : tipped;
+    }
+
+    final buttons = <Widget>[
+      button(
+        key: const ValueKey<String>('downloadsPauseToggle'),
+        icon: paused ? Icons.play_arrow : Icons.pause,
+        label: paused ? l10n.downloadsResumeAll : l10n.downloadsPauseAll,
+        onPressed: () => unawaited(
+          ref.read(downloadServiceProvider).setPaused(paused: !paused),
         ),
       ),
-      onPressed: onPressed,
-      icon: Icon(icon),
-      // Shrinks rather than ellipsizes ("Resume" at 360 dp and 1.3x text).
-      label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
-    );
-    return Expanded(
-      child: tooltip == null
-          ? button
-          : Tooltip(message: tooltip, child: button),
+      if (hasFailed)
+        button(
+          key: const ValueKey<String>('downloadsRetryAll'),
+          icon: Icons.refresh,
+          label: l10n.commonRetry,
+          tooltip: l10n.downloadsRetryAllFailed,
+          onPressed: () => unawaited(
+            ref.read(navisDatabaseProvider).downloadQueueDao.retryAllFailed(),
+          ),
+        ),
+      button(
+        key: const ValueKey<String>('downloadsClear'),
+        icon: Icons.clear_all,
+        label: l10n.downloadsClearShort,
+        tooltip: l10n.downloadsClearQueue,
+        onPressed: clearQueue,
+      ),
+    ];
+    return Row(
+      mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+      children: <Widget>[
+        for (var i = 0; i < buttons.length; i++) ...<Widget>[
+          if (i > 0 || !expanded) SizedBox(width: i == 0 && !expanded ? 12 : 8),
+          buttons[i],
+        ],
+      ],
     );
   }
 }
 
+/// The song's cover (a placeholder while it is unknown) at 48 dp.
+class _DownloadCover extends ConsumerWidget {
+  const new({required this.song});
+
+  final SongsTableData? song;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = this.song;
+    return SizedBox(
+      width: 48,
+      height: 48,
+      child: song?.coverArt != null
+          ? CoverArtImage(
+              coverArtId: song!.coverArt,
+              size: 48,
+              width: 48,
+              height: 48,
+              shape: ArtworkShapeRole.cover,
+              isExternalSource: song.isExternal,
+              remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
+            )
+          : Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: artworkBorderRadius(
+                  ref.watch(coverArtShapeProvider),
+                  extent: 48,
+                ),
+              ),
+              child: const Icon(Icons.music_note),
+            ),
+    );
+  }
+}
+
+/// Pane width from which Queue rows become a SONG / STATUS table.
+const double _kQueueTableMin = kAdaptiveExpandedWidth;
+
+/// Width of the table's STATUS column.
+const double _kQueueStatusWidth = 240;
+
 class _QueueTab extends ConsumerWidget {
-  const new({required this.query, required this.onClearQuery});
+  const new({
+    required this.query,
+    required this.onClearQuery,
+    required this.gutter,
+    required this.bottomBar,
+  });
 
   final String query;
   final VoidCallback onClearQuery;
+  final double gutter;
+
+  /// Whether the actions sit in a bar under the list (phones).
+  final bool bottomBar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -492,128 +667,78 @@ class _QueueTab extends ConsumerWidget {
           );
         }
 
-        // Resolve song data for all items so we can filter by title/artist.
-        final songsById =
-            ref.watch(downloadRelatedSongsProvider).asData?.value ??
-            const <String, SongsTableData>{};
-        final resolvedSongs = <int, SongsTableData?>{
-          for (final item in items)
-            if (item.songId != null) item.id: songsById[item.songId],
-        };
-
-        final filtered = query.isEmpty
-            ? items
-            : items
-                  .where((item) {
-                    final song = resolvedSongs[item.id];
-                    return searchTextMatches(normalizeSearchText(query), [
-                      song?.title ?? item.songId,
-                      song?.artistName,
-                    ]);
-                  })
-                  .toList(growable: false);
-
-        final hasFailed = filtered.any(
-          (i) => i.status == DownloadStatus.failed,
-        );
-
-        Future<void> clearQueue() async {
-          final confirmed = await showConfirmDialog(
-            context,
-            title: l10n.downloadsClearQueue,
-            message: l10n.downloadsClearQueueConfirm,
-            confirmLabel: l10n.downloadsClearQueue,
-          );
-          if (!confirmed) return;
-          await ref.read(downloadServiceProvider).clearQueue();
-        }
-
+        final filtered = _filterQueue(ref, items, query);
         final paused =
             ref.watch(downloadsPausedProvider).asData?.value ?? false;
+        final showBar = bottomBar && filtered.isNotEmpty;
+        final dockInset = MediaQuery.paddingOf(context).bottom;
 
-        return Column(
-          children: <Widget>[
-            if (paused)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Card.filled(
-                  key: const ValueKey<String>('downloadsPausedBanner'),
-                  margin: EdgeInsets.zero,
-                  child: ListTile(
-                    leading: const Icon(Icons.pause_circle_outline),
-                    title: Text(l10n.downloadsPausedBanner),
-                  ),
-                ),
-              ),
-            if (hasFailed || filtered.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Row(
-                  children: <Widget>[
-                    _QueueActionButton(
-                      key: const ValueKey<String>('downloadsPauseToggle'),
-                      icon: paused ? Icons.play_arrow : Icons.pause,
-                      label: paused
-                          ? l10n.downloadsResumeAll
-                          : l10n.downloadsPauseAll,
-                      onPressed: () => unawaited(
-                        ref
-                            .read(downloadServiceProvider)
-                            .setPaused(paused: !paused),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final table = constraints.maxWidth >= _kQueueTableMin;
+            final list = filtered.isEmpty && query.isNotEmpty
+                ? EmptyState(
+                    title: l10n.downloadsSearchNoResults(query),
+                    icon: Icons.search_off,
+                    action: FilledButton.tonalIcon(
+                      style: NavisColorStyleData.tonalStyleOf(context),
+                      onPressed: onClearQuery,
+                      icon: const Icon(Icons.clear_all_outlined),
+                      label: Text(l10n.searchShowAll),
+                    ),
+                  )
+                : ListView.builder(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: filtered.length + (table ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (table && index == 0) {
+                        return _QueueTableHeader(gutter: gutter);
+                      }
+                      return _QueueItemTile(
+                        item: filtered[index - (table ? 1 : 0)],
+                        table: table,
+                        gutter: gutter,
+                      );
+                    },
+                  );
+            return Column(
+              children: <Widget>[
+                if (paused)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Card.filled(
+                      key: const ValueKey<String>('downloadsPausedBanner'),
+                      margin: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: const Icon(Icons.pause_circle_outline),
+                        title: Text(l10n.downloadsPausedBanner),
                       ),
                     ),
-                    if (hasFailed) ...<Widget>[
-                      const SizedBox(width: 8),
-                      _QueueActionButton(
-                        key: const ValueKey<String>('downloadsRetryAll'),
-                        icon: Icons.refresh,
-                        label: l10n.commonRetry,
-                        tooltip: l10n.downloadsRetryAllFailed,
-                        onPressed: () {
-                          final dao = ref
-                              .read(navisDatabaseProvider)
-                              .downloadQueueDao;
-                          unawaited(dao.retryAllFailed());
-                        },
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    _QueueActionButton(
-                      key: const ValueKey<String>('downloadsClear'),
-                      icon: Icons.clear_all,
-                      label: l10n.downloadsClearShort,
-                      tooltip: l10n.downloadsClearQueue,
-                      onPressed: clearQueue,
-                    ),
-                  ],
-                ),
-              ),
-            if (filtered.isEmpty && query.isNotEmpty)
-              Expanded(
-                child: EmptyState(
-                  title: l10n.downloadsSearchNoResults(query),
-                  icon: Icons.search_off,
-                  action: FilledButton.tonalIcon(
-                    style: NavisColorStyleData.tonalStyleOf(context),
-                    onPressed: onClearQuery,
-                    icon: const Icon(Icons.clear_all_outlined),
-                    label: Text(l10n.searchShowAll),
                   ),
+                Expanded(
+                  // The bar takes the dock's slot, so the list stops above it.
+                  child: showBar
+                      ? MediaQuery.removePadding(
+                          context: context,
+                          removeBottom: true,
+                          child: list,
+                        )
+                      : list,
                 ),
-              )
-            else
-              Expanded(
-                child: ListView.builder(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final item = filtered[index];
-                    return _QueueItemTile(item: item);
-                  },
-                ),
-              ),
-          ],
+                if (showBar)
+                  Padding(
+                    key: const ValueKey<String>('downloadsQueueBottomBar'),
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, 8 + dockInset),
+                    child: _QueueActions(
+                      query: query,
+                      expanded: true,
+                      bar: true,
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
       loading: const ShimmerListPage(count: 8),
@@ -623,14 +748,49 @@ class _QueueTab extends ConsumerWidget {
   }
 }
 
+/// SONG / STATUS column labels of the wide Queue table, aligned with the rows.
+class _QueueTableHeader extends StatelessWidget {
+  const new({required this.gutter});
+
+  final double gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 4),
+      child: Row(
+        children: <Widget>[
+          // The cover and its gap.
+          const SizedBox(width: 48 + 16),
+          Expanded(child: Text(l10n.searchTopSong, style: style)),
+          SizedBox(
+            width: _kQueueStatusWidth,
+            child: Text(l10n.downloadsColumnStatus, style: style),
+          ),
+          // The cancel / retry button.
+          const SizedBox(width: 48),
+        ],
+      ),
+    );
+  }
+}
+
 class _QueueItemTile extends ConsumerWidget {
-  const new({required this.item});
+  const new({required this.item, required this.table, required this.gutter});
 
   final DownloadQueueTableData item;
+
+  /// Wide pane: the status moves to its own column.
+  final bool table;
+  final double gutter;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final songId = item.songId;
     final songAsync = songId != null
         ? ref.watch(songByIdProvider(songId))
@@ -651,99 +811,161 @@ class _QueueItemTile extends ConsumerWidget {
     // Failed rows, and rows held or waiting to retry, record why.
     final hasDetails = item.failureReason != null;
     void copyDetails() => unawaited(_copyErrorDetails(context, item));
-    final tile = ListTile(
-      enableFeedback: false,
-      onLongPress: withLongPressHaptic(hasDetails ? copyDetails : null),
-      selected: isSelected,
-      selectedColor: Theme.of(context).colorScheme.primary,
-      selectedTileColor: Theme.of(context).colorScheme.primary
-          .withValues(alpha: 0.08),
-      leading: ArtworkPlaybackMarker(
-        state: playbackState,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: song?.coverArt != null
-              ? CoverArtImage(
-                  coverArtId: song!.coverArt,
-                  size: 48,
-                  width: 48,
-                  height: 48,
-                  shape: ArtworkShapeRole.cover,
-                  isExternalSource: song.isExternal,
-                  remoteSourceIndicatorPolicy:
-                      RemoteSourceIndicatorPolicy.hidden,
-                )
-              : Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    borderRadius: artworkBorderRadius(
-                      ref.watch(coverArtShapeProvider),
-                      extent: 48,
+
+    // "64%" while it transfers, "Queued" while it waits; a transfer without
+    // a known length shows only the indeterminate bar.
+    final status = isFailed
+        ? null
+        : isActive
+        ? (item.progress > 0 ? '${(item.progress * 100).round()}%' : null)
+        : l10n.commonQueued;
+    final failure = isFailed
+        ? '${l10n.downloadsStatusFailed} · '
+              '${downloadFailureMessage(l10n, item.failureReason)}'
+        : null;
+    final bar = isActive
+        ? Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: LinearProgressIndicator(
+              value: item.progress > 0 ? item.progress : null,
+            ),
+          )
+        : null;
+    final failureText = failure == null
+        ? null
+        : Text(
+            failure,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: colors.error),
+          );
+
+    final artistLine = artist.isNotEmpty || (song?.isExternal ?? false)
+        ? RemoteSourceMetadataLine(
+            metadata: Text(
+              table || status == null
+                  ? artist
+                  : artist.isEmpty
+                  ? status
+                  : '$artist · $status',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            isRemote: song?.isExternal ?? false,
+            spacing: artist.isEmpty ? 0 : 6,
+          )
+        : (!table && status != null ? Text(status) : null);
+    final cancel = IconButton(
+      icon: Icon(isFailed ? Icons.refresh : Icons.close),
+      tooltip: isFailed
+          ? l10n.downloadsRetryFailed
+          : l10n.downloadsCancelAction,
+      onPressed: () {
+        if (isFailed) {
+          final dao = ref.read(navisDatabaseProvider).downloadQueueDao;
+          unawaited(dao.retry(item.id));
+        } else {
+          // Stops the transfer too when this item is downloading.
+          unawaited(ref.read(downloadServiceProvider).cancelQueueItem(item.id));
+        }
+      },
+    );
+    final tileColor = isFailed
+        ? colors.error.withValues(alpha: 0.08)
+        : isSelected
+        ? colors.primary.withValues(alpha: 0.08)
+        : null;
+    final songTitle = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: isSelected ? TextStyle(color: colors.primary) : null,
+    );
+    final cover = ArtworkPlaybackMarker(
+      state: playbackState,
+      child: _DownloadCover(song: song),
+    );
+    // Wide: a table row whose height follows its status column.
+    final tile = table
+        ? Material(
+            color: tileColor ?? Colors.transparent,
+            child: InkWell(
+              enableFeedback: false,
+              onLongPress: withLongPressHaptic(hasDetails ? copyDetails : null),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: MergeSemantics(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: gutter,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        cover,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              DefaultTextStyle.merge(
+                                style: theme.textTheme.bodyLarge,
+                                child: songTitle,
+                              ),
+                              if (artistLine != null)
+                                DefaultTextStyle.merge(
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                  child: artistLine,
+                                ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: _kQueueStatusWidth,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (status != null) Text(status),
+                              ?bar,
+                              ?failureText,
+                            ],
+                          ),
+                        ),
+                        cancel,
+                      ],
                     ),
                   ),
-                  child: const Icon(Icons.music_note),
                 ),
-        ),
-      ),
-      title: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: isSelected
-            ? TextStyle(color: Theme.of(context).colorScheme.primary)
-            : null,
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (artist.isNotEmpty || (song?.isExternal ?? false))
-            RemoteSourceMetadataLine(
-              metadata: Text(
-                artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              isRemote: song?.isExternal ?? false,
-              spacing: artist.isEmpty ? 0 : 6,
-            ),
-          if (isActive)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              // A transfer without a known length has no progress to show.
-              child: LinearProgressIndicator(
-                value: item.progress > 0 ? item.progress : null,
               ),
             ),
-          if (isFailed)
-            Text(
-              downloadFailureMessage(l10n, item.failureReason),
-              semanticsLabel:
-                  '${l10n.downloadsStatusFailed}: ${downloadFailureMessage(l10n, item.failureReason)}',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+          )
+        : ListTile(
+            enableFeedback: false,
+            onLongPress: withLongPressHaptic(hasDetails ? copyDetails : null),
+            selected: isSelected,
+            selectedColor: colors.primary,
+            tileColor: tileColor,
+            leading: cover,
+            title: songTitle,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                ?artistLine,
+                ?bar,
+                if (failureText != null)
+                  Semantics(
+                    label:
+                        '${l10n.downloadsStatusFailed}: '
+                        '${downloadFailureMessage(l10n, item.failureReason)}',
+                    excludeSemantics: true,
+                    child: failureText,
+                  ),
+              ],
             ),
-        ],
-      ),
-      trailing: IconButton(
-        icon: Icon(isFailed ? Icons.refresh : Icons.close),
-        tooltip: isFailed
-            ? l10n.downloadsRetryFailed
-            : l10n.downloadsCancelAction,
-        onPressed: () {
-          if (isFailed) {
-            final dao = ref.read(navisDatabaseProvider).downloadQueueDao;
-            unawaited(dao.retry(item.id));
-          } else {
-            // Stops the transfer too when this item is downloading.
-            unawaited(
-              ref.read(downloadServiceProvider).cancelQueueItem(item.id),
-            );
-          }
-        },
-      ),
-    );
+            trailing: cancel,
+          );
     final interactiveTile = hasDetails && isDesktopRuntime
         ? GestureDetector(
             behavior: HitTestBehavior.translucent,
@@ -781,11 +1003,24 @@ class _QueueItemTile extends ConsumerWidget {
 // Downloaded tab — shows permanently cached tracks (uses Riverpod)
 // ---------------------------------------------------------------------------
 
+/// Widths of the wide Downloaded table's Format and Size columns, and of the
+/// trash and ⋯ buttons after them.
+const double _kFormatColumn = 72;
+const double _kSizeColumn = 88;
+const double _kRowButtons = 96;
+const double _kDownloadedActionExtent =
+    _kFormatColumn + _kSizeColumn + _kRowButtons;
+
 class _DownloadedTab extends ConsumerWidget {
-  const new({required this.query, required this.onClearQuery});
+  const new({
+    required this.query,
+    required this.onClearQuery,
+    required this.gutter,
+  });
 
   final String query;
   final VoidCallback onClearQuery;
+  final double gutter;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -820,41 +1055,64 @@ class _DownloadedTab extends ConsumerWidget {
                   })
                   .toList(growable: false);
 
-        return Column(
-          children: <Widget>[
-            if (filtered.isEmpty && query.isNotEmpty)
-              Expanded(
-                child: EmptyState(
-                  title: l10n.downloadsSearchNoResults(query),
-                  icon: Icons.search_off,
-                  action: FilledButton.tonalIcon(
-                    style: NavisColorStyleData.tonalStyleOf(context),
-                    onPressed: onClearQuery,
-                    icon: const Icon(Icons.clear_all_outlined),
-                    label: Text(l10n.searchShowAll),
+        // Rows keep their own 12 inset inside the page margin.
+        final insets = MediaQuery.paddingOf(context);
+        final inset = EdgeInsets.fromLTRB(
+          gutter - 12,
+          insets.top,
+          gutter - 12,
+          insets.bottom,
+        );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            // The Format and Size columns need the table row modes.
+            final columns =
+                ContentLayout.trackMode(
+                  constraints.maxWidth - 2 * gutter,
+                  MediaQuery.textScalerOf(context),
+                ) !=
+                TrackRowMode.compact;
+            return Column(
+              children: <Widget>[
+                if (filtered.isEmpty && query.isNotEmpty)
+                  Expanded(
+                    child: EmptyState(
+                      title: l10n.downloadsSearchNoResults(query),
+                      icon: Icons.search_off,
+                      action: FilledButton.tonalIcon(
+                        style: NavisColorStyleData.tonalStyleOf(context),
+                        onPressed: onClearQuery,
+                        icon: const Icon(Icons.clear_all_outlined),
+                        label: Text(l10n.searchShowAll),
+                      ),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: ListView.builder(
+                      padding: inset,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: filtered.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return columns
+                              ? const _DownloadedTableHeader()
+                              : const AdaptiveTrackHeader(actionExtent: 48);
+                        }
+                        final track = filtered[index - 1];
+                        return _DownloadedTrackTile(
+                          track: track,
+                          allTracks: filtered,
+                          trackIndex: index - 1,
+                          columns: columns,
+                        );
+                      },
+                    ),
                   ),
-                ),
-              )
-            else
-              Expanded(
-                child: ListView.builder(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  itemCount: filtered.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return const AdaptiveTrackHeader(actionExtent: 48);
-                    }
-                    final track = filtered[index - 1];
-                    return _DownloadedTrackTile(
-                      track: track,
-                      allTracks: filtered,
-                      trackIndex: index - 1,
-                    );
-                  },
-                ),
-              ),
-          ],
+              ],
+            );
+          },
         );
       },
       loading: const ShimmerListPage(count: 8, songRows: true, songBadge: true),
@@ -864,16 +1122,60 @@ class _DownloadedTab extends ConsumerWidget {
   }
 }
 
+/// The Downloaded table's labels: [AdaptiveTrackHeader] with the Format and
+/// Size labels laid over the action area the rows fill with those values.
+class _DownloadedTableHeader extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Stack(
+      children: <Widget>[
+        const AdaptiveTrackHeader(
+          actionExtent: _kDownloadedActionExtent,
+          showAlbumColumn: false,
+        ),
+        // The header's 12 inset, then the trash and ⋯ buttons, from the end.
+        Positioned.directional(
+          textDirection: Directionality.of(context),
+          end: 12 + _kRowButtons,
+          top: 8,
+          width: _kFormatColumn + _kSizeColumn,
+          child: Row(
+            children: <Widget>[
+              SizedBox(
+                width: _kFormatColumn,
+                child: Text(l10n.mediaInfoFormat, style: style),
+              ),
+              SizedBox(
+                width: _kSizeColumn,
+                child: Text(l10n.mediaInfoSize, style: style),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _DownloadedTrackTile extends ConsumerWidget {
   const new({
     required this.track,
     required this.allTracks,
     required this.trackIndex,
+    required this.columns,
   });
 
   final CachedTracksTableData track;
   final List<CachedTracksTableData> allTracks;
   final int trackIndex;
+
+  /// Wide: Format and Size are columns before the buttons; narrow: one badge
+  /// line under the title.
+  final bool columns;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -888,6 +1190,11 @@ class _DownloadedTrackTile extends ConsumerWidget {
     );
     final isSelected = playbackState.isSelected;
 
+    final deleteButton = IconButton(
+      icon: const Icon(Icons.delete_outline),
+      tooltip: l10n.downloadsRemoveAction,
+      onPressed: () => _confirmAndDelete(context, ref, track, l10n),
+    );
     final tile = Builder(
       builder: (rowContext) => AdaptiveTrackRow(
         title: title,
@@ -896,48 +1203,73 @@ class _DownloadedTrackTile extends ConsumerWidget {
         duration: song?.duration,
         selected: isSelected,
         isRemote: song?.isExternal ?? false,
-        actionExtent: 48,
+        actionExtent: columns ? _kDownloadedActionExtent : 48,
+        showAlbumColumn: !columns,
         leading: ArtworkPlaybackMarker(
           state: playbackState,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: song?.coverArt != null
-                ? CoverArtImage(
-                    coverArtId: song!.coverArt,
-                    size: 48,
-                    width: 48,
-                    height: 48,
-                    shape: ArtworkShapeRole.cover,
-                    isExternalSource: song.isExternal,
-                    remoteSourceIndicatorPolicy:
-                        RemoteSourceIndicatorPolicy.hidden,
-                  )
-                : Container(
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest,
-                      borderRadius: artworkBorderRadius(
-                        ref.watch(coverArtShapeProvider),
-                        extent: 48,
-                      ),
+          child: _DownloadCover(song: song),
+        ),
+        badge: columns
+            ? null
+            : Text(
+                '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+        actions: columns
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  SizedBox(
+                    width: _kFormatColumn,
+                    child: Text(
+                      track.format.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    child: const Icon(Icons.music_note),
                   ),
-          ),
-        ),
-        badge: Text(
-          '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        actions: IconButton(
-          icon: const Icon(Icons.delete_outline),
-          tooltip: l10n.downloadsRemoveAction,
-          onPressed: () => _confirmAndDelete(context, ref, track, l10n),
-        ),
+                  SizedBox(
+                    width: _kSizeColumn,
+                    child: Text(
+                      formatBytes(track.fileSize),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  deleteButton,
+                  Builder(
+                    builder: (buttonContext) => IconButton(
+                      key: ValueKey<String>(
+                        'downloadsTrackMenu-${track.songId}',
+                      ),
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      tooltip: l10n.actionMore,
+                      onPressed: () {
+                        final box =
+                            buttonContext.findRenderObject() as RenderBox?;
+                        unawaited(
+                          _showTrackMenu(
+                            context,
+                            ref,
+                            track,
+                            l10n,
+                            anchor: secondaryClickMenusEnabled(context)
+                                ? box?.localToGlobal(
+                                    box.size.center(Offset.zero),
+                                  )
+                                : null,
+                            anchorContext: buttonContext,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              )
+            : deleteButton,
         onTap: () => _playTrack(ref),
         onLongPress: () => _showTrackMenu(
           context,
@@ -1274,7 +1606,9 @@ enum _DownloadedTrackAction {
 // ---------------------------------------------------------------------------
 
 class _DownloadSettingsTab extends ConsumerStatefulWidget {
-  const new();
+  const new({required this.gutter});
+
+  final double gutter;
 
   @override
   ConsumerState<_DownloadSettingsTab> createState() =>
@@ -1532,117 +1866,185 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
       );
     }
 
-    return ListView(
-      children: <Widget>[
-        const _DownloadQualitySettings(),
-        const _ConcurrentDownloadsTile(),
-        const Divider(),
-        if (!isDesktopRuntime)
-          NavisSwitchListTile(
-            title: Text(l10n.cacheSettingsWifiOnlyDownloads),
-            subtitle: Text(l10n.cacheSettingsWifiOnlyDownloadsSub),
-            value: ref.watch(wifiOnlyDownloadsProvider),
-            onChanged: _updateWifiOnlyDownloads,
-          ),
+    final settings = <Widget>[
+      const _DownloadQualitySettings(),
+      const _ConcurrentDownloadsTile(),
+      if (!isDesktopRuntime)
         NavisSwitchListTile(
-          key: const ValueKey<String>('downloadsAutoDownloadLikedSwitch'),
-          title: Text(l10n.cacheSettingsAutoDownloadStarred),
-          subtitle: Text(l10n.cacheSettingsAutoDownloadStarredSub),
-          value: ref.watch(autoDownloadStarredOnWifiProvider),
-          onChanged: _updateAutoDownloadLiked,
+          title: Text(l10n.cacheSettingsWifiOnlyDownloads),
+          subtitle: Text(l10n.cacheSettingsWifiOnlyDownloadsSub),
+          value: ref.watch(wifiOnlyDownloadsProvider),
+          onChanged: _updateWifiOnlyDownloads,
         ),
-        if (inFilesApp)
-          ListTile(
-            key: const ValueKey<String>('downloadsFilesAppTile'),
-            leading: const Icon(Icons.folder_outlined),
-            title: Text(l10n.downloadsFilesAppTitle),
-            subtitle: Text(l10n.downloadsFilesAppSubtitle),
-          )
-        else
-          NavisSwitchListTile(
-            key: const ValueKey<String>('downloadsCustomFolderSwitch'),
-            title: Text(l10n.downloadsCustomFolderTitle),
-            subtitle:
-                _supportsCustomDownloadFolderSelection &&
-                    customFolderEnabled &&
-                    customFolderPath != null
-                ? _CustomFolderLabel(path: customFolderPath)
-                : Text(
-                    _supportsCustomDownloadFolderSelection
-                        ? l10n.downloadsCustomFolderSubtitle
-                        : l10n.downloadsCustomFolderUnsupported,
-                  ),
-            value: customFolderEnabled,
-            onChanged: _supportsCustomDownloadFolderSelection
-                ? (enabled) =>
-                      _toggleCustomDownloadFolder(context, ref, enabled)
-                : null,
+      NavisSwitchListTile(
+        key: const ValueKey<String>('downloadsAutoDownloadLikedSwitch'),
+        title: Text(l10n.cacheSettingsAutoDownloadStarred),
+        subtitle: Text(l10n.cacheSettingsAutoDownloadStarredSub),
+        value: ref.watch(autoDownloadStarredOnWifiProvider),
+        onChanged: _updateAutoDownloadLiked,
+      ),
+      if (inFilesApp)
+        ListTile(
+          key: const ValueKey<String>('downloadsFilesAppTile'),
+          leading: const Icon(Icons.folder_outlined),
+          title: Text(l10n.downloadsFilesAppTitle),
+          subtitle: Text(l10n.downloadsFilesAppSubtitle),
+        )
+      else
+        NavisSwitchListTile(
+          key: const ValueKey<String>('downloadsCustomFolderSwitch'),
+          title: Text(l10n.downloadsCustomFolderTitle),
+          subtitle:
+              _supportsCustomDownloadFolderSelection &&
+                  customFolderEnabled &&
+                  customFolderPath != null
+              ? _CustomFolderLabel(path: customFolderPath)
+              : Text(
+                  _supportsCustomDownloadFolderSelection
+                      ? l10n.downloadsCustomFolderSubtitle
+                      : l10n.downloadsCustomFolderUnsupported,
+                ),
+          value: customFolderEnabled,
+          onChanged: _supportsCustomDownloadFolderSelection
+              ? (enabled) => _toggleCustomDownloadFolder(context, ref, enabled)
+              : null,
+        ),
+      if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
+        ListTile(
+          leading: const Icon(Icons.folder_open_outlined),
+          title: Text(l10n.downloadsCustomFolderChooseAction),
+          subtitle: _CustomFolderLabel(path: customFolderPath),
+          onTap: () => _pickCustomDownloadFolder(context, ref),
+        ),
+      if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
+        ListTile(
+          leading: const Icon(Icons.manage_search_outlined),
+          title: Text(l10n.downloadsRescanTitle),
+          subtitle: Text(l10n.downloadsRescanSubtitle),
+          onTap: _rescanCustomDownloadFolder,
+        ),
+      if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
+        ListTile(
+          enabled: manualMatching.needsManualMatching,
+          leading: const Icon(Icons.rule_folder_outlined),
+          title: Text(l10n.downloadsManualMatchingTitle),
+          subtitle: Text(
+            manualMatching.needsManualMatching
+                ? l10n.downloadsManualMatchingPending(
+                    manualMatching.pendingCount,
+                  )
+                : l10n.downloadsManualMatchingNone,
           ),
-        if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
-          ListTile(
-            leading: const Icon(Icons.folder_open_outlined),
-            title: Text(l10n.downloadsCustomFolderChooseAction),
-            subtitle: _CustomFolderLabel(path: customFolderPath),
-            onTap: () => _pickCustomDownloadFolder(context, ref),
-          ),
-        if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
-          ListTile(
-            leading: const Icon(Icons.manage_search_outlined),
-            title: Text(l10n.downloadsRescanTitle),
-            subtitle: Text(l10n.downloadsRescanSubtitle),
-            onTap: _rescanCustomDownloadFolder,
-          ),
-        if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
-          ListTile(
+          trailing: _ManualMatchingCount(
+            count: manualMatching.pendingCount,
             enabled: manualMatching.needsManualMatching,
-            leading: const Icon(Icons.rule_folder_outlined),
-            title: Text(l10n.downloadsManualMatchingTitle),
-            subtitle: Text(
-              manualMatching.needsManualMatching
-                  ? l10n.downloadsManualMatchingPending(
-                      manualMatching.pendingCount,
-                    )
-                  : l10n.downloadsManualMatchingNone,
-            ),
-            trailing: _ManualMatchingCount(
-              count: manualMatching.pendingCount,
-              enabled: manualMatching.needsManualMatching,
-            ),
-            onTap: manualMatching.needsManualMatching
-                ? _openManualMatching
-                : null,
           ),
-        const Divider(),
-        permanentStats.when(
-          data: (stats) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Column(
+          onTap: manualMatching.needsManualMatching
+              ? _openManualMatching
+              : null,
+        ),
+    ];
+    final theme = Theme.of(context);
+    // The storage figure: big, with the song count under it.
+    final storage = permanentStats.when(
+      data: (stats) => Card.filled(
+        key: const ValueKey<String>('downloadsStorageCard'),
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      formatBytes(stats.totalBytes),
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.cacheSettingsPermanentTrackCount(stats.trackCount),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.download_done_outlined,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (_, _) => const SizedBox.shrink(),
+    );
+    final clearAll = ListTile(
+      leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+      title: Text(
+        l10n.cacheSettingsClearPermanent,
+        style: TextStyle(color: theme.colorScheme.error),
+      ),
+      onTap: _clearDownloads,
+    );
+    final gutter = widget.gutter;
+    const section = SizedBox(height: 24);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Wide: the storage, missing downloads and Clear All beside the
+        // settings group card.
+        if (constraints.maxWidth >= 1000) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 24),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(
-                  formatBytes(stats.totalBytes),
-                  style: Theme.of(context).textTheme.bodyMedium,
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      storage,
+                      section,
+                      const DownloadMissingSection(),
+                      section,
+                      clearAll,
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  l10n.cacheSettingsPermanentTrackCount(stats.trackCount),
-                  style: Theme.of(context).textTheme.bodySmall,
+                SizedBox(width: gutter),
+                Expanded(
+                  flex: 3,
+                  child: Card.filled(
+                    key: const ValueKey<String>('downloadsSettingsCard'),
+                    margin: EdgeInsets.zero,
+                    child: Column(children: settings),
+                  ),
                 ),
               ],
             ),
-          ),
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const SizedBox.shrink(),
-        ),
-        const Divider(),
-        const DownloadMissingSection(),
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.delete_outline),
-          title: Text(l10n.cacheSettingsClearPermanent),
-          onTap: _clearDownloads,
-        ),
-      ],
+          );
+        }
+        return ListView(
+          padding: EdgeInsets.only(bottom: gutter),
+          children: <Widget>[
+            ...settings,
+            section,
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: gutter - 8),
+              child: storage,
+            ),
+            section,
+            const DownloadMissingSection(),
+            section,
+            clearAll,
+          ],
+        );
+      },
     );
   }
 }
@@ -1678,6 +2080,7 @@ class _DownloadQualitySettings extends ConsumerWidget {
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             key: ValueKey<String>('downloadQualityMode:$selected'),
+            isExpanded: true,
             initialValue: selected,
             decoration: InputDecoration(
               labelText: l10n.downloadsSettingsQualityLabel,
@@ -1726,6 +2129,7 @@ class _DownloadQualitySettings extends ConsumerWidget {
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             key: ValueKey<String>('downloadFormat:${preference.format}'),
+            isExpanded: true,
             initialValue: preference.format,
             decoration: InputDecoration(
               labelText: l10n.downloadsSettingsFormatLabel,

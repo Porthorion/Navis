@@ -3144,7 +3144,7 @@ Full-screen flows, outside the tab shell:
 - `/login` - Login screen (unauthenticated)
 - `/initial-sync` - recoverable full-screen first-catalog route; it takes priority over versioned onboarding and opens Home only after complete catalog evidence
 - `/library-rebuild?reason=…` - mandatory and user-started recoverable library rebuilds
-- `/onboarding` - full-screen, versioned first-run customization before normal authenticated routing; `?review=1` re-runs it from Settings
+- `/onboarding` - full-screen, versioned first-run customization before normal authenticated routing; `?review=1` re-runs it from Settings. Windows 600 wide and up (and 700 tall) show the steps in a framed panel (at most 560 wide) over `OnboardingBackdrop` (`common_widgets/onboarding_backdrop.dart`, also behind `/login` and the first sync); phones and short windows keep the full page with a left-aligned header
 
 Tab shell (`StatefulShellRoute.indexedStack`, branches Home, Library, Search,
 Settings):
@@ -3165,6 +3165,7 @@ Settings):
   `/settings/cache`, `/settings/downloads`, `/settings/sync`,
   `/settings/playback`, `/settings/equalizer`, `/settings/appearance` (with `/colors`, `/layout`, `/shape`), `/settings/interface`,
   `/settings/about`, `/settings/unavailable-items`
+- `/settings/downloads` layout: from 600 wide the header (back and headline on desktop, tabs on their own row) and a toolbar (search, and on Queue the Pause/Resume, Retry and Clear actions) share one centred 1200 measure (`SettingsPageWidth(maxWidth:)`); phones keep the AppBar tabs and put the Queue actions in a bottom bar. From 840 wide Queue rows are a Song / Status table; Downloaded rows get Format and Size columns and a ⋯ menu; Settings is two columns from 1000.
 - `/settings/playback/match-flow` and `/settings/playback/match-flow/:flowId/search`
 - `/settings/about/changelog`, `/settings/about/privacy`
 - `/settings/desktop` (Window, Navigation and a Keyboard Shortcuts row),

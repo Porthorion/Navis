@@ -4047,6 +4047,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsStatusFailed => 'Failed';
 
   @override
+  String get downloadsColumnStatus => 'Status';
+
+  @override
   String get downloadsRetryAllFailed => 'Retry All Failed Downloads';
 
   @override
