@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
@@ -32,9 +31,7 @@ void main() {
           );
           final scheme = theme.colorScheme;
           final expected = selected
-              ? theme.extension<NavisColorStyleData>()!.onTonalControlFill(
-                  scheme,
-                )
+              ? theme.extension<NavisColorStyleData>()!.onPlayButtonFill(scheme)
               : scheme.onSurface;
           final text = tester.widget<RichText>(
             find.descendant(

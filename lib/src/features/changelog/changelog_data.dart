@@ -302,6 +302,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Fields, chips, segmented buttons and the phone navigation bar are '
+        'restyled: filled with no outline (focused fields keep one), the '
+        'selected chip or segment in your accent colour, and the selected '
+        'tab shown by its coloured icon instead of a pill.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'New setting, Title Alignment in Appearance, Layout: the phone Now '
         'Playing title can start at the left edge instead of the centre.',
         type: ChangelogEntryType.improvement,

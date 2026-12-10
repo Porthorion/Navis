@@ -384,8 +384,6 @@ ThemeData _buildNavisTheme(
   final whiteControls = adjustment.controls == NavisControlColor.white;
   final controlFill = styleData.playButtonFill(colorScheme);
   final controlInk = styleData.onPlayButtonFill(colorScheme);
-  final tonalFill = styleData.tonalControlFill(colorScheme);
-  final tonalInk = styleData.onTonalControlFill(colorScheme);
   // Outlines on secondary controls use the softer variant role so they
   // separate controls without competing with filled primary actions.
   final softOutline = BorderSide(color: colorScheme.outlineVariant);
@@ -432,32 +430,34 @@ ThemeData _buildNavisTheme(
     ),
     chipTheme: ChipThemeData(
       shape: shape.controlShape,
-      selectedColor: whiteControls ? tonalFill : null,
-      secondarySelectedColor: whiteControls ? tonalFill : null,
-      checkmarkColor: whiteControls ? tonalInk : null,
+      backgroundColor: colorScheme.surfaceContainerHighest,
+      selectedColor: controlFill,
+      secondarySelectedColor: controlFill,
+      disabledColor: colorScheme.onSurface.withValues(alpha: 0.12),
+      checkmarkColor: controlInk,
       // The chip resolves only the colour of a plain style: a
       // WidgetStateTextStyle leaves the colour null (painted white) and drops
       // the size and weight.
-      labelStyle: whiteControls
-          ? Typography.englishLike2021.labelLarge!
-                .merge(_navisTextTheme.labelLarge)
-                .copyWith(
-                  fontFamily: navisFontFamily,
-                  color: WidgetStateColor.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? tonalInk
-                        : colorScheme.onSurface,
-                  ),
-                )
-          : null,
-      side: WidgetStateBorderSide.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) {
-          return const BorderSide(color: Colors.transparent);
-        }
-        return states.contains(WidgetState.disabled)
+      labelStyle: Typography.englishLike2021.labelLarge!
+          .merge(_navisTextTheme.labelLarge)
+          .copyWith(
+            fontFamily: navisFontFamily,
+            color: WidgetStateColor.resolveWith((states) {
+              if (states.contains(WidgetState.disabled)) {
+                return colorScheme.onSurface.withValues(alpha: 0.38);
+              }
+              return states.contains(WidgetState.selected)
+                  ? controlInk
+                  : colorScheme.onSurface;
+            }),
+          ),
+      // Borderless fills; only disabled keeps a hairline so it still reads
+      // as unavailable next to the (equally flat) enabled chips.
+      side: WidgetStateBorderSide.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
             ? disabledOutline
-            : softOutline;
-      }),
+            : BorderSide.none,
+      ),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
@@ -466,9 +466,27 @@ ThemeData _buildNavisTheme(
     ),
     popupMenuTheme: PopupMenuThemeData(shape: shape.mdShape),
     inputDecorationTheme: InputDecorationTheme(
-      // Only the base border is themed: a themed enabled/focused border
-      // would override fields that deliberately pass InputBorder.none.
-      border: OutlineInputBorder(borderRadius: shape.mdAll),
+      // Filled and borderless at rest (High would vanish on OLED). Focus and
+      // error keep a visible side so keyboard users and validation still
+      // read. enabledBorder stays unthemed so the base border applies.
+      filled: true,
+      fillColor: colorScheme.surfaceContainerHighest,
+      border: OutlineInputBorder(
+        borderRadius: shape.mdAll,
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: shape.mdAll,
+        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: shape.mdAll,
+        borderSide: BorderSide(color: colorScheme.error, width: 1.5),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: shape.mdAll,
+        borderSide: BorderSide(color: colorScheme.error, width: 1.5),
+      ),
     ),
     scaffoldBackgroundColor: oled ? Colors.black : null,
     cardColor: oled ? colorScheme.surfaceContainerLow : null,
@@ -521,24 +539,23 @@ ThemeData _buildNavisTheme(
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         shape: controlShape,
-        backgroundColor: whiteControls
-            ? WidgetStateProperty.resolveWith(
-                (states) =>
-                    states.contains(WidgetState.disabled) ||
-                        !states.contains(WidgetState.selected)
-                    ? null
-                    : tonalFill,
-              )
-            : null,
-        foregroundColor: whiteControls
-            ? WidgetStateProperty.resolveWith(
-                (states) =>
-                    states.contains(WidgetState.disabled) ||
-                        !states.contains(WidgetState.selected)
-                    ? null
-                    : tonalInk,
-              )
-            : null,
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.12);
+          }
+          return states.contains(WidgetState.selected)
+              ? controlFill
+              : colorScheme.surfaceContainerHighest;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.38);
+          }
+          return states.contains(WidgetState.selected)
+              ? controlInk
+              : colorScheme.onSurface;
+        }),
       ),
     ),
     // Play, shuffle, transport and mini-player buttons pass
@@ -581,16 +598,25 @@ ThemeData _buildNavisTheme(
         ? const BottomNavigationBarThemeData(backgroundColor: Colors.black)
         : null,
     navigationBarTheme: NavigationBarThemeData(
-      indicatorColor: whiteControls ? tonalFill : null,
-      iconTheme: whiteControls
-          ? WidgetStateProperty.resolveWith(
-              (states) => IconThemeData(
-                color: states.contains(WidgetState.selected)
-                    ? tonalInk
-                    : colorScheme.onSurfaceVariant,
-              ),
-            )
-          : null,
+      // No pill: the selected destination reads by its primary icon and label.
+      indicatorColor: Colors.transparent,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? colorScheme.primary
+              : colorScheme.onSurfaceVariant,
+        ),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => _navisTextTheme.labelMedium!.copyWith(
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w600
+              : null,
+          color: states.contains(WidgetState.selected)
+              ? colorScheme.primary
+              : colorScheme.onSurfaceVariant,
+        ),
+      ),
       backgroundColor: oled ? Colors.black : null,
       surfaceTintColor: oled ? Colors.transparent : null,
       indicatorShape: shape.controlShape,
