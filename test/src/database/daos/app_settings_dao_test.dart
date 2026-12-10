@@ -121,6 +121,22 @@ void main() {
         expect((await dao.getSettings())!.lyricsModeStyle, 'immersive');
       }, skip: !sqliteAvailable);
 
+      test(
+        'updateMiniPlayerArtShape writes only the mini player shape',
+        () async {
+          final dao = database.appSettingsDao;
+          expect((await dao.getSettings())!.miniPlayerArtShape, 'rounded');
+          await dao.updateNowPlayingArtShape('circle');
+          await dao.updateMiniPlayerArtShape('square');
+          final row = (await dao.getSettings())!;
+          expect(row.miniPlayerArtShape, 'square');
+          expect(row.nowPlayingArtShape, 'circle');
+          await dao.updateNowPlayingArtShape('rounded');
+          expect((await dao.getSettings())!.miniPlayerArtShape, 'square');
+        },
+        skip: !sqliteAvailable,
+      );
+
       test('updateNowPlayingTitleAlign writes only the alignment', () async {
         final dao = database.appSettingsDao;
         expect((await dao.getSettings())!.nowPlayingTitleAlign, 'center');
@@ -829,6 +845,7 @@ void main() {
         await dao.updateDynamicAlbumColorEnabled(enabled: true);
         await dao.updateCoverArtShape('rounded');
         await dao.updateNowPlayingArtShape('rounded');
+        await dao.updateMiniPlayerArtShape('rounded');
         await dao.updateArtistCardShape('circle');
         await dao.updateArtistViewMode('list');
         await dao.updateDensity(NavisDensity.compact);

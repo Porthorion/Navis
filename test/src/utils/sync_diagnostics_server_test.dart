@@ -567,6 +567,7 @@ void main() {
         // Cover art has no circle option in Appearance.
         <String, Object?>{'coverArtShape': 'circle'},
         <String, Object?>{'nowPlayingArtShape': 'oval'},
+        <String, Object?>{'miniPlayerArtShape': 'oval'},
         <String, Object?>{'artistCardShape': 1},
       ]) {
         final invalid = await fixture.post('/v1/presentation/appearance', body);
@@ -578,6 +579,7 @@ void main() {
         'homeRecommendationsIntervalSeconds': 12,
         'coverArtShape': 'rounded',
         'nowPlayingArtShape': 'circle',
+        'miniPlayerArtShape': 'square',
         'artistCardShape': 'square',
       });
       expect(changed.statusCode, HttpStatus.ok);
@@ -590,6 +592,7 @@ void main() {
         'showGenresPage': true,
         'coverArtShape': 'rounded',
         'nowPlayingArtShape': 'circle',
+        'miniPlayerArtShape': 'square',
         'artistCardShape': 'square',
         'nowPlayingBackground': 'tinted',
         'cornerStyle': 'rounded',
@@ -635,6 +638,7 @@ void main() {
       expect(persisted.homeRecommendationsIntervalSeconds, 12);
       expect(persisted.coverArtShape, 'rounded');
       expect(persisted.nowPlayingArtShape, 'circle');
+      expect(persisted.miniPlayerArtShape, 'square');
       expect(persisted.artistCardShape, 'square');
       await fixture.close();
       final primary = await _startFixture(

@@ -5443,15 +5443,16 @@ void main() {
 
     for (final radio in [false, true]) {
       testWidgets(
-        'the strip ${radio ? 'radio' : 'remote'} cover follows Cover Shape, '
-        'not the library art shape (S2a)',
+        'the strip ${radio ? 'radio' : 'remote'} cover follows Mini Player Art '
+        'Shape, not the library or Now Playing art shape (S2a)',
         (tester) async {
           await pumpMini(
             tester,
             radio: radio,
             settings: const AppSettingsModel.defaults().copyWith(
               coverArtShape: 'square',
-              nowPlayingArtShape: 'circle',
+              nowPlayingArtShape: 'square',
+              miniPlayerArtShape: 'circle',
             ),
           );
           final circle = find.byWidgetPredicate(
@@ -5658,6 +5659,7 @@ void main() {
       WidgetTester tester, {
       String style = 'floating',
       String shape = 'rounded',
+      String nowPlayingShape = 'rounded',
       bool radio = false,
       Size size = const Size(390, 844),
       double textScale = 1,
@@ -5703,7 +5705,8 @@ void main() {
               const AppSettingsModel.defaults().copyWith(
                 miniPlayerStyle: style,
                 miniPlayerProgress: progress,
-                nowPlayingArtShape: shape,
+                miniPlayerArtShape: shape,
+                nowPlayingArtShape: nowPlayingShape,
               ),
             ),
           ),
@@ -5826,7 +5829,7 @@ void main() {
       ('rounded', 16.0),
       ('circle', 32.0),
     ]) {
-      testWidgets('floating card radius follows Cover Shape $shape', (
+      testWidgets('floating card radius follows Mini Player Art Shape $shape', (
         tester,
       ) async {
         await pumpDock(tester, shape: shape);
@@ -5834,6 +5837,18 @@ void main() {
         expect(card.radius, radius);
       });
     }
+
+    testWidgets('Now Playing circle, Mini Player square: the card stays '
+        'square (OW1b)', (tester) async {
+      final (container, _) = await pumpDock(
+        tester,
+        shape: 'square',
+        nowPlayingShape: 'circle',
+      );
+      expect(container.read(nowPlayingArtShapeProvider), 'circle');
+      expect(container.read(miniPlayerArtShapeProvider), 'square');
+      expect(tester.widget<MiniDockCard>(find.byType(MiniDockCard)).radius, 8);
+    });
 
     testWidgets('compact circle card radius is half its height', (
       tester,
@@ -7357,7 +7372,8 @@ void main() {
       tester,
       extra: <Override>[
         coverArtShapeProvider.overrideWithValue('square'),
-        nowPlayingArtShapeProvider.overrideWithValue('circle'),
+        nowPlayingArtShapeProvider.overrideWithValue('square'),
+        miniPlayerArtShapeProvider.overrideWithValue('circle'),
       ],
     );
     final column = tester.getRect(
@@ -7390,8 +7406,8 @@ void main() {
       const ValueKey<String>('desktopMiniPlayerTightPlayback'),
     );
     // The fixture's cover is the placeholder `_MiniRemoteArt`, a ClipRRect
-    // whose corners follow Cover Shape (`nowPlaying`: circle), not Artwork
-    // Shape (`cover`: square).
+    // whose corners follow Mini Player Art Shape (circle), not Now Playing
+    // Art Shape (square) or Artwork Shape (`cover`: square).
     final art = find.descendant(of: tight, matching: find.byType(ClipRRect));
     expect(
       tester.getTopLeft(art.first).dx,

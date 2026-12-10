@@ -299,7 +299,7 @@ class _DesktopMiniPlayerTightPlaybackState
       isExternalSource: isExternalSource,
       size: 156,
       colorScheme: colors,
-      shape: ArtworkShapeRole.nowPlaying,
+      shape: ArtworkShapeRole.miniPlayer,
     );
 
     final shuffleOn = playback.shuffleMode == AudioServiceShuffleMode.all;

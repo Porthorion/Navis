@@ -16,6 +16,7 @@ Future<void> _pump(
   Widget child, {
   String coverArtShape = 'square',
   String nowPlayingArtShape = 'rounded',
+  String miniPlayerArtShape = 'rounded',
   String artistCardShape = 'circle',
 }) async {
   await tester.pumpWidget(
@@ -26,6 +27,7 @@ Future<void> _pump(
             const AppSettingsModel.defaults().copyWith(
               coverArtShape: coverArtShape,
               nowPlayingArtShape: nowPlayingArtShape,
+              miniPlayerArtShape: miniPlayerArtShape,
               artistCardShape: artistCardShape,
             ),
           ),
@@ -96,6 +98,35 @@ void main() {
     );
 
     await _pump(tester, artwork, nowPlayingArtShape: 'square');
+    expect(
+      _tileDecoration(tester, find.byType(CoverArtImage)).borderRadius,
+      BorderRadius.zero,
+    );
+  });
+
+  testWidgets('mini player art follows Mini Player Art Shape alone', (
+    tester,
+  ) async {
+    const artwork = SizedBox.square(
+      dimension: 300,
+      child: CoverArtImage(
+        coverArtId: null,
+        shape: ArtworkShapeRole.miniPlayer,
+      ),
+    );
+
+    await _pump(tester, artwork, nowPlayingArtShape: 'circle');
+    expect(
+      _tileDecoration(tester, find.byType(CoverArtImage)).borderRadius,
+      NavisRadius.mdAll,
+    );
+
+    await _pump(
+      tester,
+      artwork,
+      nowPlayingArtShape: 'circle',
+      miniPlayerArtShape: 'square',
+    );
     expect(
       _tileDecoration(tester, find.byType(CoverArtImage)).borderRadius,
       BorderRadius.zero,

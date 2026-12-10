@@ -848,6 +848,7 @@ class SyncDiagnosticsServer {
           final genres = body['showGenresPage'];
           final coverShape = body['coverArtShape'];
           final nowPlayingShape = body['nowPlayingArtShape'];
+          final miniPlayerShape = body['miniPlayerArtShape'];
           final artistShape = body['artistCardShape'];
           final themeMode = body['themeMode'];
           final colorStyle = body['colorStyle'];
@@ -1037,6 +1038,7 @@ class SyncDiagnosticsServer {
                   'showGenresPage',
                   'coverArtShape',
                   'nowPlayingArtShape',
+                  'miniPlayerArtShape',
                   'artistCardShape',
                 }.contains(key),
               ) ||
@@ -1053,6 +1055,7 @@ class SyncDiagnosticsServer {
               (coverShape != null &&
                   !const ['square', 'rounded'].contains(coverShape)) ||
               (nowPlayingShape != null && !shapes.contains(nowPlayingShape)) ||
+              (miniPlayerShape != null && !shapes.contains(miniPlayerShape)) ||
               (artistShape != null && !shapes.contains(artistShape)) ||
               body.isEmpty) {
             throw const FormatException();
@@ -1163,6 +1166,9 @@ class SyncDiagnosticsServer {
           if (nowPlayingShape is String) {
             await dao.updateNowPlayingArtShape(nowPlayingShape);
           }
+          if (miniPlayerShape is String) {
+            await dao.updateMiniPlayerArtShape(miniPlayerShape);
+          }
           if (artistShape is String) {
             await dao.updateArtistCardShape(artistShape);
           }
@@ -1239,6 +1245,7 @@ class SyncDiagnosticsServer {
               defaultRecommendationIntervalSeconds,
           'coverArtShape': settings?.coverArtShape ?? 'square',
           'nowPlayingArtShape': settings?.nowPlayingArtShape ?? 'rounded',
+          'miniPlayerArtShape': settings?.miniPlayerArtShape ?? 'rounded',
           'nowPlayingBackground': NowPlayingBackground.parse(
             settings?.nowPlayingBackground,
           ).storageKey,

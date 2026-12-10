@@ -2972,7 +2972,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('desktop has three sections and the Lyrics Style row', (
+    testWidgets('desktop has four sections and the Lyrics Style row', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
@@ -2987,6 +2987,7 @@ void main() {
       );
       expect(sectionLabels(tester), <String>[
         l10n.appearanceSectionNowPlaying,
+        l10n.appearanceMiniPlayerCaption,
         l10n.appearanceDensityLabel,
         l10n.appearanceSectionArtwork,
       ]);

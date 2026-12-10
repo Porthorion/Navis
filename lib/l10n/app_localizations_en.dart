@@ -538,6 +538,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'dock floating docked compact mini player';
 
   @override
+  String get settingsSearchKeywordsMiniPlayerArtShape =>
+      'mini player cover art shape square rounded circle corners';
+
+  @override
   String get settingsSearchKeywordsMiniPlayerProgress =>
       'progress ring edge line fill cover position bar mini player';
 
@@ -5426,7 +5430,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNpArtShapeSub =>
-      'Changes the cover on Now Playing and in the mini player, and the mini player’s card follows it.';
+      'Changes the cover on Now Playing. The mini player has its own Art Shape in Layout.';
+
+  @override
+  String get appearanceMiniPlayerArtShapeLabel => 'Mini Player Art Shape';
+
+  @override
+  String get appearanceMiniPlayerArtShapeSub =>
+      'Changes the cover in the mini player, and its card follows it.';
 
   @override
   String get appearanceCoverArtShapeSub =>

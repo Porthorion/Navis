@@ -802,6 +802,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             nowPlayingArtShape: snapshot.nowPlayingArtShape == null
                 ? const Value.absent()
                 : Value(snapshot.nowPlayingArtShape!),
+            miniPlayerArtShape: snapshot.miniPlayerArtShape == null
+                ? const Value.absent()
+                : Value(snapshot.miniPlayerArtShape!),
             artistCardShape: snapshot.artistCardShape == null
                 ? const Value.absent()
                 : Value(snapshot.artistCardShape!),
@@ -1077,6 +1080,13 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
   Future<void> updateNowPlayingArtShape(String shape) {
     return _writeSettings(
       AppSettingsTableCompanion(nowPlayingArtShape: Value(shape)),
+    );
+  }
+
+  /// Targeted update for mini player art shape ('square', 'rounded', 'circle').
+  Future<void> updateMiniPlayerArtShape(String shape) {
+    return _writeSettings(
+      AppSettingsTableCompanion(miniPlayerArtShape: Value(shape)),
     );
   }
 

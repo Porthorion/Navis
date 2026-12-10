@@ -146,6 +146,9 @@ void main() {
     'nowPlayingArtShape': const AppSettingsModel.defaults().copyWith(
       nowPlayingArtShape: 'square',
     ),
+    'miniPlayerArtShape': const AppSettingsModel.defaults().copyWith(
+      miniPlayerArtShape: 'circle',
+    ),
     'artistCardShape': const AppSettingsModel.defaults().copyWith(
       artistCardShape: 'rounded',
     ),
@@ -171,6 +174,7 @@ void main() {
   final layoutJson = <String, Object?>{
     'coverArtShape': 'circle',
     'nowPlayingArtShape': 'square',
+    'miniPlayerArtShape': 'circle',
     'artistCardShape': 'rounded',
     'gridArtworkSize': 'large',
     'density': 'compact',

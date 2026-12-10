@@ -295,6 +295,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'New setting, Mini Player Art Shape in Appearance, Layout: Square, '
+        'Rounded or Circle for the mini player, separate from Cover Shape on '
+        'Now Playing. Your current mini player look carries over.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Artist page: sort the discography by Newest, Name or Recently Added; '
         'the biography moves below the albums; the app bar turns compact '
         '(with Play and Like on wider panes) once you scroll past the header.',

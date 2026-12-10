@@ -241,7 +241,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 128;
+  static const currentSchemaVersion = 129;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -430,6 +430,7 @@ class NavisDatabase extends _$NavisDatabase {
       from125To126,
       from126To127,
       from127To128,
+      from128To129,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -713,6 +714,22 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.nowPlayingTitleAlign,
+      );
+    }
+  }
+
+  /// Mini Player Art Shape: one `app_settings` column. The mini player used to
+  /// follow Now Playing Art Shape, so an upgrader starts with that shape and
+  /// sees no change. The copy runs only when the column is added, so a re-run
+  /// never overwrites a later choice.
+  Future<void> from128To129(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'mini_player_art_shape')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.miniPlayerArtShape,
+      );
+      await customStatement(
+        'UPDATE app_settings SET mini_player_art_shape = now_playing_art_shape',
       );
     }
   }

@@ -1200,7 +1200,7 @@ clone-only `GET/POST /v1/presentation/appearance` endpoint accepts
 `homeRecommendationsAutoAdvance` (boolean),
 `homeRecommendationsIntervalSeconds` (3/5/8/12), `showArtistsPage`, `showRadioPage`
 and `showGenresPage` (booleans), and the shape settings `coverArtShape` (square/rounded),
-`nowPlayingArtShape` and `artistCardShape` (square/rounded/circle). Updates use
+`nowPlayingArtShape`, `miniPlayerArtShape` and `artistCardShape` (square/rounded/circle). Updates use
 targeted production DAO methods. The same endpoint also accepts `themeMode`
 (system/light/dark/oled), `colorStyle` (neutral/pastel/immersive/night),
 `colorSchemeSeed` (unsigned 32-bit integer or null to clear), `dynamicAlbumColor`,

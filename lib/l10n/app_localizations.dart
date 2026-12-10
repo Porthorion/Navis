@@ -1030,6 +1030,12 @@ abstract class AppLocalizations {
   /// **'dock floating docked compact mini player'**
   String get settingsSearchKeywordsMiniPlayerStyle;
 
+  /// No description provided for @settingsSearchKeywordsMiniPlayerArtShape.
+  ///
+  /// In en, this message translates to:
+  /// **'mini player cover art shape square rounded circle corners'**
+  String get settingsSearchKeywordsMiniPlayerArtShape;
+
   /// No description provided for @settingsSearchKeywordsMiniPlayerProgress.
   ///
   /// In en, this message translates to:
@@ -8496,8 +8502,20 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNpArtShapeSub.
   ///
   /// In en, this message translates to:
-  /// **'Changes the cover on Now Playing and in the mini player, and the mini player’s card follows it.'**
+  /// **'Changes the cover on Now Playing. The mini player has its own Art Shape in Layout.'**
   String get appearanceNpArtShapeSub;
+
+  /// No description provided for @appearanceMiniPlayerArtShapeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini Player Art Shape'**
+  String get appearanceMiniPlayerArtShapeLabel;
+
+  /// No description provided for @appearanceMiniPlayerArtShapeSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes the cover in the mini player, and its card follows it.'**
+  String get appearanceMiniPlayerArtShapeSub;
 
   /// No description provided for @appearanceCoverArtShapeSub.
   ///
