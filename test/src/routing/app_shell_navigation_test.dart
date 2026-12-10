@@ -5850,6 +5850,21 @@ void main() {
       expect(tester.widget<MiniDockCard>(find.byType(MiniDockCard)).radius, 8);
     });
 
+    testWidgets('the player sheet collapsedRadius follows Mini Player Art '
+        'Shape, not Now Playing (OW1b)', (tester) async {
+      final (container, _) = await pumpDock(
+        tester,
+        shape: 'circle',
+        nowPlayingShape: 'square',
+      );
+      expect(container.read(miniPlayerArtShapeProvider), 'circle');
+      expect(container.read(nowPlayingArtShapeProvider), 'square');
+      final sheet = tester.widget<ExpandablePlayerSheet>(
+        find.byType(ExpandablePlayerSheet),
+      );
+      expect(sheet.collapsedRadius, 32);
+    });
+
     testWidgets('compact circle card radius is half its height', (
       tester,
     ) async {
@@ -7418,6 +7433,26 @@ void main() {
       greaterThan(0),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop Mini Player cover uses Mini Player Art Shape, not Now '
+      'Playing (OW1b)', (tester) async {
+    await pumpTightMini(
+      tester,
+      extra: <Override>[
+        coverArtShapeProvider.overrideWithValue('square'),
+        nowPlayingArtShapeProvider.overrideWithValue('square'),
+        miniPlayerArtShapeProvider.overrideWithValue('circle'),
+      ],
+    );
+    final tight = find.byKey(
+      const ValueKey<String>('desktopMiniPlayerTightPlayback'),
+    );
+    final clip = tester.widget<ClipRRect>(
+      find.descendant(of: tight, matching: find.byType(ClipRRect)).first,
+    );
+    // Circle is the pill radius; Now Playing (square) would give zero.
+    expect(clip.borderRadius, NavisRadius.pillAll);
   });
 
   testWidgets('560x360 radio Mini Player keeps Play on the axis, Stop right, '
