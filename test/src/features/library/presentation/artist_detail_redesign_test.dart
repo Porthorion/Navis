@@ -218,6 +218,22 @@ void main() {
       expect(_gridOrder(tester), ['album-3', 'album-2', 'album-1', 'album-0']);
     });
 
+    testWidgets('screen readers hear what the sort button sorts', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, featuredCount: 0);
+      final label = tester.getSemantics(find.byKey(_sortButton)).label;
+      expect(label, contains('Newest (Year)'));
+      expect(
+        label,
+        contains(
+          lookupAppLocalizations(const Locale('en')).libraryAlbumsSortLabel,
+        ),
+      );
+      handle.dispose();
+    });
+
     testWidgets('the menu is hidden with a single album', (tester) async {
       await _pump(tester, albumCount: 1, featuredCount: 0);
       expect(find.byKey(_sortButton), findsNothing);

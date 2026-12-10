@@ -1415,19 +1415,29 @@ class _ArtistAlbumSortMenu extends ConsumerWidget {
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width * 0.45,
         ),
-        child: Tooltip(
-          message: l10n.libraryAlbumsSortLabel,
-          child: TextButton.icon(
-            key: const ValueKey<String>('artist-albums-sort'),
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () =>
-                controller.isOpen ? controller.close() : controller.open(),
-            iconAlignment: IconAlignment.end,
-            icon: const Icon(Icons.arrow_drop_down),
-            label: Text(
-              _label(l10n, current),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+        // The label alone says only the current value; screen readers also
+        // hear what the button sorts.
+        child: Semantics(
+          button: true,
+          label: '${l10n.libraryAlbumsSortLabel}: ${_label(l10n, current)}',
+          onTap: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          excludeSemantics: true,
+          child: Tooltip(
+            message: l10n.libraryAlbumsSortLabel,
+            excludeFromSemantics: true,
+            child: TextButton.icon(
+              key: const ValueKey<String>('artist-albums-sort'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () =>
+                  controller.isOpen ? controller.close() : controller.open(),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.arrow_drop_down),
+              label: Text(
+                _label(l10n, current),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
         ),
