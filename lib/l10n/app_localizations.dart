@@ -6363,6 +6363,12 @@ abstract class AppLocalizations {
   /// **'Status'**
   String get downloadsColumnStatus;
 
+  /// Column label of the wide Downloaded table, above each file's audio format.
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get downloadsColumnFormat;
+
   /// No description provided for @downloadsRetryAllFailed.
   ///
   /// In en, this message translates to:

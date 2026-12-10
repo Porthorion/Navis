@@ -72,5 +72,13 @@ void main() {
           .findAncestorWidgetOfExactType<FilledButton>(),
       isNotNull,
     );
+    // Then Check for Updates.
+    await tab();
+    var onUpdates = false;
+    FocusManager.instance.primaryFocus!.context!.visitAncestorElements((e) {
+      onUpdates = e.widget.key == const ValueKey<String>('checkForUpdates');
+      return !onUpdates;
+    });
+    expect(onUpdates, isTrue);
   });
 }

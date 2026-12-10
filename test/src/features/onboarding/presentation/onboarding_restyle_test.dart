@@ -135,12 +135,32 @@ void main() {
   }
 
   testWidgets('reduced motion swaps steps instantly', (tester) async {
+    Duration switcher() =>
+        tester.widget<AnimatedSwitcher>(find.byType(AnimatedSwitcher)).duration;
+    await _pump(tester, const Size(1280, 800));
+    expect(switcher(), isNot(Duration.zero));
     await _pump(tester, const Size(1280, 800), reduceMotion: true);
+    expect(switcher(), Duration.zero);
     expect(find.text('Choose Your Look'), findsOneWidget);
     await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(find.text('Step 2 of 4'), findsOneWidget);
     expect(find.text('Choose Your Look'), findsNothing);
+  });
+
+  testWidgets('the corner brand shows only when the panel leaves room', (
+    tester,
+  ) async {
+    final brand = find.text('Navis');
+    await _pump(tester, const Size(700, 800));
+    expect(find.byKey(_panel), findsOneWidget);
+    expect(brand, findsNothing);
+    await _pump(tester, const Size(1280, 800));
+    expect(brand, findsOneWidget);
+    expect(
+      tester.getRect(brand).right,
+      lessThan(tester.getRect(find.byKey(_panel)).left),
+    );
   });
 
   testWidgets('reading order: header, progress, step, actions', (tester) async {

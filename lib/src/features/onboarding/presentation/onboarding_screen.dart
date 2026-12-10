@@ -447,27 +447,30 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           body: panel
               ? OnboardingBackdrop(
                   child: SafeArea(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: 560 + 48,
-                          maxHeight: 760 + 48,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: _framed(
-                            previewTheme,
-                            Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: _pageColumn(
-                                previewTheme,
-                                stepPanel,
-                                compact: compact,
-                                typing: typing,
-                                keyboardOpen: keyboardOpen,
-                                keyboardInset: keyboardInset,
-                                stacked: false,
-                                panel: true,
+                    // The panel shrinks above the soft keyboard (iPad) so its
+                    // actions stay reachable.
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: keyboardInset),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: 560 + 48,
+                            maxHeight: 760 + 48,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: _framed(
+                              previewTheme,
+                              Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: _pageColumn(
+                                  previewTheme,
+                                  stepPanel,
+                                  compact: compact,
+                                  typing: typing,
+                                  stacked: false,
+                                  panel: true,
+                                ),
                               ),
                             ),
                           ),
@@ -498,8 +501,6 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               stepPanel,
                               compact: compact,
                               typing: typing,
-                              keyboardOpen: keyboardOpen,
-                              keyboardInset: keyboardInset,
                               stacked: viewport.width < kAdaptiveMediumWidth,
                               panel: false,
                             ),
@@ -520,8 +521,6 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     Widget stepPanel, {
     required bool compact,
     required bool typing,
-    required bool keyboardOpen,
-    required double keyboardInset,
     required bool stacked,
     required bool panel,
   }) {

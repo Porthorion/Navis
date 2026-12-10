@@ -1,9 +1,11 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -80,6 +82,7 @@ void main() {
     double textScale = 1,
     int songCount = 8,
     double dock = 0,
+    String? playingSongId,
   }) async {
     setAdaptiveTestViewport(tester, size);
     if (dock > 0) {
@@ -108,6 +111,11 @@ void main() {
               (ref) => Stream.value(songs),
             ),
             songByIdProvider.overrideWith((ref, id) => Stream.value(songs[id])),
+            songPlaybackIndicatorStateProvider.overrideWith(
+              (ref, id) => id == playingSongId
+                  ? SongPlaybackIndicatorState.current
+                  : SongPlaybackIndicatorState.inactive,
+            ),
           ],
         ),
         child: MaterialApp(
@@ -250,6 +258,62 @@ void main() {
       final song = tester.getRect(find.text('Song'));
       final status = tester.getRect(find.text('Status'));
       expect(status.left, greaterThanOrEqualTo(song.right));
+    });
+
+    testWidgets('phone: the playing and failed rows keep their tints', (
+      tester,
+    ) async {
+      await pump(tester, queue: mixed, playingSongId: 's2');
+      final tiles = tester
+          .widgetList<ListTile>(find.byType(ListTile))
+          .where((t) => t.selectedTileColor != null || t.tileColor != null)
+          .toList();
+      final colors = Theme.of(tester.element(find.byType(ListTile).first))
+          .colorScheme;
+      final playing = tiles.firstWhere((t) => t.selected);
+      expect(playing.selectedTileColor, colors.primary.withValues(alpha: 0.08));
+      final failed = tiles.firstWhere(
+        (t) => t.selectedTileColor == t.tileColor && !t.selected,
+      );
+      expect(failed.selectedTileColor, colors.error.withValues(alpha: 0.08));
+    });
+
+    testWidgets('wide: text cells merge, the button and long-press stay '
+        'their own', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        queue: [
+          _item(
+            3,
+            DownloadStatus.failed,
+            reason: DownloadFailureReason.network,
+          ),
+        ],
+      );
+      final text = tester.getSemantics(find.text('Song 3'));
+      expect(text.label, allOf(contains('Song 3'), contains('Failed')));
+      expect(text.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+      final button = tester.getSemantics(find.byTooltip('Retry Failed'));
+      expect(button.getSemanticsData().tooltip, 'Retry Failed');
+      expect(button.label, isNot(contains('Song 3')));
+      expect(button.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      // The row itself carries the long-press (copy details) action.
+      SemanticsNode? node = text;
+      var found = false;
+      while (node != null) {
+        found |= node.getSemanticsData().hasAction(SemanticsAction.longPress);
+        node = node.parent;
+      }
+      expect(found, isTrue);
+      // No tap handler, so the row is no focus stop.
+      expect(
+        find.ancestor(of: find.text('Song 3'), matching: find.byType(InkWell)),
+        findsNothing,
+      );
+      handle.dispose();
     });
 
     testWidgets('500 items stay lazy', (tester) async {

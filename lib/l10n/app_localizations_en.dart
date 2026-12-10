@@ -4050,6 +4050,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsColumnStatus => 'Status';
 
   @override
+  String get downloadsColumnFormat => 'Format';
+
+  @override
   String get downloadsRetryAllFailed => 'Retry All Failed Downloads';
 
   @override

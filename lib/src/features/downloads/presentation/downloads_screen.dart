@@ -889,12 +889,19 @@ class _QueueItemTile extends ConsumerWidget {
     final tile = table
         ? Material(
             color: tileColor ?? Colors.transparent,
-            child: InkWell(
-              enableFeedback: false,
-              onLongPress: withLongPressHaptic(hasDetails ? copyDetails : null),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 64),
-                child: MergeSemantics(
+            // The row is its own node: the text cells read as one and the
+            // cancel / retry button stays separate, so activating the row
+            // never cancels. Long-press copies the details when there are
+            // any; there is no tap, so the row is no focus stop.
+            child: Semantics(
+              container: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPress: withLongPressHaptic(
+                  hasDetails ? copyDetails : null,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 64),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: gutter,
@@ -905,32 +912,43 @@ class _QueueItemTile extends ConsumerWidget {
                         cover,
                         const SizedBox(width: 16),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              DefaultTextStyle.merge(
-                                style: theme.textTheme.bodyLarge,
-                                child: songTitle,
-                              ),
-                              if (artistLine != null)
-                                DefaultTextStyle.merge(
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colors.onSurfaceVariant,
+                          child: MergeSemantics(
+                            child: Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      DefaultTextStyle.merge(
+                                        style: theme.textTheme.bodyLarge,
+                                        child: songTitle,
+                                      ),
+                                      if (artistLine != null)
+                                        DefaultTextStyle.merge(
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                          child: artistLine,
+                                        ),
+                                    ],
                                   ),
-                                  child: artistLine,
                                 ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(
-                          width: _kQueueStatusWidth,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              if (status != null) Text(status),
-                              ?bar,
-                              ?failureText,
-                            ],
+                                SizedBox(
+                                  width: _kQueueStatusWidth,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      if (status != null) Text(status),
+                                      ?bar,
+                                      ?failureText,
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         cancel,
@@ -947,6 +965,9 @@ class _QueueItemTile extends ConsumerWidget {
             selected: isSelected,
             selectedColor: colors.primary,
             tileColor: tileColor,
+            // Selected rows ignore tileColor, so the playing row's tint and a
+            // failed row's error tint both go here.
+            selectedTileColor: tileColor,
             leading: cover,
             title: songTitle,
             subtitle: Column(
@@ -1147,7 +1168,7 @@ class _DownloadedTableHeader extends StatelessWidget {
             children: <Widget>[
               SizedBox(
                 width: _kFormatColumn,
-                child: Text(l10n.mediaInfoFormat, style: style),
+                child: Text(l10n.downloadsColumnFormat, style: style),
               ),
               SizedBox(
                 width: _kSizeColumn,
