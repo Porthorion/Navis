@@ -581,6 +581,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                           )
                         : songs.isNotEmpty && (_likedOnly || _downloadedOnly)
                         ? LikedDownloadedEmptyState(
+                            inPlaylist: true,
                             likedOnly: _likedOnly,
                             downloadedOnly: _downloadedOnly,
                             onShowAll: () => setState(() {

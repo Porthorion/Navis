@@ -1302,6 +1302,8 @@
   "albumDetailTracksEmptySubtitle": "Sync your library to load album tracks.",
   "albumDetailLikedTracksEmptyTitle": "No Liked Tracks in This Album",
   "albumDetailLikedTracksEmptySubtitle": "None of the tracks in this album have been liked yet.",
+  "playlistDetailLikedTracksEmptyTitle": "No Liked Tracks in This Playlist",
+  "playlistDetailLikedTracksEmptySubtitle": "None of the tracks in this playlist have been liked yet.",
   "albumDetailShowAllTracksAction": "Show All Tracks",
   "albumDetailFiltersEmptyTitle": "No Tracks Match the Filters",
   "albumDetailFilterLabel": "Filters",

@@ -958,7 +958,7 @@ void _showNowPlayingSettingsSheet(
                 const BoxConstraints(maxWidth: 640))
             .copyWith(maxHeight: MediaQuery.sizeOf(context).height * 0.92),
     builder: (sheetContext) => Consumer(
-      builder: (_, sheetRef, _) {
+      builder: (hostContext, sheetRef, _) {
         final sheetVolume = showVolume
             ? sheetRef.watch(playbackVolumeProvider)
             : 1.0;
@@ -1043,6 +1043,7 @@ void _showNowPlayingSettingsSheet(
                 ..._nowPlayingSettingsItems(
                   context,
                   sheetRef,
+                  buildContext: hostContext,
                   actionRef: ref,
                   showSound: !quickActionsShown && !quickToggles,
                   song: song,

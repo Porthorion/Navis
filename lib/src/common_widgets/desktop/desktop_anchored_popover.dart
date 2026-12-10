@@ -62,6 +62,7 @@ Future<T?> showDesktopAnchoredPopover<T>({
       final border = colors.outlineVariant.withValues(alpha: 0.4);
       final fill = colors.surfaceContainerHigh;
       return _DismissOnResize(
+        anchorContext: anchorContext,
         child: CustomMultiChildLayout(
           delegate: _AnchoredPopoverLayout(
             anchor: anchorRect,
@@ -157,12 +158,14 @@ Future<T?> showDesktopAnchoredPopover<T>({
 enum _PopoverSlot { card, tail }
 
 /// Closes the popover when the window size changes (rotation, resize, fold),
-/// because the anchor rect was measured once at open. The keyboard and the
-/// card's own growth never change [MediaQuery.sizeOf], so they do not trigger
-/// it. The pop runs after the frame, never from layout.
+/// because the anchor rect was measured once at open, and when the anchor
+/// leaves the tree (the stage that owns the button closed). The keyboard and
+/// the card's own growth never change [MediaQuery.sizeOf], so they do not
+/// trigger it. The pop runs after the frame, never from layout.
 class _DismissOnResize extends StatefulWidget {
-  const new({required this.child});
+  const new({required this.anchorContext, required this.child});
 
+  final BuildContext anchorContext;
   final Widget child;
 
   @override
@@ -172,6 +175,24 @@ class _DismissOnResize extends StatefulWidget {
 class _DismissOnResizeState extends State<_DismissOnResize> {
   Size? _openedAt;
   var _popScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(_closeWhenAnchorGone);
+  }
+
+  // Post-frame callbacks do not schedule a frame: this re-arms for free and
+  // only runs when something else paints.
+  void _closeWhenAnchorGone(Duration _) {
+    if (!mounted) return;
+    if (widget.anchorContext.mounted) {
+      WidgetsBinding.instance.addPostFrameCallback(_closeWhenAnchorGone);
+      return;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null) Navigator.of(context).removeRoute(route);
+  }
 
   @override
   Widget build(BuildContext context) {

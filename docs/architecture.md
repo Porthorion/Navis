@@ -6643,7 +6643,8 @@ optional header control, a scrolling body with edge fades that appear only
 where more content lies, and an optional pinned footer. Desktop runtimes host it
 in `showDesktopAnchoredPopover`, which grows from the anchor, draws a tail at it,
 and lets the transparent barrier swallow the next click so pressing the same
-button again closes the panel. Touch layouts use a content-sized bottom sheet
+button again closes the panel. A popover also closes itself once its anchor
+leaves the tree (a closed stage never leaves one behind). Touch layouts use a content-sized bottom sheet
 capped at 88% of the screen; because sheets extend behind Android's navigation
 bar, the last pinned row adds the live bottom padding (3-button, gesture or
 none) plus any keyboard inset.

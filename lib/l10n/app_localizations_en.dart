@@ -3007,6 +3007,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'None of the tracks in this album have been liked yet.';
 
   @override
+  String get playlistDetailLikedTracksEmptyTitle =>
+      'No Liked Tracks in This Playlist';
+
+  @override
+  String get playlistDetailLikedTracksEmptySubtitle =>
+      'None of the tracks in this playlist have been liked yet.';
+
+  @override
   String get albumDetailShowAllTracksAction => 'Show All Tracks';
 
   @override
