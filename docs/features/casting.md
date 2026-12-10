@@ -100,8 +100,9 @@ bar keeps an empty slot for each so the transport stays centred), the EQ,
 speed, crossfade and ReplayGain settings rows ("Not available while casting";
 the ReplayGain coverage block is hidden), the Speed & Pitch and ReplayGain info
 lines, mini-window Speed & Pitch (disabled, with the reason as its subtitle),
-and seek bars and lyrics tap-to-seek. `CastButton` is disabled with "Radio
-can't be cast yet" while a radio station plays and nothing is cast.
+and seek bars and lyrics tap-to-seek. `CastButton` is disabled with "This
+station can't be cast" while an HLS or playlist station (or any station on iOS) plays and
+nothing is cast.
 
 Volume goes through `CastVolumeBuilder` (`cast_aware_volume_slider.dart`):
 `CastAwareVolumeSlider` (every desktop volume slider) and the Now Playing
@@ -404,7 +405,8 @@ extra senders, idle timeouts, a killed app, iOS while locked, radio, direct mode
 are unproven.
 
 - **Formats.** The receiver gets the original for FLAC, MP3, MP4/M4A, AAC and WAV (`castSinkProtocols`
-  in `upnp_cast_controller.dart`) and MP3 for everything else (`matchFormat`, `data/upnp/format_match.dart`).
+  in `upnp_cast_controller.dart`; Ogg too, but only for live stations, whose type is probed once)
+  and MP3 for everything else (`matchFormat`, `data/upnp/format_match.dart`).
   `castNeedsMp3` forces MP3 for Opus, Vorbis/Ogg, ALAC and any rate above 96 kHz; Subsonic reports ALAC as m4a,
   so an m4a above 400 kbps counts as ALAC. Why (the design assumption, unproven until G1/G4): the Default Media Receiver
   decodes only that list, and a refused item ends in `LOAD_FAILED`. Bit depth never reaches the mapper, so above 24-bit is not detected.
@@ -431,7 +433,12 @@ are unproven.
   `RemoteFailed` (load timeout, link lost past the reconnect budget, a rejoin to a different transport) hands back with a notice.
 - **Radio.** Stations go through the relay as `LIVE` streams with no duration (`streamType` in `cast_transport.dart`) and ICY titles
   reach the app; HLS and unusable playlists stay local (`StationNotCastable`) and direct
-  mode never casts a station.
+  mode never casts a station. FLAC and Ogg stations go LIVE with their real type: the presenter
+  probes the origin `Content-Type` once (`probeLiveType`, 5 s, one extra GET) and
+  sends `audio/flac` or `audio/ogg` (`castSinkProtocols` has both); MP3, AAC and
+  unknown types stay `audio/mpeg`. Icecast Ogg/FLAC rarely sends `icy-metaint`, so
+  those stations show no ICY titles, and a chained Ogg may stop at a song boundary
+  (live stop, normal hand-back).
 - **Vendored code.** `castv2_channel.dart`, `cast_message.dart`, `cast_receiver_channel.dart` and
   `cast_media_channel.dart` are adapted from dart_cast 0.8.1 (MIT, copyright (c) 2026 AbdelazizMahdy); the notice is
   `lib/src/features/casting/data/googlecast/LICENSE-dart_cast`. The protobuf codec is hand-written; no protobuf package.
@@ -472,8 +479,9 @@ member of the group may fetch a track right after a hand-over).
   room reporting `GetOutputFixed` has no adjustable volume. Speaker play mode and
   crossfade are set to normal/off at connect and written back on hand-back.
 - **Radio.** A station is sent as `x-rincon-mp3radio://host:port/path` pointing
-  at the relay with a broadcast DIDL item. Only MP3 and AAC stations are meant
-  to work (the broadcast DIDL refuses anything else before a relay is registered).
+  at the relay with a broadcast DIDL item. Only MP3 and AAC stations work: the
+  presenter probes the origin type first and the broadcast DIDL refuses FLAC and
+  Ogg (`StationNotCastable`), unregistering the relay, so the station stays local.
   Pause is stop.
 - **Format gate** (`sonosNeedsMp3`, from the song row, not the file): above
   48 kHz, an unknown sample rate on a lossless file, Opus, or any lossless file on
@@ -484,8 +492,7 @@ member of the group may fetch a track right after a hand-over).
   `SonosDirectTokenRefused` once per device. Direct mode with an API key is allowed.
   A room with UPnP switched off in the Sonos app (Privacy) is listed with
   `CastDeviceIssue.upnpDisabled` and one `SonosUpnpDisabled` notice.
-- **Known gaps:** a FLAC or Opus station passes the gate and fails on the
-  speaker (the watchdog hands back); the bit depth of a song never reaches the
+- **Known gaps:** the bit depth of a song never reaches the
   gate, so S1 converts all lossless files and S2 trusts the sample rate; a
   Sonos transcode asks Navidrome for an estimated `Content-Length`
   (`estimateContentLength=true`, capped at `maxBitRate=320`; other renderers

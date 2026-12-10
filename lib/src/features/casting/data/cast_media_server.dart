@@ -12,6 +12,7 @@ import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/features/casting/data/icy_stream.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/lan_http.dart';
 
@@ -686,6 +687,31 @@ class CastMediaSession {
       ),
       live: true,
     );
+  }
+
+  /// The `Content-Type` a live station [uri] answers (one upstream GET, the
+  /// body cut at once); `''` for a playlist type, an error or no answer in
+  /// 5 s, so the caller falls back to its default.
+  Future<String> probeLiveType(Uri uri) async {
+    final cancelled = Completer<void>();
+    try {
+      final r = await _fetchUpstream(
+        uri,
+        null,
+        null,
+        cancelled.future,
+        live: true,
+      ).timeout(const Duration(seconds: 5));
+      await r.stream.listen(null).cancel();
+      return r.contentType;
+    } on Exception catch (e) {
+      AppLogger.debug(
+        'Cast live probe failed (${e.runtimeType}), default type',
+      );
+      return '';
+    } finally {
+      cancelled.complete();
+    }
   }
 
   /// [uri] as a direct stream URL (a `.pls`/`.m3u` read through this

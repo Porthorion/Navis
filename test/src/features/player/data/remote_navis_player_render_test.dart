@@ -209,7 +209,8 @@ void main() {
       final player = build();
       await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
       await until(() => jobs.length == 2);
-      expect(jobs.map((j) => j.spec.rgDb), [-6, -3]);
+      // Both jobs start through unawaited async paths, so their order is not part of the contract.
+      expect(jobs.map((j) => j.spec.rgDb), unorderedEquals([-6, -3]));
       expect(transport.loads, isEmpty, reason: 'nothing finished yet');
     });
 

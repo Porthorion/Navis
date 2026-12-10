@@ -1222,6 +1222,15 @@ void main() {
       expect(t.marks, isEmpty);
     });
 
+    _t('G11 a live LOAD refused twice fails the load, no hang', (t) {
+      t.fake
+        ..refuse['QUEUE_LOAD'] = 2
+        ..refuse['LOAD'] = 1;
+      final op = t.load(entry(1, live: true), null);
+      expect(t.marks, ['failed']);
+      expect(op.error, isNotNull);
+    });
+
     _t('13 a GET_STATUS reply is fed once', (t) {
       t.load(entry(1), entry(2));
       final asks = t.fake.count('GET_STATUS');

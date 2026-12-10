@@ -76,6 +76,80 @@ void main() {
     });
   });
 
+  test('probeLiveType returns the origin type and cuts the upstream', () async {
+    handler = (r) async {
+      r.response.headers.set('content-type', 'application/ogg');
+      r.response.add(List.filled(8, 1));
+      await r.response.flush();
+      // Never finishes: the probe must not wait for the body.
+    };
+    expect(await session.probeLiveType(originUri()), 'application/ogg');
+    expect(requests.single.headers.value('icy-metadata'), '1');
+  });
+
+  /// A raw origin: [onRequest] gets each accepted socket once the request
+  /// head arrived; [closed] completes when the client side of any socket ends.
+  Future<({Uri uri, Future<void> closed})> rawOrigin(
+    void Function(Socket s) onRequest,
+  ) async {
+    final server = await ServerSocket.bind('127.0.0.1', 0);
+    addTearDown(server.close);
+    final closed = Completer<void>();
+    server.listen((s) {
+      var answered = false;
+      s.listen(
+        (_) {
+          if (answered) return;
+          answered = true;
+          onRequest(s);
+        },
+        onDone: () {
+          if (!closed.isCompleted) closed.complete();
+          s.destroy();
+        },
+        onError: (_) {},
+      );
+    });
+    return (
+      uri: Uri.parse('http://127.0.0.1:${server.port}/live'),
+      closed: closed.future,
+    );
+  }
+
+  test(
+    'probeLiveType closes the upstream connection after the headers',
+    () async {
+      final o = await rawOrigin(
+        (s) => s.write(
+          'HTTP/1.1 200 OK\r\ncontent-type: audio/ogg\r\n'
+          'transfer-encoding: chunked\r\n\r\n4\r\nabcd\r\n',
+        ),
+      );
+      expect(await session.probeLiveType(o.uri), 'audio/ogg');
+      // The body never ends, so only a cut by the probe can close the socket.
+      await o.closed.timeout(const Duration(seconds: 3));
+    },
+  );
+
+  test('probeLiveType gives up on an origin that never answers', () async {
+    final o = await rawOrigin((_) {});
+    final clock = Stopwatch()..start();
+    expect(await session.probeLiveType(o.uri), '');
+    expect(
+      clock.elapsed,
+      lessThan(const Duration(seconds: 8)),
+      reason: 'the probe has its own 5 s limit, not the 15 s header one',
+    );
+  });
+
+  test('probeLiveType of a playlist type returns empty', () async {
+    handler = (r) async {
+      r.response.headers.set('content-type', 'audio/x-scpls');
+      await r.response.close();
+    };
+    expect(await session.probeLiveType(originUri()), '');
+  });
+
   test(
     'renderer Range gets 200 full stream, ICY stripped, titles reported',
     () async {
