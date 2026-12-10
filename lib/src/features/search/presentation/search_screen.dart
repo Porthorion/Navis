@@ -408,10 +408,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final height = constraints.maxHeight;
-            // The shells' Scaffolds strip the view insets from MediaQuery
-            // and shrink this body above the keyboard instead, so ask the
-            // view; the body's new constraints rebuild this builder.
-            final keyboardUp = View.of(context).viewInsets.bottom > 0;
             final showChips = hasQuery && height >= _kSearchFiltersMinHeight;
             final showTitle = height >= _kSearchFiltersMinHeight * 2;
             return Column(
@@ -443,7 +439,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     12,
                     4,
                     12,
-                    8 + (keyboardUp ? 0 : dockInset),
+                    // The floating mini player rides above the keyboard, so keep
+                    // clearing it while typing.
+                    8 + dockInset,
                   ),
                   child: _buildField(hasQuery),
                 ),
