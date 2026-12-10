@@ -390,9 +390,7 @@ void main() {
   }, skip: !sqliteAvailable);
 
   testWidgets('T11 closing the stage dismisses its open popover; reopening '
-      'shows exactly one, with no deactivated-ancestor assertion', (
-    tester,
-  ) async {
+      'shows exactly one, no exception', (tester) async {
     final shown = ValueNotifier<bool>(true);
     addTearDown(shown.dispose);
     await _pump(

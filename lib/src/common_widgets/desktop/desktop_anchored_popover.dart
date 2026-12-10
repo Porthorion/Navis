@@ -62,7 +62,7 @@ Future<T?> showDesktopAnchoredPopover<T>({
       final border = colors.outlineVariant.withValues(alpha: 0.4);
       final fill = colors.surfaceContainerHigh;
       return _DismissOnResize(
-        anchor: anchorBox,
+        anchorContext: anchorContext,
         child: CustomMultiChildLayout(
           delegate: _AnchoredPopoverLayout(
             anchor: anchorRect,
@@ -163,10 +163,9 @@ enum _PopoverSlot { card, tail }
 /// the card's own growth never change [MediaQuery.sizeOf], so they do not
 /// trigger it. The pop runs after the frame, never from layout.
 class _DismissOnResize extends StatefulWidget {
-  const new({required this.anchor, required this.child});
+  const new({required this.anchorContext, required this.child});
 
-  /// The anchor's render object, read at open; null when it had none.
-  final RenderObject? anchor;
+  final BuildContext anchorContext;
   final Widget child;
 
   @override
@@ -187,8 +186,7 @@ class _DismissOnResizeState extends State<_DismissOnResize> {
   // only runs when something else paints.
   void _closeWhenAnchorGone(Duration _) {
     if (!mounted) return;
-    final anchor = widget.anchor;
-    if (anchor == null || anchor.attached) {
+    if (widget.anchorContext.mounted) {
       WidgetsBinding.instance.addPostFrameCallback(_closeWhenAnchorGone);
       return;
     }
