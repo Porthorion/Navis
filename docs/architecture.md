@@ -150,6 +150,16 @@ Located in `lib/src/providers/app_providers.dart`:
     `SearchResult3`. They appear as Playlists and Radio sections and filters
     only when the query matches them. The `playlists` and `radio` filters make
     no `search3` call.
+  - The Search screen keeps the previous query's results (and one thin
+    progress bar) on screen while the next one loads; the shimmer shows only
+    when the session has no results yet. Phones put the field and chips at the
+    bottom with recents and results above; tablets and desktop share a
+    1200 dp measure and list results in three columns (Songs, Albums +
+    Playlists, Artists + Genres + Radio) from 1000 dp of content width unless
+    a filter or Show All expands a section. Recent searches are device-only
+    rows in `recent_searches` (newest 20, case-insensitive dedupe in
+    `HistoryDao.saveSearchQuery`); Clear and the per-row remove button use
+    `clearRecentSearches` / `removeRecentSearch` and never touch play history.
   - `AndroidAutoBrowseNotifier` owns non-null child-change streams for the
     root, recent, and system-recent parents. This replaces deprecated static
     `notifyChildrenChanged` calls whose null options are rejected by AndroidX.

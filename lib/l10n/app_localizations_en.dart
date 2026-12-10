@@ -3441,6 +3441,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchClearRecent => 'Clear';
 
   @override
+  String searchRemoveRecent(String query) {
+    return 'Remove $query';
+  }
+
+  @override
   String get searchClearQuery => 'Clear Search';
 
   @override

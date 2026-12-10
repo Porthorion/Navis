@@ -5475,6 +5475,12 @@ abstract class AppLocalizations {
   /// **'Clear'**
   String get searchClearRecent;
 
+  /// No description provided for @searchRemoveRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {query}'**
+  String searchRemoveRecent(String query);
+
   /// No description provided for @searchClearQuery.
   ///
   /// In en, this message translates to:

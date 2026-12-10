@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/src/common_widgets/async_body.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +21,8 @@ import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart'
+    show SettingsPageWidth;
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/search/presentation/search_song_menu.dart';
 import 'package:navis/src/features/search/presentation/search_top_results.dart';
@@ -46,6 +47,12 @@ class SearchScreen extends ConsumerStatefulWidget {
 /// padding take about 150 px, and the results need a little more.
 const double _kSearchFiltersMinHeight = 200;
 
+/// Field, chips, banner and lists on tablet and desktop share this measure.
+const double _kSearchMeasure = 1200;
+
+/// Content width from which the results use three columns.
+const double _kSearchColumnsMinWidth = 1000;
+
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
@@ -56,6 +63,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   late final ProviderSubscription<bool> _playerExpandedSubscription;
   int _lastFocusRequest = 0;
   bool _isPlayerExpanded = false;
+  // The last state that had results, kept on screen while the next query loads.
+  SearchResultsState? _lastShown;
 
   @override
   void initState() {
@@ -128,6 +137,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   void _applyRecentSearch(String query) {
+    // Reusing a recent search makes it the newest again.
+    unawaited(
+      ref.read(navisDatabaseProvider).historyDao.saveSearchQuery(query),
+    );
     _controller.text = query;
     _controller.selection = TextSelection.fromPosition(
       TextPosition(offset: query.length),
@@ -228,348 +241,406 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         TextPosition(offset: query.length),
       );
     }
+    // A cleared field ends the search session: the next query starts with the
+    // shimmer instead of the old results.
+    if (!hasQuery) _lastShown = null;
 
     if (desktopMode) {
-      final colors = Theme.of(context).colorScheme;
-      final showDesktopWorkspaceTitle =
-          DesktopNavigationPresentationScope.iconsOnlyOf(context);
       return Scaffold(
         body: SafeArea(
           child: DesktopFrame(
             layoutClass: layoutClass,
             padding: EdgeInsets.zero,
-            child: Column(
-              children: <Widget>[
-                Material(
-                  color: colors.surfaceContainerLow,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 14, 24, 14),
-                    child: Row(
-                      children: <Widget>[
-                        if (showDesktopWorkspaceTitle) ...<Widget>[
-                          Text(
-                            l10n.navSearch,
-                            key: const ValueKey<String>(
-                              'desktopSearchWorkspaceTitle',
-                            ),
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(width: 20),
-                        ],
-                        Expanded(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 620),
-                            child: _SearchBar(
-                              controller: _controller,
-                              focusNode: _focusNode,
-                              hint: l10n.searchHint,
-                              onChanged: _onQueryChanged,
-                              onSubmitted: _onSearchSubmitted,
-                              onClear: hasQuery ? _clearSearch : null,
-                              desktopMode: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: colors.outlineVariant.withValues(alpha: 0.35),
-                ),
-                if (hasQuery)
-                  Material(
-                    color: colors.surfaceContainerLow,
-                    child: _SearchFilterChips(desktopMode: true),
-                  ),
-                if (hasQuery) _OfflineSearchBanner(desktopMode: true),
-                Expanded(
-                  child: hasQuery
-                      ? _buildResults(desktopMode: true)
-                      : _buildRecentSearches(
-                          desktopMode: true,
-                          compactWideLandscapeMode: compactWideLandscapeMode,
-                        ),
-                ),
-              ],
+            child: _buildWideBody(
+              hasQuery: hasQuery,
+              horizontal: 24,
+              showTitle: DesktopNavigationPresentationScope.iconsOnlyOf(
+                context,
+              ),
             ),
           ),
         ),
       );
     }
 
-    if (tabletMode) {
-      final maxWidth = switch (adaptiveLayoutClass) {
-        AdaptiveLayoutClass.tabletMedium => 860.0,
-        AdaptiveLayoutClass.tabletExpanded =>
-          compactWideLandscapeMode ? double.infinity : 1040.0,
-        AdaptiveLayoutClass.phoneCompact => double.infinity,
-      };
-      final tabletContent = Padding(
-        padding: EdgeInsets.fromLTRB(
-          compactHorizontalInset,
-          12,
-          compactHorizontalInset,
-          16,
+    if (tabletMode && !compactWideLandscapeMode) {
+      return Scaffold(
+        body: SafeArea(
+          // The floating dock's slot is bottom padding the lists keep (S2d).
+          bottom: false,
+          child: _buildWideBody(hasQuery: hasQuery, horizontal: 24),
         ),
+      );
+    }
+
+    if (tabletMode) {
+      // Compact wide landscape (a phone on its side): the field stays on top
+      // and everything shares the full width.
+      return Scaffold(
+        body: SafeArea(
+          bottom: false,
+          left: false,
+          right: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              compactHorizontalInset,
+              12,
+              compactHorizontalInset,
+              16,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final showFilters =
+                    constraints.maxHeight >= _kSearchFiltersMinHeight;
+                return Column(
+                  children: <Widget>[
+                    _buildField(hasQuery),
+                    if (showFilters) const SizedBox(height: 10),
+                    if (hasQuery && showFilters) ...<Widget>[
+                      const _SearchFilterChips(),
+                      const _OfflineSearchBanner(),
+                    ],
+                    Expanded(
+                      child: hasQuery
+                          ? _buildResults()
+                          : _buildRecentSearches(),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (compactWideLandscapeMode) {
+      return Scaffold(
+        appBar: AppBar(title: _buildField(hasQuery)),
+        body: Column(
+          children: <Widget>[
+            if (hasQuery) const _SearchFilterChips(),
+            if (hasQuery) const _OfflineSearchBanner(),
+            Expanded(
+              child: hasQuery ? _buildResults() : _buildRecentSearches(),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _buildPhone(l10n, hasQuery);
+  }
+
+  Widget _buildField(bool hasQuery, {bool desktopMode = false}) => _SearchBar(
+    controller: _controller,
+    focusNode: _focusNode,
+    hint: AppLocalizations.of(context)!.searchHint,
+    onChanged: _onQueryChanged,
+    onSubmitted: _onSearchSubmitted,
+    onClear: hasQuery ? _clearSearch : null,
+    desktopMode: desktopMode,
+  );
+
+  /// Tablet and desktop: title, field, chips, banner and the list share one
+  /// centred 1200 measure, field left-aligned with the title line.
+  Widget _buildWideBody({
+    required bool hasQuery,
+    required double horizontal,
+    bool showTitle = false,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    return SettingsPageWidth(
+      maxWidth: _kSearchMeasure,
+      child: LayoutBuilder(
+        key: const ValueKey<String>('searchMeasure'),
+        builder: (context, constraints) {
+          final showFilters = constraints.maxHeight >= _kSearchFiltersMinHeight;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (showTitle)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(horizontal, 14, horizontal, 0),
+                  child: Text(
+                    l10n.navSearch,
+                    key: const ValueKey<String>('desktopSearchWorkspaceTitle'),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(horizontal, 14, horizontal, 10),
+                child: _buildField(hasQuery, desktopMode: true),
+              ),
+              if (hasQuery && showFilters)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal - 20),
+                  child: const _SearchFilterChips(desktopMode: true),
+                ),
+              if (hasQuery && showFilters)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal),
+                  child: const _OfflineSearchBanner(desktopMode: true),
+                ),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal - 16),
+                  child: hasQuery
+                      ? _buildResults(desktopMode: true, allowColumns: true)
+                      : _buildRecentSearches(desktopMode: true),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Phone: large title top left; the field and chips sit at the bottom in
+  /// thumb reach, riding on the keyboard, with recents and results above.
+  Widget _buildPhone(AppLocalizations l10n, bool hasQuery) {
+    final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final dockInset = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final showFilters =
-                constraints.maxHeight >= _kSearchFiltersMinHeight;
+            final height = constraints.maxHeight;
+            final showChips = hasQuery && height >= _kSearchFiltersMinHeight;
+            final showTitle = height >= _kSearchFiltersMinHeight * 2;
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (compactWideLandscapeMode)
-                  _SearchBar(
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    hint: l10n.searchHint,
-                    onChanged: _onQueryChanged,
-                    onSubmitted: _onSearchSubmitted,
-                    onClear: hasQuery ? _clearSearch : null,
-                  )
-                else
-                  DesktopPanel(
-                    child: _SearchBar(
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      hint: l10n.searchHint,
-                      onChanged: _onQueryChanged,
-                      onSubmitted: _onSearchSubmitted,
-                      onClear: hasQuery ? _clearSearch : null,
-                      desktopMode: true,
+                if (showTitle)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      l10n.navSearch,
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
-                if (showFilters) const SizedBox(height: 10),
-                if (hasQuery && showFilters) ...<Widget>[
-                  _SearchFilterChips(desktopMode: !compactWideLandscapeMode),
-                  _OfflineSearchBanner(desktopMode: !compactWideLandscapeMode),
-                ],
+                if (hasQuery && showChips) const _OfflineSearchBanner(),
                 Expanded(
-                  child: compactWideLandscapeMode
-                      ? (hasQuery ? _buildResults() : _buildRecentSearches())
-                      : Card(
-                          margin: EdgeInsets.zero,
-                          clipBehavior: Clip.antiAlias,
-                          child: hasQuery
-                              ? _buildResults(desktopMode: true)
-                              : _buildRecentSearches(
-                                  desktopMode: true,
-                                  compactWideLandscapeMode:
-                                      compactWideLandscapeMode,
-                                ),
-                        ),
+                  // The dock slot is below the field, not under the list.
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: true,
+                    child: hasQuery
+                        ? _buildResults()
+                        : _buildRecentSearches(bottomUp: true),
+                  ),
+                ),
+                if (showChips) const _SearchFilterChips(),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    4,
+                    12,
+                    8 + (keyboardUp ? 0 : dockInset),
+                  ),
+                  child: _buildField(hasQuery),
                 ),
               ],
             );
           },
         ),
-      );
-      return Scaffold(
-        body: SafeArea(
-          // The floating dock's slot is bottom padding the lists keep (S2d).
-          bottom: false,
-          left: !compactWideLandscapeMode,
-          right: !compactWideLandscapeMode,
-          child: compactWideLandscapeMode
-              ? tabletContent
-              : Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxWidth),
-                    child: tabletContent,
-                  ),
-                ),
-        ),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: _SearchBar(
-          controller: _controller,
-          focusNode: _focusNode,
-          hint: l10n.searchHint,
-          onChanged: _onQueryChanged,
-          onSubmitted: _onSearchSubmitted,
-          onClear: hasQuery ? _clearSearch : null,
-        ),
-      ),
-      body: Column(
-        children: <Widget>[
-          if (hasQuery) _SearchFilterChips(),
-          if (hasQuery) _OfflineSearchBanner(),
-          Expanded(child: hasQuery ? _buildResults() : _buildRecentSearches()),
-        ],
       ),
     );
   }
 
-  Widget _buildResults({bool desktopMode = false}) {
+  /// Whether [state] has anything to list under the current filter.
+  bool _hasResults(
+    SearchResultsState state,
+    SearchCollectionMatches collections,
+    SearchResultType? filter,
+  ) {
+    final data = state.result;
+    return state.genres.isNotEmpty ||
+        data.artists.isNotEmpty ||
+        data.albums.isNotEmpty ||
+        data.songs.isNotEmpty ||
+        (collections.playlists.isNotEmpty &&
+            (filter == null || filter == SearchResultType.playlists)) ||
+        (collections.stations.isNotEmpty &&
+            (filter == null || filter == SearchResultType.radio));
+  }
+
+  Widget _buildResults({bool desktopMode = false, bool allowColumns = false}) {
     final results = ref.watch(debouncedSearchProvider);
     final query = ref.watch(searchQueryProvider).trim();
     final filter = ref.watch(searchFilterProvider);
     final collections = ref.watch(searchCollectionMatchesProvider);
     final l10n = AppLocalizations.of(context)!;
 
+    if (results.hasError && !results.isLoading) {
+      return ErrorState(
+        title: l10n.searchLoadError,
+        onRetry: () => ref.invalidate(debouncedSearchProvider),
+      );
+    }
+
+    // `value` keeps the previous query's results while a new one loads, so
+    // typing never blanks the page. A pass with nothing yet (the local half
+    // of a new query came back empty while the server is asked) keeps the
+    // last results too; shimmer only when the session has none.
+    var state = results.value;
+    final loading = results.isLoading || (state?.isWaitingForApi ?? false);
+    if (state != null && _hasResults(state, collections, filter)) {
+      _lastShown = state;
+    } else if (state == null || loading) {
+      state = _lastShown;
+    }
+    if (state == null) {
+      return const ShimmerListPage(count: 8);
+    }
+    final hasResults = _hasResults(state, collections, filter);
+    if (!hasResults && state.remoteSearchFailed) {
+      return ErrorState(
+        title: l10n.searchLoadError,
+        onRetry: () => ref.invalidate(debouncedSearchProvider),
+      );
+    }
+    if (!hasResults) {
+      return EmptyState(
+        title: l10n.searchNoResultsForQuery(query),
+        subtitle: l10n.searchNoResultsSubtitle,
+        icon: Icons.search_off,
+      );
+    }
+
+    final data = state.result;
     // When a category filter is active, auto-expand that section.
     bool isExpanded(SearchResultType type) => filter == type;
+    void toggle(SearchResultType type) => ref
+        .read(searchFilterProvider.notifier)
+        .select(filter == type ? null : type);
 
-    return AsyncBody(
-      value: results,
-      data: (state) {
-        if (state == null) {
-          return const SizedBox.shrink();
-        }
-        final data = state.result;
-        final showPlaylists =
-            collections.playlists.isNotEmpty &&
-            (filter == null || filter == SearchResultType.playlists);
-        final showRadio =
-            collections.stations.isNotEmpty &&
-            (filter == null || filter == SearchResultType.radio);
-        final hasResults =
-            state.genres.isNotEmpty ||
-            data.artists.isNotEmpty ||
-            data.albums.isNotEmpty ||
-            data.songs.isNotEmpty ||
-            showPlaylists ||
-            showRadio;
-        if (!hasResults && state.isWaitingForApi) {
-          return const ShimmerListPage(count: 8);
-        }
-        if (!hasResults && state.remoteSearchFailed) {
-          return ErrorState(
-            title: l10n.searchLoadError,
-            onRetry: () => ref.invalidate(debouncedSearchProvider),
+    final top = state.topResults.isEmpty
+        ? null
+        : SearchTopResultsSection(
+            topResults: state.topResults,
+            desktopMode: desktopMode,
           );
-        }
-        if (!hasResults) {
-          return EmptyState(
-            title: l10n.searchNoResultsForQuery(query),
-            subtitle: l10n.searchNoResultsSubtitle,
-            icon: Icons.search_off,
+    final artists = data.artists.isEmpty
+        ? null
+        : _ArtistResultsSection(
+            artists: data.artists,
+            desktopMode: desktopMode,
+            expanded: isExpanded(SearchResultType.artists),
+            onToggleExpanded: () => toggle(SearchResultType.artists),
           );
-        }
-        return Column(
-          children: <Widget>[
-            if (state.isWaitingForApi) const LinearProgressIndicator(),
-            Expanded(
-              child: DockInsetBuilder(
-                builder: (context, dockInset) => ListView(
+    final genres = state.genres.isEmpty
+        ? null
+        : _GenreResultsSection(genres: state.genres, desktopMode: desktopMode);
+    final albums = data.albums.isEmpty
+        ? null
+        : _AlbumResultsSection(
+            albums: data.albums,
+            desktopMode: desktopMode,
+            expanded: isExpanded(SearchResultType.albums),
+            onToggleExpanded: () => toggle(SearchResultType.albums),
+          );
+    final songs = data.songs.isEmpty
+        ? null
+        : _SongResultsSection(
+            songs: data.songs,
+            desktopMode: desktopMode,
+            expanded: isExpanded(SearchResultType.songs),
+            onToggleExpanded: () => toggle(SearchResultType.songs),
+          );
+    final playlists =
+        collections.playlists.isNotEmpty &&
+            (filter == null || filter == SearchResultType.playlists)
+        ? _PlaylistResultsSection(
+            playlists: collections.playlists,
+            desktopMode: desktopMode,
+            expanded: isExpanded(SearchResultType.playlists),
+            onToggleExpanded: () => toggle(SearchResultType.playlists),
+          )
+        : null;
+    final radio =
+        collections.stations.isNotEmpty &&
+            (filter == null || filter == SearchResultType.radio)
+        ? _RadioResultsSection(
+            stations: collections.stations,
+            desktopMode: desktopMode,
+            expanded: isExpanded(SearchResultType.radio),
+            onToggleExpanded: () => toggle(SearchResultType.radio),
+          )
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // One thin bar in a fixed slot, so the list never jumps.
+        SizedBox(
+          height: 2,
+          child: loading ? const LinearProgressIndicator() : null,
+        ),
+        Expanded(
+          child: DockInsetBuilder(
+            builder: (context, dockInset) => LayoutBuilder(
+              builder: (context, constraints) {
+                // Three columns when the width allows and no section is
+                // expanded by a filter / Show All.
+                final columns =
+                    allowColumns &&
+                    filter == null &&
+                    constraints.maxWidth >= _kSearchColumnsMinWidth;
+                return ListView(
                   controller: _listScrollController,
                   padding:
                       (desktopMode
-                              ? const EdgeInsets.fromLTRB(16, 6, 16, 20)
+                              ? const EdgeInsets.fromLTRB(8, 6, 8, 20)
                               : EdgeInsets.zero)
                           .add(EdgeInsets.only(bottom: dockInset)),
                   children: <Widget>[
-                    if (state.topResults.isNotEmpty)
-                      SearchTopResultsSection(
-                        topResults: state.topResults,
-                        desktopMode: desktopMode,
-                      ),
-                    if (data.artists.isNotEmpty)
-                      _ArtistResultsSection(
-                        artists: data.artists,
-                        desktopMode: desktopMode,
-                        expanded: isExpanded(SearchResultType.artists),
-                        onToggleExpanded: () {
-                          if (filter == SearchResultType.artists) {
-                            ref
-                                .read(searchFilterProvider.notifier)
-                                .select(null);
-                          } else {
-                            ref
-                                .read(searchFilterProvider.notifier)
-                                .select(SearchResultType.artists);
-                          }
-                        },
-                      ),
-                    if (state.genres.isNotEmpty)
-                      _GenreResultsSection(
-                        genres: state.genres,
-                        desktopMode: desktopMode,
-                      ),
-                    if (data.albums.isNotEmpty)
-                      _AlbumResultsSection(
-                        albums: data.albums,
-                        desktopMode: desktopMode,
-                        expanded: isExpanded(SearchResultType.albums),
-                        onToggleExpanded: () {
-                          if (filter == SearchResultType.albums) {
-                            ref
-                                .read(searchFilterProvider.notifier)
-                                .select(null);
-                          } else {
-                            ref
-                                .read(searchFilterProvider.notifier)
-                                .select(SearchResultType.albums);
-                          }
-                        },
-                      ),
-                    if (data.songs.isNotEmpty)
-                      _SongResultsSection(
-                        songs: data.songs,
-                        desktopMode: desktopMode,
-                        expanded: isExpanded(SearchResultType.songs),
-                        onToggleExpanded: () {
-                          if (filter == SearchResultType.songs) {
-                            ref
-                                .read(searchFilterProvider.notifier)
-                                .select(null);
-                          } else {
-                            ref
-                                .read(searchFilterProvider.notifier)
-                                .select(SearchResultType.songs);
-                          }
-                        },
-                      ),
-                    if (showPlaylists)
-                      _PlaylistResultsSection(
-                        playlists: collections.playlists,
-                        desktopMode: desktopMode,
-                        expanded: isExpanded(SearchResultType.playlists),
-                        onToggleExpanded: () => ref
-                            .read(searchFilterProvider.notifier)
-                            .select(
-                              filter == SearchResultType.playlists
-                                  ? null
-                                  : SearchResultType.playlists,
+                    if (columns) ...<Widget>[
+                      ?top,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          for (final (i, group) in <List<Widget?>>[
+                            <Widget?>[songs],
+                            <Widget?>[albums, playlists],
+                            <Widget?>[artists, genres, radio],
+                          ].indexed)
+                            Expanded(
+                              child: Column(
+                                key: ValueKey<String>('searchResultColumn-$i'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: group.whereType<Widget>().toList(),
+                              ),
                             ),
+                        ],
                       ),
-                    if (showRadio)
-                      _RadioResultsSection(
-                        stations: collections.stations,
-                        desktopMode: desktopMode,
-                        expanded: isExpanded(SearchResultType.radio),
-                        onToggleExpanded: () => ref
-                            .read(searchFilterProvider.notifier)
-                            .select(
-                              filter == SearchResultType.radio
-                                  ? null
-                                  : SearchResultType.radio,
-                            ),
-                      ),
+                    ] else
+                      ...<Widget?>[
+                        top,
+                        artists,
+                        genres,
+                        albums,
+                        songs,
+                        playlists,
+                        radio,
+                      ].whereType<Widget>(),
                   ],
-                ),
-              ),
+                );
+              },
             ),
-            if (state.isWaitingForApi) const LinearProgressIndicator(),
-          ],
-        );
-      },
-      loading: const ShimmerListPage(count: 8),
-      errorTitle: l10n.searchLoadError,
-      onRetry: () => ref.invalidate(debouncedSearchProvider),
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildRecentSearches({
     bool desktopMode = false,
-    bool compactWideLandscapeMode = false,
+    bool bottomUp = false,
   }) {
     final recentAsync = ref.watch(recentSearchesProvider);
     final l10n = AppLocalizations.of(context)!;
@@ -579,45 +650,56 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         if (searches.isEmpty) {
           return EmptyState(title: l10n.searchHint, icon: Icons.search);
         }
+        final dao = ref.read(navisDatabaseProvider).historyDao;
+        final header = Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  l10n.searchRecentTitle,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              TextButton(
+                onPressed: () => unawaited(dao.clearRecentSearches()),
+                child: Text(l10n.searchClearRecent),
+              ),
+            ],
+          ),
+        );
+        final rows = <Widget>[
+          for (final s in searches)
+            ListTile(
+              key: ValueKey<String>('recentSearch-${s.query}'),
+              minTileHeight: desktopMode ? 52 : 64,
+              leading: const Icon(Icons.history),
+              title: Text(
+                s.query,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: l10n.searchRemoveRecent(s.query),
+                icon: const Icon(Icons.close),
+                onPressed: () => unawaited(dao.removeRecentSearch(s.query)),
+              ),
+              onTap: () => _applyRecentSearch(s.query),
+            ),
+        ];
         return DockInsetBuilder(
           builder: (context, dockInset) => ListView(
             controller: _listScrollController,
+            // Phone: anchored to the bottom, newest row nearest the field.
+            reverse: bottomUp,
             padding:
                 (desktopMode
-                        ? (compactWideLandscapeMode
-                              ? const EdgeInsets.fromLTRB(0, 8, 0, 8)
-                              : const EdgeInsets.fromLTRB(8, 8, 8, 8))
+                        ? const EdgeInsets.fromLTRB(8, 8, 8, 8)
                         : EdgeInsets.zero)
                     .add(EdgeInsets.only(bottom: dockInset)),
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        l10n.searchRecentTitle,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        final dao = ref.read(navisDatabaseProvider).historyDao;
-                        unawaited(dao.clearAllHistory());
-                      },
-                      child: Text(l10n.searchClearRecent),
-                    ),
-                  ],
-                ),
-              ),
-              ...searches.map(
-                (s) => ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(s.query),
-                  onTap: () => _applyRecentSearch(s.query),
-                ),
-              ),
-            ],
+            children: bottomUp
+                ? <Widget>[...rows, header]
+                : <Widget>[header, ...rows],
           ),
         );
       },

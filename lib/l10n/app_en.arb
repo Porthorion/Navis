@@ -1488,6 +1488,14 @@
   "sameVibesRateLimited": "Last.fm is limiting requests. Try again later.",
   "searchRecentTitle": "Recent Searches",
   "searchClearRecent": "Clear",
+  "searchRemoveRecent": "Remove {query}",
+  "@searchRemoveRecent": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
   "searchClearQuery": "Clear Search",
   "searchNoResultsForQuery": "No results for \"{query}\"",
   "@searchNoResultsForQuery": {

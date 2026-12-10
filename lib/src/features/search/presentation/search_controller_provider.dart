@@ -51,7 +51,7 @@ final recentSearchesProvider = StreamProvider<List<RecentSearchesTableData>>((
   ref,
 ) {
   final dao = ref.watch(navisDatabaseProvider).historyDao;
-  return dao.watchRecentSearches(limit: 20);
+  return dao.watchRecentSearches();
 });
 
 /// Selected search type filter. `null` means "All".

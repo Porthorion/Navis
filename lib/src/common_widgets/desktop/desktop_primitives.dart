@@ -24,32 +24,6 @@ class DesktopFrame extends StatelessWidget {
   }
 }
 
-class DesktopPanel extends StatelessWidget {
-  const new({
-    required this.child,
-    super.key,
-    this.padding = const EdgeInsets.all(16),
-    this.color,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final tokens = NavisTokens.of(context);
-    return Material(
-      color: color ?? colors.surfaceContainerLow,
-      elevation: tokens.panelElevation,
-      borderRadius: NavisShapeData.of(context).xlAll,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(padding: padding, child: child),
-    );
-  }
-}
-
 class DesktopListRow extends ConsumerWidget {
   const new({
     required this.title,

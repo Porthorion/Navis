@@ -584,7 +584,7 @@ void main() {
       await _pumpUntilFound(tester, find.text('Cache Artist'));
 
       expect(find.text('Cache Artist'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
       apiCompleter.complete(const SearchResult3());
       await tester.pump();
@@ -615,12 +615,8 @@ void main() {
         expect(find.byType(LinearProgressIndicator), findsNothing);
 
         await _enterSearchQuery(tester, 'Cache');
-        await _pumpUntilFound(
-          tester,
-          find.byType(LinearProgressIndicator),
-          count: 2,
-        );
-        expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+        await _pumpUntilFound(tester, find.byType(LinearProgressIndicator));
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
         apiCompleter.complete(
           const SearchResult3(
@@ -918,14 +914,45 @@ void main() {
         await database.close();
       });
       await _pumpSearchScreen(tester, container);
+      // Songs expanded: one long column, whatever the width.
+      container
+          .read(searchFilterProvider.notifier)
+          .select(SearchResultType.songs);
       if (withQuery) await _enterSearchQuery(tester, 'adele');
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
     }
 
+    // On a phone the field sits above the dock slot (the list shrinks to
+    // make room); wider layouts let the list scroll under the card.
+    Future<void> expectFieldAboveDock(
+      WidgetTester tester,
+      bool withQuery,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+      });
+      await pumpPhone(tester, withQuery: withQuery);
+      const padding = FakeViewPadding(bottom: 76);
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester.getRect(find.byType(TextField).first).bottom,
+        lessThanOrEqualTo(844 - 76),
+      );
+    }
+
     for (final size in dockProbeSizes)
       testWidgets('results list @${size.width.toInt()}', (tester) async {
         if (!sqliteAvailable) return;
+        if (size.width < 600) return expectFieldAboveDock(tester, true);
         await expectPageScrollsUnderDock(
           tester,
           () => pumpPhone(tester, withQuery: true),
@@ -938,11 +965,246 @@ void main() {
         tester,
       ) async {
         if (!sqliteAvailable) return;
+        if (size.width < 600) return expectFieldAboveDock(tester, false);
         await expectPageScrollsUnderDock(
           tester,
           () => pumpPhone(tester, withQuery: false),
           size: size,
         );
       });
+  });
+
+  group('SearchScreen states', () {
+    testWidgets('a new query keeps the old results and one progress bar', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final database = createTestDatabase();
+      await _insertArtist(database, id: 'abba', name: 'Abba');
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient((_) async => const SearchResult3()),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      await _pumpSearchScreen(tester, container);
+      await _enterSearchQuery(tester, 'a');
+      await _pumpUntilFound(tester, find.text('Abba'));
+      await _pumpUntilGone(tester, find.byType(LinearProgressIndicator));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      await tester.enterText(find.byType(TextField).first, 'ab');
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Abba'), findsOneWidget);
+      expect(find.byType(ShimmerListPage), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 400));
+      await _pumpUntilGone(tester, find.byType(LinearProgressIndicator));
+      expect(find.text('Abba'), findsOneWidget);
+    });
+
+    testWidgets(
+      'an empty local pass keeps the old results until the API ends',
+      (tester) async {
+        if (!sqliteAvailable) return;
+        final database = createTestDatabase();
+        await _insertArtist(database, id: 'abba', name: 'Abba');
+        var calls = 0;
+        final pending = Completer<SearchResult3>();
+        final container = _createContainerWithDatabase(
+          database,
+          api: _FakeSearchApiClient((_) {
+            calls++;
+            return calls == 1
+                ? Future<SearchResult3>.value(const SearchResult3())
+                : pending.future;
+          }),
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+        });
+
+        await _pumpSearchScreen(tester, container);
+        await _enterSearchQuery(tester, 'ab');
+        await _pumpUntilFound(tester, find.text('Abba'));
+        await _pumpUntilGone(tester, find.byType(LinearProgressIndicator));
+
+        await _enterSearchQuery(tester, 'abx');
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Abba'), findsOneWidget);
+        expect(find.byType(ShimmerListPage), findsNothing);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+        pending.complete(const SearchResult3());
+        await tester.pump();
+        await _pumpUntilGone(tester, find.byType(LinearProgressIndicator));
+        expect(find.text('Abba'), findsNothing);
+        expect(find.text('No results for "abx"'), findsOneWidget);
+      },
+    );
+
+    testWidgets('the first query of a session shows the shimmer', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final database = createTestDatabase();
+      final pending = Completer<SearchResult3>();
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient((_) => pending.future),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      await _pumpSearchScreen(tester, container);
+      await tester.enterText(find.byType(TextField).first, 'zzz');
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(ShimmerListPage), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      pending.complete(const SearchResult3());
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
+    group('wide layouts', () {
+      Future<void> pumpWide(
+        WidgetTester tester,
+        Size size, {
+        SearchResultType? filter,
+        bool offline = false,
+      }) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final database = createTestDatabase();
+        final container = _createContainerWithDatabase(
+          database,
+          api: _FakeSearchApiClient((_) async => const SearchResult3()),
+          overrides: <Override>[
+            if (offline) searchIsOfflineProvider.overrideWithValue(true),
+            debouncedSearchProvider.overrideWith(
+              (ref) => Stream<SearchResultsState?>.value(
+                SearchResultsState(
+                  result: SearchResult3(
+                    artists: const <Artist>[Artist(id: 'ar', name: 'Harbour')],
+                    albums: const <Album>[
+                      Album(
+                        id: 'al',
+                        name: 'Harbour Lights',
+                        artist: 'Harbour',
+                      ),
+                    ],
+                    songs: <Song>[
+                      for (var i = 0; i < 3; i++)
+                        Song(
+                          id: 's$i',
+                          title: 'Harbour Song $i',
+                          artist: 'Harbour',
+                        ),
+                    ],
+                  ),
+                  isWaitingForApi: false,
+                  isLocalOnly: false,
+                  remoteSearchFailed: false,
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+        });
+        if (filter != null) {
+          container.read(searchFilterProvider.notifier).select(filter);
+        }
+        await _pumpSearchScreen(tester, container);
+        await _enterSearchQuery(tester, 'harbour');
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      testWidgets('three columns at 1920', (tester) async {
+        if (!sqliteAvailable) return;
+        await pumpWide(tester, const Size(1920, 1080));
+
+        for (var i = 0; i < 3; i++) {
+          expect(
+            find.byKey(ValueKey<String>('searchResultColumn-$i')),
+            findsOneWidget,
+          );
+        }
+        final measure = tester.getSize(
+          find.byKey(const ValueKey<String>('searchMeasure')),
+        );
+        expect(measure.width, lessThanOrEqualTo(1200));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('three columns at the narrowest width that allows them', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pumpWide(tester, const Size(1100, 800));
+
+        expect(
+          find.byKey(const ValueKey<String>('searchResultColumn-2')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('one column at 834 portrait', (tester) async {
+        if (!sqliteAvailable) return;
+        await pumpWide(tester, const Size(834, 1194));
+
+        expect(
+          find.byKey(const ValueKey<String>('searchResultColumn-0')),
+          findsNothing,
+        );
+        expect(find.text('Harbour Song 0'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('one column when a filter expands a section', (tester) async {
+        if (!sqliteAvailable) return;
+        await pumpWide(
+          tester,
+          const Size(1920, 1080),
+          filter: SearchResultType.songs,
+        );
+
+        expect(
+          find.byKey(const ValueKey<String>('searchResultColumn-0')),
+          findsNothing,
+        );
+        expect(find.text('Harbour Song 0'), findsOneWidget);
+      });
+
+      testWidgets('the offline banner sits between the chips and the groups', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pumpWide(tester, const Size(1920, 1080), offline: true);
+
+        final banner = tester.getRect(
+          find.text('Searching local library (offline)'),
+        );
+        final chips = tester.getRect(find.widgetWithText(ChoiceChip, 'All'));
+        final group = tester.getRect(
+          find.byKey(const ValueKey<String>('searchResultColumn-0')),
+        );
+        expect(banner.top, greaterThan(chips.bottom));
+        expect(banner.bottom, lessThan(group.top));
+      });
+    });
   });
 }

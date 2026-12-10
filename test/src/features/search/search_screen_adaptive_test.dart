@@ -58,7 +58,10 @@ void main() {
       await _pumpSearchScreen(tester, container);
 
       expect(find.byType(DesktopFrame), findsNothing);
-      expect(find.byType(AppBar), findsOneWidget);
+      // The phone layout has no app bar: the title is on the page and the
+      // field sits at the bottom.
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.text('Search'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       final transitions = <({Size size, bool desktopFrame, bool appBar})>[
@@ -85,7 +88,6 @@ void main() {
             find.byKey(const ValueKey<String>('desktopSearchWorkspaceTitle')),
             findsNothing,
           );
-          expect(find.byType(DesktopPanel), findsNothing);
         }
         expect(tester.takeException(), isNull);
       }
