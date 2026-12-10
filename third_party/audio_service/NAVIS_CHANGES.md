@@ -33,6 +33,12 @@ line of the Android plugin are changed:
   upstream never releases the wakelock on pause; the app's `NavisAudioService`
   subclass calls this on every not-playing state instead of reaching the
   private field by reflection.
+- **Android: remote volume control id.** `setPlaybackInfo` builds the remote
+  `VolumeProviderCompat` with the 4-argument constructor and the new
+  overridable `remoteVolumeControlId()` (null by default, so upstream behaviour
+  is unchanged). SystemUI matches this id against a `RoutingSessionInfo` the
+  app published itself; Navis's `NavisAudioService` returns the id of its cast
+  route session, so the output chip can name the cast renderer (API 30+).
 
 The pause fix was verified by the owner on a macOS release build (2026-11-05). The drift arithmetic was checked in a standalone simulation: steady playback publishes about once a minute, a stall stays within 100 ms, and a 120 ms seek is corrected at once. The rate stays at the playing speed while buffering (as upstream), so a stall is bounded rather than exact; a rate of 0 there would flicker the iOS lock-screen play button. The
 system Now Playing state cannot be read by script on macOS 27, so there is no

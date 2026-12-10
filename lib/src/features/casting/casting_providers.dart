@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart'
     show SessionTransition, sessionTransitionProvider;
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/casting/data/android_cast_route.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
@@ -59,6 +60,10 @@ final castIsAndroidProvider = Provider<bool>((ref) => Platform.isAndroid);
 /// player's media session reports remote playback, so the hardware volume
 /// keys drive the renderer; otherwise (or off Android) the phone keeps them.
 /// A fixed-volume renderer stays local on purpose: dead keys would be worse.
+/// With a [route] the same state is published as a system media route (Android
+/// 11+), so the output chip shows the renderer's name; it is updated before the
+/// session reports remote so the system finds it when it re-matches. Stopping
+/// the cast from the system output dialog disconnects it.
 /// Call `apply` again when the handler changes, passing the old one so it
 /// stops reporting remote.
 ({void Function([Object? previous]) apply, void Function() dispose})
@@ -66,19 +71,33 @@ bindRemoteVolumeKeys(
   CastController controller,
   Object? Function() handler, {
   required bool isAndroid,
+  AndroidCastRoute? route,
 }) {
+  route
+    ?..onSet = ((v) => unawaited(controller.setVolume(v / 100)))
+    ..onReleased = (() => unawaited(controller.disconnect()));
+
   void apply([Object? previous]) {
-    if (isAndroid && previous is OutputSwitchingHandler) {
-      previous.setRemoteVolume(null);
-    }
+    if (!isAndroid) return;
+    if (previous is OutputSwitchingHandler) previous.setRemoteVolume(null);
     final h = handler();
-    if (!isAndroid || h is! OutputSwitchingHandler) return;
     final s = controller.session;
-    final remote = s.status == CastStatus.casting && s.capabilities.volume;
+    final remote =
+        h is OutputSwitchingHandler &&
+        s.status == CastStatus.casting &&
+        s.capabilities.volume;
+    final volume = (s.volume * 100).round();
+    final device = s.device;
+    // An unnamed renderer shows its id: the system rejects an empty route name.
+    final name = device == null || device.name.isNotEmpty
+        ? device?.name
+        : device.id;
+    route?.update(remote && name != null ? (name: name, volume: volume) : null);
+    if (h is! OutputSwitchingHandler) return;
     h.setRemoteVolume(
       remote
           ? (
-              volume: (s.volume * 100).round(),
+              volume: volume,
               onSet: (v) => unawaited(controller.setVolume(v / 100)),
               onAdjust: (d) => unawaited(controller.stepVolume(d)),
             )
@@ -91,10 +110,10 @@ bindRemoteVolumeKeys(
     apply: apply,
     dispose: () {
       unawaited(sub.cancel());
+      if (!isAndroid) return;
+      route?.update(null);
       final h = handler();
-      if (isAndroid && h is OutputSwitchingHandler) {
-        h.setRemoteVolume(null);
-      }
+      if (h is OutputSwitchingHandler) h.setRemoteVolume(null);
     },
   );
 }
@@ -237,14 +256,18 @@ final castControllerProvider = Provider<CastController>((ref) {
           .distinct();
     },
   );
+  final isAndroid = ref.read(castIsAndroidProvider);
+  final route = isAndroid ? AndroidCastRoute() : null;
   final volumeKeys = bindRemoteVolumeKeys(
     controller,
     () => currentHandler,
-    isAndroid: ref.read(castIsAndroidProvider),
+    isAndroid: isAndroid,
+    route: route,
   );
   ref.listen(audioHandlerProvider, (prev, _) => volumeKeys.apply(prev));
   ref.onDispose(() {
     volumeKeys.dispose();
+    route?.dispose();
     lifecycle?.dispose();
     controller.dispose();
   });

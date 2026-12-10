@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'On Android 11 and newer, the output button in the media notification '
+        'shows the name of the speaker or TV you are casting to, and the '
+        'system volume slider controls its volume.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Starter Looks: four ready-made Looks (Navis, Paper, Cinema, Evening) '
         'in Appearance › Colors.',
       ),

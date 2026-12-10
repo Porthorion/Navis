@@ -50,6 +50,9 @@ public class NavisAudioService extends AudioService {
         }
     }
 
+    @Override
+    protected String remoteVolumeControlId() { return com.navis.app.navis.NavisCastRoute.SESSION_ID; }
+
     public static boolean shouldReleaseWakeLock(boolean playing) { return !playing; }
 
     public static Object serviceIdentityForDiagnostics() { return AudioService.instance; }
