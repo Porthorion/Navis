@@ -351,12 +351,14 @@ class MediaInfoView extends ConsumerWidget {
                       child: Text(
                         info.detail.join(' · '),
                         style: muted,
-                        maxLines: 2,
+                        // One line keeps 320x640 unscrolled; the full text
+                        // is still the semantics label.
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   if (info.hasStats) ...<Widget>[
-                    const Divider(height: NavisSpace.xl),
+                    const Divider(height: NavisSpace.lg),
                     _MediaInfoStats(info: info),
                   ],
                   if (info.more.isNotEmpty)
@@ -433,7 +435,7 @@ class _MediaInfoHeader extends StatelessWidget {
         NavisSpace.md,
         closable ? NavisSpace.sm : NavisSpace.xxs,
         closable ? NavisSpace.xs : NavisSpace.md,
-        NavisSpace.md,
+        NavisSpace.sm,
       ),
       child: Row(
         children: <Widget>[
@@ -935,8 +937,13 @@ MediaInfo buildMediaInfo({
     return value != null && value > 0 ? value : null;
   }
 
-  String? gain(double? db) =>
-      db == null ? null : '${db > 0 ? '+' : ''}${db.toStringAsFixed(1)} dB';
+  String? gain(double? db) {
+    if (db == null) return null;
+    final value = db.toStringAsFixed(1);
+    // A value that rounds to zero carries no sign ("-0.0" is noise).
+    final signed = double.parse(value) == 0 ? '0.0' : value;
+    return '${db > 0 && signed != '0.0' ? '+' : ''}$signed dB';
+  }
 
   final remote = isRemoteSong(id: song.id, isExternal: song.isExternal);
   final origin = remote
@@ -970,6 +977,11 @@ MediaInfo buildMediaInfo({
               storedBitRate < sourceBitRate));
   final replaced = transcoded || copyDiffers;
   final sampleRate = positive(song.sampleRate);
+  // The file's own stream rate wins when the player reported it; a replaced
+  // stream describes another file, so the library row stands.
+  final heroSampleRate = replaced
+      ? sampleRate
+      : readSampleRateFromExtras(extras) ?? sampleRate;
   // Bit depth is a lossless-file fact; lossy formats never show one.
   final bitDepth = isLosslessPlaybackFormat(sourceFormat)
       ? positive(server?['bitDepth'])
@@ -1012,7 +1024,7 @@ MediaInfo buildMediaInfo({
     hero: <String>[
       ?sourceFormat,
       if (bitDepth != null) l10n.mediaInfoBitDepthValue(bitDepth),
-      if (sampleRate != null) formatSampleRate(sampleRate),
+      if (heroSampleRate != null) formatSampleRate(heroSampleRate),
     ],
     detail: replaced
         ? <String>[

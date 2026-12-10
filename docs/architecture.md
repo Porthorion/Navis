@@ -2846,7 +2846,7 @@ Like beside it) ending on the phone grid below. The sheet's Sound section is rep
 Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
 available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`, anchored to the title). The desktop Mini Player window and compact-wide strip
+Info (`showMediaInfo`, anchored to the line or body that opened it, not the title). The desktop Mini Player window and compact-wide strip
 stay Classic.
 
 ### Now Playing phone layout

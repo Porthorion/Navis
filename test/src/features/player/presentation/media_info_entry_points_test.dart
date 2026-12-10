@@ -12,6 +12,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -47,7 +48,7 @@ const _song = SongsTableData(
 const _chip = 'FLAC • 900 Kb/s';
 
 void main() {
-  Future<void> pumpPhone(WidgetTester tester) async {
+  Future<ProviderContainer> pumpPhone(WidgetTester tester) async {
     setAdaptiveTestViewport(tester, const Size(390, 844));
     final container = createNowPlayingContainer(
       overrides: <Override>[
@@ -72,6 +73,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    return container;
   }
 
   // The visible line of the cycling info panel.
@@ -156,5 +158,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(sheet, findsOneWidget);
     expect(find.byKey(const ValueKey('nowPlayingSettingsSheet')), findsNothing);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('the Queue chip opened from the settings row opens the queue', (
+    tester,
+  ) async {
+    final container = await pumpPhone(tester);
+    await tester.tap(find.byKey(const ValueKey('nowPlayingSettingsAction')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Track Info'));
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(
+      container.read(playerOverlayStackProvider),
+      isNot(contains(PlayerOverlayRoute.queue)),
+    );
+
+    await tester.tap(find.bySemanticsLabel(RegExp('^Queue: ')).first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(sheet, findsNothing);
+    expect(
+      container.read(playerOverlayStackProvider),
+      contains(PlayerOverlayRoute.queue),
+    );
   }, skip: !sqliteAvailable);
 }

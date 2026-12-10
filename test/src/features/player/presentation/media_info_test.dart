@@ -945,6 +945,36 @@ void main() {
     });
   });
 
+  group('review fixes', () {
+    testWidgets('gains that round to zero show 0.0 dB without a sign', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        song: downloadedFlac96.copyWith(
+          replayGainTrackGain: const Value(-0.04),
+          replayGainAlbumGain: const Value(0.04),
+        ),
+      );
+      expect(find.text('Track 0.0 dB'), findsOneWidget);
+      expect(find.text('Album 0.0 dB'), findsOneWidget);
+    });
+
+    testWidgets('the stream sample rate wins over the library row', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        mediaItem: const MediaItem(
+          id: 's1',
+          title: 'Aurora',
+          extras: <String, dynamic>{'sampleRate': 48000},
+        ),
+      );
+      expect(plain('FLAC · 48 kHz'), findsOneWidget);
+    });
+  });
+
   group('fit', () {
     testWidgets('320x640 at 1.0 text with real insets does not scroll', (
       tester,
@@ -971,6 +1001,40 @@ void main() {
       expect(find.text('4 of 18'), findsOneWidget);
       expect(maxScroll(tester), 0);
     });
+
+    // A two-line title is the worst case for the header; the stream detail
+    // line is longest when transcoded.
+    for (final (name, downloaded, transcoded) in <(String, bool, bool)>[
+      ('plain', true, false),
+      ('transcoded download', true, true),
+      ('transcoded stream', false, true),
+    ]) {
+      testWidgets('320x640 at 1.0 text, two-line title, $name: does not '
+          'scroll', (tester) async {
+        await pump(
+          tester,
+          song: downloadedFlac96.copyWith(
+            title: 'Harbour Lights Of The Low Tide Bay',
+          ),
+          downloaded: downloaded,
+          desktop: false,
+          size: const Size(320, 640),
+          padding: const EdgeInsets.only(top: 24, bottom: 48),
+          castingEnabled: true,
+          castSession: _castSession(),
+          snapshot: _snapshot.copyWith(
+            queueSongIds: <String>[for (var i = 0; i < 18; i++) 's$i'],
+            currentIndex: 3,
+          ),
+          rating: 4,
+          mediaItem: transcoded ? _opusStream : null,
+          details: _flacDetails,
+          onOpenQueue: () {},
+        );
+        expectNoOverflow(tester);
+        expect(maxScroll(tester), 0);
+      });
+    }
 
     for (final dark in <bool>[true, false]) {
       testWidgets('320x640 at 2.0 text never overflows (dark: $dark)', (
