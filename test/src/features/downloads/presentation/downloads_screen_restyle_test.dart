@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -521,4 +522,65 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  group('phone restyle', () {
+    testWidgets('narrow tabs: full-width indicator, no divider', (
+      tester,
+    ) async {
+      await pump(tester, queue: mixed);
+      final bar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(bar.indicatorSize, TabBarIndicatorSize.tab);
+      expect(bar.dividerHeight, 0);
+    });
+
+    testWidgets('320x568 text 2.0: tabs keep every label, no overflow', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(320, 568),
+        textScale: 2,
+        queue: mixed,
+      );
+      final bar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(bar.isScrollable, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('progress track uses surfaceContainerHighest', (tester) async {
+      await pump(tester, queue: mixed);
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator).first,
+      );
+      final scheme = Theme.of(
+        tester.element(find.byType(LinearProgressIndicator).first),
+      ).colorScheme;
+      expect(bar.backgroundColor, scheme.surfaceContainerHighest);
+    });
+
+    testWidgets('phone filter field is a pill; wide strip is not', (
+      tester,
+    ) async {
+      await pump(tester, queue: mixed);
+      expect(
+        tester.widget<ListFilterField>(find.byType(ListFilterField)).pill,
+        isTrue,
+      );
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        queue: mixed,
+      );
+      expect(
+        tester.widget<ListFilterField>(find.byType(ListFilterField)).pill,
+        isFalse,
+      );
+      final tabs = tester.widget<TabBar>(
+        find.descendant(of: find.byKey(_strip), matching: find.byType(TabBar)),
+      );
+      expect(tabs.indicatorSize, isNot(TabBarIndicatorSize.tab));
+      expect(tabs.dividerHeight, isNull);
+    });
+  });
 }
