@@ -285,12 +285,10 @@ class AutoThemeSourceOption extends StatelessWidget {
                 ButtonSegment<String>(
                   value: AutoThemeSource.device,
                   label: Text(l10n.appearanceAutoSourceDevice, maxLines: 1),
-                  icon: const Icon(Icons.settings_brightness),
                 ),
                 ButtonSegment<String>(
                   value: AutoThemeSource.schedule,
                   label: Text(l10n.appearanceAutoSourceSchedule, maxLines: 1),
-                  icon: const Icon(Icons.dark_mode_outlined),
                 ),
               ],
               selected: <String>{source},
@@ -862,7 +860,7 @@ class AppearanceChoiceSection extends StatelessWidget {
     required this.selector,
     this.description,
     this.adornment,
-    this.topPadding = NavisSpace.xs,
+    this.topPadding,
     this.note,
     this.insetSelector = true,
     super.key,
@@ -877,8 +875,8 @@ class AppearanceChoiceSection extends StatelessWidget {
   final bool insetSelector;
   final Widget? adornment;
 
-  /// Space above the title; Corner Style sits below a switch and needs more.
-  final double topPadding;
+  /// Space above the title; null keeps the heading's default.
+  final double? topPadding;
 
   /// Optional line under the selector.
   final String? note;
@@ -904,7 +902,10 @@ class AppearanceChoiceSection extends StatelessWidget {
             child: AnimatedSize(
               duration: MotionPolicy.of(context).surface,
               alignment: Alignment.topLeft,
-              child: Text(description!, style: theme.textTheme.bodySmall),
+              child: Text(
+                description!,
+                style: appearanceDescriptionStyle(context),
+              ),
             ),
           ),
         Padding(
@@ -1027,7 +1028,6 @@ class DensityOption extends StatelessWidget {
         segments: <ButtonSegment<NavisDensity>>[
           ButtonSegment<NavisDensity>(
             value: NavisDensity.comfortable,
-            icon: const Icon(Icons.view_agenda_outlined),
             label: Text(
               l10n.appearanceDensityComfortable,
               maxLines: 1,
@@ -1036,7 +1036,6 @@ class DensityOption extends StatelessWidget {
           ),
           ButtonSegment<NavisDensity>(
             value: NavisDensity.compact,
-            icon: const Icon(Icons.view_compact_alt_outlined),
             label: Text(
               l10n.appearanceDensityCompact,
               maxLines: 1,
@@ -1092,7 +1091,6 @@ class CornerStyleOption extends StatelessWidget {
     return AppearanceChoiceSection(
       title: l10n.appearanceCornerStyleLabel,
       adornment: adornment,
-      topPadding: NavisSpace.md,
       description:
           '${switch (value) {
             NavisCornerStyle.rounded => l10n.appearanceCornerStyleRoundedSub,
@@ -1105,7 +1103,7 @@ class CornerStyleOption extends StatelessWidget {
         selectorKey: const ValueKey<String>('cornerStyleSelector'),
         value: value,
         iconWidth: 30,
-        segments: <(NavisCornerStyle, String, Widget)>[
+        segments: <(NavisCornerStyle, String, Widget?)>[
           for (final style in NavisCornerStyle.values)
             (style, name(style), glyph(style)),
         ],
@@ -1357,11 +1355,10 @@ class ColorStyleOption extends StatelessWidget {
   }
 }
 
-/// A full-width segmented selector with an icon and a one-line label per
-/// segment, like Corner Style's. A segment too narrow for icon and label
-/// together (360 dp phones) drops its icon rather than wrap or cut the label,
-/// the same rule `ThemeModeSelector` applies to its compact layout; at large
-/// text scales the label still ellipsizes.
+/// A full-width segmented selector with a one-line label per segment and an
+/// optional icon (only Corner Style's glyph has one). A segment too narrow for
+/// icon and label together (360 dp phones) drops its icon rather than wrap or
+/// cut the label; at large text scales the label still ellipsizes.
 class FullWidthSegments<T> extends StatelessWidget {
   const new({
     required this.segments,
@@ -1369,10 +1366,11 @@ class FullWidthSegments<T> extends StatelessWidget {
     required this.onChanged,
     this.selectorKey,
     this.iconWidth = 18,
+    this.fallback,
     super.key,
   });
 
-  final List<(T value, String label, Widget icon)> segments;
+  final List<(T value, String label, Widget? icon)> segments;
 
   /// Key of the [SegmentedButton], for tests and search targets.
   final Key? selectorKey;
@@ -1383,9 +1381,16 @@ class FullWidthSegments<T> extends StatelessWidget {
   /// glyph 30), which the room check counts.
   final double iconWidth;
 
+  /// Shown instead of the segments when a label cannot sit on one line in its
+  /// share of the row (320 dp phones, large text); null keeps ellipsizing.
+  final Widget? fallback;
+
   /// What a segment spends besides its label and icon: padding (12 dp each
   /// side), the icon's gap (8 dp) and the dividers (measured ~4 dp).
   static const double _segmentChrome = 36;
+
+  /// The same without an icon: the 12 dp padding each side plus the dividers.
+  static const double _plainChrome = 26;
 
   @override
   Widget build(BuildContext context) {
@@ -1401,14 +1406,20 @@ class FullWidthSegments<T> extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.maxWidth / segments.length;
-          final withIcons = segments.every((e) {
-            final painter = TextPainter(
-              text: TextSpan(text: e.$2, style: style),
-              textDirection: direction,
-              textScaler: scaler,
-            )..layout();
-            return painter.width + _segmentChrome + iconWidth <= room;
-          });
+          final widths = <double>[
+            for (final e in segments)
+              (TextPainter(
+                text: TextSpan(text: e.$2, style: style),
+                textDirection: direction,
+                textScaler: scaler,
+              )..layout()).width,
+          ];
+          if (fallback != null && widths.any((w) => w + _plainChrome > room)) {
+            return fallback!;
+          }
+          final withIcons =
+              segments.any((e) => e.$3 != null) &&
+              widths.every((w) => w + _segmentChrome + iconWidth <= room);
           return SegmentedButton<T>(
             key: selectorKey,
             expandedInsets: EdgeInsets.zero,

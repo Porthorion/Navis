@@ -268,8 +268,15 @@ void main() {
     tester,
   ) async {
     setAdaptiveTestViewport(tester, const Size(390, 844));
+    // The test font (Ahem) is far wider than a real one.
+    await tester.runAsync(
+      (FontLoader(
+        'TestInter',
+      )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load,
+    );
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(fontFamily: 'TestInter'),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -503,7 +510,7 @@ void main() {
   testWidgets('color style tiles fit a phone and save the chosen style', (
     tester,
   ) async {
-    setAdaptiveTestViewport(tester, const Size(360, 1000));
+    setAdaptiveTestViewport(tester, const Size(360, 1400));
     final container = await pumpAppearance(tester);
 
     final tiles = <Finder>[
@@ -656,10 +663,8 @@ void main() {
     }
 
     final colorsOrder = <String>[
-      l10n.appearanceSectionTheme,
       l10n.appearanceThemeModeLabel,
       l10n.appearanceOledForAutoLabel,
-      l10n.appearanceSectionColor,
       l10n.appearanceColorStyleLabel,
       l10n.appearanceColorSchemeLabel,
       l10n.appearanceDynamicAlbumColorLabel,
@@ -668,7 +673,6 @@ void main() {
       l10n.appearanceAlbumArtShadeLabel,
     ];
     final layoutOrder = <String>[
-      l10n.appearanceSectionNowPlaying,
       l10n.appearanceNowPlayingBackgroundLabel,
       l10n.appearanceMiniPlayerStyleLabel,
       l10n.appearanceDensityLabel,
@@ -937,15 +941,14 @@ void main() {
       expect(find.byType(NewFeatureTag), findsNothing);
     });
 
-    testWidgets('the first section is titled Mode, not Theme', (tester) async {
+    testWidgets('Colors opens on Theme Mode, under the AppBar title', (
+      tester,
+    ) async {
       tallView(tester);
       await pumpAppearance(tester, themeMode: 'system', settle: false);
-      Finder heading(String title) => find.byWidgetPredicate(
-        (w) => w is AppearanceHeading && w.title == title,
-      );
-      expect(heading('Mode'), findsOneWidget);
-      expect(heading('Theme'), findsNothing);
-      expect(top(tester, 'Mode'), lessThan(top(tester, 'Theme Mode')));
+      expect(pageText('Mode'), findsNothing);
+      expect(pageText('Theme'), findsNothing);
+      expect(pageText('Theme Mode'), findsOneWidget);
       expect(find.text('Colors'), findsOneWidget); // the AppBar title
     });
 
@@ -2814,7 +2817,7 @@ void main() {
     testWidgets('tapping Compact writes it; the description follows', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      setAdaptiveTestViewport(tester, const Size(390, 2400));
       final container = await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -2879,7 +2882,7 @@ void main() {
     });
 
     testWidgets('tapping Fill writes it', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      setAdaptiveTestViewport(tester, const Size(390, 2600));
       final container = await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -3124,12 +3127,6 @@ void main() {
       setAdaptiveTestViewport(tester, const Size(390, 844));
       final handle = tester.ensureSemantics();
       await pumpAppearance(tester, page: AppearancePage.layout);
-      final heading = find.byWidgetPredicate(
-        (w) =>
-            w is AppearanceHeading && w.level == AppearanceHeadingLevel.section,
-      );
-      expect(heading, findsOneWidget);
-      expect(tester.getSemantics(heading).flagsCollection.isHeader, isTrue);
       expect(
         find.ancestor(
           of: find.byType(NowPlayingLayoutPreviewStage),
@@ -3139,6 +3136,18 @@ void main() {
         ),
         findsWidgets,
       );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AppearanceHeading(
+              title: 'Section',
+              level: AppearanceHeadingLevel.section,
+            ),
+          ),
+        ),
+      );
+      final heading = find.byType(AppearanceHeading);
+      expect(tester.getSemantics(heading).flagsCollection.isHeader, isTrue);
       handle.dispose();
     });
 
@@ -3504,6 +3513,326 @@ void main() {
       expect(find.byType(SliverPersistentHeader), findsNothing);
       expect(find.text('1 / 8'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('FP1 phone fidelity: headings, segments, accent grid', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+
+    // Real glyph widths: Ahem would push every label into the fallbacks.
+    setUpAll(() async {
+      await (FontLoader(
+        navisFontFamily,
+      )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
+    });
+
+    void phone(WidgetTester tester, {double width = 390, double h = 4000}) {
+      tester.view.physicalSize = Size(width, h);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    double top(WidgetTester tester, String text) =>
+        tester.getTopLeft(pageText(text).first).dy;
+
+    Finder iconsIn(Finder segmented) =>
+        find.descendant(of: segmented, matching: find.byType(Icon));
+
+    Finder segmentedWith(String label) => find
+        .ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate((w) => w is SegmentedButton),
+        )
+        .first;
+
+    testWidgets('Colors has no Theme/Color group headings and no Divider', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, themeMode: 'system', settle: false);
+      for (final title in <String>[
+        l10n.appearanceSectionTheme,
+        l10n.appearanceSectionColor,
+      ]) {
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is AppearanceHeading && w.title == title,
+          ),
+          findsNothing,
+          reason: title,
+        );
+      }
+      expect(find.byType(Divider), findsNothing);
+    });
+
+    testWidgets('Layout has no Now Playing group heading', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.layout, settle: false);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is AppearanceHeading &&
+              w.title == l10n.appearanceSectionNowPlaying,
+        ),
+        findsNothing,
+      );
+    });
+
+    for (final level in AppearanceHeadingLevel.values) {
+      testWidgets('${level.name} heading is titleLarge w600 onSurface', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: testTheme(buildLightTheme(defaultColorSchemeSeedColor)),
+            home: Scaffold(
+              body: AppearanceHeading(title: 'Heading', level: level),
+            ),
+          ),
+        );
+        final context = tester.element(find.text('Heading'));
+        final theme = Theme.of(context);
+        final style = tester.widget<Text>(find.text('Heading')).style!;
+        expect(style.fontSize, theme.textTheme.titleLarge!.fontSize);
+        expect(style.fontWeight, FontWeight.w600);
+        expect(style.color, theme.colorScheme.onSurface);
+      });
+    }
+
+    testWidgets('option headings keep the setup override', (tester) async {
+      const override = TextStyle(fontSize: 31);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppearanceLayout(
+              optionTitleStyle: override,
+              child: const AppearanceHeading(title: 'Heading'),
+            ),
+          ),
+        ),
+      );
+      expect(tester.widget<Text>(find.text('Heading')).style, override);
+    });
+
+    testWidgets('Looks-to-Theme Mode gap is at least 32 at 390', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, themeMode: 'system', settle: false);
+      final looksBottom = tester
+          .getBottomLeft(find.byType(AppearanceLooksOption))
+          .dy;
+      expect(
+        top(tester, l10n.appearanceThemeModeLabel) - looksBottom,
+        greaterThanOrEqualTo(32),
+      );
+    });
+
+    testWidgets('descriptions are bodyMedium onSurfaceVariant', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.layout, settle: false);
+      final theme = Theme.of(
+        tester.element(find.byType(AppearanceChoiceSection).first),
+      );
+      final style = tester
+          .widget<Text>(pageText(l10n.appearanceDensitySub))
+          .style!;
+      expect(style.fontSize, theme.textTheme.bodyMedium!.fontSize);
+      expect(style.color, theme.colorScheme.onSurfaceVariant);
+    });
+
+    testWidgets('no icon in the Theme Mode segments at 390 or 600', (
+      tester,
+    ) async {
+      for (final width in <double>[390, 600]) {
+        phone(tester, width: width);
+        await pumpAppearance(tester, themeMode: 'system', settle: false);
+        expect(
+          iconsIn(find.byType(SegmentedButton<String>).first),
+          findsNothing,
+          reason: '$width',
+        );
+        expect(find.text(l10n.appearanceThemeLight), findsOneWidget);
+      }
+    });
+
+    testWidgets('no icon in the Auto source segments', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, themeMode: 'system', settle: false);
+      expect(
+        iconsIn(find.byKey(const ValueKey<String>('autoThemeSourceChoice'))),
+        findsNothing,
+      );
+    });
+
+    testWidgets('no icon in Density, Mini Player, Artist View and shapes', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.layout, settle: false);
+      expect(
+        iconsIn(find.byKey(const ValueKey<String>('densitySelector'))),
+        findsNothing,
+      );
+      expect(
+        iconsIn(find.byKey(const ValueKey<String>('miniPlayerStyleSelector'))),
+        findsNothing,
+      );
+      expect(
+        iconsIn(segmentedWith(l10n.appearanceArtistViewModeGrid)),
+        findsNothing,
+      );
+      expect(iconsIn(segmentedWith(l10n.shapeCircle)), findsNothing);
+      expect(find.text(l10n.shapeSquare), findsWidgets);
+    });
+
+    testWidgets('Corner Style still shows its glyphs', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape, settle: false);
+      final selector = find.byKey(
+        const ValueKey<String>('cornerStyleSelector'),
+      );
+      expect(
+        find.descendant(
+          of: selector,
+          matching: find.byWidgetPredicate(
+            (w) => w is SizedBox && w.width == 30 && w.height == 18,
+          ),
+        ),
+        findsNWidgets(3),
+      );
+    });
+
+    for (final width in <double>[390, 360]) {
+      testWidgets('Artwork Size is one segmented row at $width', (
+        tester,
+      ) async {
+        phone(tester, width: width);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          settle: false,
+        );
+        expect(find.byType(ChoiceChip), findsNothing);
+        final selector = find.byKey(
+          const ValueKey<String>('artworkSizeSelector'),
+        );
+        expect(selector, findsOneWidget);
+        for (final label in <String>[
+          l10n.appearanceGridDensityAuto,
+          l10n.appearanceArtworkSizeSmall,
+          l10n.appearanceArtworkSizeMedium,
+          l10n.appearanceArtworkSizeLarge,
+        ]) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: selector, matching: find.text(label)),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+        }
+      });
+    }
+
+    testWidgets('Artwork Size falls back to chips at 320 with 2x text', (
+      tester,
+    ) async {
+      phone(tester, width: 320);
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        textScaler: const TextScaler.linear(2),
+        settle: false,
+      );
+      await tester.scrollUntilVisible(
+        find.widgetWithText(ChoiceChip, l10n.appearanceArtworkSizeSmall),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byType(ChoiceChip), findsNWidgets(4));
+      expect(
+        find.byKey(const ValueKey<String>('artworkSizeSelector')),
+        findsNothing,
+      );
+    });
+
+    group('accent grid', () {
+      const coral = 0xFFFFA08C;
+
+      testWidgets('board seed coral selects the custom chip and names it', (
+        tester,
+      ) async {
+        phone(tester);
+        await pumpAppearance(tester, colorSeed: coral, settle: false);
+        final rainbow = find.byKey(const ValueKey<String>('colorChip-rainbow'));
+        expect(
+          find.descendant(
+            of: rainbow,
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Selected: Custom, #FFA08C'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(ColorSchemeGrid),
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsOneWidget,
+          reason: 'only the custom chip is checked',
+        );
+      });
+
+      testWidgets('caption names Default and a preset', (tester) async {
+        phone(tester);
+        await pumpAppearance(tester, settle: false);
+        expect(find.text('Selected: Default'), findsOneWidget);
+        final red = presetColors.firstWhere((p) => p.color == Colors.red);
+        await pumpAppearance(
+          tester,
+          colorSeed: red.color.toARGB32(),
+          settle: false,
+        );
+        expect(find.text('Selected: ${red.name}'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('colorChip-rainbow')),
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsNothing,
+        );
+      });
+
+      testWidgets('Neutral draws no seed dots, Night does', (tester) async {
+        phone(tester);
+        await pumpAppearance(tester, colorStyle: 'neutral', settle: false);
+        bool isDot(Widget w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('seedDot-');
+        expect(find.byWidgetPredicate(isDot), findsNothing);
+        await pumpAppearance(tester, colorStyle: 'night', settle: false);
+        expect(find.byWidgetPredicate(isDot), findsWidgets);
+      });
+
+      testWidgets('seven chips per row at 390', (tester) async {
+        phone(tester);
+        await pumpAppearance(tester, settle: false);
+        double dy(String key) => tester
+            .getTopLeft(find.byKey(ValueKey<String>('colorChip-$key')))
+            .dy;
+        final keys = <String>[
+          'default',
+          for (final p in presetColors.take(7)) 'preset-${p.color.toARGB32()}',
+        ];
+        for (final key in keys.take(7)) {
+          expect(dy(key), dy('default'), reason: key);
+        }
+        expect(dy(keys[7]), greaterThan(dy('default')), reason: 'wraps at 8');
+        expect(
+          tester.getSize(
+            find.byKey(const ValueKey<String>('colorChip-default')),
+          ),
+          const Size(44, 44),
+        );
+      });
     });
   });
 }

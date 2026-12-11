@@ -2229,6 +2229,12 @@
   "appearanceColorSchemeDynamicSub": "Dynamic Album Color is on: album art replaces your accent when a cover has one.",
   "appearanceColorDefault": "Default",
   "appearanceColorCustom": "Custom",
+  "appearanceColorSelected": "Selected: {name}",
+  "@appearanceColorSelected": {
+    "placeholders": {
+      "name": {}
+    }
+  },
   "appearanceColorCustomSemantics": "{label}, custom color",
   "@appearanceColorCustomSemantics": {
     "placeholders": {
