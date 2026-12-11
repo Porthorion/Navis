@@ -113,7 +113,6 @@ class NavisShapeData extends ThemeExtension<NavisShapeData> {
   static RoundedRectangleBorder shapeOf(BorderRadius radius) =>
       RoundedRectangleBorder(borderRadius: radius);
 
-  RoundedRectangleBorder get smShape => shapeOf(smAll);
   RoundedRectangleBorder get mdShape => shapeOf(mdAll);
   RoundedRectangleBorder get lgShape => shapeOf(lgAll);
   RoundedRectangleBorder get xlShape => shapeOf(xlAll);
