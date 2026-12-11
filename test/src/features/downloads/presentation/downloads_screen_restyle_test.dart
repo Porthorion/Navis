@@ -7,10 +7,12 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
+import 'package:navis/src/features/downloads/presentation/custom_download_folder_controller.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -79,6 +81,7 @@ void main() {
     List<CachedTracksTableData> tracks = const [],
     bool paused = false,
     DownloadFolderProblem? problem,
+    bool folderBusy = false,
     ThemeData? theme,
     double textScale = 1,
     int songCount = 8,
@@ -105,6 +108,10 @@ void main() {
           overrides: [
             downloadServiceProvider.overrideWithValue(_MockDownloadService()),
             downloadFolderProblemProvider.overrideWithValue(AsyncData(problem)),
+            if (folderBusy)
+              customDownloadFolderControllerProvider.overrideWith(
+                _BusyFolderController.new,
+              ),
             downloadsPausedProvider.overrideWithValue(AsyncData(paused)),
             downloadQueueProvider.overrideWithValue(AsyncData(queue)),
             permanentCachedTracksProvider.overrideWithValue(AsyncData(tracks)),
@@ -239,7 +246,19 @@ void main() {
         find.byKey(const ValueKey<String>('downloadsPausedBanner')),
         findsOneWidget,
       );
-      expect(find.text('Resume'), findsOneWidget);
+      // The card's Resume plus the toolbar toggle.
+      expect(find.text('Resume'), findsNWidgets(2));
+      expect(
+        find.byKey(const ValueKey<String>('downloadsPausedResume')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('downloadsPausedBanner')),
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+        findsNothing,
+      );
       expect(find.text('$en 2 · Queued'), findsOneWidget);
     });
 
@@ -439,6 +458,38 @@ void main() {
     });
   }
 
+  for (final busy in <bool>[false, true]) {
+    testWidgets(
+      'folder hold card has both actions, ${busy ? 'disabled while a '
+                'folder change runs' : 'enabled'} and no close button',
+      (tester) async {
+        await pump(
+          tester,
+          problem: DownloadFolderProblem.missing,
+          folderBusy: busy,
+        );
+        final card = find.byKey(
+          const ValueKey<String>('downloadsFolderHoldBanner'),
+        );
+        expect(card, findsOneWidget);
+        expect(find.byType(StatusCard), findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: find.byIcon(Icons.close_rounded)),
+          findsNothing,
+        );
+        for (final label in ['Choose folder', 'Use App Storage']) {
+          final button = tester.widget<TextButton>(
+            find.ancestor(
+              of: find.descendant(of: card, matching: find.text(label)),
+              matching: find.byType(TextButton),
+            ),
+          );
+          expect(button.onPressed == null, busy, reason: label);
+        }
+      },
+    );
+  }
+
   testWidgets('phone reading order: title, tabs, search, list, bar', (
     tester,
   ) async {
@@ -583,4 +634,10 @@ void main() {
       expect(tabs.dividerHeight, isNull);
     });
   });
+}
+
+class _BusyFolderController extends CustomDownloadFolderController {
+  @override
+  CustomDownloadFolderState build() =>
+      const CustomDownloadFolderState(busy: true);
 }

@@ -3,18 +3,21 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
-/// A dismissible status notice on the mini player's surface: a [glyph], a
-/// [title], an optional one-line [detail], an optional accent action and a
-/// close button. It announces itself to screen readers when it appears.
+/// A status notice on the mini player's surface: a [glyph], a [title], an
+/// optional one-line [detail], an optional accent action and, when [onDismiss]
+/// is set, a close button. A [footer] adds more actions under the text. It
+/// announces itself to screen readers when it appears.
 class StatusCard extends StatelessWidget {
   const new({
     required this.glyph,
     required this.title,
-    required this.onDismiss,
+    this.onDismiss,
     this.detail,
     this.actionLabel,
     this.onAction,
     this.actionKey,
+    this.actionBusy = false,
+    this.footer,
     this.dismissKey,
     super.key,
   });
@@ -25,7 +28,15 @@ class StatusCard extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final Key? actionKey;
-  final VoidCallback onDismiss;
+
+  /// Shows a spinner in place of the action label and disables the action.
+  final bool actionBusy;
+
+  /// Extra content under the text, such as a second action.
+  final Widget? footer;
+
+  /// Closes the card; without it the card has no close button.
+  final VoidCallback? onDismiss;
   final Key? dismissKey;
 
   @override
@@ -33,6 +44,8 @@ class StatusCard extends StatelessWidget {
     final theme = Theme.of(context);
     final detail = this.detail;
     final actionLabel = this.actionLabel;
+    final footer = this.footer;
+    final onDismiss = this.onDismiss;
     return Semantics(
       container: true,
       liveRegion: true,
@@ -44,7 +57,12 @@ class StatusCard extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 56),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                16,
+                4,
+                onDismiss == null ? 12 : 4,
+                4,
+              ),
               child: Row(
                 children: <Widget>[
                   glyph,
@@ -69,24 +87,31 @@ class StatusCard extends StatelessWidget {
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
+                        ?footer,
                       ],
                     ),
                   ),
                   if (actionLabel != null)
                     TextButton(
                       key: actionKey,
-                      onPressed: onAction,
-                      child: Text(actionLabel),
+                      onPressed: actionBusy ? null : onAction,
+                      child: actionBusy
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(actionLabel),
                     ),
-                  IconButton(
-                    key: dismissKey,
-                    tooltip: AppLocalizations.of(context)!.updateDismiss,
-                    onPressed: onDismiss,
-                    style: IconButton.styleFrom(
-                      fixedSize: const Size.square(48),
+                  if (onDismiss != null)
+                    IconButton(
+                      key: dismissKey,
+                      tooltip: AppLocalizations.of(context)!.updateDismiss,
+                      onPressed: onDismiss,
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size.square(48),
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 20),
                     ),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
                 ],
               ),
             ),

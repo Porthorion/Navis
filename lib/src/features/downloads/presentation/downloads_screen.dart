@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/downloads/presentation/custom_download_folder_controller.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/common_widgets/async_body.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
@@ -24,6 +25,7 @@ import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/common_widgets/tab_labels_fit.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -438,40 +440,30 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Card.filled(
-        key: const ValueKey<String>('downloadsFolderHoldBanner'),
-        margin: EdgeInsets.zero,
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: Text(downloadFolderProblemMessage(l10n, problem)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => _pickCustomDownloadFolder(context, ref),
-                    child: Text(l10n.downloadsFolderHoldChoose),
-                  ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () =>
-                              _toggleCustomDownloadFolder(context, ref, false),
-                    child: Text(l10n.downloadsFolderHoldUseAppStorage),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+    return StatusCard(
+      key: const ValueKey<String>('downloadsFolderHoldBanner'),
+      glyph: Icon(
+        Icons.folder_off_outlined,
+        size: 24,
+        color: NavisTokens.of(context).quietWarningAccent,
+      ),
+      title: downloadFolderProblemMessage(l10n, problem),
+      footer: Wrap(
+        spacing: 8,
+        children: [
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => _pickCustomDownloadFolder(context, ref),
+            child: Text(l10n.downloadsFolderHoldChoose),
+          ),
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => _toggleCustomDownloadFolder(context, ref, false),
+            child: Text(l10n.downloadsFolderHoldUseAppStorage),
+          ),
+        ],
       ),
     );
   }
@@ -722,15 +714,20 @@ class _QueueTab extends ConsumerWidget {
             return Column(
               children: <Widget>[
                 if (paused)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Card.filled(
-                      key: const ValueKey<String>('downloadsPausedBanner'),
-                      margin: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: const Icon(Icons.pause_circle_outline),
-                        title: Text(l10n.downloadsPausedBanner),
-                      ),
+                  StatusCard(
+                    key: const ValueKey<String>('downloadsPausedBanner'),
+                    glyph: Icon(
+                      Icons.pause_circle_outline,
+                      size: 24,
+                      color: NavisTokens.of(context).quietWarningAccent,
+                    ),
+                    title: l10n.downloadsPausedBanner,
+                    actionLabel: l10n.downloadsResumeAll,
+                    actionKey: const ValueKey<String>('downloadsPausedResume'),
+                    onAction: () => unawaited(
+                      ref
+                          .read(downloadServiceProvider)
+                          .setPaused(paused: false),
                     ),
                   ),
                 Expanded(

@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The offline, paused downloads and download folder notices share one '
+        'calm card, and the paused downloads card has a Resume button.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On Android 11 and newer, the output button in the media notification '
         'shows the name of the speaker or TV you are casting to, and the '
         'system volume slider controls its volume.',
