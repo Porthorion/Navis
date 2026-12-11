@@ -64,8 +64,16 @@ final cacheSystemUpgradeServiceProvider = Provider<CacheSystemUpgradeService>((
   );
 });
 
-final cacheSystemUpgradeNeededProvider = FutureProvider<bool>((ref) {
-  return ref.watch(cacheSystemUpgradeServiceProvider).needsReset();
+final cacheSystemUpgradeNeededProvider = FutureProvider<bool>((ref) async {
+  final service = ref.watch(cacheSystemUpgradeServiceProvider);
+  // Runs before Home is reachable. A failure must not force a library
+  // rebuild: the marker stays unset and the next launch retries silently.
+  try {
+    await service.applyHomeDefaultsOnce();
+  } on Object catch (error) {
+    AppLogger.warning('Home defaults reset skipped: ${error.runtimeType}.');
+  }
+  return await service.needsReset();
 });
 
 /// Whether an authenticated profile must complete the current cache renewal.

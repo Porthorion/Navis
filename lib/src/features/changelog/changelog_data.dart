@@ -232,6 +232,11 @@ const List<ChangelogVersion> changelogs = [
         'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
+        'Home sections return to the new default order once after updating '
+        'to 1.6; rearrange or hide them again in Settings, Home & Library.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Playlist, This Is and Trending pages on phones put the cover beside '
         'the title with quieter Play, Shuffle and Download actions, artist '
         'pages run their photo up behind the status bar, and Top Tracks shows '
