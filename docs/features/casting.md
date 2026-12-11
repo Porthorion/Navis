@@ -3,6 +3,8 @@
 Casting is behind the compile-time flag `NAVIS_CASTING`
 (`--dart-define=NAVIS_CASTING=true`, `AppConstants.castingEnabled`). It
 defaults to off: `castingEnabledProvider` is false and all cast UI is hidden.
+Dev builds (`tool/dev_app.sh`, so also `tool/dev_release.sh` APKs) turn it on;
+stable release builds leave it off.
 Issue #2 holds the design.
 
 ## Contract
