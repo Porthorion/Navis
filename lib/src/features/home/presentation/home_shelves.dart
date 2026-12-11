@@ -47,6 +47,8 @@ class HomeJumpBackInCard extends ConsumerWidget {
   final AlbumsTableData album;
   final double horizontalPadding;
 
+  static const double _artWidth = 120;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -80,68 +82,88 @@ class HomeJumpBackInCard extends ConsumerWidget {
                     onLongPress: withLongPressHaptic(
                       () => showAlbumContextMenu(context, ref, album.id),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: <Widget>[
-                          CoverArtImage(
+                    // The art fills the card's start edge, square; the card's
+                    // clip draws the corners and the text sets the height.
+                    child: Stack(
+                      children: <Widget>[
+                        PositionedDirectional(
+                          key: const ValueKey<String>('homeJumpBackInArt'),
+                          start: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: _artWidth,
+                          child: CoverArtImage(
                             coverArtId: album.coverArt,
                             revision: album.coverArtRevision ?? 0,
                             size: 240,
-                            width: 120,
-                            height: 120,
-                            shape: ArtworkShapeRole.cover,
+                            borderRadius: BorderRadius.zero,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                // Clear of the close button above.
-                                Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    end: 24,
-                                  ),
-                                  child: Text(
-                                    album.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleLarge,
-                                  ),
-                                ),
-                                if (album.artistName != null)
-                                  Text(
-                                    album.artistName!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: colors.onSurfaceVariant,
+                        ),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: _artWidth,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.fromSTEB(
+                              _artWidth + 12,
+                              12,
+                              12,
+                              12,
+                            ),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  // Clear of the close button above.
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      end: 24,
+                                    ),
+                                    child: Text(
+                                      album.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleLarge,
                                     ),
                                   ),
-                                if (caption != null)
-                                  Text(
-                                    caption,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
+                                  if (album.artistName != null)
+                                    Text(
+                                      album.artistName!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
                                     ),
+                                  if (caption != null)
+                                    Text(
+                                      caption,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  const SizedBox(height: 8),
+                                  FilledButton.icon(
+                                    key: const ValueKey<String>(
+                                      'homeJumpBackInPlay',
+                                    ),
+                                    onPressed: () =>
+                                        playAlbumById(ref, album.id),
+                                    icon: const Icon(Icons.play_arrow_rounded),
+                                    label: Text(l10n.albumDetailPlayAction),
                                   ),
-                                const SizedBox(height: 8),
-                                FilledButton.icon(
-                                  key: const ValueKey<String>(
-                                    'homeJumpBackInPlay',
-                                  ),
-                                  onPressed: () => playAlbumById(ref, album.id),
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                  label: Text(l10n.albumDetailPlayAction),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                   PositionedDirectional(

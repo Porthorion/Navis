@@ -6246,22 +6246,52 @@ void main() {
       expect(spy.lastReplaceIds, <String>['jbi-song-1', 'jbi-song-2']);
     });
 
-    testWidgets('Jump Back In art is 120 and fits at text scale 2.0', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
-        textScaler: const TextScaler.linear(2),
-      );
+    for (final scale in <double>[1, 2]) {
+      for (final direction in TextDirection.values) {
+        testWidgets(
+          'Jump Back In art is 120 wide, flush with the card at scale $scale '
+          '($direction)',
+          (tester) async {
+            await pump(
+              tester,
+              played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
+              textScaler: TextScaler.linear(scale),
+              direction: direction,
+              overrides: <Override>[
+                coverArtShapeProvider.overrideWithValue('rounded'),
+              ],
+            );
 
-      final art = find.descendant(
-        of: find.byKey(card),
-        matching: find.byType(CoverArtImage),
-      );
-      expect(tester.getSize(art), const Size(120, 120));
-      expect(tester.takeException(), isNull);
-    });
+            final cardRect = tester.getRect(find.byKey(card));
+            final art = find.byKey(const ValueKey<String>('homeJumpBackInArt'));
+            final rect = tester.getRect(art);
+            expect(rect.width, 120);
+            expect(rect.height, cardRect.height);
+            expect(rect.height, greaterThanOrEqualTo(120));
+            expect(rect.top, cardRect.top);
+            if (direction == TextDirection.ltr) {
+              expect(rect.left, cardRect.left);
+            } else {
+              expect(rect.right, cardRect.right);
+            }
+            // Square art: the card's own clip draws the corners.
+            final image = find.descendant(
+              of: art,
+              matching: find.byType(CoverArtImage),
+            );
+            expect(tester.getRect(image), rect);
+            expect(
+              tester.widget<CoverArtImage>(image).borderRadius,
+              BorderRadius.zero,
+            );
+            final material = tester.widget<Material>(find.byKey(card));
+            expect(material.borderRadius, NavisRadius.lgAll);
+            expect(material.clipBehavior, Clip.antiAlias);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
 
     testWidgets('Quick Picks tiles are 164 x 56 with flush art', (
       tester,

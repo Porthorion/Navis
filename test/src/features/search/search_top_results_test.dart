@@ -24,7 +24,6 @@ import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
 import 'package:navis/src/features/search/presentation/search_top_results.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
-import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
 import '../../../helpers/queue_replace_spy.dart';
@@ -126,6 +125,7 @@ void main() {
     SubsonicApiClient? api,
     List<Override> overrides = const <Override>[],
     bool routed = false,
+    TextDirection direction = TextDirection.ltr,
   }) async {
     if (!sqliteAvailable) return;
     opened.clear();
@@ -154,11 +154,14 @@ void main() {
         size: size,
         textScaler: TextScaler.linear(textScale),
       ),
-      child: Scaffold(
-        body: SingleChildScrollView(
-          child: SearchTopResultsSection(
-            topResults: tops,
-            desktopMode: desktop,
+      child: Directionality(
+        textDirection: direction,
+        child: Scaffold(
+          body: SingleChildScrollView(
+            child: SearchTopResultsSection(
+              topResults: tops,
+              desktopMode: desktop,
+            ),
           ),
         ),
       ),
@@ -296,61 +299,69 @@ void main() {
       expect(find.text('Open Artist'), findsOneWidget);
     });
 
-    for (final (setting, expected) in <(String, BoxShape)>[
-      ('circle', BoxShape.circle),
-      ('square', BoxShape.rectangle),
+    // The art fills the card's start edge, square; the card's clip draws the
+    // corners, whatever Artwork Shape or Artist Card Shape say.
+    for (final (name, top) in <(String, SearchTopResult)>[
+      ('artist', _artist),
+      ('album', _album),
+      ('song', _song),
     ]) {
-      testWidgets('the artist image follows Artist Card Shape ($setting)', (
-        tester,
-      ) async {
-        if (!sqliteAvailable) return;
-        await pump(
+      for (final direction in TextDirection.values) {
+        testWidgets('the $name art is flush with the card ($direction)', (
           tester,
-          [_artist],
-          overrides: [artistCardShapeProvider.overrideWithValue(setting)],
-        );
-        final decoration =
-            tester
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: find.byType(CoverArtImage),
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration;
-        expect(decoration.shape, expected);
-      });
+        ) async {
+          if (!sqliteAvailable) return;
+          await pump(
+            tester,
+            [top],
+            direction: direction,
+            overrides: [
+              coverArtShapeProvider.overrideWithValue('rounded'),
+              artistCardShapeProvider.overrideWithValue('circle'),
+            ],
+          );
+          final card = tester.getRect(key('search-top-result-0'));
+          final art = tester.getRect(key('search-top-art'));
+          if (direction == TextDirection.ltr) {
+            expect(art.left, card.left);
+          } else {
+            expect(art.right, card.right);
+          }
+          expect(art.top, card.top);
+          expect(art.width, 104);
+          expect(art.height, greaterThanOrEqualTo(104));
+          expect(art.bottom, lessThan(card.bottom));
+          final image = find.descendant(
+            of: key('search-top-art'),
+            matching: find.byType(CoverArtImage),
+          );
+          expect(tester.getRect(image), art);
+          expect(
+            tester.widget<CoverArtImage>(image).borderRadius,
+            BorderRadius.zero,
+          );
+          expect(tester.widget<CoverArtImage>(image).shape, isNull);
+        });
+      }
     }
 
-    for (final (setting, square) in <(String, bool)>[
-      ('square', true),
-      ('rounded', false),
-    ]) {
-      testWidgets('the album cover follows Artwork Shape ($setting)', (
-        tester,
-      ) async {
-        if (!sqliteAvailable) return;
-        await pump(
-          tester,
-          [_album],
-          overrides: [coverArtShapeProvider.overrideWithValue(setting)],
-        );
-        final radius = tester
-            .widget<CoverArtImage>(find.byType(CoverArtImage))
-            .borderRadius;
-        expect(radius == BorderRadius.zero, square);
-      });
-    }
-
-    testWidgets('the song cover uses the cover shape role', (tester) async {
+    testWidgets('the card clip rounds the art with the card corners', (
+      tester,
+    ) async {
       if (!sqliteAvailable) return;
-      await pump(tester, [_song]);
+      await pump(tester, [_album], shape: NavisShapeData.square);
+      final card = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: key('search-top-art'),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      expect(card.clipBehavior, Clip.antiAlias);
       expect(
-        tester.widget<CoverArtImage>(find.byType(CoverArtImage)).shape,
-        ArtworkShapeRole.cover,
+        (card.decoration! as BoxDecoration).borderRadius,
+        NavisShapeData.square.lgAll,
       );
     });
 
@@ -425,6 +436,29 @@ void main() {
   });
 
   group('layout', () {
+    for (final direction in TextDirection.values) {
+      testWidgets('the tile art spans the tile top edge to edge ($direction)', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pump(tester, [_artist, _album, _song], direction: direction);
+        for (final i in <int>[1, 2]) {
+          final tile = tester.getRect(key('search-top-result-$i'));
+          final art = tester.getRect(
+            find.descendant(
+              of: key('search-top-result-$i'),
+              matching: key('search-top-art'),
+            ),
+          );
+          expect(art.left, tile.left);
+          expect(art.right, tile.right);
+          expect(art.top, tile.top);
+          expect(art.height, 72);
+          expect(art.bottom, lessThan(tile.bottom));
+        }
+      });
+    }
+
     testWidgets('one top is the hero alone', (tester) async {
       if (!sqliteAvailable) return;
       await pump(tester, [_artist]);
@@ -958,79 +992,26 @@ void main() {
       expect(cache.sources, <String>['id:ar-art@208']);
     });
 
-    for (final (setting, expected) in <(String, BoxShape)>[
-      ('circle', BoxShape.circle),
-      ('square', BoxShape.rectangle),
-    ]) {
-      testWidgets('the artist tile follows Artist Card Shape ($setting)', (
-        tester,
-      ) async {
-        if (!sqliteAvailable) return;
-        await pump(
-          tester,
-          [_song, _artist],
-          overrides: [artistCardShapeProvider.overrideWithValue(setting)],
-        );
-        final decoration =
-            tester
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: key('search-top-result-1'),
-                            matching: find.descendant(
-                              of: find.byType(CoverArtImage),
-                              matching: find.byType(DecoratedBox),
-                            ),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration;
-        expect(decoration.shape, expected);
-      });
-    }
-
-    for (final (setting, square) in <(String, bool)>[
-      ('square', true),
-      ('rounded', false),
-    ]) {
-      testWidgets('the album tile follows Artwork Shape ($setting)', (
-        tester,
-      ) async {
-        if (!sqliteAvailable) return;
-        await pump(
-          tester,
-          [_song, _album],
-          overrides: [coverArtShapeProvider.overrideWithValue(setting)],
-        );
-        final radius = tester
-            .widget<CoverArtImage>(
-              find.descendant(
-                of: key('search-top-result-1'),
-                matching: find.byType(CoverArtImage),
-              ),
-            )
-            .borderRadius;
-        expect(radius == BorderRadius.zero, square);
-      });
-    }
-
-    testWidgets('the song tile cover uses the cover shape role', (
-      tester,
-    ) async {
+    testWidgets('tile art is square under every shape setting', (tester) async {
       if (!sqliteAvailable) return;
-      await pump(tester, [_artist, _song]);
-      expect(
-        tester
-            .widget<CoverArtImage>(
-              find.descendant(
-                of: key('search-top-result-1'),
-                matching: find.byType(CoverArtImage),
-              ),
-            )
-            .shape,
-        ArtworkShapeRole.cover,
+      await pump(
+        tester,
+        [_song, _artist, _album],
+        overrides: [
+          coverArtShapeProvider.overrideWithValue('rounded'),
+          artistCardShapeProvider.overrideWithValue('circle'),
+        ],
       );
+      for (final i in <int>[1, 2]) {
+        final image = tester.widget<CoverArtImage>(
+          find.descendant(
+            of: key('search-top-result-$i'),
+            matching: find.byType(CoverArtImage),
+          ),
+        );
+        expect(image.borderRadius, BorderRadius.zero, reason: 'tile $i');
+        expect(image.shape, isNull, reason: 'tile $i');
+      }
     });
 
     for (final style in <NavisShapeData>[

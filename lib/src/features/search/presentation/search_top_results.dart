@@ -19,7 +19,6 @@ import 'package:navis/src/features/search/presentation/search_song_menu.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
-import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -129,6 +128,9 @@ class _TopView {
   final String subtitle;
   final String? coverArtId;
   final bool isRemote;
+
+  /// The art, square and filling its slot: the card's own clip draws the
+  /// outer corners. The argument is the slot's size, for the image request.
   final Widget Function(double extent) cover;
 
   /// What a screen reader says: the indicator in the subtitle is not read.
@@ -164,9 +166,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         cover: (extent) => CoverArtImage(
           coverArtId: coverArt,
           size: (extent * 2).round(),
-          width: extent,
-          height: extent,
-          shape: ArtworkShapeRole.artist,
+          borderRadius: BorderRadius.zero,
           placeholderIcon: Icons.person_outline,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
@@ -203,12 +203,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         cover: (extent) => CoverArtImage(
           coverArtId: coverArt,
           size: (extent * 2).round(),
-          width: extent,
-          height: extent,
-          borderRadius: artworkBorderRadius(
-            ref.watch(coverArtShapeProvider),
-            extent: extent,
-          ),
+          borderRadius: BorderRadius.zero,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
         ),
@@ -244,9 +239,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         cover: (extent) => CoverArtImage(
           coverArtId: song.coverArt,
           size: (extent * 2).round(),
-          width: extent,
-          height: extent,
-          shape: ArtworkShapeRole.cover,
+          borderRadius: BorderRadius.zero,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
         ),
@@ -381,47 +374,65 @@ class _TopHero extends ConsumerWidget {
             ),
             onSecondaryTapDown: (details) =>
                 view.menu(details.globalPosition, cardContext),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Semantics(
-                    button: true,
-                    container: true,
-                    excludeSemantics: true,
-                    label: view.semanticLabel(context),
-                    onTap: view.open,
-                    onLongPress: () => view.menu(null, cardContext),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: <Widget>[
-                        view.cover(_artwork),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Text(
-                                view.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleLarge,
-                              ),
-                              const SizedBox(height: 4),
-                              _TopSubtitle(view: view),
-                            ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Semantics(
+                  button: true,
+                  container: true,
+                  excludeSemantics: true,
+                  label: view.semanticLabel(context),
+                  onTap: view.open,
+                  onLongPress: () => view.menu(null, cardContext),
+                  // The art fills the header's start edge; the text sets
+                  // the height.
+                  child: Stack(
+                    children: <Widget>[
+                      PositionedDirectional(
+                        key: const ValueKey<String>('search-top-art'),
+                        start: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: _artwork,
+                        child: view.cover(_artwork),
+                      ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: _artwork),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            _artwork + 16,
+                            8,
+                            16,
+                            8,
+                          ),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  view.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleLarge,
+                                ),
+                                const SizedBox(height: 4),
+                                _TopSubtitle(view: view),
+                              ],
+                            ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  // A long press or right-click on a button is the button's own;
-                  // the card's menu gestures reach only the space around them.
-                  _OwnGestures(
+                ),
+                // A long press or right-click on a button is the button's own;
+                // the card's menu gestures reach only the space around them.
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 16),
+                  child: _OwnGestures(
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -457,8 +468,8 @@ class _TopHero extends ConsumerWidget {
                       ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -532,24 +543,34 @@ class _TopTile extends ConsumerWidget {
             ),
             onSecondaryTapDown: (details) =>
                 view.menu(details.globalPosition, cardContext),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  view.cover(_artwork),
-                  const SizedBox(height: 8),
-                  Text(
-                    view.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                // Edge to edge along the top; the card's clip rounds it.
+                SizedBox(
+                  key: const ValueKey<String>('search-top-art'),
+                  height: _artwork,
+                  child: view.cover(_artwork),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        view.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 2),
+                      _TopSubtitle(view: view),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  _TopSubtitle(view: view),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
