@@ -32,7 +32,7 @@ final double _kTabStripHeight = const TabBar(tabs: <Widget>[])
 /// Space above the preview column: where the first option's heading text
 /// starts (its heading's top padding), so the frame lines up with the first
 /// option row instead of the scroll view's top.
-const double kSectionPreviewColumnTop = NavisSpace.md;
+const double kSectionPreviewColumnTop = kAppearanceHeadingTop;
 
 /// Below this body height the page is a plain list: a frame would take too
 /// much of a landscape phone or a small desktop window.

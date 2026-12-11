@@ -49,6 +49,9 @@ enum AppearanceHeadingLevel {
   option,
 }
 
+/// Space above an [AppearanceHeading] unless it overrides it.
+const double kAppearanceHeadingTop = NavisSpace.lg;
+
 /// The one heading used across Themes settings and setup, with an
 /// optional [adornment] such as a "New" tag.
 class AppearanceHeading extends StatelessWidget {
@@ -65,7 +68,7 @@ class AppearanceHeading extends StatelessWidget {
   final AppearanceHeadingLevel level;
   final Widget? adornment;
 
-  /// Space above; both levels default to [NavisSpace.lg].
+  /// Space above; both levels default to [kAppearanceHeadingTop].
   final double? topPadding;
   final double bottomPadding;
 
@@ -85,7 +88,7 @@ class AppearanceHeading extends StatelessWidget {
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(
           gutter,
-          topPadding ?? NavisSpace.lg,
+          topPadding ?? kAppearanceHeadingTop,
           gutter,
           bottomPadding,
         ),
