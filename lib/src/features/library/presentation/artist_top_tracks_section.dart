@@ -301,12 +301,20 @@ class _TrackList extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            l10n.artistTopTracksSection,
-            style: Theme.of(context).textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.bold),
+          // Credit on the title's row, ellipsised before it wraps the page.
+          NavisSectionHeader(
+            title: l10n.artistTopTracksSection,
+            maxLines: null,
+            trailing: <Widget>[
+              if (_sourceCaption(context) case final caption?)
+                Flexible(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: caption,
+                  ),
+                ),
+            ],
           ),
-          ?_sourceCaption(context),
           const SizedBox(height: 4),
           AnimatedSize(
             duration: const Duration(milliseconds: 250),

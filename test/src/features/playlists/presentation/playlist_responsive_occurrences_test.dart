@@ -128,7 +128,8 @@ void main() {
         expect(rows, findsNWidgets(filtered ? 2 : 3));
         for (final element in rows.evaluate()) {
           final row = element.widget as AdaptiveTrackRow;
-          expect(row.actionExtent, filtered ? 96 : 144);
+          // The phone's reorder handle leads the row, so the trailing extent is 96.
+          expect(row.actionExtent, 96);
           final bounds = tester.getRect(find.byWidget(row));
           final menu = find.descendant(
             of: find.byWidget(row),

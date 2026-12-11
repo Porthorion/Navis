@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/compact_collection_header.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
@@ -1230,6 +1231,76 @@ void main() {
         await _disposeApp(tester);
       },
     );
+
+    for (final (name, size, context, compact)
+        in <(String, Size, AdaptiveContext, bool)>[
+          ('phone', const Size(390, 844), _mobileContext, true),
+          ('tablet pane under 720', const Size(700, 900), _tabletContext, true),
+          ('1280 tablet', const Size(1280, 900), _tabletContext, false),
+        ]) {
+      testWidgets('This Is header on $name is '
+          '${compact ? 'compact' : 'centred'}', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        await tester.pumpWidget(
+          _buildApp(
+            child: const ArtistTopTracksPlaylistDetailScreen(
+              artistId: 'artist-top-tracks',
+            ),
+            database: database,
+            adaptiveContext: context,
+            overrides: [
+              artistByIdProvider('artist-top-tracks').overrideWithValue(
+                const AsyncData(
+                  ArtistsTableData(
+                    isProvisional: false,
+                    isExternal: false,
+                    id: 'artist-top-tracks',
+                    name: 'Test Artist',
+                  ),
+                ),
+              ),
+              artistInfoProvider('artist-top-tracks')
+                  .overrideWithValue(const AsyncData(null)),
+              artistTopTracksPlaylistProvider((
+                artistId: 'artist-top-tracks',
+                name: 'Test Artist',
+              )).overrideWithValue(
+                const AsyncData(<ResolvedArtistTopTrack>[
+                  ResolvedArtistTopTrack(
+                    rank: 1,
+                    title: 'North Star',
+                    artist: 'Test Artist',
+                  ),
+                ]),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final header = find.byType(CompactCollectionHeader);
+        expect(header, compact ? findsOneWidget : findsNothing);
+        if (compact) {
+          final title = tester.getRect(
+            find.descendant(
+              of: header,
+              matching: find.text('This Is Test Artist'),
+            ),
+          );
+          // 16 padding + 132 cover + 16 gap; the title starts level with it.
+          expect(title.left, greaterThanOrEqualTo(16 + 132 + 16));
+          expect(title.top, lessThan(16 + 132));
+          // The title is drawn once, with the bar only below it.
+          expect(find.text('This Is Test Artist'), findsNWidgets(2));
+          expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
+          expect(
+            tester.getTopLeft(find.text('North Star')).dy,
+            lessThan(844 - 80),
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await _disposeApp(tester);
+      });
+    }
 
     testWidgets('artist detail phone action hierarchy golden', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 844));

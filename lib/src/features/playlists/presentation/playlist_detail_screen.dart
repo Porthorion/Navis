@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/desktop/desktop_context_menu.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/compact_collection_header.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
@@ -459,56 +460,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                             ),
                           ),
                         )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  16,
-                                  16,
-                                  10,
-                                ),
-                                child: _headerCover(playlist, songs, 180),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                              child: Text(
-                                playlist.name,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall,
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                              child: Text(meta),
-                            ),
-                            if (filterPills != null)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  10,
-                                ),
-                                child: filterPills,
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              child: _playlistActions(
-                                playlist,
-                                visibleSongs,
-                                compact: false,
-                                quiet: true,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                          ],
+                      : CompactCollectionHeader(
+                          cover: _headerCover(playlist, songs, 132),
+                          title: playlist.name,
+                          meta: meta,
+                          below: filterPills,
+                          actions: _playlistActions(
+                            playlist,
+                            visibleSongs,
+                            compact: false,
+                            quiet: true,
+                          ),
                         );
                 },
               ),
@@ -531,7 +493,11 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                   child: AdaptiveTrackHeader(
                     actionExtent: desktopMode
                         ? null
-                        : (plainList || !_canEdit ? 96 : 144),
+                        : (plainList ||
+                                  !_canEdit ||
+                                  adaptiveContext.isPhoneFormFactor
+                              ? 96
+                              : 144),
                   ),
                 ),
               ),
@@ -651,56 +617,69 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                       ),
                       type: MaterialType.transparency,
                       child: Builder(
-                        builder: (rowContext) => TrackListTile(
-                          song: song,
-                          actionExtent: desktopMode
-                              ? null
-                              : (_canEdit ? 144 : 96),
-                          onTap: () => playTableSongInCollection(
-                            ref,
-                            songs,
-                            index,
-                            expandMatchFlows: true,
-                          ),
-                          onLongPress: () => _showSongActions(
-                            song,
-                            index,
-                            anchorContext: rowContext,
-                          ),
-                          onSecondaryTapDown: (details) => _showSongActions(
-                            song,
-                            index,
-                            anchor: details.globalPosition,
-                          ),
-                          downloadStatus: desktopMode
-                              ? null
-                              : SongDownloadStatusGlyph(songId: song.id),
-                          trailing: desktopMode
+                        builder: (rowContext) {
+                          final leadingHandle =
+                              _canEdit && adaptiveContext.isPhoneFormFactor;
+                          final tile = TrackListTile(
+                            song: song,
+                            actionExtent: desktopMode
+                                ? null
+                                : (_canEdit && !leadingHandle ? 144 : 96),
+                            onTap: () => playTableSongInCollection(
+                              ref,
+                              songs,
+                              index,
+                              expandMatchFlows: true,
+                            ),
+                            onLongPress: () => _showSongActions(
+                              song,
+                              index,
+                              anchorContext: rowContext,
+                            ),
+                            onSecondaryTapDown: (details) => _showSongActions(
+                              song,
+                              index,
+                              anchor: details.globalPosition,
+                            ),
+                            downloadStatus: desktopMode
+                                ? null
+                                : SongDownloadStatusGlyph(songId: song.id),
+                            trailing: desktopMode
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      DesktopSongActions(
+                                        song: song,
+                                        keyPrefix: 'playlist-song',
+                                        onMore: (anchor, anchorContext) =>
+                                            _showSongActions(
+                                              song,
+                                              index,
+                                              anchor: anchor,
+                                              anchorContext: anchorContext,
+                                            ),
+                                      ),
+                                      if (_canEdit) _reorderHandle(index),
+                                    ],
+                                  )
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      _songActionsButton(song, index),
+                                      if (_canEdit && !leadingHandle)
+                                        _reorderHandle(index),
+                                    ],
+                                  ),
+                          );
+                          return leadingHandle
                               ? Row(
-                                  mainAxisSize: MainAxisSize.min,
                                   children: <Widget>[
-                                    DesktopSongActions(
-                                      song: song,
-                                      keyPrefix: 'playlist-song',
-                                      onMore: (anchor, anchorContext) =>
-                                          _showSongActions(
-                                            song,
-                                            index,
-                                            anchor: anchor,
-                                            anchorContext: anchorContext,
-                                          ),
-                                    ),
-                                    if (_canEdit) _reorderHandle(index),
+                                    _reorderHandle(index),
+                                    Expanded(child: tile),
                                   ],
                                 )
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    _songActionsButton(song, index),
-                                    if (_canEdit) _reorderHandle(index),
-                                  ],
-                                ),
-                        ),
+                              : tile;
+                        },
                       ),
                     );
                   },

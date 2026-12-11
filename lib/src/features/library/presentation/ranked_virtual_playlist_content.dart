@@ -7,6 +7,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/song.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/compact_collection_header.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -143,6 +144,37 @@ class RankedVirtualPlaylistContent extends ConsumerWidget {
                           resolveAdaptiveContextFor(context)
                               .isPhoneFormFactor ||
                           !ContentLayout.wideDetail(constraints.maxWidth);
+                      Widget header({required bool compact}) =>
+                          _PlaylistHeaderText(
+                            title: title,
+                            meta: meta,
+                            desktopMode: false,
+                            quiet: quiet,
+                            actionsOnly: compact,
+                            onPlay: resolvedSongs.isEmpty
+                                ? null
+                                : () => _queueSongs(ref, resolvedSongs),
+                            onShuffle: resolvedSongs.isEmpty
+                                ? null
+                                : () => _queueSongs(
+                                    ref,
+                                    resolvedSongs,
+                                    shuffle: true,
+                                  ),
+                            onDownload: resolvedSongs.isEmpty
+                                ? null
+                                : () => unawaited(
+                                    _downloadSongs(context, ref, resolvedSongs),
+                                  ),
+                          );
+                      if (quiet) {
+                        return CompactCollectionHeader(
+                          cover: artworkBuilder(coverArtIds, 132),
+                          title: title,
+                          meta: meta,
+                          actions: header(compact: true),
+                        );
+                      }
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
@@ -159,31 +191,7 @@ class RankedVirtualPlaylistContent extends ConsumerWidget {
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                            child: _PlaylistHeaderText(
-                              title: title,
-                              meta: meta,
-                              desktopMode: false,
-                              quiet: quiet,
-                              onPlay: resolvedSongs.isEmpty
-                                  ? null
-                                  : () => _queueSongs(ref, resolvedSongs),
-                              onShuffle: resolvedSongs.isEmpty
-                                  ? null
-                                  : () => _queueSongs(
-                                      ref,
-                                      resolvedSongs,
-                                      shuffle: true,
-                                    ),
-                              onDownload: resolvedSongs.isEmpty
-                                  ? null
-                                  : () => unawaited(
-                                      _downloadSongs(
-                                        context,
-                                        ref,
-                                        resolvedSongs,
-                                      ),
-                                    ),
-                            ),
+                            child: header(compact: false),
                           ),
                         ],
                       );
@@ -304,6 +312,7 @@ class _PlaylistHeaderText extends StatelessWidget {
     required this.meta,
     required this.desktopMode,
     required this.quiet,
+    this.actionsOnly = false,
     required this.onPlay,
     required this.onShuffle,
     required this.onDownload,
@@ -313,6 +322,9 @@ class _PlaylistHeaderText extends StatelessWidget {
   final String meta;
   final bool desktopMode;
   final bool quiet;
+
+  /// Draw only the action bar: [CompactCollectionHeader] draws the title.
+  final bool actionsOnly;
   final VoidCallback? onPlay;
   final VoidCallback? onShuffle;
   final VoidCallback? onDownload;
@@ -322,6 +334,20 @@ class _PlaylistHeaderText extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final bar = EntityActionBar(
+      quiet: quiet,
+      onPlay: onPlay,
+      onShuffle: onShuffle,
+      secondary: <Widget>[
+        EntitySecondaryAction(
+          quiet: quiet,
+          icon: const Icon(Icons.download_outlined),
+          label: l10n.downloadAction,
+          onPressed: onDownload,
+        ),
+      ],
+    );
+    if (actionsOnly) return bar;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -344,19 +370,7 @@ class _PlaylistHeaderText extends StatelessWidget {
               : null,
         ),
         SizedBox(height: desktopMode ? 20 : 16),
-        EntityActionBar(
-          quiet: quiet,
-          onPlay: onPlay,
-          onShuffle: onShuffle,
-          secondary: <Widget>[
-            EntitySecondaryAction(
-              quiet: quiet,
-              icon: const Icon(Icons.download_outlined),
-              label: l10n.downloadAction,
-              onPressed: onDownload,
-            ),
-          ],
-        ),
+        bar,
       ],
     );
   }

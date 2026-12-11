@@ -323,17 +323,18 @@ void main() {
     }
 
     for (final flat in <bool>[false, true]) {
-      testWidgets('Neutral keeps the black gradient (flat: $flat)', (
-        tester,
-      ) async {
-        final gradient = await pumpHeroScrim(tester, flat: flat);
-        expect(gradient.colors, const <Color>[
-          Color(0x55000000),
-          Color(0x00000000),
-          Color(0xF2000000),
-        ]);
-        await dispose(tester);
-      });
+      testWidgets(
+        'Neutral keeps the black gradient (flat: $flat); a phone has the stronger top scrim for the status bar',
+        (tester) async {
+          final gradient = await pumpHeroScrim(tester, flat: flat);
+          expect(gradient.colors, const <Color>[
+            Color(0x99000000),
+            Color(0x00000000),
+            Color(0xF2000000),
+          ]);
+          await dispose(tester);
+        },
+      );
     }
 
     testWidgets('Pastel tints the gradient under Flat', (tester) async {

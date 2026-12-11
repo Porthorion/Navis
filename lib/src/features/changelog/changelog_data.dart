@@ -232,6 +232,12 @@ const List<ChangelogVersion> changelogs = [
         'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
+        'Playlist, This Is and Trending pages on phones put the cover beside '
+        'the title with quieter Play, Shuffle and Download actions, artist '
+        'pages run their photo up behind the status bar, and Top Tracks shows '
+        'its source on the title row.',
+      ),
+      ChangelogEntry(
         'Cover art is rounded by default on new installs; existing installs '
         'keep their setting.',
       ),

@@ -12,6 +12,7 @@ import 'package:navis/src/common_widgets/external_album_card.dart';
 import 'package:navis/src/common_widgets/responsive_content_grid.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -144,6 +145,10 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
   /// the app bar rebuilds twice per scroll, not per pixel.
   final ValueNotifier<bool> _heroGone = ValueNotifier<bool>(false);
 
+  /// Status bar plus toolbar the phone hero extends under (0 elsewhere); the
+  /// hero counts as gone once only this much of it is left.
+  double _topInset = 0;
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
     final box = _heroKey.currentContext?.findRenderObject();
@@ -151,7 +156,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     final height = _heroHeight;
     _heroGone.value = height == null
         ? _scroll.offset > 0
-        : _scroll.offset >= height;
+        : _scroll.offset >= height - _topInset;
   }
 
   @override
@@ -314,6 +319,15 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     BuildContext context,
     ArtistsTableData? artist, {
     bool libraryFailed = false,
+  }) => Padding(
+    padding: EdgeInsets.only(top: _topInset),
+    child: _buildPendingContent(context, artist, libraryFailed: libraryFailed),
+  );
+
+  Widget _buildPendingContent(
+    BuildContext context,
+    ArtistsTableData? artist, {
+    bool libraryFailed = false,
   }) {
     final l10n = AppLocalizations.of(context)!;
     final isRemote = _isRemote(artist);
@@ -352,6 +366,24 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
       name: name,
       isRemote: isRemote,
       content: const DetailAlbumGridOutline(),
+    );
+  }
+
+  /// The app bar. On a phone the hero extends under it: transparent, with
+  /// light ink over a photo, until the hero has scrolled away.
+  PreferredSizeWidget _phoneBar({
+    required bool phone,
+    required bool lightInk,
+    required AppBar Function(Color? backgroundColor, bool lightInk) builder,
+  }) {
+    if (!phone) return builder(null, false);
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(kToolbarHeight),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _heroGone,
+        builder: (context, gone, _) =>
+            builder(gone ? null : Colors.transparent, lightInk && !gone),
+      ),
     );
   }
 
@@ -403,6 +435,12 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
 
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
+    // The phone body extends under the app bar, so each header takes the
+    // bar's height as its own top inset (nothing jumps when data arrives).
+    final topInset = phone
+        ? MediaQuery.paddingOf(context).top + kToolbarHeight
+        : 0.0;
+    _topInset = topInset;
     // The photo the scrolled app bar shows beside the name.
     String? portraitUrl;
     final artistBody = artist.when(
@@ -470,6 +508,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                       key: _heroKey,
                       child: _ArtistHeader(
                         key: ValueKey<int>(_headerGeneration),
+                        topInset: topInset,
                         artist: artistData,
                         imageUrls: headerImageUrls,
                         summary: headerSummary,
@@ -657,7 +696,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
       // from the start; a library artist shows the page's silhouette.
       loading: () => _isRemote(null)
           ? _buildPendingBody(context, null)
-          : const _ArtistDetailLoadingState(),
+          : _ArtistDetailLoadingState(topInset: topInset),
       error: (error, _) =>
           _buildPendingBody(context, null, libraryFailed: true),
     );
@@ -665,120 +704,129 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
       builder: (context, constraints) {
         final paneWidth = constraints.maxWidth;
         return Scaffold(
-          appBar: AppBar(
-            // The page always offers a way back, even when it was opened without
-            // history while the artist loads.
-            leading: showsArtist
-                ? null
-                : BackButton(
-                    onPressed: () =>
-                        NavService.back(context, fallback: AppRoutes.library),
-                  ),
-            title: currentArtist != null && showsArtist
-                ? ValueListenableBuilder<bool>(
+          extendBodyBehindAppBar: phone,
+          appBar: _phoneBar(
+            phone: phone,
+            lightInk: portraitUrl != null,
+            builder: (backgroundColor, lightInk) => AppBar(
+              backgroundColor: backgroundColor,
+              foregroundColor: lightInk ? Colors.white : null,
+              systemOverlayStyle: lightInk ? SystemUiOverlayStyle.light : null,
+              scrolledUnderElevation: phone ? 0 : null,
+              // The page always offers a way back, even when it was opened without
+              // history while the artist loads.
+              leading: showsArtist
+                  ? null
+                  : BackButton(
+                      onPressed: () =>
+                          NavService.back(context, fallback: AppRoutes.library),
+                    ),
+              title: currentArtist != null && showsArtist
+                  ? ValueListenableBuilder<bool>(
+                      valueListenable: _heroGone,
+                      // The hero carries the name until it scrolls away.
+                      builder: (context, gone, _) => AnimatedSwitcher(
+                        duration: MotionPolicy.of(context).surface,
+                        child: gone
+                            ? _ArtistSlimTitle(
+                                key: const ValueKey<String>(
+                                  'artist-appbar-title',
+                                ),
+                                name: currentArtist.name,
+                                imageUrl: portraitUrl,
+                                showPortrait: paneWidth >= _slimActionsMinWidth,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    )
+                  : Text(
+                      currentArtist?.name ??
+                          _nonBlank(widget.nameHint) ??
+                          l10n.artistDetailTitle,
+                    ),
+              actions: <Widget>[
+                if (currentArtist != null &&
+                    showsArtist &&
+                    paneWidth >= _slimActionsMinWidth)
+                  ValueListenableBuilder<bool>(
                     valueListenable: _heroGone,
-                    // The hero carries the name until it scrolls away.
                     builder: (context, gone, _) => AnimatedSwitcher(
                       duration: MotionPolicy.of(context).surface,
                       child: gone
-                          ? _ArtistSlimTitle(
+                          ? Row(
                               key: const ValueKey<String>(
-                                'artist-appbar-title',
+                                'artist-appbar-actions',
                               ),
-                              name: currentArtist.name,
-                              imageUrl: portraitUrl,
-                              showPortrait: paneWidth >= _slimActionsMinWidth,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                IconButton.filledTonal(
+                                  key: const ValueKey<String>(
+                                    'artist-appbar-play',
+                                  ),
+                                  style: NavisColorStyleData.tonalStyleOf(
+                                    context,
+                                    circular: true,
+                                  ),
+                                  tooltip: l10n.albumDetailPlayAction,
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  onPressed: () => unawaited(
+                                    startArtistPlayback(
+                                      ProviderScope.containerOf(
+                                        context,
+                                        listen: false,
+                                      ),
+                                      widget.artistId,
+                                      ArtistPlaybackAction.play,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  key: const ValueKey<String>(
+                                    'artist-appbar-like',
+                                  ),
+                                  tooltip: l10n.albumDetailStarAction,
+                                  icon: Icon(
+                                    isStarred
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                  ),
+                                  onPressed: _isStarring
+                                      ? null
+                                      : () => _toggleStar(isStarred: isStarred),
+                                ),
+                              ],
                             )
                           : const SizedBox.shrink(),
                     ),
-                  )
-                : Text(
-                    currentArtist?.name ??
-                        _nonBlank(widget.nameHint) ??
-                        l10n.artistDetailTitle,
                   ),
-            actions: <Widget>[
-              if (currentArtist != null &&
-                  showsArtist &&
-                  paneWidth >= _slimActionsMinWidth)
-                ValueListenableBuilder<bool>(
-                  valueListenable: _heroGone,
-                  builder: (context, gone, _) => AnimatedSwitcher(
-                    duration: MotionPolicy.of(context).surface,
-                    child: gone
-                        ? Row(
-                            key: const ValueKey<String>(
-                              'artist-appbar-actions',
+                DetailRefreshButton(
+                  refreshing: _refreshing,
+                  onRefresh: () => unawaited(_refresh()),
+                ),
+                if (currentArtist != null && showsArtist)
+                  Builder(
+                    builder: (buttonContext) => IconButton(
+                      icon: const Icon(Icons.more_horiz),
+                      tooltip: MaterialLocalizations.of(buttonContext)
+                          .showMenuTooltip,
+                      onPressed: () {
+                        final renderObject = buttonContext.findRenderObject();
+                        if (renderObject is! RenderBox) return;
+                        unawaited(
+                          showArtistContextMenu(
+                            context,
+                            ref,
+                            currentArtist.id,
+                            anchor: renderObject.localToGlobal(
+                              renderObject.size.center(Offset.zero),
                             ),
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              IconButton.filledTonal(
-                                key: const ValueKey<String>(
-                                  'artist-appbar-play',
-                                ),
-                                style: NavisColorStyleData.tonalStyleOf(
-                                  context,
-                                  circular: true,
-                                ),
-                                tooltip: l10n.albumDetailPlayAction,
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                onPressed: () => unawaited(
-                                  startArtistPlayback(
-                                    ProviderScope.containerOf(
-                                      context,
-                                      listen: false,
-                                    ),
-                                    widget.artistId,
-                                    ArtistPlaybackAction.play,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                key: const ValueKey<String>(
-                                  'artist-appbar-like',
-                                ),
-                                tooltip: l10n.albumDetailStarAction,
-                                icon: Icon(
-                                  isStarred
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                ),
-                                onPressed: _isStarring
-                                    ? null
-                                    : () => _toggleStar(isStarred: isStarred),
-                              ),
-                            ],
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-              DetailRefreshButton(
-                refreshing: _refreshing,
-                onRefresh: () => unawaited(_refresh()),
-              ),
-              if (currentArtist != null && showsArtist)
-                Builder(
-                  builder: (buttonContext) => IconButton(
-                    icon: const Icon(Icons.more_horiz),
-                    tooltip: MaterialLocalizations.of(buttonContext)
-                        .showMenuTooltip,
-                    onPressed: () {
-                      final renderObject = buttonContext.findRenderObject();
-                      if (renderObject is! RenderBox) return;
-                      unawaited(
-                        showArtistContextMenu(
-                          context,
-                          ref,
-                          currentArtist.id,
-                          anchor: renderObject.localToGlobal(
-                            renderObject.size.center(Offset.zero),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
           body: typeFilterFrame(
             KeyedSubtree(
@@ -841,7 +889,10 @@ String? _nonBlank(String? value) {
 /// page's eventual silhouette visible so a cold deep link never reads as an
 /// empty page while the local library stream is connecting.
 class _ArtistDetailLoadingState extends StatelessWidget {
-  const new();
+  const new({required this.topInset});
+
+  /// The phone app bar's height the skeleton extends under.
+  final double topInset;
 
   @override
   Widget build(BuildContext context) {
@@ -854,11 +905,13 @@ class _ArtistDetailLoadingState extends StatelessWidget {
         final availableWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
-        final headerHeight = _artistHeroHeight(
-          context,
-          availableWidth,
-          desktopMode: desktopMode,
-        );
+        final headerHeight =
+            _artistHeroHeight(
+              context,
+              availableWidth,
+              desktopMode: desktopMode,
+            ) +
+            topInset;
 
         return Semantics(
           label: l10n.artistDetailLoadingLabel,
@@ -984,9 +1037,12 @@ class _ArtistHeader extends StatefulWidget {
     required this.isStarring,
     required this.onStarToggle,
     required this.starTooltip,
+    this.topInset = 0,
     super.key,
   });
 
+  /// The phone app bar's height; the hero extends under it.
+  final double topInset;
   final ArtistsTableData artist;
   final List<String> imageUrls;
 
@@ -1042,10 +1098,12 @@ class _ArtistHeaderState extends State<_ArtistHeader> {
         onStarToggle: widget.onStarToggle,
         starTooltip: widget.starTooltip,
         isExternalSource: artist.isExternal,
+        topInset: widget.topInset,
       );
     }
     return _ArtistNameHeader(
       key: const ValueKey<String>('artist-name-header'),
+      topInset: widget.topInset,
       name: artist.name,
       summary: widget.summary,
       isExternalSource: artist.isExternal,
@@ -1071,9 +1129,11 @@ class _ArtistImageHeader extends ConsumerWidget {
     required this.onStarToggle,
     required this.starTooltip,
     required this.isExternalSource,
+    this.topInset = 0,
     super.key,
   });
 
+  final double topInset;
   final String imageUrl;
   final VoidCallback onImageFailed;
   final String artistName;
@@ -1111,6 +1171,9 @@ class _ArtistImageHeader extends ConsumerWidget {
           desktopMode: desktopMode,
           overlayExtent: overlayExtent,
         );
+        // The photo fills the app bar's strip too: same page height as before
+        // plus the bar.
+        final totalHeight = headerHeight + topInset;
 
         // Gradually shift the vertical anchor from top (portrait/narrow screens
         // where topCenter works well for portrait artist shots) toward center
@@ -1123,7 +1186,7 @@ class _ArtistImageHeader extends ConsumerWidget {
         final imageAlignment = Alignment(0, alignY);
 
         return SizedBox(
-          height: headerHeight,
+          height: totalHeight,
           width: double.infinity,
           child: Stack(
             fit: StackFit.expand,
@@ -1139,9 +1202,9 @@ class _ArtistImageHeader extends ConsumerWidget {
               ),
               // Dual gradient: slight top vignette + heavy bottom scrim. Kept
               // under Flat: it is what keeps the name readable.
-              const ArtworkScrim(
-                alphas: <int>[0x55, 0x00, 0xF2],
-                stops: <double>[0, 0.35, 1],
+              ArtworkScrim(
+                alphas: <int>[topInset > 0 ? 0x99 : 0x55, 0x00, 0xF2],
+                stops: <double>[0, topInset > 0 ? 0.45 : 0.35, 1],
               ),
               // Artist name (bottom-left) + heart (bottom-right) overlaid
               Positioned(
@@ -1242,9 +1305,11 @@ class _ArtistNameHeader extends ConsumerWidget {
     required this.onStarToggle,
     required this.starTooltip,
     required this.isExternalSource,
+    this.topInset = 0,
     super.key,
   });
 
+  final double topInset;
   final String name;
   final String summary;
   final bool isStarred;
@@ -1260,7 +1325,7 @@ class _ArtistNameHeader extends ConsumerWidget {
     final artistShape = ref.watch(artistCardShapeProvider);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 32, 12, 24),
+      padding: EdgeInsets.fromLTRB(20, 32 + topInset, 12, 24),
       color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
