@@ -1,3 +1,4 @@
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 
@@ -40,6 +41,24 @@ class CacheSystemUpgradeService {
     }
     return true;
   }
+
+  /// Once per installation, puts Home sections back to the 1.6 defaults on an
+  /// install whose user could have customised them (completed onboarding).
+  /// Fresh installs only record the marker. Reset and marker commit together.
+  /// Independent of the cache epoch, so 1.6 dev installs reset once too.
+  Future<void> applyHomeDefaultsOnce() => database.transaction(() async {
+    final state = database.cacheSystemStateDao;
+    if (await state.getVersion(id: CacheSystemStateDao.homeDefaultsId) !=
+        null) {
+      return;
+    }
+    final settings = await database.appSettingsDao.getSettings();
+    if ((settings?.onboardingVersion ?? 0) > 0) {
+      await database.appSettingsDao.updateHomeSectionOrder(null);
+      await database.appSettingsDao.updateHomeSectionsHidden(null);
+    }
+    await state.markVersion(1006, id: CacheSystemStateDao.homeDefaultsId);
+  });
 
   Future<void> resetRecoverableCache() => cacheResetService.reset();
 

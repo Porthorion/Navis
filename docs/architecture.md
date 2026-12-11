@@ -3343,6 +3343,14 @@ Completion goes directly
 to versioned onboarding when it is required; otherwise it opens Home. Ordinary
 settings updates must not refresh the router.
 
+The same gate (`cacheSystemUpgradeNeededProvider`) first runs
+`applyHomeDefaultsOnce`: `cache_system_state` row 2 is the one-time "1.6 Home
+defaults applied" marker (value 1006), independent of the epoch row 1 and
+untouched by every cache reset. With the marker absent, an install that has
+completed onboarding gets `home_section_order` and `home_sections_hidden`
+reset to NULL (the defaults) in one transaction with the marker; a fresh
+install only records the marker. A failure is logged and retried next launch.
+
 Setup update highlights live in `features/onboarding/domain/setup_highlights.dart`
 and `presentation/setup_highlights_provider.dart`. The registry selects the
 newest eligible release using the shared changelog semver helpers and package

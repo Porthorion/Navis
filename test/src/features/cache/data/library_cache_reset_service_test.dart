@@ -5,8 +5,10 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -495,4 +497,239 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  group('1.6 Home defaults', () {
+    const customOrder = '["recently_added","jump_back_in"]';
+    const customHidden = '["quick_picks"]';
+    const otherOrder = '["albums","artists"]';
+
+    CacheSystemUpgradeService serviceFor(
+      NavisDatabase database, {
+      int epoch = 1006,
+      bool scan = true,
+    }) => CacheSystemUpgradeService(
+      database: database,
+      cacheResetService: LibraryCacheResetService(database: database),
+      triggerFullLibraryScan: () async => scan,
+      currentEpoch: () async => epoch,
+      hasCommittedCatalog: () async => true,
+    );
+
+    Future<void> seedExistingInstall(NavisDatabase database) async {
+      await database.appSettingsDao.completeOnboarding(1);
+      await database.appSettingsDao.updateHomeSectionOrder(customOrder);
+      await database.appSettingsDao.updateHomeSectionsHidden(customHidden);
+      await database.appSettingsDao.updateLibraryPageOrder(otherOrder);
+    }
+
+    Future<int?> marker(NavisDatabase database) => database.cacheSystemStateDao
+        .getVersion(id: CacheSystemStateDao.homeDefaultsId);
+
+    ProviderContainer containerFor(
+      NavisDatabase database, {
+      CacheSystemUpgradeService? service,
+    }) {
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData(_profile),
+            ),
+            packageInfoProvider.overrideWith((ref) async => _package),
+            if (service != null)
+              cacheSystemUpgradeServiceProvider.overrideWithValue(service),
+          ],
+        ),
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('1.5.x upgrade resets Home once and leaves other settings', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await seedExistingInstall(database);
+      await database.cacheSystemStateDao.markVersion(1005);
+      final before = (await database.appSettingsDao.getSettings())!;
+      await serviceFor(database).applyHomeDefaultsOnce();
+      final after = (await database.appSettingsDao.getSettings())!;
+      expect(after.homeSectionOrder, isNull);
+      expect(after.homeSectionsHidden, isNull);
+      expect(after.libraryPageOrder, otherOrder);
+      expect(
+        after.copyWith(
+          homeSectionOrder: const Value(customOrder),
+          homeSectionsHidden: const Value(customHidden),
+          updatedAt: before.updatedAt,
+        ),
+        before,
+      );
+      expect(await marker(database), 1006);
+      expect(await database.cacheSystemStateDao.getVersion(), 1005);
+    }, skip: !sqliteAvailable);
+
+    test(
+      '1.6 dev install without marker resets once via the provider',
+      () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        await _saveProfile(database);
+        await seedExistingInstall(database);
+        await database.cacheSystemStateDao.markVersion(1006);
+        final container = containerFor(database);
+        expect(
+          await container.read(cacheSystemUpgradeNeededProvider.future),
+          isFalse,
+        );
+        var settings = (await database.appSettingsDao.getSettings())!;
+        expect(settings.homeSectionOrder, isNull);
+        expect(settings.homeSectionsHidden, isNull);
+        expect(await marker(database), 1006);
+        // The next launch does nothing.
+        await database.appSettingsDao.updateHomeSectionOrder(customOrder);
+        expect(
+          await container.refresh(cacheSystemUpgradeNeededProvider.future),
+          isFalse,
+        );
+        settings = (await database.appSettingsDao.getSettings())!;
+        expect(settings.homeSectionOrder, customOrder);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('second call is a no-op', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await seedExistingInstall(database);
+      final service = serviceFor(database);
+      await service.applyHomeDefaultsOnce();
+      await database.appSettingsDao.updateHomeSectionOrder(customOrder);
+      await database.appSettingsDao.updateHomeSectionsHidden(customHidden);
+      await service.applyHomeDefaultsOnce();
+      final settings = (await database.appSettingsDao.getSettings())!;
+      expect(settings.homeSectionOrder, customOrder);
+      expect(settings.homeSectionsHidden, customHidden);
+    }, skip: !sqliteAvailable);
+
+    test('fresh install only records the marker', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final service = serviceFor(database);
+      await service.applyHomeDefaultsOnce();
+      expect(await marker(database), 1006);
+      expect(
+        (await database.appSettingsDao.getSettings())?.homeSectionOrder,
+        isNull,
+      );
+      // A pre-seeded value on a fresh install proves the branch, not null-over-null.
+      final other = createTestDatabase();
+      addTearDown(other.close);
+      await other.appSettingsDao.updateHomeSectionOrder(customOrder);
+      await serviceFor(other).applyHomeDefaultsOnce();
+      expect(
+        (await other.appSettingsDao.getSettings())!.homeSectionOrder,
+        customOrder,
+      );
+      expect(await marker(other), 1006);
+      // The user later completes onboarding and customises: it survives.
+      await other.appSettingsDao.completeOnboarding(1);
+      await other.appSettingsDao.updateHomeSectionsHidden(customHidden);
+      await serviceFor(other).applyHomeDefaultsOnce();
+      final settings = (await other.appSettingsDao.getSettings())!;
+      expect(settings.homeSectionOrder, customOrder);
+      expect(settings.homeSectionsHidden, customHidden);
+    }, skip: !sqliteAvailable);
+
+    test('failure is silent and retries next launch', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _saveProfile(database);
+      await seedExistingInstall(database);
+      await database.cacheSystemStateDao.markVersion(1006);
+      final container = containerFor(
+        database,
+        service: _ThrowingHomeDefaultsService(database),
+      );
+      expect(
+        await container.read(cacheSystemUpgradeNeededProvider.future),
+        isFalse,
+      );
+      expect(container.read(cacheSystemUpgradeRequiredProvider), isFalse);
+      expect(await marker(database), isNull);
+      expect(
+        (await database.appSettingsDao.getSettings())!.homeSectionOrder,
+        customOrder,
+      );
+    }, skip: !sqliteAvailable);
+
+    test('reset and marker commit together', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await seedExistingInstall(database);
+      await database.customStatement(
+        'CREATE TRIGGER fail_marker BEFORE INSERT ON cache_system_state '
+        "WHEN NEW.id = 2 BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      );
+      final service = serviceFor(database);
+      await expectLater(service.applyHomeDefaultsOnce(), throwsA(anything));
+      var settings = (await database.appSettingsDao.getSettings())!;
+      expect(settings.homeSectionOrder, customOrder);
+      expect(settings.homeSectionsHidden, customHidden);
+      expect(await marker(database), isNull);
+      await database.customStatement('DROP TRIGGER fail_marker');
+      await service.applyHomeDefaultsOnce();
+      settings = (await database.appSettingsDao.getSettings())!;
+      expect(settings.homeSectionOrder, isNull);
+      expect(await marker(database), 1006);
+    }, skip: !sqliteAvailable);
+
+    for (final path in [
+      'cache upgrade rebuild',
+      'manual cache reset',
+      'sign-out wipe',
+    ]) {
+      test('marker survives $path and Home is not reset again', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        await _saveProfile(database);
+        await seedExistingInstall(database);
+        await database.cacheSystemStateDao.markVersion(1005);
+        final service = serviceFor(database);
+        await service.applyHomeDefaultsOnce();
+        expect(await marker(database), 1006);
+        await database.appSettingsDao.updateHomeSectionOrder(customOrder);
+        if (path == 'cache upgrade rebuild') {
+          await service.resetAndMarkCurrent();
+          expect(await database.cacheSystemStateDao.getVersion(), 1006);
+        } else if (path == 'manual cache reset') {
+          await LibraryCacheResetService(database: database).reset();
+        } else {
+          await ServerDataResetService(database: database)
+              .reset(fenceSync: true);
+        }
+        expect(await marker(database), 1006);
+        await service.applyHomeDefaultsOnce();
+        expect(
+          (await database.appSettingsDao.getSettings())!.homeSectionOrder,
+          customOrder,
+        );
+      }, skip: !sqliteAvailable);
+    }
+  });
+}
+
+class _ThrowingHomeDefaultsService extends CacheSystemUpgradeService {
+  new(NavisDatabase database)
+    : super(
+        database: database,
+        cacheResetService: LibraryCacheResetService(database: database),
+        triggerFullLibraryScan: () async => true,
+        currentEpoch: () async => 1006,
+        hasCommittedCatalog: () async => true,
+      );
+
+  @override
+  Future<void> applyHomeDefaultsOnce() => throw StateError('boom');
 }

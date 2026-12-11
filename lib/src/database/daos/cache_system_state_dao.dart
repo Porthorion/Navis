@@ -11,19 +11,23 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
 
   static const int singletonId = 1;
 
-  Future<int?> getVersion() async {
+  /// Row holding the one-time "1.6 Home defaults applied" marker (value 1006).
+  /// Nothing clears it: cache resets never touch this table.
+  static const int homeDefaultsId = 2;
+
+  Future<int?> getVersion({int id = singletonId}) async {
     final row =
         await (select(cacheSystemStateTable)
-              ..where((table) => table.id.equals(singletonId))
+              ..where((table) => table.id.equals(id))
               ..limit(1))
             .getSingleOrNull();
     return row?.cacheSystemVersion;
   }
 
-  Future<void> markVersion(int version) {
+  Future<void> markVersion(int version, {int id = singletonId}) {
     return into(cacheSystemStateTable).insertOnConflictUpdate(
       CacheSystemStateTableCompanion.insert(
-        id: Value<int>(singletonId),
+        id: Value<int>(id),
         cacheSystemVersion: version,
       ),
     );
