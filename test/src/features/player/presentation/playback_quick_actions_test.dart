@@ -106,7 +106,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('speed button shows an icon, a multiplier, or a tinted icon', (
+  testWidgets('speed button always shows the multiplier, tinted when changed', (
     tester,
   ) async {
     final providers = container();
@@ -114,25 +114,46 @@ void main() {
     final primary = Theme.of(
       tester.element(find.byKey(const ValueKey('speedButton'))),
     ).colorScheme.primary;
-    Icon icon() => tester.widget<Icon>(
-      find.descendant(
-        of: find.byKey(const ValueKey('speedButton')),
-        matching: find.byIcon(Icons.speed),
-      ),
-    );
-    expect(icon().color, isNull);
-    expect(find.byKey(const ValueKey('playbackSpeedQuickLabel')), findsNothing);
+    final label = find.byKey(const ValueKey('playbackSpeedQuickLabel'));
+    Color? labelColor() => tester.widget<Text>(label).style?.color;
+    expect(find.byIcon(Icons.speed), findsNothing);
+    expect(tester.widget<Text>(label).data, '1×');
+    expect(labelColor(), isNot(primary));
 
     final controller = providers.read(playbackAdjustmentsProvider.notifier);
     await controller.setValues(const PlaybackAdjustments(speed: 1.25));
     await tester.pumpAndSettle();
     expect(find.text('1.25×'), findsOneWidget);
-    expect(find.byIcon(Icons.speed), findsNothing);
+    expect(labelColor(), primary);
 
     await controller.setValues(const PlaybackAdjustments(pitchSemitones: 2));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('playbackSpeedQuickLabel')), findsNothing);
-    expect(icon().color, primary);
+    expect(tester.widget<Text>(label).data, '1×');
+    expect(labelColor(), primary);
+    await controller.flush();
+  });
+
+  testWidgets('speed label fits its slot at text scale 2', (tester) async {
+    final providers = container();
+    await pumpButton(
+      tester,
+      providers,
+      desktop: false,
+      button: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: const PlaybackSpeedQuickButton(
+            key: ValueKey<String>('speedButton'),
+          ),
+        ),
+      ),
+    );
+    final controller = providers.read(playbackAdjustmentsProvider.notifier);
+    await controller.setValues(const PlaybackAdjustments(speed: 1.25));
+    await tester.pumpAndSettle();
+    expect(find.text('1.25×'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await controller.flush();
   });
 
@@ -248,13 +269,13 @@ void main() {
       final controller = providers.read(playbackAdjustmentsProvider.notifier);
       await controller.setValues(const PlaybackAdjustments(pitchSemitones: 2));
       await tester.pumpAndSettle();
-      final icon = tester.widget<Icon>(
-        find.descendant(
-          of: find.byKey(const ValueKey('speedButton')),
-          matching: find.byIcon(Icons.speed),
-        ),
+      final label = tester.widget<Text>(
+        find.byKey(const ValueKey('playbackSpeedQuickLabel')),
       );
-      expect(icon.color, isNull);
+      final primary = Theme.of(
+        tester.element(find.byKey(const ValueKey('speedButton'))),
+      ).colorScheme.primary;
+      expect(label.style?.color, isNot(primary));
       await controller.flush();
     },
   );

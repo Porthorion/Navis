@@ -26,12 +26,19 @@ NowPlayingViewModel _watchNowPlayingViewModel(
 /// pending, so Riverpod dropped it and the bar froze on the seek target
 /// (most visibly with Repeat One, where no song change rebuilds the bar).
 class _SeekBar extends ConsumerStatefulWidget {
-  const new({required this.vm, this.inlineTimes = false});
+  const new({
+    required this.vm,
+    this.inlineTimes = false,
+    this.remaining = false,
+  });
 
   final NowPlayingViewModel vm;
 
   /// The times flank the slider (the desktop lyrics strip).
   final bool inlineTimes;
+
+  /// Shows the time left (`−2:31`) instead of the total under the slider.
+  final bool remaining;
 
   @override
   ConsumerState<_SeekBar> createState() => _SeekBarState();
@@ -83,6 +90,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
   Widget build(BuildContext context) => NowPlayingSeekBar(
     vm: widget.vm,
     inlineTimes: widget.inlineTimes,
+    showRemaining: widget.remaining,
     progress: _progress,
     readHandler: () => ref.read(audioHandlerProvider),
   );

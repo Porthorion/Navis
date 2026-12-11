@@ -2177,6 +2177,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       NowPlayingPhoneLayout? phone,
       bool holdForInfo = false,
       bool startAligned = false,
+      bool phoneTitle = false,
     }) => _TrackInfo(
       key: key,
       title: title,
@@ -2185,6 +2186,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       compact: compact,
       phone: phone,
       startAligned: startAligned,
+      plainTitle: phoneTitle,
       isExternalSource: !isRadio && (song?.isExternal ?? false),
       onTitleTap: isRadio
           ? (radioMeta?.nowPlayingTitle != null &&
@@ -2491,7 +2493,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         ),
                       ],
                       SizedBox(height: vSpacing),
-                      _SeekBar(vm: vm),
+                      _SeekBar(
+                        vm: vm,
+                        remaining:
+                            !widget.desktopStage && !widget.miniPlayerWindow,
+                      ),
                       SizedBox(height: vSpacing * 0.6),
                     ] else ...<Widget>[SizedBox(height: vSpacing)],
                     miniTransport(
@@ -2910,7 +2916,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ? widget.onShowQueue
                     : null,
               );
-        final seekBar = isRadio ? null : _SeekBar(vm: vm);
+        final seekBar = isRadio
+            ? null
+            : _SeekBar(
+                vm: vm,
+                remaining: !widget.desktopStage && !widget.miniPlayerWindow,
+              );
 
         final trackInfoSwitcher = AnimatedSwitcher(
           key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
@@ -3411,6 +3422,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 compact: false,
                 holdForInfo: true,
                 startAligned: phoneStart,
+                phoneTitle: !tablet && !widget.desktopStage,
               ),
             ),
           );
@@ -3947,7 +3959,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ),
             if (!isRadio) ...<Widget>[
               const SizedBox(height: 12),
-              _SeekBar(vm: vm),
+              _SeekBar(
+                vm: vm,
+                remaining: !widget.desktopStage && !widget.miniPlayerWindow,
+              ),
               const SizedBox(height: 8),
             ],
             _TransportControls(

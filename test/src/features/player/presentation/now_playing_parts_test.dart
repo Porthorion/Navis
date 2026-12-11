@@ -15,6 +15,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
@@ -39,6 +40,7 @@ NowPlayingViewModel _vm({
   bool canSeek = true,
   bool likeUnavailableRemote = false,
   bool isLiked = false,
+  AudioServiceRepeatMode repeatMode = AudioServiceRepeatMode.none,
   bool showCastButton = false,
   String? castDeviceName,
 }) => NowPlayingViewModel(
@@ -48,7 +50,7 @@ NowPlayingViewModel _vm({
   playing: playing,
   loading: false,
   duration: const Duration(minutes: 3),
-  repeatMode: AudioServiceRepeatMode.none,
+  repeatMode: repeatMode,
   canSeek: canSeek,
   isLiked: isLiked,
   likeUnavailableRemote: likeUnavailableRemote,
@@ -94,6 +96,79 @@ void main() {
       await tester.pump();
       expect(tester.widget<Slider>(_sliderKey).value, 25000);
       expect(find.text('0:25'), findsOneWidget);
+    });
+
+    testWidgets('showRemaining counts down; the default keeps the total', (
+      tester,
+    ) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(118));
+      addTearDown(progress.dispose);
+      Widget bar({required bool remaining}) => _app(
+        NowPlayingSeekBar(
+          vm: _vm(),
+          progress: progress,
+          readHandler: () => null,
+          showRemaining: remaining,
+        ),
+      );
+      await tester.pumpWidget(bar(remaining: true));
+      expect(find.text('\u22121:02'), findsOneWidget);
+      progress.value = _progress(170);
+      await tester.pump();
+      expect(find.text('\u22120:10'), findsOneWidget);
+      // Past the end (a late position tick) clamps at zero.
+      progress.value = _progress(200);
+      await tester.pump();
+      expect(find.text('\u22120:00'), findsOneWidget);
+      await tester.pumpWidget(bar(remaining: false));
+      expect(find.text('3:00'), findsOneWidget);
+    });
+
+    testWidgets('showRemaining keeps the minus in front under RTL', (
+      tester,
+    ) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(118));
+      addTearDown(progress.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: _app(
+            NowPlayingSeekBar(
+              vm: _vm(),
+              progress: progress,
+              readHandler: () => null,
+              showRemaining: true,
+            ),
+          ),
+        ),
+      );
+      final label = tester.widget<Text>(find.text('\u22121:02'));
+      expect(label.textDirection, TextDirection.ltr);
+    });
+
+    testWidgets('showRemaining fits a 310 wide row at 3.1x text', (
+      tester,
+    ) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(1));
+      addTearDown(progress.dispose);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(3.1)),
+          child: _app(
+            SizedBox(
+              width: 342,
+              child: NowPlayingSeekBar(
+                vm: _vm(),
+                progress: progress,
+                readHandler: () => null,
+                showRemaining: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('\u22122:59'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('canSeek false disables the slider', (tester) async {
@@ -171,6 +246,21 @@ void main() {
       await tester.tap(find.byTooltip('Previous'));
       await tester.tap(find.byTooltip('Repeat Off'));
       expect(calls, ['playPause', 'next', 'previous', 'repeat']);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the repeat dot shows for repeat all and one, not off', (
+      tester,
+    ) async {
+      final dot = find.byKey(const ValueKey<String>('nowPlayingRepeatDot'));
+      for (final (mode, shown) in <(AudioServiceRepeatMode, bool)>[
+        (AudioServiceRepeatMode.none, false),
+        (AudioServiceRepeatMode.all, true),
+        (AudioServiceRepeatMode.one, true),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await pumpTransport(tester, _vm(repeatMode: mode));
+        expect(dot, shown ? findsOneWidget : findsNothing, reason: '$mode');
+      }
     }, skip: !sqliteAvailable);
 
     testWidgets('radio shows Stop and calls onStopRadio', (tester) async {
@@ -607,6 +697,72 @@ void main() {
       await tester.tap(find.text('Album'));
       await tester.tap(find.text('Artist'));
       expect(taps, <String>['album', 'artist']);
+    });
+
+    testWidgets('phone titles are plain text; others keep the accent', (
+      tester,
+    ) async {
+      Color? titleColor(WidgetTester tester) => tester
+          .widget<MarqueeText>(find.byType(MarqueeText).first)
+          .style
+          .color;
+      final phone = NowPlayingPhoneLayout.compute(
+        width: 390,
+        height: 844,
+        textScaler: TextScaler.noScaling,
+      );
+      for (final (label, block) in <(String, NowPlayingTitleBlock)>[
+        (
+          'phone',
+          NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'A',
+            album: 'B',
+            phone: phone,
+            onTitleTap: () {},
+          ),
+        ),
+        (
+          'just the music',
+          NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'A',
+            album: 'B',
+            plainTitle: true,
+            onTitleTap: () {},
+          ),
+        ),
+      ]) {
+        await tester.pumpWidget(
+          _app(
+            NowPlayingArtworkLayerScope(
+              active: true,
+              accent: const Color(0xFFFF0000),
+              child: block,
+            ),
+          ),
+        );
+        expect(
+          titleColor(tester),
+          isNot(const Color(0xFFFF0000)),
+          reason: label,
+        );
+      }
+      await tester.pumpWidget(
+        _app(
+          NowPlayingArtworkLayerScope(
+            active: true,
+            accent: const Color(0xFFFF0000),
+            child: NowPlayingTitleBlock(
+              title: 'T',
+              artist: 'A',
+              album: 'B',
+              onTitleTap: () {},
+            ),
+          ),
+        ),
+      );
+      expect(titleColor(tester), const Color(0xFFFF0000));
     });
 
     testWidgets('isExternalSource shows the inline indicator', (tester) async {

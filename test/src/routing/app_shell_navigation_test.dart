@@ -2617,6 +2617,8 @@ void main() {
         find.byKey(const ValueKey<String>('desktopMiniPlayerTightPlayback')),
         findsNothing,
       );
+      // The Mini Player window keeps the total, not the time left.
+      expect(find.textContaining('\u2212'), findsNothing);
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byKey(const ValueKey('desktopMiniPlayerSurface')),
@@ -12249,7 +12251,10 @@ void main() {
           eqAndSpeed ? findsNothing : findsOneWidget,
         );
         expect(
-          find.descendant(of: speed, matching: find.byIcon(Icons.speed)),
+          find.descendant(
+            of: speed,
+            matching: find.byKey(const ValueKey('playbackSpeedQuickLabel')),
+          ),
           eqAndSpeed ? findsOneWidget : findsNothing,
         );
         expect(tester.takeException(), isNull);
