@@ -31,10 +31,11 @@ Future<AppNoticeController> pumpPlaylistDetail(
   required PlaylistActions actions,
   bool desktop = false,
   double textScale = 1,
+  double phoneWidth = 390,
   bool playlistMissing = false,
   List<Override> overrides = const <Override>[],
 }) async {
-  final size = desktop ? const Size(1280, 800) : const Size(390, 844);
+  final size = desktop ? const Size(1280, 800) : Size(phoneWidth, 844);
   setAdaptiveTestViewport(tester, size);
   final database = createTestDatabase();
   addTearDown(database.close);

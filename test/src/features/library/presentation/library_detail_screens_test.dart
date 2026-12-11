@@ -2824,6 +2824,34 @@ void main() {
       });
     });
 
+    testWidgets('mobile album: genre chips sit below the action row', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpAlbumDetail(
+        tester,
+        database: database,
+        adaptiveContext: _mobileContext,
+        album: _albumWithSongs(const <SongsTableData>[
+          SongsTableData(
+            id: 'genre-order-track',
+            title: 'Genre Order Track',
+            track: 1,
+            genres: <String>['Shoegaze'],
+            isProvisional: false,
+            isExternal: false,
+          ),
+        ]),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Shoegaze'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Shoegaze')).dy,
+        greaterThan(tester.getBottomLeft(find.byTooltip('Play').first).dy),
+      );
+      await _disposeApp(tester);
+    });
+
     testWidgets(
       'mobile album title preserves its display role at 200 percent text scale',
       (tester) async {
