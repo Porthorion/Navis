@@ -79,17 +79,26 @@ Widget _miniPlayerTrackText(
   final l10n = AppLocalizations.of(context)!;
   final textTheme = Theme.of(context).textTheme;
   final cs = Theme.of(context).colorScheme;
+  final titleText = (title == null || title.trim().isEmpty)
+      ? l10n.miniPlayerUnknownTrack
+      : title;
+  final artistText = (artist == null || artist.trim().isEmpty)
+      ? l10n.miniPlayerUnknownArtist
+      : artist;
   final titleLine = MarqueeText(
-    (title == null || title.trim().isEmpty)
-        ? l10n.miniPlayerUnknownTrack
-        : title,
+    titleText,
     passes: 2,
     style: (large ? textTheme.bodyLarge : textTheme.bodyMedium)!.copyWith(
       fontWeight: FontWeight.w600,
     ),
   );
   if (titleOnly) {
-    return titleLine;
+    // The artist line is dropped visually at large text; screen readers keep it.
+    return Semantics(
+      label: '$titleText, $artistText',
+      excludeSemantics: true,
+      child: titleLine,
+    );
   }
   return Column(
     mainAxisAlignment: large
@@ -101,9 +110,7 @@ Widget _miniPlayerTrackText(
       titleLine,
       SizedBox(height: large ? 3 : 2),
       MarqueeText(
-        (artist == null || artist.trim().isEmpty)
-            ? l10n.miniPlayerUnknownArtist
-            : artist,
+        artistText,
         active: false,
         style: (large ? textTheme.bodyMedium : textTheme.bodySmall)!.copyWith(
           color: cs.onSurface.withValues(alpha: large ? 0.58 : 0.6),
@@ -751,11 +758,13 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final radioArtUrl = widget.radioArtUrl;
     final wide = widget.wide && g != null;
     final slot = g?.coverExtent ?? (compact ? 40.0 : 48.0);
-    // A fixed-height card cannot grow for two lines of large text: it keeps
-    // the title only (the title itself still scales up to 1.6x).
+    // A fixed-height card or phone Docked strip (its 64 px reserve) cannot
+    // grow for two lines of large text: it keeps the title only (the title
+    // itself still scales up to 1.6x). Rail Docked (flattenWideStyle) grows.
     final titleOnly =
         compact ||
-        (g != null && MediaQuery.textScalerOf(context).scale(1) > 1.15);
+        ((g != null || !widget.flattenWideStyle) &&
+            MediaQuery.textScalerOf(context).scale(1) > 1.15);
     // Radio draws no progress, so its cover keeps the full slot (as Off).
     final coverRing =
         widget.progressStyle == MiniProgressStyle.coverRing && !isRadio;
@@ -827,7 +836,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         ),
         const SizedBox(width: 12),
         Expanded(
-          // ponytail: this strip is two fixed lines; at 3x text one
+          // ponytail: this strip is two lines (one above 1.15x text, so the
+          // phone strip keeps its reserve); at 3x text one
           // ellipsis-only word fits, so cap at 1.6x. Wider
           // layouts and Now Playing keep full scaling.
           child: _ArrivalRise(

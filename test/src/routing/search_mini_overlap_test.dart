@@ -313,4 +313,46 @@ void main() {
       }
     }
   }
+
+  // Docked reserve: the strip must be exactly the 64 px the shell reserves,
+  // also at large text, or the player grows upward over the page.
+  for (final scale in <double>[1, 2]) {
+    for (final keyboard in <double>[0, 260]) {
+      _testApp('phone 320x568 docked text $scale keyboard=${keyboard.toInt()}: '
+          'strip fits its reserve, search field clear', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        const padding = EdgeInsets.only(top: 24);
+        await _pump(
+          tester,
+          const Size(320, 568),
+          padding: padding,
+          style: 'docked',
+        );
+        await _openSearch(tester);
+        if (keyboard > 0) {
+          _setInsets(tester, padding, keyboard);
+          await tester.pump();
+          await _settle(tester, 8);
+        }
+        final mini = _miniPlayer(tester);
+        final reserve = tester.getRect(
+          find.byKey(const ValueKey<String>('bottomNavPlayerReserve')),
+        );
+        expect(
+          mini.height,
+          reserve.height,
+          reason: 'strip $mini reserve $reserve',
+        );
+        expect(mini.height, 64);
+        final field = tester.getRect(find.byType(TextField).first);
+        expect(
+          field.overlaps(mini),
+          isFalse,
+          reason: 'field $field mini $mini',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 }

@@ -6087,6 +6087,7 @@ void main() {
       // (style, size, expected card height)
       for (final (style, size, height) in <(String, Size, double)>[
         ('floating', const Size(390, 844), 64.0),
+        ('docked', const Size(390, 844), 64.0),
         ('compact', const Size(390, 844), 56.0),
         ('floating', const Size(834, 1194), 72.0),
       ]) {
@@ -11696,13 +11697,23 @@ void main() {
       );
     }
 
-    for (final style in <String>['floating', 'docked', 'compact']) {
-      testWidgets('phone $style dock shows a tappable cast button', (
-        tester,
-      ) async {
+    // Docked at 2x text: the strip must stay inside its 64 px reserve and
+    // the cast button must not be squeezed out by the title.
+    for (final (style, scale) in <(String, double)>[
+      ('floating', 1.0),
+      ('docked', 1.0),
+      ('docked', 2.0),
+      ('compact', 1.0),
+    ]) {
+      testWidgets('phone $style dock at text $scale shows a tappable cast '
+          'button', (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 844);
-        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+        });
         final fake = FakeCastController();
         addTearDown(fake.dispose);
         final container = _createContainerWithDatabase(
@@ -11731,6 +11742,10 @@ void main() {
           const ValueKey<String>('miniPlayerSwipeSemantics'),
         );
         expect(tester.getRect(strip).contains(tester.getCenter(cast)), isTrue);
+        expect(tester.getSize(cast).shortestSide, greaterThanOrEqualTo(40));
+        if (style == 'docked') {
+          expect(tester.getSize(strip).height, 64);
+        }
         await tester.tap(cast); // fails when another widget covers it
         await tester.pump();
         expect(tester.takeException(), isNull);
