@@ -1259,9 +1259,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Play'), findsOneWidget);
-      expect(find.text('Shuffle'), findsOneWidget);
+      // Phone: compact Play and Shuffle are icons; Shuffle is not boxed.
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byTooltip('Shuffle'), findsOneWidget);
+      expect(find.byType(IconButton), findsWidgets);
+      expect(find.text('Shuffle'), findsNothing);
       expect(find.text('More'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'More'), findsOneWidget);
       await expectLater(
         find.byType(ArtistDetailScreen),
         matchesGoldenFile('goldens/artist_detail_phone_actions_after.png'),

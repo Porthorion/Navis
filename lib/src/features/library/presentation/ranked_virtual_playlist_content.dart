@@ -20,6 +20,7 @@ import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/player/presentation/play_song_in_collection.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -108,6 +109,7 @@ class RankedVirtualPlaylistContent extends ConsumerWidget {
                               title: title,
                               meta: meta,
                               desktopMode: true,
+                              quiet: false,
                               onPlay: resolvedSongs.isEmpty
                                   ? null
                                   : () => _queueSongs(ref, resolvedSongs),
@@ -133,39 +135,59 @@ class RankedVirtualPlaylistContent extends ConsumerWidget {
                       ),
                     ),
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                          child: artworkBuilder(coverArtIds, 180),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: _PlaylistHeaderText(
-                          title: title,
-                          meta: meta,
-                          desktopMode: false,
-                          onPlay: resolvedSongs.isEmpty
-                              ? null
-                              : () => _queueSongs(ref, resolvedSongs),
-                          onShuffle: resolvedSongs.isEmpty
-                              ? null
-                              : () => _queueSongs(
-                                  ref,
-                                  resolvedSongs,
-                                  shuffle: true,
-                                ),
-                          onDownload: resolvedSongs.isEmpty
-                              ? null
-                              : () => unawaited(
-                                  _downloadSongs(context, ref, resolvedSongs),
-                                ),
-                        ),
-                      ),
-                    ],
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Phones and panes under the wide-detail width get the
+                      // quiet action row; a 1280 tablet keeps the boxed one.
+                      final quiet =
+                          resolveAdaptiveContextFor(context)
+                              .isPhoneFormFactor ||
+                          !ContentLayout.wideDetail(constraints.maxWidth);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                16,
+                                16,
+                                10,
+                              ),
+                              child: artworkBuilder(coverArtIds, 180),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                            child: _PlaylistHeaderText(
+                              title: title,
+                              meta: meta,
+                              desktopMode: false,
+                              quiet: quiet,
+                              onPlay: resolvedSongs.isEmpty
+                                  ? null
+                                  : () => _queueSongs(ref, resolvedSongs),
+                              onShuffle: resolvedSongs.isEmpty
+                                  ? null
+                                  : () => _queueSongs(
+                                      ref,
+                                      resolvedSongs,
+                                      shuffle: true,
+                                    ),
+                              onDownload: resolvedSongs.isEmpty
+                                  ? null
+                                  : () => unawaited(
+                                      _downloadSongs(
+                                        context,
+                                        ref,
+                                        resolvedSongs,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
           ),
           if (desktopMode)
@@ -281,6 +303,7 @@ class _PlaylistHeaderText extends StatelessWidget {
     required this.title,
     required this.meta,
     required this.desktopMode,
+    required this.quiet,
     required this.onPlay,
     required this.onShuffle,
     required this.onDownload,
@@ -289,6 +312,7 @@ class _PlaylistHeaderText extends StatelessWidget {
   final String title;
   final String meta;
   final bool desktopMode;
+  final bool quiet;
   final VoidCallback? onPlay;
   final VoidCallback? onShuffle;
   final VoidCallback? onDownload;
@@ -321,10 +345,12 @@ class _PlaylistHeaderText extends StatelessWidget {
         ),
         SizedBox(height: desktopMode ? 20 : 16),
         EntityActionBar(
+          quiet: quiet,
           onPlay: onPlay,
           onShuffle: onShuffle,
           secondary: <Widget>[
             EntitySecondaryAction(
+              quiet: quiet,
               icon: const Icon(Icons.download_outlined),
               label: l10n.downloadAction,
               onPressed: onDownload,

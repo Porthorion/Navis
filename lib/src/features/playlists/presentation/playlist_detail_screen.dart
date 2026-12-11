@@ -247,37 +247,19 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         // Hidden once the playlist is known to be missing or failed to load.
         actions: <Widget>[
           if (playlistAsync.isLoading || playlistAsync.asData?.value != null)
-            // The AppBar's own icon-button style flattens the selected colour;
-            // restore the accent so an active filter reads as on.
-            Builder(
-              builder: (context) {
-                final base = IconButtonTheme.of(context).style;
-                return IconButtonTheme(
-                  data: IconButtonThemeData(
-                    style: (base ?? const ButtonStyle()).copyWith(
-                      foregroundColor: WidgetStateProperty.resolveWith(
-                        (states) => states.contains(WidgetState.selected)
-                            ? Theme.of(context).colorScheme.primary
-                            : base?.foregroundColor?.resolve(states),
-                      ),
-                    ),
-                  ),
-                  child: LikedDownloadedFilterButton(
-                    buttonKey: const ValueKey<String>('playlist-filter-button'),
-                    likedKey: const ValueKey<String>('playlist-filter-liked'),
-                    downloadedKey: const ValueKey<String>(
-                      'playlist-filter-downloaded',
-                    ),
-                    outlined: false,
-                    likedOnly: _likedOnly,
-                    downloadedOnly: _downloadedOnly,
-                    onLikedOnlyChanged: (value) =>
-                        setState(() => _likedOnly = value),
-                    onDownloadedOnlyChanged: (value) =>
-                        setState(() => _downloadedOnly = value),
-                  ),
-                );
-              },
+            LikedDownloadedFilterButton(
+              buttonKey: const ValueKey<String>('playlist-filter-button'),
+              likedKey: const ValueKey<String>('playlist-filter-liked'),
+              downloadedKey: const ValueKey<String>(
+                'playlist-filter-downloaded',
+              ),
+              outlined: false,
+              toolbar: true,
+              likedOnly: _likedOnly,
+              downloadedOnly: _downloadedOnly,
+              onLikedOnlyChanged: (value) => setState(() => _likedOnly = value),
+              onDownloadedOnlyChanged: (value) =>
+                  setState(() => _downloadedOnly = value),
             ),
         ],
       ),
@@ -521,7 +503,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                               child: _playlistActions(
                                 playlist,
                                 visibleSongs,
-                                compact: true,
+                                compact: false,
+                                quiet: true,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -736,10 +719,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     PlaylistsTableData playlist,
     List<SongsTableData> visibleSongs, {
     required bool compact,
+    bool quiet = false,
   }) {
     final hasSongs = visibleSongs.isNotEmpty;
     return EntityActionBar(
       compact: compact,
+      quiet: quiet,
       onPlay: hasSongs
           ? () => _queuePlaylist(visibleSongs, shuffle: false)
           : null,
@@ -749,6 +734,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       secondary: <Widget>[
         EntitySecondaryAction(
           compact: compact,
+          quiet: quiet,
           icon: const Icon(Icons.download_outlined),
           label: AppLocalizations.of(context)!.downloadAction,
           onPressed: hasSongs

@@ -402,6 +402,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     }
 
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
+    final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
     // The photo the scrolled app bar shows beside the name.
     String? portraitUrl;
     final artistBody = artist.when(
@@ -488,6 +489,8 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                       child: EntityActionBar(
+                        compact: phone,
+                        quiet: phone,
                         playKey: const ValueKey('artist-play'),
                         shuffleKey: const ValueKey('artist-shuffle'),
                         onPlay: () => unawaited(
@@ -507,17 +510,31 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                         secondary: <Widget>[
                           // Repeats the app-bar menu within thumb reach on
                           // phones.
-                          EntitySecondaryAction(
-                            icon: const Icon(Icons.more_horiz),
-                            label: l10n.actionMore,
-                            onPressed: () => unawaited(
-                              showArtistContextMenu(
-                                context,
-                                ref,
-                                artistData.id,
+                          if (phone)
+                            FilledButton.tonalIcon(
+                              style: NavisColorStyleData.tonalStyleOf(context),
+                              icon: const Icon(Icons.more_horiz),
+                              label: Text(l10n.actionMore),
+                              onPressed: () => unawaited(
+                                showArtistContextMenu(
+                                  context,
+                                  ref,
+                                  artistData.id,
+                                ),
+                              ),
+                            )
+                          else
+                            EntitySecondaryAction(
+                              icon: const Icon(Icons.more_horiz),
+                              label: l10n.actionMore,
+                              onPressed: () => unawaited(
+                                showArtistContextMenu(
+                                  context,
+                                  ref,
+                                  artistData.id,
+                                ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),
