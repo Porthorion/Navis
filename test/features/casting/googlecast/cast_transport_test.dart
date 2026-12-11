@@ -1914,4 +1914,17 @@ void main() {
       expect(t.fake.state, 'PLAYING');
     });
   });
+
+  group('slow receiver load (BE-22)', () {
+    _t('a LOAD whose final reply takes 6 s is acked at BUFFERING, never fails '
+        'and plays after the reply', (t) {
+      t.fake.replyDelay = const Duration(seconds: 6);
+      final op = t.load(entry(1), entry(2));
+      expect(op.done, isTrue, reason: 'BUFFERING acks before the 6 s reply');
+      expect(op.error, isNull);
+      t.elapse(const Duration(seconds: 7));
+      expect(t.fake.state, 'PLAYING');
+      expect(t.marks, isNot(contains('failed')));
+    });
+  });
 }

@@ -53,6 +53,7 @@ void main() {
       icyTitles: icyTitles,
       capabilities: capabilities,
       callTimeout: callTimeout,
+      loadTimeout: callTimeout,
       now: () => clock,
     );
     addTearDown(player.dispose);

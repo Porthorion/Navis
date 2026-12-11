@@ -311,6 +311,25 @@ Use this quick matrix to classify failures:
 - `GET /v1/playback/status`: `anomalies` holds the last 5 records. Only the
   newest carries its events; older ones keep the header and an `eventCount`.
 
+## Casting: a TV is listed, connects, then hands back
+
+Read the recent logs (Settings -> About -> Save Recent Logs); every line below is a WARNING, so release builds keep
+them, and none carries a stream URL, token or receiver text.
+
+- `UPnP transport failed: load RendererException(timeout, SetAVTransportURI, ..., no answer in 20000 ms) after <ms>` or
+  `... (io, ...)`: the TV did not answer SetAVTransportURI within its 20 s cap. A TV fetches the proxied URL inside that
+  call, so a slow upstream server shows up here. `unreachable: 3 timeouts/io, last <e>` is a dead renderer;
+  `never PLAYING after 2 recoveries` and `manual advance <e>` are the other two ends.
+- `UPnP SetAVTransportURI answered after <ms> ms` (only above 3 s): the load was slow but worked.
+- `Cast transport failed: <why>` (`link lost`, `rejoined another transport`, `no LOAD ack in 10 s (sends n, last state
+  s)`, `presenter refused source (<type>)`, `LOAD refused twice`) and `Cast LOAD acknowledged after <ms> ms` (above 3 s).
+- `Cast connect to <kind> "<name>" failed after <ms> ms: ...` and `Cast to <kind> "<name>" ended: <event> after <s> s
+  casting`: the device kind tells a Chromecast-class TV that was found as UPnP from a Cast one.
+- `Remote load still running after 45 s`: the deck's backstop for a hung load; the lane moved on.
+- Phone media server: `Cast media server: upstream failed <type> after <ms> ms` (the 502 the TV sees), `upstream
+  headers after <ms> ms` (above 3 s), the first wrong-peer drop (peer IP) and the first 404 (method, whether the token
+  matched), and one `Cast media server closed:` summary when anything was dropped or failed.
+
 ## Android `VRI` / `SurfaceView` logs while backgrounding
 
 Symptoms:

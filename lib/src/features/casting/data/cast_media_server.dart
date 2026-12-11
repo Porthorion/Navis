@@ -459,6 +459,7 @@ class CastMediaSession {
   // Immutable, swapped whole by setPeers; the renderer is never in it.
   Set<String> _peers = const {};
   int _upstreamFailures = 0;
+  int _maxHeaderWaitMs = 0;
   int _ranged = 0;
   int _head = 0;
   int _revocations = 0;
@@ -556,7 +557,12 @@ class CastMediaSession {
     final String key;
     try {
       final admitted = _isAdmitted(socket.remoteAddress.address);
-      if (!_closed && !admitted) _wrongPeerDrops++;
+      if (!_closed && !admitted && _wrongPeerDrops++ == 0) {
+        AppLogger.warning(
+          'Cast media server: first connection dropped from '
+          '${socket.remoteAddress.address} (not the renderer)',
+        );
+      }
       if (_closed ||
           !admitted ||
           _server.connectionsInfo().total + _detached.length >=
@@ -868,6 +874,14 @@ class CastMediaSession {
     for (final socket in _detached.toList()) {
       socket.destroy();
     }
+    if (_notFound + _wrongPeerDrops + _upstreamFailures > 0) {
+      AppLogger.warning(
+        'Cast media server closed: $_requests requests, $_notFound not '
+        'found, $_wrongPeerDrops wrong-peer drops, $_upstreamRequests '
+        'upstream requests, $_upstreamFailures upstream failures, longest '
+        'header wait $_maxHeaderWaitMs ms',
+      );
+    }
     _client.close(force: true);
     try {
       // listenOn leaves the server socket open.
@@ -902,9 +916,17 @@ class CastMediaSession {
           'bytes=$start-${endExclusive == null ? '' : endExclusive - 1}',
         );
       }
+      final headersAt = Stopwatch()..start();
       final response = await request.close().timeout(
         const Duration(seconds: 15),
       );
+      if (headersAt.elapsed > const Duration(seconds: 3)) {
+        AppLogger.warning(
+          'Cast media server: upstream headers after '
+          '${headersAt.elapsedMilliseconds} ms',
+        );
+        _maxHeaderWaitMs = max(_maxHeaderWaitMs, headersAt.elapsedMilliseconds);
+      }
       final status = response.statusCode;
       if (response.isRedirect) {
         final location = response.headers.value(HttpHeaders.locationHeader);
@@ -1035,7 +1057,12 @@ class CastMediaSession {
         ? _entries[segments.skip(2).join('/')]
         : null;
     if (entry == null) {
-      _notFound++;
+      if (_notFound++ == 0) {
+        AppLogger.warning(
+          'Cast media server: first 404: ${request.method}, '
+          'token ${segments.length > 1 && segments[1] == _token ? 'ok' : 'no'}',
+        );
+      }
       response
         ..statusCode = HttpStatus.notFound
         ..contentLength = 0
@@ -1229,6 +1256,7 @@ class CastMediaSession {
     }
 
     Stream<List<int>>? stream;
+    final served = Stopwatch()..start();
     try {
       if (unsatisfiable) throw const _RangeNotSatisfiable(null);
       if (suffix != null) {
@@ -1338,8 +1366,13 @@ class CastMediaSession {
         'content-length': 0,
         if (e.length != null) 'content-range': 'bytes */${e.length}',
       });
-    } on Object {
-      // Never the cause: it may carry the credentialed origin URL.
+    } on Object catch (e) {
+      // Never the cause: it may carry the credentialed origin URL, so only
+      // its type is logged.
+      AppLogger.warning(
+        'Cast media server: upstream failed ${e.runtimeType} after '
+        '${served.elapsedMilliseconds} ms',
+      );
       await reply('502 Bad Gateway', {'content-length': 0});
     } finally {
       entry.cutters.remove(cancel);

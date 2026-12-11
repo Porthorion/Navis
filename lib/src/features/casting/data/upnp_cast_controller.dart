@@ -722,7 +722,16 @@ class UpnpCastController implements CastController {
   @override
   Stream<CastNotice> get notices => _notices.stream;
 
+  /// When the session entered connecting and casting (the failure logs say how
+  /// long each phase lasted).
+  DateTime? _connectingAt;
+  DateTime? _castingAt;
+
   void _emit(CastSessionState state) {
+    if (state.status != _session.status) {
+      if (state.status == CastStatus.connecting) _connectingAt = _now();
+      if (state.status == CastStatus.casting) _castingAt = _now();
+    }
     _session = state;
     if (!_sessions.isClosed) _sessions.add(state);
   }
@@ -1111,7 +1120,13 @@ class UpnpCastController implements CastController {
       await _handBack(notify: false, play: false);
     } on Object catch (e) {
       if (overtaken()) return;
-      AppLogger.warning('Cast connect to ${device.name} failed: $e');
+      final after = _connectingAt == null
+          ? 0
+          : _now().difference(_connectingAt!).inMilliseconds;
+      AppLogger.warning(
+        'Cast connect to ${device.kind.name} "${device.name}" failed after '
+        '$after ms: $e',
+      );
       // Another sender's takeover mid-connect is a silent hand-back like a
       // live one; any other loss (or failure) is a notice.
       final lost = e is _LostWhileConnecting ? e.event : null;
@@ -1941,6 +1956,7 @@ class UpnpCastController implements CastController {
     if (_session.status == CastStatus.connecting) {
       _lostEvent ??= event;
     } else if (_session.status == CastStatus.casting) {
+      _logEnded(event);
       // Resume found the current and the next track both ended: the deck sits
       // at the start of the next one with nothing reported since, and its
       // clock must not run on through the stop.
@@ -1955,6 +1971,19 @@ class UpnpCastController implements CastController {
         ),
       );
     }
+  }
+
+  /// Why a cast that was up ended (which kind of device tells a Shield cast as
+  /// UPnP from a Cast one), and how long it had been casting.
+  void _logEnded(RemoteTransportEvent event) {
+    final device = _session.device;
+    final since = _castingAt;
+    if (device == null) return;
+    final seconds = since == null ? 0 : _now().difference(since).inSeconds;
+    AppLogger.warning(
+      'Cast to ${device.kind.name} "${device.name}" ended: '
+      '${event.runtimeType} after $seconds s casting',
+    );
   }
 
   /// An external volume change on the receiver (the TV remote, another

@@ -689,6 +689,29 @@ void main() {
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
     });
 
+    rigTest('a manual advance overtaken by a stop during its SetURI sends no '
+        'Play', (rig) {
+      rig.r.faults['setNext'] = [
+        for (var i = 0; i < 2; i++)
+          _fault(
+            'SetNextAVTransportURI',
+            RendererErrorKind.notImplemented,
+            401,
+          ),
+      ];
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.delays['setUri'] = const Duration(seconds: 4);
+      rig.endTrack();
+      rig.seconds(1);
+      expect(rig.cmds, contains('setUri:${rig.u(2)}'));
+      unawaited(rig.t.stop());
+      rig.seconds(10);
+      final after = rig.cmds.skip(rig.cmds.indexOf('setUri:${rig.u(2)}'));
+      expect(after, isNot(contains('play')));
+      expect(after, contains('stop'));
+    });
+
     rigTest('501 on SetNext: manual advance, not persisted', (rig) {
       rig.r.faults['setNext'] = [
         for (var i = 0; i < 2; i++) // the clear, then the real SetNext

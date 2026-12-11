@@ -36,6 +36,9 @@ const _confirmedEarly = Duration(seconds: 10);
 const _maxRecoveries = 2;
 const _unreachableCalls = 3;
 
+/// A call slower than this is logged (the default cap of every other call).
+const _slowCall = Duration(seconds: 3);
+
 /// What one queue entry looks like to the renderer: the URL it fetches and the
 /// DIDL metadata for `SetAVTransportURI` / `SetNextAVTransportURI`. `art` is the
 /// cover URL the receiver fetches (Google Cast sends it as metadata); UPnP keeps
@@ -180,6 +183,11 @@ class UpnpTransport implements RemoteTransport {
   // must not cancel a manual advance.
   var _loads = 0;
 
+  /// Bumped at call time (outside the lane) by `load` and `stop`: a load whose
+  /// value moved while its SetAVTransportURI ran was superseded, and neither
+  /// plays nor fails the transport.
+  var _superseding = 0;
+
   /// When the renderer was last told to play and has not been seen PLAYING.
   Duration? _playingDueSince;
   var _nextDirty = false;
@@ -290,7 +298,9 @@ class UpnpTransport implements RemoteTransport {
     } on RendererException catch (e) {
       if (e.kind == RendererErrorKind.timeout ||
           e.kind == RendererErrorKind.io) {
-        if (++_failures >= _unreachableCalls) _fail();
+        if (++_failures >= _unreachableCalls) {
+          _fail('unreachable: $_failures timeouts/io, last $e');
+        }
       } else {
         _failures = 0;
       }
@@ -320,7 +330,14 @@ class UpnpTransport implements RemoteTransport {
   Future<void> _setUri(_Held h) async {
     _servedBase = h.entry.media.live ? servedBytes?.call(h.url) : null;
     _servedSince = null;
+    final sentAt = _now();
     await _c(_client.setUri(h.url.toString(), h.didl));
+    final took = _now() - sentAt;
+    if (took > _slowCall) {
+      AppLogger.warning(
+        'UPnP SetAVTransportURI answered after ${took.inMilliseconds} ms',
+      );
+    }
     final unsupported = supportsSetNext == false || _persisted;
     if (!gapless || unsupported || _clearOff || _disposed) return;
     try {
@@ -352,9 +369,16 @@ class UpnpTransport implements RemoteTransport {
     if (identical(_settleTimer, t)) _settleTimer = null;
   }
 
-  void _fail() {
+  /// A [RendererException]'s text names the action and cap (an io one carries
+  /// a redacted, capped message); any other error only its type.
+  String _why(Object e) => e is RendererException ? '$e' : '${e.runtimeType}';
+
+  /// Emits [RemoteFailed] once; [why] is logged (a [RendererException]'s text
+  /// holds the action and cap only, never a URL or a server reply).
+  void _fail(String why) {
     if (_failed) return;
     _failed = true;
+    AppLogger.warning('UPnP transport failed: $why');
     _stopActivity();
     _emit(const RemoteFailed());
   }
@@ -422,8 +446,23 @@ class UpnpTransport implements RemoteTransport {
     RemoteEntry? next, {
     Duration position = Duration.zero,
     bool play = true,
-  }) => _serial(() async {
+  }) {
+    final mine = ++_superseding;
+    return _serial(() => _load(current, next, position, play, mine));
+  }
+
+  Future<void> _load(
+    RemoteEntry current,
+    RemoteEntry? next,
+    Duration position,
+    bool play,
+    int mine,
+  ) async {
     _failed = false;
+    // Overtaken while queued: every superseder is a later load or stop that
+    // carries the state, so the renderer is never told about this one.
+    if (mine != _superseding) return;
+    final startedAt = _now();
     try {
       final cur = await _hold(current);
       final nxt = next == null || cur == null ? null : await _hold(next);
@@ -461,7 +500,15 @@ class UpnpTransport implements RemoteTransport {
       await _settle();
       if (_disposed) return;
       await _setUri(cur);
-      if (_disposed) return;
+      if (_disposed) {
+        // No Stop here: the transport cannot tell a takeover or a re-cast
+        // from a hand-back, and a Stop could end another sender's playback.
+        // ponytail: a renderer that auto-starts on SetAVTransportURI may keep
+        // playing after a disconnect during a slow load.
+        AppLogger.warning('UPnP load disposed during SetAVTransportURI');
+        return;
+      }
+      if (mine != _superseding) return; // a later load or stop owns it now
       if (start > Duration.zero) {
         // Seeking needs a playing renderer: Play, wait, Seek, then Pause.
         await _c(_client.play());
@@ -496,10 +543,15 @@ class UpnpTransport implements RemoteTransport {
         // The WAV was refused: the deck retries, nothing to rethrow.
         return _refuse(current.token, RefusalKind.refused);
       }
-      _fail();
+      if (mine != _superseding) {
+        // A skip or stop overtook this load: its failure is no news.
+        AppLogger.warning('UPnP superseded load ended: ${_why(e)}');
+        return;
+      }
+      _fail('load ${_why(e)} after ${(_now() - startedAt).inMilliseconds} ms');
       rethrow;
     }
-  });
+  }
 
   @override
   Future<void> setNext(RemoteEntry? next) => _serial(() async {
@@ -573,12 +625,17 @@ class UpnpTransport implements RemoteTransport {
   });
 
   @override
-  Future<void> stop() => _serial(() async {
+  Future<void> stop() {
+    _superseding++;
+    return _serial(_stop);
+  }
+
+  Future<void> _stop() async {
     _reducer.stop();
     _playingDueSince = null;
     _stopActivity();
     await _sendStop();
-  });
+  }
 
   @override
   Future<void> resume() async {
@@ -747,18 +804,20 @@ class UpnpTransport implements RemoteTransport {
     _startNewTrack(next);
     _reducer.load(next.entry, null);
     final loads = ++_loads;
+    final mine = _superseding;
     _bg(() async {
-      if (loads != _loads || !_active) return;
+      if (loads != _loads || !_active || mine != _superseding) return;
       try {
         await _setUri(next);
-        // A load, stop or dispose during SetURI or the clear owns the renderer now.
-        if (loads != _loads || !_active) return;
+        // A load, stop or dispose during SetURI or the clear owns the renderer
+        // now; a deck load or stop queued behind this item has not run yet.
+        if (loads != _loads || !_active || mine != _superseding) return;
         await _c(_client.play());
         _playingDueSince = _now();
       } on RendererException catch (e) {
         if (next.entry.media.renderedFile == null ||
             e.kind != RendererErrorKind.rejected) {
-          return _fail();
+          return _fail('manual advance $e');
         }
         // A newer load or stop owns the renderer: this refusal is stale.
         if (loads == _loads && _active) {
@@ -1076,7 +1135,7 @@ class UpnpTransport implements RemoteTransport {
                 cur.entry.media.renderedFile != null &&
                 _startedToken != cur.entry.token
             ? _refuse(cur.entry.token, RefusalKind.neverStarted)
-            : _fail();
+            : _fail('never PLAYING after $_recoveries recoveries');
       }
       _recoveries++;
       watchdogRecoveries++;

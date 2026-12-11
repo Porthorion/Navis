@@ -60,7 +60,11 @@ Future<T> cappedRendererCall<T>(
       code: e.errorCode,
     );
   } on TimeoutException {
-    throw RendererException(RendererErrorKind.timeout, action);
+    throw RendererException(
+      RendererErrorKind.timeout,
+      action,
+      message: 'no answer in ${timeout.inMilliseconds} ms',
+    );
   } on Exception catch (e) {
     throw RendererException(
       RendererErrorKind.io,
@@ -69,6 +73,14 @@ Future<T> cappedRendererCall<T>(
     );
   }
 }
+
+/// The cap on SetAVTransportURI. A TV (Samsung) fetches the proxied URL inside
+/// that call, and the phone server waits up to 15 s for the upstream's headers
+/// (`cast_media_server.dart`), so a dead upstream surfaces as the server's 502
+/// first; the package's own per-action limit is 30 s, above this.
+// ponytail: connect 15 s + headers 15 s (+ a redirect hop) can exceed 20 s;
+// an upstream that slow stays a failure.
+const rendererLoadTimeout = Duration(seconds: 20);
 
 const _groupRenderingControl =
     'urn:schemas-upnp-org:service:GroupRenderingControl:1';
@@ -87,10 +99,12 @@ class RendererClient {
     this._renderer, {
     this.timeout = const Duration(seconds: 3),
     this._contentDirectory,
+    this._loadTimeout = rendererLoadTimeout,
   });
 
   final MediaRenderer _renderer;
   final Duration timeout;
+  final Duration _loadTimeout;
 
   /// The `ContentDirectory` of a Sonos speaker's embedded MediaServer (a
   /// sibling of the renderer, so it is passed in); only [RendererRawActions]
@@ -151,8 +165,12 @@ class RendererClient {
   Future<T> _call<T>(String action, Future<T> Function() call) =>
       cappedRendererCall(action, timeout, call);
 
-  Future<void> setUri(String uri, String didl) => _call(
+  /// Under [_loadTimeout], not [timeout]: the renderer may fetch [uri] before
+  /// it answers. SetNext (an empty clear, or a push the poll retries) and every
+  /// other action keep [timeout].
+  Future<void> setUri(String uri, String didl) => cappedRendererCall(
     'SetAVTransportURI',
+    _loadTimeout,
     () => _av('SetAVTransportURI').setAVTransportURI(uri, metadata: didl),
   );
 

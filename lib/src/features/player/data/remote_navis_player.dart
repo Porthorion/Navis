@@ -11,6 +11,7 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/credential_redaction.dart';
 
 /// The [NavisPlayer] for a cast renderer. The queue window, index, loop mode
 /// and position live here in Dart; only the current and next entries reach the
@@ -38,6 +39,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     CastCapabilities capabilities = const CastCapabilities(seek: true),
     Stream<String>? icyTitles,
     this._callTimeout = const Duration(seconds: 3),
+    this._loadTimeout = const Duration(seconds: 45),
     this._render,
     this._renderDeadline = const Duration(seconds: 8),
     this.onPassthroughRetry,
@@ -55,6 +57,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   final RemoteSourceMapper _map;
   final CastCapabilities _device;
   final Duration _callTimeout;
+  final Duration _loadTimeout;
   final RenderCache? _render;
   final Duration _renderDeadline;
 
@@ -119,6 +122,10 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   bool _detached = false;
   bool _closed = false;
+
+  /// Completed (and replaced) by every [_gen] bump: ends the lane's wait for a
+  /// running load.
+  var _superseded = Completer<void>();
   Future<void> _lane = Future<void>.value();
 
   /// The command window: while a transport call is queued or running, and for
@@ -434,7 +441,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _emit();
     if (_current == null) return;
     if (_loaded && !finished) {
-      _run(_transport.play);
+      _runCurrent(_transport.play);
     } else {
       _load(_anchorPosition);
     }
@@ -445,7 +452,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _anchor(position);
     _playing = false;
     _emit();
-    if (_loaded) _run(_transport.pause);
+    if (_loaded) _runCurrent(_transport.pause);
   }
 
   @override
@@ -486,7 +493,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     } else if (_loaded) {
       // The rate is read in the lane: an Apply now ahead of this seek may
       // have swapped the current entry (and its rate) by then.
-      _run(() => _transport.seek(_toRenderer(to, _rate(_current))));
+      _runCurrent(() => _transport.seek(_toRenderer(to, _rate(_current))));
     }
   }
 
@@ -500,6 +507,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   void abandon() {
     _detached = true;
     _gen++;
+    _release();
     _renders.values.forEach(_drop);
     _renders.clear();
     _settleTimer?.cancel();
@@ -646,7 +654,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       AppLogger.warning('Apply now: render failed, the track plays on');
       return _endApply(entry);
     }
-    _run(() async {
+    _run(cap: _loadTimeout, () async {
       if (stale()) return _endApply(entry);
       final loaded = track == null ? entry : _withTrack(entry, track);
       _current = loaded;
@@ -665,8 +673,17 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// an Apply now render in flight is let go (its caller is released).
   void _bump() {
     _gen++;
+    _release();
     final applying = _applying;
     if (applying != null) _endApply(applying);
+  }
+
+  /// Lets the lane stop waiting for a running load: whatever bumped [_gen]
+  /// (a skip, stop or retry) must not queue behind it. The load itself goes on
+  /// in the transport, which serializes its calls.
+  void _release() {
+    _superseded.complete();
+    _superseded = Completer<void>();
   }
 
   /// Lets go of an Apply now render that will not be used.
@@ -1025,7 +1042,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     final play = _playing;
     final gen = _gen;
     _startBuffering();
-    _run(() async {
+    _run(cap: _loadTimeout, () async {
       // A skip or stop queued behind a hung call wins.
       if (gen != _gen) return;
       // An Apply now ahead of this call may have swapped the entry.
@@ -1106,7 +1123,7 @@ class RemoteNavisPlayer implements NavisPlayer {
         _emit();
       }
       _loaded = true;
-      _run(() async {
+      _run(cap: _loadTimeout, () async {
         // Re-read at run time: a skip or stop queued behind a hung call wins.
         if (gen != _gen) return;
         await _handOver(entry, _handable(_next), _anchorPosition, _playing);
@@ -1122,7 +1139,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   void _queueChanged() {
     if (_refreshNext() && _loaded) {
       final next = _handable(_next);
-      _run(() => _transport.setNext(next));
+      _runCurrent(() => _transport.setNext(next));
     }
     _emit();
   }
@@ -1197,8 +1214,10 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// One serial lane, a time cap per call. A failed or timed-out call is
   /// logged and the lane moves on; the transport reports a dead renderer as
-  /// a [RemoteFailed] event.
-  void _run(Future<void> Function() call) {
+  /// a [RemoteFailed] event. A load passes [cap] (a TV may fetch the track
+  /// before it answers) and also ends its wait when a newer generation
+  /// supersedes it.
+  void _run(Future<void> Function() call, {Duration? cap}) {
     if (_detached) return;
     _settle();
     _busy++;
@@ -1207,7 +1226,12 @@ class RemoteNavisPlayer implements NavisPlayer {
         .then((_) async {
           // A call queued behind a hung one must not run after the deck was
           // abandoned.
-          if (!_detached) await call().timeout(_callTimeout);
+          if (_detached) return;
+          if (cap == null) {
+            await call().timeout(_callTimeout);
+          } else {
+            await _awaitLoad(call, cap);
+          }
         })
         .catchError((Object error) {
           AppLogger.warning('Remote transport call failed: $error');
@@ -1217,6 +1241,39 @@ class RemoteNavisPlayer implements NavisPlayer {
           _commandAt = _now();
           _armSettle();
         });
+  }
+
+  Future<void> _awaitLoad(Future<void> Function() call, Duration cap) async {
+    var released = false;
+    final running = call();
+    try {
+      await Future.any([
+        running.timeout(cap),
+        _superseded.future.then((_) => released = true),
+      ]);
+    } on TimeoutException {
+      AppLogger.warning('Remote load still running after ${cap.inSeconds} s');
+    }
+    if (released) {
+      unawaited(
+        running.catchError(
+          (Object e) => AppLogger.warning(
+            'Released remote load failed: '
+            '${redactCredentialQueryParameters('$e')}',
+          ),
+        ),
+      );
+    }
+  }
+
+  /// A control call (play, pause, seek, setNext) of the current generation: a
+  /// skip, stop or retry after it carries the state itself, so a stale one
+  /// does nothing when its turn comes.
+  void _runCurrent(Future<void> Function() call) {
+    final gen = _gen;
+    _run(() async {
+      if (gen == _gen) await call();
+    });
   }
 
   void _onTransportEvent(RemoteTransportEvent event) {
