@@ -361,9 +361,8 @@ class _ShellOfflineBannerState extends ConsumerState<ShellOfflineBanner> {
     );
     final reveal = widget.reveal;
     final compact = widget.compact;
-    // The full row alone while it is full size, so a wrapped message can
-    // still grow it; otherwise the row and the strip cross-fade in a box
-    // that shrinks between their heights.
+    // The full row alone while it is full size; otherwise the row and the
+    // strip cross-fade in a box that shrinks between their heights.
     final body = compact == null
         ? content
         : AnimatedBuilder(
