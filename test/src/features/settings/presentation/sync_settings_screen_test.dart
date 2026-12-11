@@ -1275,6 +1275,56 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('details show the automatic retry time once one is due', (
+      tester,
+    ) async {
+      phone(tester);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          errorMessage: 'HTTP 502',
+          nextRetryAt: DateTime(2026, 2, 20, 12),
+        ),
+      );
+      expect(find.text('Automatic Retry After Failure'), findsNothing);
+      await _openDetails(tester);
+      expect(find.text('Automatic Retry After Failure'), findsOneWidget);
+
+      await unmount(tester);
+    });
+
+    testWidgets('the interval popover opens next to its row on desktop', (
+      tester,
+    ) async {
+      phone(tester, const Size(1200, 900));
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: const LibrarySyncState.idle(),
+      );
+      final row = tester.getRect(
+        find.byKey(const ValueKey<String>('sync-settings-interval')),
+      );
+      await tester.tap(find.text('Auto-Sync Interval'));
+      await tester.pumpAndSettle();
+      final pop = tester.getRect(find.byType(RadioListTile<int>).first);
+      expect(
+        pop.top,
+        greaterThan(row.top),
+        reason: 'below the row, not pinned to the top',
+      );
+      expect(find.byType(RadioListTile<int>), findsNWidgets(7));
+
+      await unmount(tester);
+    });
+
     testWidgets('running: Cancel replaces Sync Now and Repair is disabled', (
       tester,
     ) async {

@@ -318,13 +318,17 @@ class SyncSettingsScreen extends ConsumerWidget {
                   title: l10n.syncSettingsAutomaticSection,
                   level: AppearanceHeadingLevel.section,
                 ),
-                ListTile(
-                  key: const ValueKey<String>('sync-settings-interval'),
-                  contentPadding: rowPadding,
-                  title: Text(l10n.syncSettingsIntervalLabel),
-                  subtitle: Text(_intervalLabel(l10n, currentInterval)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _chooseInterval(context, ref, currentInterval),
+                // A Builder: the desktop popover anchors to this row.
+                Builder(
+                  builder: (rowContext) => ListTile(
+                    key: const ValueKey<String>('sync-settings-interval'),
+                    contentPadding: rowPadding,
+                    title: Text(l10n.syncSettingsIntervalLabel),
+                    subtitle: Text(_intervalLabel(l10n, currentInterval)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () =>
+                        _chooseInterval(rowContext, ref, currentInterval),
+                  ),
                 ),
                 SettingsSearchTarget(
                   item: SettingsSearchItem.syncMobileData,
