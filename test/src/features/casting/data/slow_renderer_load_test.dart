@@ -365,6 +365,46 @@ void main() {
     });
   });
 
+  group('T2 stale controls and abandon during a slow load', () {
+    test('a seek and a setNext queued behind a 6 s load are dropped by a '
+        'skip: the skip loads at once and neither reaches the transport', () {
+      fakeAsync((async) {
+        final t = SlowLoadTransport()..loadTime = const Duration(seconds: 6);
+        final p = deck(async, t);
+        unawaited(p.setAudioSources([_song('a'), _song('b'), _song('c')]));
+        async.elapse(_s);
+        unawaited(p.seek(const Duration(seconds: 30))); // stale seek
+        unawaited(p.removeAudioSourceAt(1)); // next becomes c: a stale setNext
+        async.flushMicrotasks();
+        unawaited(p.seek(Duration.zero, index: 1));
+        async.elapse(const Duration(seconds: 20));
+        expect(t.starts[1], _s);
+        expect(t.seeks, isEmpty);
+        expect(t.setNexts, isEmpty);
+        unawaited(p.dispose());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('abandon during a 6 s load: a queued play never reaches the '
+        'transport and nothing is called after the load', () {
+      fakeAsync((async) {
+        final t = SlowLoadTransport()..loadTime = const Duration(seconds: 6);
+        final p = deck(async, t);
+        unawaited(p.setAudioSources([_song('a')]));
+        async.elapse(_s);
+        unawaited(p.play());
+        async.flushMicrotasks();
+        p.abandon();
+        async.elapse(const Duration(seconds: 20));
+        expect(t.log, ['load:start:1', 'load:done:1']);
+        expect(t.calls, ['load']);
+        unawaited(p.dispose());
+        async.flushMicrotasks();
+      });
+    });
+  });
+
   group('2 more: UpnpTransport supersede', () {
     late FakeAsync fake;
     late CappedRenderer renderer;
@@ -454,16 +494,64 @@ void main() {
       });
     });
 
-    test('2f dispose during a 6 s SetAVTransportURI: no Play, one '
-        'best-effort Stop', () {
+    test('2f dispose during a 6 s SetAVTransportURI: no Play and no Stop '
+        'from the dead load (it could stop a takeover or a re-cast)', () {
       fakeAsync((async) {
+        final warnings = <String>[];
+        AppLogger.debugWarningSink = warnings.add;
+        addTearDown(() => AppLogger.debugWarningSink = null);
         setUp0(async);
         load(1);
         async.elapse(_s);
         unawaited(t.dispose());
         async.elapse(const Duration(seconds: 12));
+        expect(renderer.calls, ['setUri:http://lan/1']);
+        expect(
+          warnings,
+          contains(contains('disposed during SetAVTransportURI')),
+        );
+        expect(warnings.join(), isNot(contains('lan/1')));
+      });
+    });
+
+    test('R1 load, load, load during a 6 s SetAVTransportURI: the middle '
+        'one never reaches the renderer, play only for the last', () {
+      fakeAsync((async) {
+        setUp0(async);
+        load(1);
+        async.elapse(_s);
+        load(2);
+        async.elapse(_s);
+        load(3);
+        async.elapse(
+          const Duration(seconds: 19),
+        ); // 3 plays at ~18 s, before any stall recovery
+        expect(setUris(), ['setUri:http://lan/1', 'setUri:http://lan/3']);
+        expect(
+          renderer.calls.indexOf('play'),
+          greaterThan(renderer.calls.indexOf('setUri:http://lan/3')),
+        );
+        expect(renderer.calls.where((c) => c == 'play'), hasLength(1));
+        expect(events.whereType<RemoteFailed>(), isEmpty);
+        unawaited(t.dispose());
+        fake.flushMicrotasks();
+      });
+    });
+
+    test('R2 load, load, stop during a 6 s SetAVTransportURI: one SetURI, '
+        'then the Stop', () {
+      fakeAsync((async) {
+        setUp0(async);
+        load(1);
+        async.elapse(_s);
+        load(2);
+        unawaited(t.stop());
+        async.elapse(const Duration(seconds: 30));
+        expect(setUris(), ['setUri:http://lan/1']);
+        expect(renderer.calls.last, 'stop');
         expect(renderer.calls, isNot(contains('play')));
-        expect(renderer.calls.where((c) => c == 'stop'), hasLength(1));
+        unawaited(t.dispose());
+        fake.flushMicrotasks();
       });
     });
 

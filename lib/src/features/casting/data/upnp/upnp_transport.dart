@@ -459,6 +459,9 @@ class UpnpTransport implements RemoteTransport {
     int mine,
   ) async {
     _failed = false;
+    // Overtaken while queued: every superseder is a later load or stop that
+    // carries the state, so the renderer is never told about this one.
+    if (mine != _superseding) return;
     final startedAt = _now();
     try {
       final cur = await _hold(current);
@@ -498,8 +501,11 @@ class UpnpTransport implements RemoteTransport {
       if (_disposed) return;
       await _setUri(cur);
       if (_disposed) {
-        // A TV that took the URI would play on after the disconnect.
-        _stopQuietly();
+        // No Stop here: the transport cannot tell a takeover or a re-cast
+        // from a hand-back, and a Stop could end another sender's playback.
+        // ponytail: a renderer that auto-starts on SetAVTransportURI may keep
+        // playing after a disconnect during a slow load.
+        AppLogger.warning('UPnP load disposed during SetAVTransportURI');
         return;
       }
       if (mine != _superseding) return; // a later load or stop owns it now
@@ -630,14 +636,6 @@ class UpnpTransport implements RemoteTransport {
     _stopActivity();
     await _sendStop();
   }
-
-  /// One Stop nobody awaits, for a TV that kept a URI after the transport was
-  /// disposed under a running SetAVTransportURI.
-  void _stopQuietly() => unawaited(
-    _client.stop().catchError(
-      (Object e) => AppLogger.warning('UPnP transport: $e'),
-    ),
-  );
 
   @override
   Future<void> resume() async {
@@ -806,12 +804,14 @@ class UpnpTransport implements RemoteTransport {
     _startNewTrack(next);
     _reducer.load(next.entry, null);
     final loads = ++_loads;
+    final mine = _superseding;
     _bg(() async {
-      if (loads != _loads || !_active) return;
+      if (loads != _loads || !_active || mine != _superseding) return;
       try {
         await _setUri(next);
-        // A load, stop or dispose during SetURI or the clear owns the renderer now.
-        if (loads != _loads || !_active) return;
+        // A load, stop or dispose during SetURI or the clear owns the renderer
+        // now; a deck load or stop queued behind this item has not run yet.
+        if (loads != _loads || !_active || mine != _superseding) return;
         await _c(_client.play());
         _playingDueSince = _now();
       } on RendererException catch (e) {

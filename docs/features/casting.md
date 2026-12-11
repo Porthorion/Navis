@@ -244,8 +244,10 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   SOAP lane. The `AdvanceReducer` (`data/upnp/advance_reducer.dart`) is the
   single place that decides "the renderer moved on", fed by GENA events and
   polls alike, so an advance is never counted twice. Gapless uses
-  `SetNextAVTransportURI` once the renderer plays the current track (a load that a later load or stop overtook while
-  its SetAVTransportURI ran sends no Play and never fails the transport; after a dispose it sends one Stop); a refusal
+  `SetNextAVTransportURI` once the renderer plays the current track (a load that a later load or stop overtook, even
+  while queued, sends no SetAVTransportURI or Play and never fails the transport; a load disposed mid-call sends
+  no Play and no Stop, known risk: a renderer that auto-starts on SetAVTransportURI may keep playing after a disconnect
+  during a slow load); a refusal
   (401/602, an empty readback, or an end-ignore after a readback confirmed the
   next 10 s or more before the end) stores `supports_set_next = false`, and the
   track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load

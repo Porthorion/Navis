@@ -11,6 +11,7 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/credential_redaction.dart';
 
 /// The [NavisPlayer] for a cast renderer. The queue window, index, loop mode
 /// and position live here in Dart; only the current and next entries reach the
@@ -1256,7 +1257,10 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (released) {
       unawaited(
         running.catchError(
-          (Object e) => AppLogger.warning('Released remote load failed: $e'),
+          (Object e) => AppLogger.warning(
+            'Released remote load failed: '
+            '${redactCredentialQueryParameters('$e')}',
+          ),
         ),
       );
     }

@@ -77,6 +77,7 @@ void main() {
       volume: true,
     ),
     Duration callTimeout = const Duration(milliseconds: 50),
+    Duration? loadTimeout,
     Duration renderDeadline = const Duration(seconds: 8),
     bool rendering = true,
     void Function(int, RefusalKind, int)? onRetry,
@@ -86,7 +87,7 @@ void main() {
       map,
       capabilities: capabilities,
       callTimeout: callTimeout,
-      loadTimeout: callTimeout,
+      loadTimeout: loadTimeout ?? callTimeout,
       renderDeadline: renderDeadline,
       render: rendering ? cache : null,
       onPassthroughRetry: onRetry,
@@ -951,6 +952,64 @@ void main() {
       expect(load.current.media.renderedFile, jobs.single.out);
       expect(load.position, const Duration(seconds: 32)); // 40 s / 1.25
       expect(load.play, isTrue);
+    });
+
+    test('1g Apply now during a slow load, then a skip: the skip is released '
+        'at once with exactly one load, the restart never goes out and '
+        'nothing is left applying', () async {
+      transport.hung = true; // the first load of 'a' never answers
+      final player = build(loadTimeout: const Duration(seconds: 30));
+      await player.setAudioSources([_song('a'), _song('b')]);
+      await until(() => transport.loads.length == 1);
+      await player.setSpeed(1.25);
+      var done = false;
+      unawaited(player.applyProcessingNow().then((_) => done = true));
+      await until(() => jobs.isNotEmpty);
+      final applyJob = jobs.last;
+      expect(cache.retains.last, hasLength(2), reason: 'a and its restart');
+      finishJob(jobs.indexOf(applyJob), const Duration(seconds: 144));
+      await until(() => done);
+      await settle();
+      expect(transport.loads, hasLength(1), reason: 'queued behind the load');
+      unawaited(player.seek(Duration.zero, index: 1));
+      await finishJobOf('b', _min3); // the skip renders b at the new speed
+      await until(() => transport.loads.length == 2);
+      await settle();
+      expect(transport.loads, hasLength(2));
+      expect(
+        transport.loads.map((l) => l.current.media.renderedFile),
+        isNot(contains(applyJob.out)),
+        reason: 'the Apply now restart is dropped',
+      );
+      expect(
+        cache.retains.last,
+        isNot(hasLength(greaterThan(1))),
+        reason: 'the restart is let go (nothing applying)',
+      );
+      expect(player.currentIndex, 1);
+    });
+
+    test('1g2 two Apply nows during a slow load: no bump, so no release; both '
+        'wait for the load (backstop), then only the newer restarts', () async {
+      transport.hung = true;
+      final player = build(loadTimeout: const Duration(milliseconds: 400));
+      await player.setAudioSources([_song('a')]);
+      await until(() => transport.loads.length == 1);
+      await player.setSpeed(1.25);
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 1);
+      finishJob(0, const Duration(seconds: 144));
+      await settle();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 2);
+      finishJob(1, const Duration(seconds: 144));
+      await settle();
+      expect(transport.loads, hasLength(1), reason: 'both queued behind it');
+      transport.hung = false;
+      await until(() => transport.loads.length == 2); // after the backstop
+      await settle();
+      expect(transport.loads, hasLength(2), reason: 'the older one is a no-op');
+      expect(transport.loads.last.current.media.renderedFile, jobs[1].out);
     });
 
     test('from a passthrough current: a paused deck stays paused', () async {
