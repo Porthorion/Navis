@@ -89,6 +89,14 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// When anything was last played (the newest play-history row), or null.
+  Stream<DateTime?> watchLastPlayedAt() {
+    final newest = playHistoryTable.playedAt.max();
+    return (selectOnly(
+      playHistoryTable,
+    )..addColumns([newest])).map((row) => row.read(newest)).watchSingle();
+  }
+
   /// When [albumId] was last played (its newest play-history row), or null.
   Stream<DateTime?> watchAlbumLastPlayedAt(String albumId) {
     final newest = playHistoryTable.playedAt.max();

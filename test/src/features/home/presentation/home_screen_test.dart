@@ -953,6 +953,11 @@ List<Override> _emptyShelfOverrides() => <Override>[
   ),
 ];
 
+/// The player already holds album a1 (a paused restored queue).
+final _albumOneLoaded = homeLoadedAlbumIdProvider.overrideWithValue(
+  const AsyncData<String?>('a1'),
+);
+
 Future<void> _pumpHomeWithAppSettings(
   WidgetTester tester, {
   required NavisDatabase database,
@@ -981,6 +986,7 @@ Future<void> _pumpHomeWithAppSettings(
   TextScaler? textScaler,
   AppNoticeController? notices,
   Widget Function(BuildContext context, Widget home)? wrapHome,
+  Duration lastPlayedAgo = const Duration(hours: 3),
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -1040,6 +1046,10 @@ Future<void> _pumpHomeWithAppSettings(
             const AsyncData(<AlbumsTableData>[]),
           ),
           ...(shelfOverrides ?? _emptyShelfOverrides()),
+          // Away for hours by default, so Jump Back In's card is due.
+          homeLastPlayedAtProvider.overrideWith(
+            (ref) => Stream.value(DateTime.now().subtract(lastPlayedAgo)),
+          ),
           ...overrides,
         ],
       ),
@@ -6418,11 +6428,13 @@ void main() {
       List<GenreSummary> genres = const <GenreSummary>[],
       List<Album> recentlyAdded = const <Album>[],
       List<Override> overrides = const <Override>[],
+      Duration lastPlayedAgo = const Duration(hours: 3),
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
+        lastPlayedAgo: lastPlayedAgo,
         appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
           homeSectionOrder: order,
           homeSectionsHidden: _hiddenExcept(order),
@@ -6593,6 +6605,83 @@ void main() {
       expect(find.text('Album a1'), findsOneWidget);
       expect(find.byType(AlbumCard), findsNWidgets(2));
       expect(find.text('Album a2'), findsOneWidget);
+    });
+
+    // ---- Welcome-back card (OW1a) ----
+
+    const dismissKey = ValueKey<String>('homeJumpBackInDismiss');
+    Finder recentAlbum(String id) => find.descendant(
+      of: find.byType(AlbumCard),
+      matching: find.text('Album $id'),
+    );
+
+    testWidgets('a play 10 minutes ago hides the card and gives album 1 back', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(9),
+        lastPlayedAgo: const Duration(minutes: 10),
+      );
+
+      expect(find.byKey(card), findsNothing);
+      expect(pick('album', 'a1'), findsOneWidget);
+      expect(recentAlbum('a1'), findsOneWidget);
+    });
+
+    testWidgets('the loaded album is skipped: card, Quick Picks and Recently '
+        'Played exclude exactly the card album', (tester) async {
+      await pump(
+        tester,
+        played: albums(9),
+        overrides: <Override>[_albumOneLoaded],
+      );
+
+      expect(
+        find.descendant(of: find.byKey(card), matching: find.text('Album a2')),
+        findsOneWidget,
+      );
+      expect(pick('album', 'a1'), findsOneWidget);
+      expect(pick('album', 'a2'), findsNothing);
+      expect(recentAlbum('a1'), findsOneWidget);
+      expect(recentAlbum('a2'), findsNothing);
+    });
+
+    testWidgets('only the loaded album played: the card hides', (tester) async {
+      await pump(
+        tester,
+        played: albums(1),
+        order: const <String>[jbi, recent],
+        overrides: <Override>[_albumOneLoaded],
+      );
+
+      // No card, so Recently Played keeps the album.
+      expect(find.byKey(card), findsNothing);
+      expect(recentAlbum('a1'), findsOneWidget);
+    });
+
+    testWidgets('the close button dismisses the card', (tester) async {
+      await pump(tester, played: albums(9), size: const Size(1400, 1000));
+      expect(pick('album', 'a1'), findsNothing);
+
+      // The label FP1's capture harness taps by.
+      expect(find.byTooltip('Dismiss'), findsOneWidget);
+      await tester.tap(find.byKey(dismissKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(card), findsNothing);
+      expect(pick('album', 'a1'), findsOneWidget);
+      expect(recentAlbum('a1'), findsOneWidget);
+    });
+
+    testWidgets('swiping the card away dismisses it', (tester) async {
+      await pump(tester, played: albums(9), size: const Size(1400, 1000));
+
+      await tester.drag(find.byKey(card), const Offset(600, 0));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(card), findsNothing);
+      expect(pick('album', 'a1'), findsOneWidget);
     });
 
     testWidgets('with Jump Back In hidden Recently Played keeps the album', (
@@ -7383,11 +7472,13 @@ void main() {
           const <HomeRandomShowcaseItem>[],
       List<Override> overrides = const <Override>[],
       Widget Function(BuildContext context, Widget home)? wrapHome,
+      Duration lastPlayedAgo = const Duration(hours: 3),
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
+        lastPlayedAgo: lastPlayedAgo,
         appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
           homeSectionOrder: order,
           homeSectionsHidden: _hiddenExcept(order),
@@ -8100,6 +8191,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(router.pushed, <String>[AppRoutes.album('a2')]);
+    });
+
+    testWidgets('the pair skips the loaded album and shows the next one', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.recentlyPlayed,
+        ],
+        size: const Size(1000, 1400),
+        played: playedAlbums(5),
+        overrides: <Override>[_albumOneLoaded],
+      );
+
+      expect(find.byKey(pairKey), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+          matching: find.text('Album a2'),
+        ),
+        findsOneWidget,
+      );
+      for (final id in <String>['a1', 'a3', 'a4']) {
+        expect(
+          find.byKey(ValueKey<String>('homeRecentlyPlayedRow-$id')),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('homeRecentlyPlayedRow-a2')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a hidden card turns the pair off', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.recentlyPlayed,
+        ],
+        size: const Size(1000, 1400),
+        played: playedAlbums(5),
+        lastPlayedAgo: const Duration(minutes: 10),
+      );
+
+      expect(find.byKey(pairKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+        findsNothing,
+      );
+      expect(find.byType(AlbumCard), findsNWidgets(5));
     });
 
     testWidgets('phone keeps Jump Back In and Recently Played separate', (

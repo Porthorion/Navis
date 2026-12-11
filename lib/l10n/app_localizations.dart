@@ -9081,6 +9081,12 @@ abstract class AppLocalizations {
   /// **'Needs the Artists page.'**
   String get homeSectionNeedsArtistsPage;
 
+  /// No description provided for @homeJumpBackInDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get homeJumpBackInDismiss;
+
   /// No description provided for @homeJumpBackInPlayedJustNow.
   ///
   /// In en, this message translates to:

@@ -38,7 +38,8 @@ String? homePlayedAgo(AppLocalizations l10n, DateTime playedAt, DateTime now) {
   return null;
 }
 
-/// Jump Back In: the last played album as one hero card with a Play pill.
+/// Jump Back In: the welcome-back card, one album with a Play pill. A close
+/// button or a swipe dismisses it for an hour.
 class HomeJumpBackInCard extends ConsumerWidget {
   const new({required this.album, required this.horizontalPadding, super.key});
 
@@ -60,71 +61,103 @@ class HomeJumpBackInCard extends ConsumerWidget {
         alignment: AlignmentDirectional.centerStart,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: Material(
-            key: const ValueKey<String>('homeJumpBackInCard'),
-            color: colors.surfaceContainer,
-            borderRadius: NavisRadius.lgAll,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => NavService.openAlbumDetail(context, ref, album.id),
-              enableFeedback: false,
-              onLongPress: withLongPressHaptic(
-                () => showAlbumContextMenu(context, ref, album.id),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: <Widget>[
-                    CoverArtImage(
-                      coverArtId: album.coverArt,
-                      revision: album.coverArtRevision ?? 0,
-                      size: 240,
-                      width: 120,
-                      height: 120,
-                      shape: ArtworkShapeRole.cover,
+          child: Dismissible(
+            key: const ValueKey<String>('homeJumpBackInSwipe'),
+            onDismissed: (_) =>
+                ref.read(homeJumpBackInDismissedAtProvider.notifier).dismiss(),
+            child: Material(
+              key: const ValueKey<String>('homeJumpBackInCard'),
+              color: colors.surfaceContainer,
+              borderRadius: NavisRadius.lgAll,
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: <Widget>[
+                  InkWell(
+                    onTap: () =>
+                        NavService.openAlbumDetail(context, ref, album.id),
+                    enableFeedback: false,
+                    onLongPress: withLongPressHaptic(
+                      () => showAlbumContextMenu(context, ref, album.id),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
                         children: <Widget>[
-                          Text(
-                            album.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge,
+                          CoverArtImage(
+                            coverArtId: album.coverArt,
+                            revision: album.coverArtRevision ?? 0,
+                            size: 240,
+                            width: 120,
+                            height: 120,
+                            shape: ArtworkShapeRole.cover,
                           ),
-                          if (album.artistName != null)
-                            Text(
-                              album.artistName!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                // Clear of the close button above.
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    end: 24,
+                                  ),
+                                  child: Text(
+                                    album.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                ),
+                                if (album.artistName != null)
+                                  Text(
+                                    album.artistName!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (caption != null)
+                                  Text(
+                                    caption,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                const SizedBox(height: 8),
+                                FilledButton.icon(
+                                  key: const ValueKey<String>(
+                                    'homeJumpBackInPlay',
+                                  ),
+                                  onPressed: () => playAlbumById(ref, album.id),
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  label: Text(l10n.albumDetailPlayAction),
+                                ),
+                              ],
                             ),
-                          if (caption != null)
-                            Text(
-                              caption,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          const SizedBox(height: 8),
-                          FilledButton.icon(
-                            key: const ValueKey<String>('homeJumpBackInPlay'),
-                            onPressed: () => playAlbumById(ref, album.id),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: Text(l10n.albumDetailPlayAction),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  PositionedDirectional(
+                    top: 0,
+                    end: 0,
+                    child: IconButton(
+                      key: const ValueKey<String>('homeJumpBackInDismiss'),
+                      tooltip: l10n.homeJumpBackInDismiss,
+                      iconSize: 18,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => ref
+                          .read(homeJumpBackInDismissedAtProvider.notifier)
+                          .dismiss(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

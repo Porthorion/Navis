@@ -1239,20 +1239,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : (tabletMode ? 18.0 : 16.0);
     final sections = <Widget>[];
     HomeSectionGroup? previousGroup;
+    // The welcome-back card's album; null while the card is hidden. Every
+    // shelf that de-dups against the card excludes exactly this id.
+    final jumpBackInAlbum = visibleSections.contains(HomeSectionIds.jumpBackIn)
+        ? ref
+              .watch(
+                homeJumpBackInAlbumProvider((
+                  likedOnly: likedOnly,
+                  downloadedOnly: downloadedOnly,
+                )),
+              )
+              .asData
+              ?.value
+        : null;
     // Wide Home draws Recently Played beside Jump Back In as one row, when
     // both show and Recently Played still has albums after the de-dup. It
     // takes Jump Back In's slot; Recently Played's own slot is skipped.
     final pairAlbums =
         (wideHome || desktopMode) &&
-            visibleSections.contains(HomeSectionIds.jumpBackIn) &&
+            jumpBackInAlbum != null &&
             visibleSections.contains(HomeSectionIds.recentlyPlayed)
         ? _homePlayedAlbums(
             ref,
             downloadedOnly: downloadedOnly,
             likedOnly: likedOnly,
-          ).value
+          ).value?.where((album) => album.id != jumpBackInAlbum.id).toList()
         : null;
-    final pairApplies = pairAlbums != null && pairAlbums.length >= 2;
+    final pairApplies = pairAlbums != null && pairAlbums.isNotEmpty;
     for (final sectionId in visibleSections) {
       if (pairApplies && sectionId == HomeSectionIds.recentlyPlayed) continue;
       final group = HomeSectionIds.groupOf(sectionId);
@@ -1260,6 +1273,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ? <Widget>[
               _buildRecentlyPlayedJumpBackInPair(
                 context,
+                jumpBackInAlbum!,
                 pairAlbums,
                 homeDensity: homeDensity,
                 desktopRuntime: desktopRuntime,
@@ -1282,9 +1296,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               adaptiveLayoutClass,
               compactWideLandscapeMode,
               wideHome,
-              jumpBackInShown: visibleSections.contains(
-                HomeSectionIds.jumpBackIn,
-              ),
+              jumpBackInAlbumId: jumpBackInAlbum?.id,
             );
       // A section that hides itself, here or as empty data, leaves no gap.
       if (built.isEmpty) continue;
@@ -1441,10 +1453,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   /// Recently Played (a compact list of the next three albums) beside the
-  /// Jump Back In card, two equal columns. [played] is the de-duplicated
-  /// recently played list: its first album is Jump Back In's.
+  /// Jump Back In card, two equal columns. [played] is the recently played
+  /// list without the [card] album.
   Widget _buildRecentlyPlayedJumpBackInPair(
     BuildContext context,
+    AlbumsTableData card,
     List<AlbumsTableData> played, {
     required String homeDensity,
     required bool desktopRuntime,
@@ -1490,7 +1503,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           child: column(
             l10n.homeSectionRecentlyPlayed,
             _HomeSectionTemplate.compactList,
-            played.sublist(1).take(3).toList(growable: false),
+            played.take(3).toList(growable: false),
             (context, albums) => HomeRecentlyPlayedList(albums: albums),
             left: true,
           ),
@@ -1500,7 +1513,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           child: column(
             l10n.homeSectionJumpBackIn,
             _HomeSectionTemplate.carousel,
-            played.take(1).toList(growable: false),
+            <AlbumsTableData>[card],
             (context, albums) =>
                 HomeJumpBackInCard(album: albums.single, horizontalPadding: 0),
             left: false,
@@ -1523,7 +1536,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     AdaptiveLayoutClass adaptiveLayoutClass,
     bool compactWideLandscapeMode,
     bool wideHome, {
-    required bool jumpBackInShown,
+    required String? jumpBackInAlbumId,
   }) {
     // Quick actions are shown inline in the desktop brand row instead.
     if (desktopMode && sectionId == HomeSectionIds.quickActions) {
@@ -1825,11 +1838,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             wideHome: wideHome,
             template: _HomeSectionTemplate.carousel,
             density: sectionDensity,
-            data: _homePlayedAlbums(
-              ref,
-              downloadedOnly: downloadedOnly,
-              likedOnly: likedOnly,
-            ).whenData((albums) => albums.take(1).toList(growable: false)),
+            data: ref
+                .watch(
+                  homeJumpBackInAlbumProvider((
+                    likedOnly: likedOnly,
+                    downloadedOnly: downloadedOnly,
+                  )),
+                )
+                .whenData((album) => <AlbumsTableData>[?album]),
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => HomeJumpBackInCard(
               album: albums.single,
@@ -1856,7 +1872,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             // Quick Picks is a Home-wide mix, so any filter hides it.
             data: downloadedOnly || likedOnly
                 ? const AsyncData(<HomeQuickPick>[])
-                : ref.watch(homeQuickPicksProvider(jumpBackInShown)),
+                : ref.watch(homeQuickPicksProvider(jumpBackInAlbumId)),
             isEmpty: (picks) => picks.length < kHomeQuickPicksMin,
             builder: (context, picks) => HomeQuickPicksGrid(
               picks: picks,
@@ -2215,16 +2231,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             wideHome: wideHome,
             template: _HomeSectionTemplate.carousel,
             density: sectionDensity,
-            // Jump Back In shows the first album; this row does not repeat it.
+            // The Jump Back In card's album is not repeated here.
             data:
                 _homePlayedAlbums(
                   ref,
                   downloadedOnly: downloadedOnly,
                   likedOnly: likedOnly,
                 ).whenData(
-                  (albums) => jumpBackInShown && albums.isNotEmpty
-                      ? albums.sublist(1)
-                      : albums,
+                  (albums) => albums
+                      .where((album) => album.id != jumpBackInAlbumId)
+                      .toList(growable: false),
                 ),
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => _LocalAlbumCarousel(
@@ -2578,34 +2594,17 @@ int? _pickDecade(List<HomeDecade>? decades, int? choice) {
 
 enum _HomeSectionDensity { comfortable, compact }
 
-/// The recently played albums as the Home filters show them. Jump Back In and
-/// Recently Played both read this, so they agree on which album is first.
+/// The recently played albums as the Home filters show them.
 AsyncValue<List<AlbumsTableData>> _homePlayedAlbums(
   WidgetRef ref, {
   required bool downloadedOnly,
   required bool likedOnly,
-}) {
-  // The downloaded variant emits [] until the ids load; show the shimmer
-  // instead of hiding the section, or the error if they failed to load.
-  if (downloadedOnly) {
-    final ids = ref.watch(downloadedContentIdsProvider);
-    if (ids.hasError && !ids.hasValue) {
-      return AsyncError(ids.error!, ids.stackTrace!);
-    }
-    if (!ids.hasValue) return const AsyncLoading();
-  }
-  return ref
-      .watch(
-        downloadedOnly
-            ? homeDownloadedRecentlyPlayedAlbumsProvider
-            : homeRecentlyPlayedAlbumsProvider,
-      )
-      .whenData(
-        (albums) => likedOnly
-            ? albums.where((album) => album.starred != null).toList()
-            : albums,
-      );
-}
+}) => ref.watch(
+  homePlayedAlbumsProvider((
+    likedOnly: likedOnly,
+    downloadedOnly: downloadedOnly,
+  )),
+);
 
 void _invalidatePlayedAlbums(WidgetRef ref) {
   ref.invalidate(homeRecentlyPlayedAlbumsProvider);

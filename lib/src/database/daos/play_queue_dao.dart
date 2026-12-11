@@ -21,6 +21,10 @@ class PlayQueueDao extends DatabaseAccessor<NavisDatabase>
     return query.getSingleOrNull();
   }
 
+  Stream<PlayQueueTableData?> watchQueueState() => (select(
+    playQueueTable,
+  )..where((t) => t.id.equals(primaryQueueId))).watchSingleOrNull();
+
   JoinedSelectStatement<HasResultSet, dynamic> _queueRowsQuery() =>
       select(songsTable).join([
           innerJoin(
