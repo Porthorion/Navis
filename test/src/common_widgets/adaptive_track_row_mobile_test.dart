@@ -66,6 +66,7 @@ void main() {
               data: MediaQueryData(
                 size: size,
                 padding: safeArea,
+                viewPadding: safeArea,
                 textScaler: TextScaler.linear(scale),
               ),
               child: Directionality(

@@ -335,11 +335,12 @@ class AdaptiveTrackRow extends StatelessWidget {
         // A row within a phone list gutter (<= 8 per side) of the safe-area
         // edges reads as edge to edge: square highlight. Inset rows (rail,
         // side panel, columns, Downloads) keep the rounded one. The safe-area
-        // padding (landscape cutout, side nav bar) is not an inset.
+        // padding (landscape cutout, side nav bar) is not an inset; viewPadding
+        // survives a SafeArea above the list.
         final edgeToEdge =
             constraints.hasBoundedWidth &&
             MediaQuery.sizeOf(context).width -
-                    MediaQuery.paddingOf(context).horizontal -
+                    MediaQuery.viewPaddingOf(context).horizontal -
                     constraints.maxWidth <=
                 _edgeToEdgeSlack;
         final highlightRadius = edgeToEdge
