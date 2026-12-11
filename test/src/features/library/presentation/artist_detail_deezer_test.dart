@@ -184,6 +184,7 @@ void main() {
   Widget app({
     IntegrationPolicy policy = const IntegrationPolicy(),
     ArtistInfo? info,
+    AsyncValue<ArtistInfo?>? infoState,
     DeezerArtist? deezerArtist,
     List<SimilarArtistEntry> fansAlsoLike = const [],
     Future<List<SimilarArtistEntry>> Function()? loadFansAlsoLike,
@@ -228,7 +229,8 @@ void main() {
         ),
         artistAlbumSectionsProvider(_artistId)
             .overrideWithValue(AsyncData(ArtistAlbumSections(albums: albums))),
-        artistInfoProvider(_artistId).overrideWithValue(AsyncData(info)),
+        artistInfoProvider(_artistId)
+            .overrideWithValue(infoState ?? AsyncData(info)),
         // Deezer, after its feature switch (tested in the provider tests).
         artistDeezerIdProvider.overrideWith((ref, key) async => 1105),
         artistDeezerDetailsProvider(_key).overrideWith(
@@ -323,17 +325,18 @@ void main() {
     }
 
     for (final flat in <bool>[false, true]) {
-      testWidgets('Neutral keeps the black gradient (flat: $flat)', (
-        tester,
-      ) async {
-        final gradient = await pumpHeroScrim(tester, flat: flat);
-        expect(gradient.colors, const <Color>[
-          Color(0x55000000),
-          Color(0x00000000),
-          Color(0xF2000000),
-        ]);
-        await dispose(tester);
-      });
+      testWidgets(
+        'Neutral keeps the black gradient (flat: $flat); a phone has the stronger top scrim for the status bar',
+        (tester) async {
+          final gradient = await pumpHeroScrim(tester, flat: flat);
+          expect(gradient.colors, const <Color>[
+            Color(0x99000000),
+            Color(0x00000000),
+            Color(0xF2000000),
+          ]);
+          await dispose(tester);
+        },
+      );
     }
 
     testWidgets('Pastel tints the gradient under Flat', (tester) async {
@@ -476,6 +479,64 @@ void main() {
       expect(nameHeader, findsOneWidget);
       expect(find.text('ONE OK ROCK'), findsAtLeastNWidgets(1));
       await dispose(tester);
+    });
+
+    group('app bar ink (Light theme)', () {
+      final light = ThemeData.light(useMaterial3: true);
+      const deezer = DeezerArtist(
+        id: 1105,
+        name: 'ONE OK ROCK',
+        pictureXl: _deezerPhoto,
+      );
+      Color? ink(WidgetTester tester) =>
+          tester.widget<AppBar>(find.byType(AppBar)).foregroundColor;
+
+      testWidgets('waiting for the server photo keeps dark ink', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          app(
+            theme: light,
+            deezerArtist: deezer,
+            infoState: const AsyncLoading<ArtistInfo?>(),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(nameHeader, findsOneWidget);
+        expect(ink(tester), isNot(Colors.white));
+        await dispose(tester);
+      });
+
+      testWidgets('photos that all fail keep dark ink', (tester) async {
+        await tester.pumpWidget(
+          app(
+            theme: light,
+            info: const ArtistInfo(largeImageUrl: _serverPhoto),
+            deezerArtist: deezer,
+            cacheManager: _ScriptedCacheManager(
+              failing: {_serverPhoto, _deezerPhoto},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(nameHeader, findsOneWidget);
+        expect(ink(tester), isNot(Colors.white));
+        await dispose(tester);
+      });
+
+      testWidgets('a drawn photo gets light ink', (tester) async {
+        await tester.pumpWidget(
+          app(
+            theme: light,
+            info: const ArtistInfo(largeImageUrl: _serverPhoto),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(headerImage(_serverPhoto), findsOneWidget);
+        expect(ink(tester), Colors.white);
+        await dispose(tester);
+      });
     });
 
     testWidgets('pull to refresh tries a failed photo again', (tester) async {

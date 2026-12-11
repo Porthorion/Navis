@@ -151,15 +151,14 @@ void main() {
       await _pump(tester);
       Color? iconColor() => IconTheme.of(
         tester.element(
-          find.descendant(
-            of: _button,
-            matching: find.byIcon(Icons.filter_list),
-          ),
+          find.descendant(of: _button, matching: find.byType(Icon)),
         ),
       ).color;
       final primary = Theme.of(tester.element(_button)).colorScheme.primary;
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
       expect(iconColor(), isNot(primary));
       await _toggle(tester, 'liked');
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
       expect(iconColor(), primary);
     });
 

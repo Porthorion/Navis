@@ -553,8 +553,9 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
                 onPressed: () {
                   final renderObject = buttonContext.findRenderObject();
                   if (renderObject is! RenderBox) return;
-                  _showPlaylistActions(
+                  showPlaylistActions(
                     context,
+                    ref,
                     playlist,
                     anchor: renderObject.localToGlobal(
                       renderObject.size.center(Offset.zero),
@@ -567,10 +568,11 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       onTap: () => NavService.openPlaylistDetail(context, ref, playlist.id),
       onLongPress: desktopMode || !canEdit
           ? null
-          : () => _showPlaylistActions(context, playlist),
+          : () => showPlaylistActions(context, ref, playlist),
       onSecondaryTapDown: secondaryClickMenusEnabled(context) && canEdit
-          ? (details) => _showPlaylistActions(
+          ? (details) => showPlaylistActions(
               context,
+              ref,
               playlist,
               anchor: details.globalPosition,
             )
@@ -688,8 +690,9 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
                     onPressed: () {
                       final renderObject = buttonContext.findRenderObject();
                       if (renderObject is! RenderBox) return;
-                      _showPlaylistActions(
+                      showPlaylistActions(
                         context,
+                        ref,
                         playlist,
                         anchor: renderObject.localToGlobal(
                           renderObject.size.center(Offset.zero),
@@ -707,266 +710,22 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       onLongPress: withLongPressHaptic(
         desktopMode || !canEdit
             ? null
-            : () => _showPlaylistActions(context, playlist),
+            : () => showPlaylistActions(context, ref, playlist),
       ),
     );
     if (!secondaryClickMenusEnabled(context) || !canEdit) return tile;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onSecondaryTapDown: (details) => _showPlaylistActions(
+      onSecondaryTapDown: (details) => showPlaylistActions(
         context,
+        ref,
         playlist,
         anchor: details.globalPosition,
       ),
       child: tile,
     );
   }
-
-  void _showPlaylistActions(
-    BuildContext context,
-    PlaylistsTableData playlist, {
-    Offset? anchor,
-  }) {
-    if (anchor != null) {
-      unawaited(_showDesktopPlaylistActions(context, playlist, anchor: anchor));
-      return;
-    }
-    final l10n = AppLocalizations.of(context)!;
-    showNavisModalSheet<void>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: Text(l10n.playlistsEditTitle),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _showEditDialog(context, playlist);
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: Text(
-                l10n.playlistsDeleteConfirmTitle,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _confirmDelete(context, playlist);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showDesktopPlaylistActions(
-    BuildContext context,
-    PlaylistsTableData playlist, {
-    required Offset anchor,
-  }) async {
-    final l10n = AppLocalizations.of(context)!;
-    final colors = Theme.of(context).colorScheme;
-    final action = await showDesktopContextMenu<_PlaylistContextAction>(
-      context: context,
-      anchor: anchor,
-      items: <PopupMenuEntry<_PlaylistContextAction>>[
-        PopupMenuItem<_PlaylistContextAction>(
-          value: _PlaylistContextAction.edit,
-          child: Text(l10n.playlistsEditTitle),
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem<_PlaylistContextAction>(
-          value: _PlaylistContextAction.delete,
-          textStyle: TextStyle(color: colors.error),
-          child: Text(l10n.playlistsDeleteConfirmTitle),
-        ),
-      ],
-    );
-    if (!context.mounted || action == null) return;
-    switch (action) {
-      case _PlaylistContextAction.edit:
-        _showEditDialog(context, playlist);
-        return;
-      case _PlaylistContextAction.delete:
-        _confirmDelete(context, playlist);
-        return;
-    }
-  }
-
-  void _showEditDialog(BuildContext context, PlaylistsTableData playlist) {
-    final l10n = AppLocalizations.of(context)!;
-    final controller = TextEditingController(text: playlist.name);
-    final canUpload =
-        playlist.isLocal && ref.read(playlistServerCreationAvailableProvider);
-    var toServer = false;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (_, setDialogState) => AlertDialog(
-          title: Text(l10n.playlistsEditTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: l10n.playlistsCreateNameLabel,
-                ),
-                onSubmitted: (_) => unawaited(
-                  _editPlaylist(
-                    dialogContext,
-                    playlist,
-                    controller.text.trim(),
-                    toServer: toServer,
-                  ),
-                ),
-              ),
-              if (playlist.isLocal)
-                NavisSwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(l10n.playlistsSaveOnServerTitle),
-                  subtitle: Text(
-                    canUpload
-                        ? l10n.playlistsSaveOnServerHint
-                        : l10n.playlistsSaveOnServerOffline,
-                  ),
-                  value: toServer,
-                  onChanged: canUpload
-                      ? (value) => setDialogState(() => toServer = value)
-                      : null,
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancelAction),
-            ),
-            FilledButton(
-              onPressed: () => unawaited(
-                _editPlaylist(
-                  dialogContext,
-                  playlist,
-                  controller.text.trim(),
-                  toServer: toServer,
-                ),
-              ),
-              child: Text(l10n.commonSave),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Renames when the name changed, then (device playlists) moves it to the
-  /// server. The rename lands first, so an upload failure keeps the new name.
-  Future<void> _editPlaylist(
-    BuildContext dialogContext,
-    PlaylistsTableData playlist,
-    String newName, {
-    required bool toServer,
-  }) async {
-    if (newName.isEmpty) return;
-    Navigator.of(dialogContext).pop();
-    final l10n = AppLocalizations.of(context)!;
-    final actions = ref.read(playlistActionsProvider);
-    if (newName != playlist.name &&
-        !await _runPlaylistAction(
-          () => actions.rename(playlist, newName),
-          l10n.playlistsRenameFailed,
-        )) {
-      return;
-    }
-    if (toServer) {
-      await _runPlaylistAction(() async {
-        final result = await actions.uploadToServer(playlist.id);
-        if (!mounted) return;
-        final messages = [
-          if (result.deviceCopyKept) l10n.playlistsChangedWhileSaving,
-          if (result.kept < result.total)
-            l10n.playlistsSavedSongCount(result.kept, result.total),
-        ];
-        if (messages.isNotEmpty) {
-          showAppNotice(context, message: messages.join('\n'));
-        }
-      }, l10n.playlistsSaveOnServerFailed);
-    }
-  }
-
-  /// Runs a playlist change and returns whether it succeeded; a failure is
-  /// shown, never swallowed.
-  Future<bool> _runPlaylistAction(
-    Future<void> Function() action,
-    String failureMessage,
-  ) async {
-    try {
-      await action();
-      return true;
-    } on Object catch (error) {
-      AppLogger.warning('Playlist action failed: $error');
-      if (mounted) {
-        showAppNotice(
-          context,
-          message: failureMessage,
-          level: AppNoticeLevel.error,
-        );
-      }
-      return false;
-    }
-  }
-
-  void _confirmDelete(BuildContext context, PlaylistsTableData playlist) {
-    final l10n = AppLocalizations.of(context)!;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.playlistsDeleteConfirmTitle),
-        content: Text(
-          playlist.isLocal
-              ? l10n.playlistsDeleteLocalConfirmMessage(playlist.name)
-              : l10n.playlistsDeleteConfirmMessage(playlist.name),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(l10n.cancelAction),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              _deletePlaylist(playlist);
-            },
-            child: Text(l10n.playlistsDeleteConfirmTitle),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _deletePlaylist(PlaylistsTableData playlist) {
-    unawaited(
-      _runPlaylistAction(
-        () => ref.read(playlistActionsProvider).delete(playlist),
-        AppLocalizations.of(context)!.playlistsDeleteFailed,
-      ),
-    );
-  }
 }
-
-enum _PlaylistContextAction { edit, delete }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Liked Albums — full-screen list (navigated to from the "See all" button)

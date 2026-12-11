@@ -17,6 +17,7 @@ import 'package:navis/src/features/library/presentation/ranked_virtual_playlist_
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -39,7 +40,9 @@ void main() {
     Stream<List<ResolvedArtistTopTrack>> Function(Ref ref) tracks, {
     bool albumQueue = true,
     SongDownloadState downloadState = SongDownloadState.none,
+    Size? size,
   }) async {
+    if (size != null) setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
       ProviderScope(
         overrides: withTestDatabase(
@@ -67,7 +70,16 @@ void main() {
           theme: testTheme(),
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const TrendingDetailScreen(),
+          home: size == null
+              ? const TrendingDetailScreen()
+              : AdaptiveContextScope(
+                  adaptiveContext: resolveAdaptiveContext(
+                    desktopRuntime: false,
+                    viewportSize: size,
+                    safePadding: EdgeInsets.zero,
+                  ),
+                  child: const TrendingDetailScreen(),
+                ),
         ),
       ),
     );
@@ -331,4 +343,31 @@ void main() {
     await tester.pump();
     expect(container.read(homeTrendingRefreshProvider).manual, isTrue);
   });
+
+  // Ranked detail (Trending reuses it): the quiet action row is for phones
+  // and panes under the wide-detail width; a 1280 tablet keeps the boxed one.
+  for (final c in <(String, Size, bool)>[
+    ('phone 390', const Size(390, 844), true),
+    ('narrow tablet 600', const Size(600, 900), true),
+    ('tablet 1280', const Size(1280, 800), false),
+  ]) {
+    testWidgets('ranked header actions @${c.$1}: quiet=${c.$3}', (
+      tester,
+    ) async {
+      await pump(tester, (ref) => Stream.value(chart), size: c.$2);
+      expect(
+        find.widgetWithText(TextButton, 'Download'),
+        c.$3 ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.widgetWithText(OutlinedButton, 'Download'),
+        c.$3 ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(TextButton, 'Shuffle'),
+        c.$3 ? findsOneWidget : findsNothing,
+      );
+      expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
+    });
+  }
 }

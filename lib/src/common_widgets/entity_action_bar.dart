@@ -10,6 +10,10 @@ import 'package:navis/src/theme/navis_tokens.dart';
 /// ([secondary]) is outlined. [compact] shows icon-only controls with the
 /// same hierarchy for phones and narrow panes. Actions wrap onto further
 /// rows with even spacing instead of overflowing.
+///
+/// With [quiet] (phone detail pages) Shuffle and the [secondary] actions drop
+/// their boxes and become plain icon or text buttons; Play keeps its fill.
+/// Primary actions sit at the start and [secondary] at the end of the row.
 class EntityActionBar extends StatelessWidget {
   const new({
     super.key,
@@ -21,6 +25,7 @@ class EntityActionBar extends StatelessWidget {
     this.shuffleKey,
     this.showPlay = true,
     this.showShuffle = true,
+    this.quiet = false,
   });
 
   /// Null disables Play while keeping it visible.
@@ -38,6 +43,9 @@ class EntityActionBar extends StatelessWidget {
   final bool showPlay;
   final bool showShuffle;
 
+  /// Plain Shuffle and a spread row; default off keeps the boxed hierarchy.
+  final bool quiet;
+
   static const double _compactExtent = 48;
 
   @override
@@ -47,47 +55,77 @@ class EntityActionBar extends StatelessWidget {
       minWidth: _compactExtent,
       minHeight: _compactExtent,
     );
-    return Wrap(
+    final ink = quiet ? Theme.of(context).colorScheme.onSurface : null;
+    final primary = <Widget>[
+      if (showPlay && compact)
+        IconButton.filled(
+          key: playKey,
+          style: NavisColorStyleData.playStyleOf(context, circular: true),
+          tooltip: l10n.albumDetailPlayAction,
+          constraints: iconConstraints,
+          onPressed: onPlay,
+          icon: const Icon(Icons.play_arrow_rounded),
+        )
+      else if (showPlay)
+        FilledButton.icon(
+          key: playKey,
+          style: NavisColorStyleData.playStyleOf(context),
+          onPressed: onPlay,
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: Text(l10n.albumDetailPlayAction),
+        ),
+      if (showShuffle && quiet && compact)
+        IconButton(
+          key: shuffleKey,
+          color: ink,
+          tooltip: l10n.albumDetailShuffleAction,
+          constraints: iconConstraints,
+          onPressed: onShuffle,
+          icon: const Icon(Icons.shuffle_rounded),
+        )
+      else if (showShuffle && quiet)
+        TextButton.icon(
+          key: shuffleKey,
+          style: TextButton.styleFrom(foregroundColor: ink),
+          onPressed: onShuffle,
+          icon: const Icon(Icons.shuffle_rounded),
+          label: Text(l10n.albumDetailShuffleAction),
+        )
+      else if (showShuffle && compact)
+        IconButton.filledTonal(
+          key: shuffleKey,
+          style: NavisColorStyleData.tonalStyleOf(context, circular: true),
+          tooltip: l10n.albumDetailShuffleAction,
+          constraints: iconConstraints,
+          onPressed: onShuffle,
+          icon: const Icon(Icons.shuffle_rounded),
+        )
+      else if (showShuffle)
+        FilledButton.tonalIcon(
+          key: shuffleKey,
+          style: NavisColorStyleData.tonalStyleOf(context),
+          onPressed: onShuffle,
+          icon: const Icon(Icons.shuffle_rounded),
+          label: Text(l10n.albumDetailShuffleAction),
+        ),
+    ];
+    Wrap group(List<Widget> children) => Wrap(
       spacing: NavisSpace.xs,
       runSpacing: NavisSpace.xs,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
-        if (showPlay && compact)
-          IconButton.filled(
-            key: playKey,
-            style: NavisColorStyleData.playStyleOf(context, circular: true),
-            tooltip: l10n.albumDetailPlayAction,
-            constraints: iconConstraints,
-            onPressed: onPlay,
-            icon: const Icon(Icons.play_arrow_rounded),
-          )
-        else if (showPlay)
-          FilledButton.icon(
-            key: playKey,
-            style: NavisColorStyleData.playStyleOf(context),
-            onPressed: onPlay,
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: Text(l10n.albumDetailPlayAction),
-          ),
-        if (showShuffle && compact)
-          IconButton.filledTonal(
-            key: shuffleKey,
-            style: NavisColorStyleData.tonalStyleOf(context, circular: true),
-            tooltip: l10n.albumDetailShuffleAction,
-            constraints: iconConstraints,
-            onPressed: onShuffle,
-            icon: const Icon(Icons.shuffle_rounded),
-          )
-        else if (showShuffle)
-          FilledButton.tonalIcon(
-            key: shuffleKey,
-            style: NavisColorStyleData.tonalStyleOf(context),
-            onPressed: onShuffle,
-            icon: const Icon(Icons.shuffle_rounded),
-            label: Text(l10n.albumDetailShuffleAction),
-          ),
-        ...secondary,
-      ],
+      children: children,
+    );
+    if (!quiet || secondary.isEmpty) {
+      return group(<Widget>[...primary, ...secondary]);
+    }
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        runSpacing: NavisSpace.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[group(primary), group(secondary)],
+      ),
     );
   }
 }
@@ -103,6 +141,7 @@ class EntitySecondaryAction extends StatelessWidget {
     super.key,
     this.compact = false,
     this.tooltip,
+    this.quiet = false,
   });
 
   final Widget icon;
@@ -113,8 +152,20 @@ class EntitySecondaryAction extends StatelessWidget {
   /// Tooltip for the labelled form; the compact form always uses [label].
   final String? tooltip;
 
+  /// A plain icon or text button instead of the outlined one.
+  final bool quiet;
+
   @override
   Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    if (quiet && compact) {
+      return IconButton(
+        tooltip: label,
+        color: ink,
+        onPressed: onPressed,
+        icon: icon,
+      );
+    }
     if (compact) {
       // Standard 40 px visual size (48 px tap target) so secondary icons
       // line up with labelled buttons and stay quieter than Play/Shuffle.
@@ -124,11 +175,18 @@ class EntitySecondaryAction extends StatelessWidget {
         icon: icon,
       );
     }
-    final button = OutlinedButton.icon(
-      onPressed: onPressed,
-      icon: icon,
-      label: Text(label),
-    );
+    final button = quiet
+        ? TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: ink),
+            onPressed: onPressed,
+            icon: icon,
+            label: Text(label),
+          )
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: icon,
+            label: Text(label),
+          );
     final message = tooltip;
     return message == null ? button : Tooltip(message: message, child: button);
   }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 
 /// One entry of the optional sort section of [LikedDownloadedFilterButton].
 class FilterSortOption {
@@ -59,6 +60,9 @@ class LikedDownloadedFilterButton extends StatelessWidget {
     final activeCount = (likedOnly ? 1 : 0) + (downloadedOnly ? 1 : 0);
     final onLikedOnlyChanged = this.onLikedOnlyChanged;
     return MenuAnchor(
+      style: MenuStyle(
+        shape: WidgetStatePropertyAll(NavisShapeData.of(context).lgShape),
+      ),
       menuChildren: <Widget>[
         for (final option in sortOptions)
           MenuItemButton(
@@ -104,7 +108,9 @@ class LikedDownloadedFilterButton extends StatelessWidget {
         final icon = Badge(
           isLabelVisible: activeCount > 0,
           label: Text('$activeCount'),
-          child: const Icon(Icons.filter_list),
+          child: Icon(
+            activeCount > 0 ? Icons.filter_alt : Icons.filter_alt_outlined,
+          ),
         );
         return outlined
             ? IconButton.outlined(

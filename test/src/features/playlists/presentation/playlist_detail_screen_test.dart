@@ -791,6 +791,65 @@ void main() {
     );
   });
 
+  group('phone compact header and leading handle', () {
+    testWidgets('cover left of title, rows visible above the dock', (
+      tester,
+    ) async {
+      await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: _MockPlaylistActions(),
+      );
+      final cover = tester.getRect(find.byType(CoverArtImage).first);
+      final title = tester.getRect(find.text(_playlist.name));
+      expect(cover.right, lessThanOrEqualTo(title.left));
+      expect(title.top, lessThanOrEqualTo(cover.bottom));
+      expect(cover.height, 132);
+      expect(tester.getTopLeft(find.text('First song')).dy, lessThan(844 - 80));
+    });
+
+    testWidgets('text scale 2 at 320 does not overflow', (tester) async {
+      await pumpPlaylistDetail(
+        tester,
+        _playlist,
+        _twoSongs,
+        viewer: 'navis',
+        actions: _MockPlaylistActions(),
+        textScale: 2,
+        phoneWidth: 320,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('reorder handle sits left of the row cover', (tester) async {
+      await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: _MockPlaylistActions(),
+      );
+      final handle = tester.getRect(find.byIcon(Icons.drag_handle).first);
+      final firstTitle = tester.getRect(find.text('First song'));
+      expect(handle.right, lessThanOrEqualTo(firstTitle.left));
+    });
+
+    testWidgets('desktop keeps the trailing handle', (tester) async {
+      await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: _MockPlaylistActions(),
+        desktop: true,
+      );
+      final handle = tester.getRect(find.byIcon(Icons.drag_handle).first);
+      expect(
+        handle.left,
+        greaterThan(tester.getRect(find.text('First song')).right),
+      );
+    });
+  });
+
   group('playlist edit gating', () {
     for (final readOnly in <PlaylistsTableData>[
       _playlist.copyWith(readOnly: const Value(true)),

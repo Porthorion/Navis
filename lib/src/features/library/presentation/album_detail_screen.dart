@@ -1106,6 +1106,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                             children: <Widget>[
                               EntityActionBar(
                                 compact: true,
+                                quiet: true,
                                 onPlay: filteredSongs.isEmpty
                                     ? null
                                     : () => _queueAlbum(
@@ -1672,8 +1673,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                           artists: _resolveArtists(details),
                                           textStyle: mobileTextTheme.bodyLarge
                                               ?.copyWith(
-                                                color: mobileColors.primary,
-                                                fontWeight: FontWeight.w500,
+                                                color: mobileColors.onSurface,
+                                                fontWeight: FontWeight.w600,
+                                                decoration:
+                                                    TextDecoration.underline,
                                               ),
                                           dimStyle: mobileTextTheme.bodyLarge
                                               ?.copyWith(
@@ -1714,12 +1717,6 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     ),
                                   ),
                                 ),
-                                _genreChips(
-                                  songs,
-                                  left: 16,
-                                  right: 16,
-                                  bottom: 8,
-                                ),
                                 // Action buttons:
                                 //   Left  — play (icon), shuffle (icon), Rate (text)
                                 //   Right — like (icon), 3-dot context menu
@@ -1740,6 +1737,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                       children: <Widget>[
                                         EntityActionBar(
                                           compact: true,
+                                          quiet: true,
                                           onPlay: filteredSongs.isEmpty
                                               ? null
                                               : () => _queueAlbum(
@@ -1798,6 +1796,12 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                       ],
                                     ),
                                   ),
+                                ),
+                                _genreChips(
+                                  songs,
+                                  left: 16,
+                                  right: 16,
+                                  bottom: 8,
                                 ),
                                 albumInfoAsync.when(
                                   data: (info) {
@@ -3243,7 +3247,6 @@ class _RatingButtonState extends State<_RatingButton>
       NavisShapeData.of(context).control,
       _kRatingHeight / 2,
     );
-    final pillInnerRadius = pillRadius - 1;
     final hasRating = (widget.rating ?? 0) > 0;
     final effective = widget.rating ?? 0;
     // The collapsed label is helpful at ordinary text sizes, but forcing it
@@ -3267,20 +3270,16 @@ class _RatingButtonState extends State<_RatingButton>
         // Stars fade in starting at 30% of the expansion.
         final starsOpacity = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
 
-        final borderColor = hasRating
-            ? cs.secondary.withValues(alpha: 0.45)
-            : cs.outlineVariant;
-
         return SizedBox(
           width: w,
           height: _kRatingHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(pillRadius),
-              border: Border.all(color: borderColor),
+              color: cs.surfaceContainerHigh,
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(pillInnerRadius),
+              borderRadius: BorderRadius.circular(pillRadius),
               child: Material(
                 color: Colors.transparent,
                 child: Stack(
@@ -3381,9 +3380,7 @@ class _RatingButtonState extends State<_RatingButton>
                             message: l10n.ratingTitle,
                             child: InkWell(
                               onTap: widget.loading ? null : _expand,
-                              borderRadius: BorderRadius.circular(
-                                pillInnerRadius,
-                              ),
+                              borderRadius: BorderRadius.circular(pillRadius),
                               child: SizedBox(
                                 width: collapsedWidth,
                                 height: _kRatingHeight,

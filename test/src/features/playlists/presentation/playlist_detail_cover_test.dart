@@ -94,7 +94,7 @@ void main() {
       );
       expect(mosaic.coverArtIds.toSet(), {'art-a', 'art-b'});
       // 900 px tall is the regular desktop height band.
-      expect(mosaic.size, mobile ? 180 : 200);
+      expect(mosaic.size, mobile ? 132 : 200);
     });
 
     testWidgets('$layout server header keeps its own cover', (tester) async {

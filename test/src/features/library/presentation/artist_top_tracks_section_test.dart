@@ -134,6 +134,28 @@ void main() {
       const ValueKey<String>('artist-top-tracks-source'),
     );
 
+    testWidgets('credit shares the title row, right aligned', (tester) async {
+      await _pumpTopTracksSection(
+        tester,
+        albumQueueEnabled: false,
+        phone: true,
+        tracks: [
+          _track(
+            rank: 1,
+            id: 'song-1',
+            title: 'First Song',
+            source: ArtistTopTrackSource.deezer,
+          ),
+        ],
+      );
+      final title = tester.getRect(find.text('Top Tracks'));
+      final credit = tester.getRect(caption);
+      expect(credit.center.dy, closeTo(title.center.dy, 8));
+      expect(credit.left, greaterThanOrEqualTo(title.right));
+      expect(credit.right, closeTo(360 - 16, 1));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('names Deezer without a link', (tester) async {
       final launcher = FakeUrlLauncher.install();
       await _pumpTopTracksSection(

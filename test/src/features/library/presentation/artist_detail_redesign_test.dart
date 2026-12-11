@@ -45,6 +45,9 @@ Future<ProviderContainer> _pump(
   bool reduceMotion = true,
   bool rtl = false,
   ThemeData? theme,
+  bool loading = false,
+  String? photoUrl,
+  double topPadding = 0,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final database = createTestDatabase();
@@ -100,14 +103,16 @@ Future<ProviderContainer> _pump(
       ),
       // The page's skeleton while this stream connects is not under test.
       artistByIdProvider(_id).overrideWithValue(
-        const AsyncData(
-          ArtistsTableData(
-            isProvisional: false,
-            isExternal: false,
-            id: _id,
-            name: 'Artist 1',
-          ),
-        ),
+        loading
+            ? const AsyncLoading<ArtistsTableData?>()
+            : const AsyncData(
+                ArtistsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: _id,
+                  name: 'Artist 1',
+                ),
+              ),
       ),
       artistTopSongsAllowedProvider.overrideWithValue(topSongs),
       artistTopTrackSeedsProvider.overrideWith(
@@ -130,7 +135,9 @@ Future<ProviderContainer> _pump(
       ),
       artistDeezerIdProvider.overrideWith((ref, key) async => null),
       artistInfoProvider(_id).overrideWithValue(
-        AsyncData(ArtistInfo(biography: withBio ? _bio : null)),
+        AsyncData(
+          ArtistInfo(biography: withBio ? _bio : null, largeImageUrl: photoUrl),
+        ),
       ),
       artistFansAlsoLikeProvider(_key).overrideWith(
         (ref) async => withRelated
@@ -160,6 +167,7 @@ Future<ProviderContainer> _pump(
           data: MediaQuery.of(context).copyWith(
             disableAnimations: reduceMotion,
             textScaler: TextScaler.linear(textScale),
+            padding: EdgeInsets.only(top: topPadding),
           ),
           child: child!,
         ),
@@ -172,6 +180,7 @@ Future<ProviderContainer> _pump(
   );
   await tester.pumpWidget(scope);
   await _settle(tester);
+  if (loading) return ProviderContainer();
   return ProviderScope.containerOf(
     tester.element(find.byType(ArtistDetailScreen)),
   );
@@ -385,6 +394,136 @@ void main() {
       expect(at('Biography'), greaterThan(at('Albums')));
       handle.dispose();
     });
+  });
+
+  group('phone hero behind the app bar', () {
+    final appBar = find.byType(AppBar);
+    final nameHeader = find.byKey(const ValueKey<String>('artist-name-header'));
+    bool extended(WidgetTester tester) => tester
+        .widget<Scaffold>(find.byType(Scaffold).first)
+        .extendBodyBehindAppBar;
+
+    testWidgets('a phone extends the body; the header starts at the top', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(390, 800), albumCount: 60);
+      expect(extended(tester), isTrue);
+      expect(tester.getTopLeft(nameHeader).dy, 0);
+      // The name starts below the transparent bar.
+      expect(
+        tester.getTopLeft(find.text('Artist 1').first).dy,
+        greaterThanOrEqualTo(kToolbarHeight),
+      );
+      expect(tester.widget<AppBar>(appBar).backgroundColor, Colors.transparent);
+    });
+
+    testWidgets('the bar turns opaque once the hero scrolled away', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(390, 800), albumCount: 60);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pump();
+      expect(
+        tester.widget<AppBar>(appBar).backgroundColor,
+        isNot(Colors.transparent),
+      );
+    });
+
+    testWidgets('Light theme with no photo keeps the default ink', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        size: const Size(390, 800),
+        theme: ThemeData.light(useMaterial3: true),
+      );
+      final bar = tester.widget<AppBar>(appBar);
+      expect(bar.foregroundColor, isNull);
+      expect(bar.systemOverlayStyle, isNull);
+    });
+
+    testWidgets('a photo header gets light ink until it scrolls away', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        size: const Size(390, 800),
+        albumCount: 60,
+        photoUrl: 'https://img.example/artist.jpg',
+      );
+      expect(
+        find.byKey(
+          const ValueKey<String>(
+            'artist-header-image:https://img.example/artist.jpg',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<AppBar>(appBar).foregroundColor, Colors.white);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pump();
+      expect(tester.widget<AppBar>(appBar).foregroundColor, isNull);
+    });
+
+    testWidgets('the loading skeleton sits where the header settles', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(390, 800), loading: true);
+      final hero = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      expect(hero.top, 0);
+      expect(hero.height, greaterThanOrEqualTo(260 + kToolbarHeight));
+      expect(extended(tester), isTrue);
+    });
+
+    testWidgets('a status bar inset moves skeleton and name header alike', (
+      tester,
+    ) async {
+      Future<double> skeleton(double inset) async {
+        await _pump(
+          tester,
+          size: const Size(390, 800),
+          loading: true,
+          topPadding: inset,
+        );
+        return tester
+            .getSize(
+              find
+                  .descendant(
+                    of: find.byType(ListView),
+                    matching: find.byType(DecoratedBox),
+                  )
+                  .first,
+            )
+            .height;
+      }
+
+      Future<double> nameTop(double inset) async {
+        await _pump(tester, size: const Size(390, 800), topPadding: inset);
+        return _top(tester, find.text('Artist 1'));
+      }
+
+      expect(await skeleton(47) - await skeleton(0), closeTo(47, 0.01));
+      final nameFlat = await nameTop(0);
+      final nameInset = await nameTop(47);
+      expect(nameInset - nameFlat, closeTo(47, 0.01));
+    });
+
+    for (final (name, size, desktop) in <(String, Size, bool)>[
+      ('1280 tablet', const Size(1280, 800), false),
+      ('desktop', const Size(1280, 800), true),
+    ]) {
+      testWidgets('$name does not extend', (tester) async {
+        await _pump(tester, size: size, desktop: desktop);
+        expect(extended(tester), isFalse);
+      });
+    }
   });
 
   group('slim header', () {
