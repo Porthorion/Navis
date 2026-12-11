@@ -46,7 +46,7 @@ import 'package:navis/src/features/home/domain/new_releases.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart'
-    show homePlayedDay, homeTileGradient;
+    show HomeQuickPicksGrid, homePlayedDay, homeTileGradient;
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
 import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -6719,6 +6719,13 @@ void main() {
           expect(
             tester.getRect(titleOf('Blue Sky')).bottom,
             lessThanOrEqualTo(tester.getRect(pick('album', 'a1')).bottom),
+          );
+          // The tile grows for two scaled lines and the grid follows it.
+          final tile = tester.getSize(pick('album', 'a1')).height;
+          expect(tile, greaterThan(56));
+          expect(
+            tester.getSize(find.byType(HomeQuickPicksGrid)).height,
+            moreOrLessEquals(tile * 2 + 8),
           );
         });
       }

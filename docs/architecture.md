@@ -2275,7 +2275,7 @@ flag in `NavisDensityScope.keepTitleVersion` and `MarqueeText` reads it with
 `NavisDensityScope.keepTitleVersionOf` (true when no scope, as in tests); the
 scrolling itself is unchanged.
 Track rows (`AdaptiveTrackRow`) draw the selected highlight (and ripple) square
-when the row is within 16 px of the window width (edge to edge, incl. the 8 px
+when the row is within 16 px of the window width minus the safe-area padding (edge to edge, incl. the 8 px
 phone Home gutter) and rounded (`mdAll`) when inset (rail, panes, Downloads).
 They make the title active only while the row is
 hovered (loops; `TrackRowEmphasisScope.hovered`) or playing (2 passes) on

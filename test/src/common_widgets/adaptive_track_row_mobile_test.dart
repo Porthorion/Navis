@@ -43,6 +43,7 @@ void main() {
     bool realGlyphWhenRemote = false,
     double gutter = 0,
     double? rowWidth,
+    EdgeInsets safeArea = EdgeInsets.zero,
   }) async {
     setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
@@ -64,6 +65,7 @@ void main() {
             child: MediaQuery(
               data: MediaQueryData(
                 size: size,
+                padding: safeArea,
                 textScaler: TextScaler.linear(scale),
               ),
               child: Directionality(
@@ -191,6 +193,18 @@ void main() {
 
     testWidgets('row in an 8 px gutter is still square', (tester) async {
       await render(tester, selected: true, gutter: 8);
+      expectRadius(tester, BorderRadius.zero);
+    });
+
+    testWidgets('row flush with a 48 px side safe area is square', (
+      tester,
+    ) async {
+      await render(
+        tester,
+        selected: true,
+        gutter: 24,
+        safeArea: const EdgeInsets.only(left: 48),
+      );
       expectRadius(tester, BorderRadius.zero);
     });
 
