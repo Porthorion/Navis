@@ -180,8 +180,8 @@ class LibrarySyncDetails extends ConsumerWidget {
     final theme = Theme.of(context);
     final failed =
         sync.status == LibrarySyncStatus.failed && !sync.isSilentFailure;
-    final Widget lead;
-    final String title;
+    Widget? lead;
+    String? title;
     String? detail;
     final List<Widget> actions;
     // The settings press closes this surface itself: NavService dismisses
@@ -238,6 +238,10 @@ class LibrarySyncDetails extends ConsumerWidget {
         ),
         settings,
       ];
+    } else if (sync.status != LibrarySyncStatus.succeeded) {
+      // A silent failure (database busy) is no news: it is neither a success
+      // nor a failure to report, so the sheet only offers the settings.
+      actions = <Widget>[settings];
     } else {
       lead = Icon(
         Icons.check_circle_outline_rounded,
@@ -253,13 +257,13 @@ class LibrarySyncDetails extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            lead,
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
-            ),
+            if (lead != null) ...<Widget>[lead, const SizedBox(height: 16)],
+            if (title != null)
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
             if (detail != null) ...<Widget>[
               const SizedBox(height: 4),
               Text(

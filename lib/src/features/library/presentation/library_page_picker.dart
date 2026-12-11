@@ -248,25 +248,34 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
                 ClipRect(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: _rowHeight),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Padding(
-                        padding: EdgeInsetsDirectional.only(start: gutter),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: math.max(0, width - 48),
-                          ),
-                          child: button(
-                            resting
-                                ? title(shown)
-                                // The title slot grows from the outgoing to
-                                // the incoming title's width, so the chevron
-                                // travels with the visible title.
-                                : swipeTitles(p, f, dir, width),
-                            librarySectionLabel(l10n, page),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Padding(
+                              padding: EdgeInsetsDirectional.only(
+                                start: gutter,
+                              ),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: math.max(0, width - 48),
+                                ),
+                                child: button(
+                                  resting
+                                      ? title(shown)
+                                      // The title slot grows from the outgoing
+                                      // to the incoming title's width, so the
+                                      // chevron travels with the visible title.
+                                      : swipeTitles(p, f, dir, width),
+                                  librarySectionLabel(l10n, page),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        const LibrarySyncRing(),
+                      ],
                     ),
                   ),
                 ),

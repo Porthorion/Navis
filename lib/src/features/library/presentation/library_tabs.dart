@@ -764,11 +764,14 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
     Future<void> refresh() => triggerLibrarySyncFromPull(ref);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.libraryLikedAlbumsAllTitle)),
+      appBar: AppBar(
+        title: Text(l10n.libraryLikedAlbumsAllTitle),
+        actions: const <Widget>[LibrarySyncRing(hideOnDesktopShell: true)],
+      ),
       body: typeFilterFrame(
         Column(
           children: <Widget>[
-            _likedSyncBanner(refresh),
+            const LibrarySyncFailedCard(),
             Expanded(
               child: NavisRefreshIndicator(
                 onRefresh: refresh,
@@ -909,17 +912,6 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
   }
 }
 
-/// The sync banner under a Liked "see all" app bar; only the banner follows
-/// sync progress, so the list below does not rebuild with it.
-Widget _likedSyncBanner(Future<void> Function() onRetry) => Consumer(
-  builder: (context, ref, _) => LibrarySyncStatusBanner(
-    syncState: ref.watch(librarySyncControllerProvider),
-    onRetry: onRetry,
-    onCancel: () =>
-        ref.read(librarySyncControllerProvider.notifier).cancelSync(),
-  ),
-);
-
 /// A liked-artist destination when the general Artists page is hidden.
 class LikedArtistsAllScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -952,11 +944,14 @@ class _LikedArtistsAllScreenState extends ConsumerState<LikedArtistsAllScreen>
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     Future<void> refresh() => triggerLibrarySyncFromPull(ref);
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.libraryLikedArtistsSectionTitle)),
+      appBar: AppBar(
+        title: Text(l10n.libraryLikedArtistsSectionTitle),
+        actions: const <Widget>[LibrarySyncRing(hideOnDesktopShell: true)],
+      ),
       body: typeFilterFrame(
         Column(
           children: <Widget>[
-            _likedSyncBanner(refresh),
+            const LibrarySyncFailedCard(),
             Expanded(
               child: NavisRefreshIndicator(
                 onRefresh: refresh,

@@ -35,7 +35,6 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
-import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
 import 'package:navis/src/features/library/presentation/radio_screen.dart';
@@ -763,17 +762,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       children: <Widget>[
         Column(
           children: <Widget>[
-            // Only the banner follows sync progress, so progress updates do not
-            // rebuild the active tab.
-            Consumer(
-              builder: (context, ref, _) => LibrarySyncStatusBanner(
-                syncState: ref.watch(librarySyncControllerProvider),
-                onRetry: _refreshLibrary,
-                onCancel: () {
-                  ref.read(librarySyncControllerProvider.notifier).cancelSync();
-                },
-              ),
-            ),
+            const LibrarySyncFailedCard(),
             ?typeFilterBadge(),
             Expanded(
               child: TabBarView(
@@ -894,14 +883,25 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     // Short window (landscape phone): no room for the header, tab bar alone.
     return LayoutBuilder(
-      builder: (context, constraints) => Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 0,
-          automaticallyImplyLeading: false,
-          bottom: tabBarFor(constraints.maxWidth),
-        ),
-        body: bodyContent,
-      ),
+      builder: (context, constraints) {
+        final tabs = tabBarFor(constraints.maxWidth);
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 0,
+            automaticallyImplyLeading: false,
+            bottom: PreferredSize(
+              preferredSize: tabs.preferredSize,
+              child: Row(
+                children: <Widget>[
+                  Expanded(child: tabs),
+                  const LibrarySyncRing(),
+                ],
+              ),
+            ),
+          ),
+          body: bodyContent,
+        );
+      },
     );
   }
 

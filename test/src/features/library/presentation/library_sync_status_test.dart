@@ -261,13 +261,31 @@ void main() {
       await _openDetails(tester);
       expect(find.byKey(LibrarySyncDetails.cancelKey), findsOneWidget);
 
-      await _set(tester, const LibrarySyncState.idle());
+      await _set(
+        tester,
+        const LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+        ),
+      );
       expect(find.byType(LibrarySyncDetails), findsOneWidget);
       expect(find.text(_l10n.syncSettingsStatusSucceeded), findsOneWidget);
       expect(find.byKey(LibrarySyncDetails.cancelKey), findsNothing);
 
       await _set(tester, _running());
       expect(find.byKey(LibrarySyncDetails.cancelKey), findsOneWidget);
+    });
+
+    testWidgets('a silent failure never says the last sync succeeded', (
+      tester,
+    ) async {
+      await _pump(tester, _running(), _ring());
+      await _openDetails(tester);
+      await _set(tester, _failed(category: 'databaseBusy'));
+      expect(find.byType(LibrarySyncDetails), findsOneWidget);
+      expect(find.text(_l10n.syncSettingsStatusSucceeded), findsNothing);
+      expect(find.text(_l10n.syncSettingsStatusFailed), findsNothing);
+      expect(find.text(_l10n.syncSettingsTitle), findsOneWidget);
     });
 
     testWidgets('desktop opens a window-centred popover on the mini fill', (

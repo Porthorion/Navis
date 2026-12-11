@@ -5477,7 +5477,9 @@ under Reduce Motion it only fades (120 ms, no travel). A swipe dismisses it:
 sideways, down from the bottom, up from the top. Inline (T4) placement is a
 follow-up. The offline banner and its
 compact strip use `NavisTokens.quietWarningContainer` /
-`onQuietWarningContainer`. `EmptyState` shows a 64 px tonal disc over its
+`onQuietWarningContainer`; the sync-failed card is a `StatusCard`
+(`common_widgets/status_card.dart`) on the mini-player surface
+(`miniDockFill`), with the warning accent only on its glyph. `EmptyState` shows a 64 px tonal disc over its
 title and a secondary-coloured subtitle.
 
 **Trending page** (`AppRoutes.trending`, `/library/trending`,
@@ -8678,8 +8680,21 @@ collaborators does not read locale settings or open the database for localizatio
    Library tabs and the Liked "see all" pages starts its sync through
    `triggerLibrarySyncFromPull` (`library_sync_provider.dart`), which returns
    once the controller reports running or failed (at most 800 ms) so the pull
-   spinner does not stay for the whole sync; progress and failures show in
-   `LibrarySyncStatusBanner`, which those Liked pages show too. Home and these
+   spinner does not stay for the whole sync. Progress shows in the
+   `LibrarySyncRing` (`library_sync_status.dart`): a 48 dp ring button in the
+   Library page header (the short-window tab row and the Liked "see all" app
+   bars too; the desktop shell shows the same state as a sidebar row), visible
+   only while a sync runs or after a failure. Tapping it opens
+   `showLibrarySyncDetails`: a bottom sheet on phones and a window-centred
+   popover on wide windows, both on the mini-player fill, showing the live
+   label and Cancel while running, or the failure and Retry, plus a Sync
+   settings button. A failed sync also shows the dismissible
+   `LibrarySyncFailedCard` above the Library tabs and the Liked pages; the
+   dismissal (`librarySyncDismissedFailureProvider`, keyed by run attempt and
+   completion time) is shared by every card, and a later failure shows again.
+   A silent failure (`isSilentFailure`, database busy) shows neither ring nor
+   card, and the sheet then offers only Sync settings, never "Last sync
+   succeeded". Home and these
    Library pulls also start a policy-gated, forced app update check without
    waiting for it; Library shows a notice only when an update is available
    (see Update Checker). Artist detail
