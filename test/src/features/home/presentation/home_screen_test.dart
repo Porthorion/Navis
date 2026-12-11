@@ -58,6 +58,7 @@ import 'package:navis/src/features/playlists/presentation/playlist_providers.dar
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/update_delivery.dart';
 import 'package:navis/src/features/settings/domain/update_info.dart';
 import 'package:navis/src/common_widgets/notice_icon_disc.dart';
@@ -65,6 +66,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
+import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -2659,6 +2661,150 @@ void main() {
       );
     },
   );
+
+  group('phone Home song lists run edge to edge like Library (FP1-H6)', () {
+    final songs = List<SongsTableData>.generate(
+      4,
+      (index) => _songRow(
+        id: 'phone-${index + 1}',
+        title: 'Phone Song ${index + 1}',
+        albumId: 'phone-album',
+      ),
+    );
+    final likedOnly = const AppSettingsModel.defaults().copyWith(
+      homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+      homeSectionsHidden: _hiddenExcept(<String>[HomeSectionIds.likedTracks]),
+    );
+
+    Future<void> pump(
+      WidgetTester tester,
+      Size size, {
+      AppSettingsModel? settings,
+      Widget Function(BuildContext, Widget)? wrapHome,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: settings ?? likedOnly,
+        homeLikedSongs: songs,
+        likedSongs: songs,
+        wrapHome: wrapHome,
+      );
+    }
+
+    Rect firstRow(WidgetTester tester) =>
+        tester.getRect(find.byType(AdaptiveTrackRow).first);
+
+    testWidgets('390 phone: row and highlight span the window, 72 tall', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844));
+
+      final row = firstRow(tester);
+      expect(row.left, 0);
+      expect(row.right, 390);
+      // Library's Liked rows are 72 tall with the title at 72.
+      expect(row.height, 72);
+      expect(tester.getTopLeft(find.text('Phone Song 1')).dx, 72);
+      final highlight = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(AdaptiveTrackRow).first,
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(highlight.left, 0);
+      expect(highlight.right, 390);
+      final material = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(AdaptiveTrackRow).first,
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(material.borderRadius, BorderRadius.zero);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('compact density keeps the row flush with 4 px padding', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(390, 844),
+        settings: likedOnly.copyWith(homeDensity: NavisDensity.compact),
+        wrapHome: (context, home) =>
+            NavisDensityScope(density: NavisDensity.compact, child: home),
+      );
+
+      final row = firstRow(tester);
+      expect(row.left, 0);
+      expect(row.right, 390);
+      // Cover 40 + padding 12 + gap 12.
+      expect(tester.getTopLeft(find.text('Phone Song 1')).dx, 64);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RTL phone: row spans the window on both sides', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(390, 844),
+        wrapHome: (context, home) =>
+            Directionality(textDirection: TextDirection.rtl, child: home),
+      );
+
+      final row = firstRow(tester);
+      expect(row.left, 0);
+      expect(row.right, 390);
+    });
+
+    testWidgets('tablet and wide Home keep their inset one-line rows', (
+      tester,
+    ) async {
+      // Window size: row left..right as they were before the phone fix.
+      final expected = <(Size, double, double)>[
+        (const Size(1280, 900), 28, 1252),
+        (const Size(700, 1000), 28, 672),
+        (const Size(834, 1194), 16, 413),
+      ];
+      for (final (size, left, right) in expected) {
+        await pump(tester, size);
+        final row = firstRow(tester);
+        expect((row.left, row.right), (left, right), reason: '$size');
+        expect(row.height, 64, reason: '$size');
+      }
+    });
+
+    testWidgets('844x390 compact-wide landscape keeps its inset rows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(844, 390));
+      final padding = FakeViewPadding(left: 47);
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      addTearDown(() {
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+      });
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: likedOnly,
+        homeLikedSongs: songs,
+        likedSongs: songs,
+      );
+
+      final row = firstRow(tester);
+      // Out of scope: the inset and one-line rows stay as they were.
+      expect(row.left, 16);
+      expect(row.height, 64);
+    });
+  });
 
   group('wide Home on tablet panes (P2.2)', () {
     const compactHeader = ValueKey<String>('homeCompactWideHeaderRow');

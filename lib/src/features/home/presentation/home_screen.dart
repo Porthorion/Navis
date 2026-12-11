@@ -4612,6 +4612,9 @@ class _SongListSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final compactDensity = density == _HomeSectionDensity.compact;
     final tabletMode = adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
+    // A phone's single column runs edge to edge at full height, like Library.
+    final phoneList =
+        !tabletMode && !desktopMode && !compactWideLandscapeMode && !wideHome;
 
     Widget songTile(SongsTableData song) => Builder(
       builder: (rowContext) => TrackListTile(
@@ -4624,13 +4627,15 @@ class _SongListSection extends ConsumerWidget {
                   <String>[subtitlePrefix!(song), ?song.artistName].join(' • '),
                 ),
               ),
-        // Shelves are sized from one-line rows.
-        twoLineTitle: false,
+        // Columns and cards keep one-line rows; a phone list is a Library list.
+        twoLineTitle: phoneList,
         actionExtent: desktopMode ? null : 48,
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: tabletMode ? 12 : 8,
-          vertical: compactDensity ? 4 : 8,
-        ),
+        contentPadding: phoneList
+            ? null
+            : EdgeInsets.symmetric(
+                horizontal: tabletMode ? 12 : 8,
+                vertical: compactDensity ? 4 : 8,
+              ),
         trailing: desktopMode
             ? DesktopSongActions(song: song, keyPrefix: 'home-song')
             : Builder(
@@ -4658,7 +4663,9 @@ class _SongListSection extends ConsumerWidget {
     );
 
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: tabletMode ? 4 : 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: phoneList ? 0 : (tabletMode ? 4 : 8),
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final useTwoColumns =
