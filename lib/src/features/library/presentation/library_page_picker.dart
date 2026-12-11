@@ -58,6 +58,7 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
     await showNavisModalSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (sheetContext) => _LibraryPagePickerList(
         popover: false,

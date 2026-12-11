@@ -281,10 +281,8 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
           Column(
             children: <Widget>[
               LibraryToolbar(
-                // The rows are ListTiles on the fixed 16 inset.
-                inset: resolveAdaptiveContextFor(context).isPhoneFormFactor
-                    ? 16
-                    : null,
+                // Narrow panes show ListTile rows on the fixed 16 inset.
+                listRowsWhenNarrow: true,
                 count: libraryCountLabel(
                   l10n.libraryCountPlaylists,
                   ref.watch(

@@ -42,6 +42,7 @@ import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwo
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/library/presentation/library_screen.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
@@ -1403,29 +1404,61 @@ void main() {
       expect(box.center.dx, closeTo(1024 / 2, 40));
     });
 
-    for (final (width, inset) in <(double, double)>[
-      (390, 16),
-      (1024, ContentLayout.padding(1024)),
+    // The toolbar inset follows the pane width that picks list vs grid, never
+    // the form factor. P1-6 at 1024 is only a regression guard: it also holds
+    // with the inset left null.
+    for (final (width, height, inset) in <(double, double, double)>[
+      (390, 1366, 16),
+      (560, 1366, 16),
+      (844, 390, 24),
+      (1024, 1366, 24),
     ]) {
       _testWidgetsWithCleanup(
-        'P1-6 Playlists toolbar count starts ${inset.toInt()} in at $width',
+        'P1-6 Playlists toolbar count starts ${inset.toInt()} in at '
+        '${width.toInt()}x${height.toInt()}',
         (tester) async {
           await _pumpPlaylistsTab(
             tester,
-            viewport: Size(width, 1366),
+            viewport: Size(width, height),
             items: const <PlaylistLibraryItem>[
               PlaylistLibraryItem.normal(_roadTrip),
             ],
           );
           final count = tester.getTopLeft(find.text('1 playlist')).dx;
-          final lead = find.byType(PlaylistCoverThumb).first;
-          if (width < 600) {
-            expect(count, closeTo(tester.getTopLeft(lead).dx, 1));
-          }
           expect(count, closeTo(inset, 1));
+          if (width < kAdaptiveMediumWidth) {
+            final lead = find.byType(PlaylistCoverThumb).first;
+            expect(count, closeTo(tester.getTopLeft(lead).dx, 1));
+          } else {
+            expect(find.byType(ListTile), findsNothing);
+          }
         },
       );
     }
+
+    _testWidgetsWithCleanup(
+      'P1-6 a narrow pane under a tablet-sized window still gets the 16 inset',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(1024, 1366));
+        await tester.pumpWidget(
+          const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 500,
+                child: LibraryToolbar(
+                  count: '3 items',
+                  listRowsWhenNarrow: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.getTopLeft(find.text('3 items')).dx, closeTo(16, 0.5));
+      },
+    );
   });
 
   tearDownAll(() async {
@@ -4006,7 +4039,7 @@ void main() {
           (tester) async {
             await _pumpPlaylistsTab(
               tester,
-              viewport: Size(width, 1366),
+              viewport: Size(width, 900),
               items: _playlistCards(8),
             );
             final padding = ContentLayout.padding(width);
