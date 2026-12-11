@@ -52,6 +52,22 @@ String librarySyncLabel(AppLocalizations l10n, LibrarySyncState s) {
   return l10n.librarySyncRunningWithProgress(processed, total);
 }
 
+/// The sync's state in words: a running label, the last result, or why idle.
+String librarySyncStatusLabel(AppLocalizations l10n, LibrarySyncState state) {
+  // A silent lock timeout is waiting for its retry, not failed.
+  if (state.isSilentFailure) return l10n.syncSettingsStatusDeferred;
+  return switch (state.status) {
+    LibrarySyncStatus.running => l10n.librarySyncRunning,
+    LibrarySyncStatus.succeeded => l10n.syncSettingsStatusSucceeded,
+    LibrarySyncStatus.partial => l10n.syncSettingsStatusPartial,
+    LibrarySyncStatus.failed => l10n.syncSettingsStatusFailed,
+    LibrarySyncStatus.skipped => l10n.syncSettingsStatusIdle,
+    LibrarySyncStatus.deferred => l10n.syncSettingsStatusDeferred,
+    LibrarySyncStatus.cancelled => l10n.syncSettingsStatusCancelled,
+    LibrarySyncStatus.idle => l10n.syncSettingsStatusIdle,
+  };
+}
+
 String _stageLabel(LibrarySyncStage stage, AppLocalizations l10n) {
   return switch (stage) {
     LibrarySyncStage.preparing => l10n.librarySyncStagePreparing,
@@ -171,7 +187,7 @@ class LibrarySyncDetails extends ConsumerWidget {
   const new({super.key});
 
   static const Key cancelKey = ValueKey<String>('library-sync-status-cancel');
-  static const Key retryKey = ValueKey<String>('library-sync-status-retry');
+  static const Key retryKey = ValueKey<String>('library-sync-details-retry');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -181,7 +197,7 @@ class LibrarySyncDetails extends ConsumerWidget {
     final failed =
         sync.status == LibrarySyncStatus.failed && !sync.isSilentFailure;
     Widget? lead;
-    String? title;
+    final String title;
     String? detail;
     final List<Widget> actions;
     // The settings press closes this surface itself: NavService dismisses
@@ -239,8 +255,9 @@ class LibrarySyncDetails extends ConsumerWidget {
         settings,
       ];
     } else if (sync.status != LibrarySyncStatus.succeeded) {
-      // A silent failure (database busy) is no news: it is neither a success
-      // nor a failure to report, so the sheet only offers the settings.
+      // Cancelled, idle, partial, a silent failure (database busy): no news
+      // to report, so a neutral status line and the settings.
+      title = librarySyncStatusLabel(l10n, sync);
       actions = <Widget>[settings];
     } else {
       lead = Icon(
@@ -258,12 +275,11 @@ class LibrarySyncDetails extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (lead != null) ...<Widget>[lead, const SizedBox(height: 16)],
-            if (title != null)
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium,
-              ),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
             if (detail != null) ...<Widget>[
               const SizedBox(height: 4),
               Text(

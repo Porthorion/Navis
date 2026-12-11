@@ -38,7 +38,7 @@ class StatusCard extends StatelessWidget {
       liveRegion: true,
       label: title,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: MiniDockCard(
           radius: NavisShapeData.of(context).control,
           child: ConstrainedBox(

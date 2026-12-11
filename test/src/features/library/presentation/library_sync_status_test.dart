@@ -276,6 +276,28 @@ void main() {
       expect(find.byKey(LibrarySyncDetails.cancelKey), findsOneWidget);
     });
 
+    testWidgets('cancelling mid-run leaves a neutral status line', (
+      tester,
+    ) async {
+      await _pump(tester, _running(), _ring());
+      await _openDetails(tester);
+      await _set(
+        tester,
+        const LibrarySyncState(
+          status: LibrarySyncStatus.cancelled,
+          stage: LibrarySyncStage.completed,
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(LibrarySyncDetails),
+          matching: find.text(_l10n.syncSettingsStatusCancelled),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(_l10n.syncSettingsTitle), findsOneWidget);
+    });
+
     testWidgets('a silent failure never says the last sync succeeded', (
       tester,
     ) async {
@@ -285,6 +307,7 @@ void main() {
       expect(find.byType(LibrarySyncDetails), findsOneWidget);
       expect(find.text(_l10n.syncSettingsStatusSucceeded), findsNothing);
       expect(find.text(_l10n.syncSettingsStatusFailed), findsNothing);
+      expect(find.text(_l10n.syncSettingsStatusDeferred), findsOneWidget);
       expect(find.text(_l10n.syncSettingsTitle), findsOneWidget);
     });
 

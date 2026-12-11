@@ -884,6 +884,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     // Short window (landscape phone): no room for the header, tab bar alone.
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Only for the height; the tabs below size to the Expanded slot, which
+        // the sync ring narrows by 48 dp while it shows.
         final tabs = tabBarFor(constraints.maxWidth);
         return Scaffold(
           appBar: AppBar(
@@ -893,7 +895,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               preferredSize: tabs.preferredSize,
               child: Row(
                 children: <Widget>[
-                  Expanded(child: tabs),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, slot) => tabBarFor(slot.maxWidth),
+                    ),
+                  ),
                   const LibrarySyncRing(),
                 ],
               ),
