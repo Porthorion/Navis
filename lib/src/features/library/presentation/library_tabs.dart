@@ -89,6 +89,7 @@ class _LibraryPlaylistsTab extends ConsumerStatefulWidget {
 
 class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
     with AutomaticKeepAliveClientMixin {
+  late final ProviderSubscription<AsyncValue<void>> _playlistSyncSubscription;
   final TextEditingController _filterController = TextEditingController();
   List<PlaylistLibraryItem> _cachedPlaylistItems =
       const <PlaylistLibraryItem>[];
@@ -104,7 +105,34 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
   bool get wantKeepAlive => true;
 
   @override
+  void initState() {
+    super.initState();
+    _playlistSyncSubscription = ref.listenManual<AsyncValue<void>>(
+      playlistSyncProvider,
+      (prev, next) {
+        if (!mounted) {
+          return;
+        }
+        if (next is AsyncError && (prev == null || prev is! AsyncError)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) {
+              return;
+            }
+            final l10n = AppLocalizations.of(context)!;
+            showAppNotice(
+              context,
+              message: l10n.playlistsLoadError,
+              level: AppNoticeLevel.error,
+            );
+          });
+        }
+      },
+    );
+  }
+
+  @override
   void dispose() {
+    _playlistSyncSubscription.close();
     _filterController.dispose();
     super.dispose();
   }

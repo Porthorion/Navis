@@ -5345,14 +5345,10 @@ class _HomeActionRow extends ConsumerWidget {
             message: l10n.sameVibesInvalidKey,
             level: AppNoticeLevel.error,
             actionLabel: l10n.privacyOpenIntegrations,
-            onAction: () {
-              if (!context.mounted) return;
-              NavService.openSettingsPage(
-                context,
-                ref,
-                SettingsPage.integrations,
-              );
-            },
+            onAction: NavService.settingsPageAction(
+              context,
+              SettingsPage.integrations,
+            ),
           );
         }
       } else {

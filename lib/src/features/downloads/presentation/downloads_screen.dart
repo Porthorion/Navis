@@ -389,7 +389,7 @@ Future<void> _pickCustomDownloadFolder(
 
 /// Folder changes run in [customDownloadFolderControllerProvider], so they
 /// finish (and fill Manual Matching) even if this tab is left mid-scan;
-/// only the notice needs the tab to still be shown.
+/// only the failure notice needs the tab to still be shown.
 Future<void> _applyCustomDownloadFolder(
   BuildContext context,
   WidgetRef ref, {
@@ -1580,6 +1580,13 @@ class _DownloadedTrackTile extends ConsumerWidget {
           quality: choice.quality,
           format: choice.format,
         );
+        if (context.mounted) {
+          showAppNotice(
+            context,
+            message: l10n.downloadsRedownloadQueued,
+            level: AppNoticeLevel.success,
+          );
+        }
         return;
       case _DownloadedTrackAction.addQueue:
         final song = ref.read(songByIdProvider(track.songId)).asData?.value;

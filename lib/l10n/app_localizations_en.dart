@@ -4079,6 +4079,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not open the downloaded folder.';
 
   @override
+  String get downloadsRedownloadQueued => 'Queued for re-download';
+
+  @override
   String get downloadsChangeQuality => 'Change Download Quality';
 
   @override

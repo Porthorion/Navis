@@ -925,10 +925,26 @@ void main() {
     await tester.pumpAndSettle();
 
     final mixButton = find.byKey(const ValueKey<String>('nowPlayingMixButton'));
-    // Stays enabled and focusable (TalkBack), explained by its tooltip.
+    // Stays enabled and focusable (TalkBack): the name is "Instant Mix" and
+    // the reason is the hint.
     final button = tester.widget<IconButton>(mixButton);
     expect(button.onPressed, isNotNull);
-    expect(button.tooltip, 'Instant Mix requires a locally scanned track.');
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Tooltip &&
+            w.message == 'Instant Mix requires a locally scanned track.',
+      ),
+      findsOneWidget,
+    );
+    final mixSemantics = tester.getSemantics(mixButton);
+    expect(mixSemantics.label, contains('Instant Mix'));
+    expect(mixSemantics.hint, 'Instant Mix requires a locally scanned track.');
+    expect(mixSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
+    expect(
+      mixSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+      isTrue,
+    );
     await tester.tap(mixButton);
     await tester.pump(const Duration(seconds: 7));
 
@@ -5380,6 +5396,17 @@ void main() {
               LibraryCopyApiClient(const {}),
             ),
           ],
+        );
+        // Dimmed but still focusable and tappable, with the reason as a hint.
+        final mixSemantics = tester.getSemantics(tile('mix'));
+        expect(mixSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
+        expect(
+          mixSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        expect(
+          mixSemantics.hint,
+          'Instant Mix requires a locally scanned track.',
         );
         await tester.tap(tile('mix'));
         await tester.pump(const Duration(seconds: 7));

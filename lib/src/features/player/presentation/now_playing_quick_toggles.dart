@@ -78,7 +78,7 @@ class _NowPlayingQuickToggles extends ConsumerWidget {
             id: 'mix',
             label: mix.label,
             on: mix.active,
-            onTap: mix.unavailable ? null : mix.onPressed,
+            onTap: mix.onPressed,
             disabledReason: mix.unavailableReason,
             glyph: mix.loading
                 ? SizedBox.square(
@@ -164,7 +164,10 @@ class _QuickToggleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final foreground = on ? colors.primary : colors.onSurface;
+    // An unavailable tile stays tappable (a no-op) and focusable, only dimmed,
+    // with the reason as its hint.
     final enabled = onTap != null;
+    final dimmed = !enabled || disabledReason != null;
     return Expanded(
       child: Semantics(
         key: ValueKey<String>('nowPlayingQuickToggle-$id'),
@@ -179,7 +182,7 @@ class _QuickToggleTile extends StatelessWidget {
         child: Tooltip(
           message: disabledReason ?? label,
           child: Opacity(
-            opacity: enabled ? 1 : 0.38,
+            opacity: dimmed ? 0.38 : 1,
             child: InkWell(
               onTap: onTap,
               borderRadius: NavisRadius.lgAll,

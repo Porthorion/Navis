@@ -529,7 +529,7 @@ class _TransportVolume extends ConsumerWidget {
 /// the transport button and the settings-sheet tile share it. No seed song
 /// leaves `onPressed` null; a remote seed in legacy mode (`unavailable`)
 /// keeps `onPressed` as a no-op (the button stays focusable) and carries the
-/// `unavailableReason` as its tooltip and label.
+/// `unavailableReason` as its tooltip and semantics hint.
 ({
   String label,
   bool active,
@@ -586,31 +586,41 @@ class _NowPlayingMixButton extends ConsumerWidget {
     final mix = nowPlayingMixAction(context, ref, songId);
     final mixActive = mix.active;
 
-    return IconButton(
-      key: buttonKey,
-      visualDensity: visualDensity,
-      tooltip: mix.unavailableReason ?? mix.label,
-      isSelected: mixActive,
-      onPressed: mix.onPressed,
-      icon: mix.loading
-          ? SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: mixActive
-                    ? colorScheme.primary
-                    : colorScheme.onSurfaceVariant,
-              ),
-            )
-          : Icon(
-              mixActive ? Icons.explore : Icons.explore_outlined,
-              color: mixActive
-                  ? colorScheme.primary
-                  : mix.unavailable
-                  ? colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
-                  : null,
-            ),
+    final reason = mix.unavailableReason;
+    // The tooltip shows the reason; the semantics keep "Instant Mix" as the
+    // name and carry the reason as the hint.
+    return Tooltip(
+      message: reason ?? mix.label,
+      excludeFromSemantics: true,
+      child: IconButton(
+        key: buttonKey,
+        visualDensity: visualDensity,
+        isSelected: mixActive,
+        onPressed: mix.onPressed,
+        icon: Semantics(
+          label: mix.label,
+          hint: reason,
+          child: mix.loading
+              ? SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: mixActive
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                )
+              : Icon(
+                  mixActive ? Icons.explore : Icons.explore_outlined,
+                  color: mixActive
+                      ? colorScheme.primary
+                      : mix.unavailable
+                      ? colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
+                      : null,
+                ),
+        ),
+      ),
     );
   }
 }

@@ -6387,6 +6387,12 @@ abstract class AppLocalizations {
   /// **'Could not open the downloaded folder.'**
   String get downloadsOpenFolderError;
 
+  /// No description provided for @downloadsRedownloadQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued for re-download'**
+  String get downloadsRedownloadQueued;
+
   /// No description provided for @downloadsChangeQuality.
   ///
   /// In en, this message translates to:

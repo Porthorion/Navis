@@ -1878,6 +1878,7 @@
   "downloadsRemoveAction": "Remove Download",
   "downloadsOpenFolderAction": "Open Downloaded Folder",
   "downloadsOpenFolderError": "Could not open the downloaded folder.",
+  "downloadsRedownloadQueued": "Queued for re-download",
   "downloadsChangeQuality": "Change Download Quality",
   "downloadsChangeQualityCurrent": "Current: {quality}",
   "@downloadsChangeQualityCurrent": {
