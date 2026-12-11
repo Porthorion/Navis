@@ -558,4 +558,71 @@ void main() {
       expect(looks.single.name, 'Paper');
     });
   });
+
+  group('Look baseline', () {
+    const baseline = AppearanceLookBaseline(
+      lookId: 'starter.paper',
+      snapshot: AppearanceSnapshot(themeMode: 'light', density: 'compact'),
+    );
+
+    test('shares the Looks JSON without becoming a Look', () {
+      const look = AppearanceLook(
+        id: 'a',
+        name: 'Mine',
+        snapshot: AppearanceSnapshot(themeMode: 'dark'),
+      );
+      final raw = encodeAppearanceLooks([look], baseline);
+      expect(decodeAppearanceLooks(raw).map((l) => l.id), ['a']);
+      final decoded = decodeAppearanceLookBaseline(raw);
+      expect(decoded?.lookId, 'starter.paper');
+      expect(decoded?.snapshot, baseline.snapshot);
+      expect(encodeAppearanceLooks([look], null), isNot(contains('baseline')));
+    });
+
+    test('unreadable storage has no baseline', () {
+      for (final raw in <String>[
+        '',
+        'nope',
+        '{}',
+        '[]',
+        '[{"baseline": 3}]',
+        '[{"baseline": {"lookId": 1, "snapshot": {}}}]',
+      ]) {
+        expect(decodeAppearanceLookBaseline(raw), isNull, reason: raw);
+      }
+    });
+
+    test('modified compares the baseline keys, whichever the Look carries', () {
+      final settings = const AppSettingsModel.defaults().copyWith(
+        themeMode: 'light',
+        homeDensity: NavisDensity.compact,
+        selectedAppearanceLookId: 'starter.paper',
+        appearanceLookBaseline: baseline,
+      );
+      expect(isAppearanceLookModified(settings), isFalse);
+      expect(
+        isAppearanceLookModified(
+          settings.copyWith(homeDensity: NavisDensity.comfortable),
+        ),
+        isTrue,
+      );
+      // Keys the baseline lacks, and a baseline whose Look is gone, never count.
+      expect(
+        isAppearanceLookModified(settings.copyWith(coverArtShape: 'circle')),
+        isFalse,
+      );
+      expect(
+        isAppearanceLookModified(
+          settings.copyWith(
+            homeDensity: NavisDensity.comfortable,
+            appearanceLookBaseline: const AppearanceLookBaseline(
+              lookId: 'gone',
+              snapshot: AppearanceSnapshot(density: 'compact'),
+            ),
+          ),
+        ),
+        isFalse,
+      );
+    });
+  });
 }

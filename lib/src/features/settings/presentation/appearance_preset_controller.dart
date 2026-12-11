@@ -76,8 +76,13 @@ class AppearanceLooksState {
   new(AppSettingsModel settings)
     : looks = List.unmodifiable(settings.appearanceLooks),
       starters = starterAppearanceLooks,
-      selectedLookId = matchingAppearanceLookId(settings),
-      originLookId = storedAppearanceLookId(settings);
+      selectedLookId = isAppearanceLookModified(settings)
+          ? null
+          : matchingAppearanceLookId(
+              settings,
+              prefer: activeAppearanceLookBaseline(settings)?.lookId,
+            ),
+      originLookId = appearanceLookOriginId(settings);
 
   /// The user's saved Looks.
   final List<AppearanceLook> looks;
@@ -86,7 +91,8 @@ class AppearanceLooksState {
   final List<AppearanceLook> starters;
   final String? selectedLookId;
 
-  /// The Look the appearance is on, else (Custom) the one it was last on.
+  /// The Look the appearance is on, else (Custom or modified) the one it was
+  /// last on.
   final String? originLookId;
 }
 
@@ -96,6 +102,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   /// The Look selected before the last [apply], so Undo returns to it even
   /// when several Looks hold the same appearance.
   String? _selectionBeforeApply;
+  AppearanceLookBaseline? _baselineBeforeApply;
   @override
   AppearanceLooksState build() {
     ref.listen(appSettingsProvider, (_, next) {
@@ -122,11 +129,14 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
       final look = findAppearanceLook(settings, id);
       if (look == null) return null;
-      if (only == null)
-        _selectionBeforeApply = storedAppearanceLookId(settings);
+      if (only == null) {
+        _selectionBeforeApply = appearanceLookOriginId(settings);
+        _baselineBeforeApply = activeAppearanceLookBaseline(settings);
+      }
       return await _applySnapshot(
         only == null ? look.snapshot : only(look.snapshot),
         select: look.id,
+        auto: only != null,
       );
     } on Object {
       return null;
@@ -145,6 +155,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
             // Back to an appearance that was on no Look: do not keep the
             // Look Undo came from as its origin.
             forgetOrigin: _selectionBeforeApply == null,
+            restoreBaseline: _baselineBeforeApply,
           );
           return null;
         } on Object {
@@ -156,6 +167,8 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
     AppearanceSnapshot snapshot, {
     String? select,
     bool forgetOrigin = false,
+    bool auto = false,
+    AppearanceLookBaseline? restoreBaseline,
   }) async {
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
     final repository = ref.read(settingsRepositoryProvider);
@@ -167,7 +180,21 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
       final selected = forgetOrigin
           ? matchingAppearanceLookId(applied)
           : storedAppearanceLookId(applied, prefer: select);
-      await dao.updateAppearanceLooks(selectedLookId: selected);
+      // The Look is now what the values were set to: that is its baseline,
+      // except for what Auto owns, or an Undo that goes back to an old one.
+      final full = AppearanceSnapshot.capture(applied);
+      final baseline = selected == null
+          ? null
+          : restoreBaseline?.lookId == selected
+          ? restoreBaseline
+          : AppearanceLookBaseline(
+              lookId: selected,
+              snapshot: auto ? autoLookSnapshot(full) : full,
+            );
+      await dao.updateAppearanceLooks(
+        selectedLookId: selected,
+        looksJson: encodeAppearanceLooks(applied.appearanceLooks, baseline),
+      );
       // Re-read: copyWith cannot clear the selection.
       applied = await repository.getSettings();
       return before;
@@ -233,6 +260,10 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
       await _write(
         settings.copyWith(appearanceLooks: looks),
         prefer: renameOnly ? null : look.id,
+        // A save or update makes the Look match the values; a rename keeps it.
+        baseline: renameOnly
+            ? settings.appearanceLookBaseline
+            : AppearanceLookBaseline(lookId: look.id, snapshot: look.snapshot),
       );
       return PresetResult.success(look);
     } on Object {
@@ -252,6 +283,9 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
               .where((p) => p.id != id)
               .toList(),
         ),
+        baseline: settings.appearanceLookBaseline?.lookId == id
+            ? null
+            : settings.appearanceLookBaseline,
       );
       return null;
     } on Object {
@@ -277,15 +311,17 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
     if (ref.mounted) state = AppearanceLooksState(settings);
   });
 
-  Future<void> _write(AppSettingsModel settings, {String? prefer}) async {
+  Future<void> _write(
+    AppSettingsModel settings, {
+    String? prefer,
+    AppearanceLookBaseline? baseline,
+  }) async {
     await ref
         .read(navisDatabaseProvider)
         .appSettingsDao
         .updateAppearanceLooks(
           selectedLookId: storedAppearanceLookId(settings, prefer: prefer),
-          looksJson: jsonEncode(
-            settings.appearanceLooks.map((p) => p.toJson()).toList(),
-          ),
+          looksJson: encodeAppearanceLooks(settings.appearanceLooks, baseline),
         );
     final observed = await _observeSettings(
       ref,

@@ -4631,6 +4631,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceLooksSaveNew => 'Save Current as New Look';
 
   @override
+  String get appearanceLooksModified => 'Modified';
+
+  @override
+  String get appearanceLooksSaveToLook => 'Save to Look';
+
+  @override
+  String get appearanceLooksSaveAsNew => 'Save as New Look';
+
+  @override
+  String get appearanceLooksRevert => 'Revert';
+
+  @override
   String get appearanceLooksName => 'Look Name';
 
   @override

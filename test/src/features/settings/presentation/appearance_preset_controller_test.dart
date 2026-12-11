@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common/preset_names.dart';
@@ -871,5 +872,82 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test(
+      'the applied Look is the baseline: edits outside its keys are modified, '
+      'stored in the Looks column, and edit-back clears them',
+      () async {
+        final t = await open();
+        await t.container.read(appSettingsProvider.future);
+        expect(await t.controller.apply('starter.paper'), isNotNull);
+        var state = t.container.read(appearanceLooksControllerProvider);
+        expect(state.selectedLookId, 'starter.paper');
+        final applied = await t.repository.getSettings();
+        expect(applied.appearanceLookBaseline?.lookId, 'starter.paper');
+        expect(
+          applied.appearanceLookBaseline?.snapshot,
+          AppearanceSnapshot.capture(applied),
+        );
+
+        // coverArtShape is not one of the keys Paper carries.
+        await t.database.appSettingsDao.updateCoverArtShape('circle');
+        await t.container.read(appSettingsProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        state = t.container.read(appearanceLooksControllerProvider);
+        expect(state.selectedLookId, isNull);
+        expect(state.originLookId, 'starter.paper');
+
+        // A fresh container over the same database keeps the baseline.
+        final again = ProviderContainer(
+          overrides: withTestDatabase(t.database as NavisDatabase),
+        );
+        addTearDown(again.dispose);
+        again.listen(appearanceLooksControllerProvider, (_, _) {});
+        await again.read(appSettingsProvider.future);
+        expect(
+          again.read(appearanceLooksControllerProvider).originLookId,
+          'starter.paper',
+        );
+        expect(
+          again.read(appearanceLooksControllerProvider).selectedLookId,
+          isNull,
+        );
+
+        await t.database.appSettingsDao.updateCoverArtShape(
+          applied.coverArtShape,
+        );
+        await t.container.read(appSettingsProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          t.container.read(appearanceLooksControllerProvider).selectedLookId,
+          'starter.paper',
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('the baseline stays out of the Look list and follows save, update and '
+        'delete', () async {
+      final t = await open();
+      await t.container.read(appSettingsProvider.future);
+      final saved = (await t.controller.saveAsNew('Mine')).value!;
+      var settings = await t.repository.getSettings();
+      expect(settings.appearanceLooks.map((l) => l.id), [saved.id]);
+      expect(settings.appearanceLookBaseline?.lookId, saved.id);
+
+      await t.database.appSettingsDao.updateDensity(NavisDensity.compact);
+      await t.container.read(appSettingsProvider.future);
+      expect(await t.controller.update(saved.id), isNull);
+      settings = await t.repository.getSettings();
+      expect(
+        settings.appearanceLookBaseline?.snapshot,
+        AppearanceSnapshot.capture(settings),
+      );
+
+      expect(await t.controller.delete(saved.id), isNull);
+      settings = await t.repository.getSettings();
+      expect(settings.appearanceLookBaseline, isNull);
+      expect(settings.appearanceLooks, isEmpty);
+    }, skip: !sqliteAvailable);
   });
 }

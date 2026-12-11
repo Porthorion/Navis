@@ -702,6 +702,7 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceSectionNowPlaying,
         stage: const NowPlayingLayoutPreviewStage(),
         children: <Widget>[
+          const AppearanceLookStatusBar(inset: true),
           AppearanceHeading(
             title: l10n.appearanceSectionNowPlaying,
             level: AppearanceHeadingLevel.section,
@@ -910,9 +911,12 @@ class _AppearancePageBody extends ConsumerWidget {
       PreviewSection(
         label: l10n.appearanceCornerStyleLabel,
         stage: const ShapesPreviewStage(),
-        children: options.buildAll(const <AppearanceOptionKind>[
-          AppearanceOptionKind.cornerStyle,
-        ]),
+        children: <Widget>[
+          const AppearanceLookStatusBar(inset: true),
+          ...options.buildAll(const <AppearanceOptionKind>[
+            AppearanceOptionKind.cornerStyle,
+          ]),
+        ],
       ),
       artSection(
         label: l10n.appearanceNpArtShapeLabel,

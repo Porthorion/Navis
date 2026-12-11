@@ -86,7 +86,10 @@ void main() {
     );
   }
 
-  Widget app({required bool screen}) => UncontrolledProviderScope(
+  Widget app({
+    required bool screen,
+    AppearancePage page = AppearancePage.colors,
+  }) => UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -114,7 +117,7 @@ void main() {
       ),
       theme: buildTheme(),
       home: screen
-          ? const AppearanceSettingsScreen(page: AppearancePage.colors)
+          ? AppearanceSettingsScreen(page: page)
           : Scaffold(
               body: Align(
                 alignment: Alignment.topCenter,
@@ -144,10 +147,12 @@ void main() {
     bool screen = false,
     Set<SetupHighlight> highlights = const <SetupHighlight>{},
     Future<void> Function()? seed,
+    AppearancePage page = AppearancePage.colors,
+    Size? size,
   }) async {
     setAdaptiveTestViewport(
       tester,
-      screen ? const Size(390, 1500) : const Size(390, 400),
+      size ?? (screen ? const Size(390, 1500) : const Size(390, 640)),
     );
     database = createTestDatabase();
     await tester.runAsync(() async {
@@ -161,16 +166,20 @@ void main() {
       await database.close();
     });
     if (seed != null) await tester.runAsync(seed);
-    await tester.pumpWidget(app(screen: screen));
+    await tester.pumpWidget(app(screen: screen, page: page));
     await settleFirstFrame(tester);
   }
 
   /// A fresh provider container over the same database, as after a restart.
-  Future<void> restart(WidgetTester tester, {bool screen = false}) async {
+  Future<void> restart(
+    WidgetTester tester, {
+    bool screen = false,
+    AppearancePage page = AppearancePage.colors,
+  }) async {
     await tester.pumpWidget(const SizedBox());
     container.dispose();
     openContainer(const <SetupHighlight>{});
-    await tester.pumpWidget(app(screen: screen));
+    await tester.pumpWidget(app(screen: screen, page: page));
     await settleFirstFrame(tester);
   }
 
@@ -267,8 +276,11 @@ void main() {
       await tester.pumpAndSettle();
       return;
     }
-    await tester.tap(actionsButton);
-    await tester.pumpAndSettle();
+    // Update and Discard are the status bar's Save to Look and Revert.
+    if (action != 'Update' && action != 'Discard') {
+      await tester.tap(actionsButton);
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.byKey(ValueKey<String>('appearanceLook$action')));
     await tester.pumpAndSettle();
   }
@@ -319,11 +331,11 @@ void main() {
       );
       expect(find.text('Save Current as New Look'), findsOneWidget);
       // Nothing saved and no starter chosen: the menu has nothing to act on.
-      expect(tester.widget<IconButton>(actionsButton).onPressed, isNull);
+      expect(actionsButton, findsNothing);
     });
 
     testWidgets('golden: empty', (tester) async {
-      await pump(tester);
+      await pump(tester, size: const Size(390, 400));
       await shrinkToOption(tester);
       await expectLater(
         find.byKey(const ValueKey<String>('looksShot')),
@@ -375,7 +387,7 @@ void main() {
 
   group('with Looks', () {
     testWidgets('golden: a Look selected', (tester) async {
-      await pump(tester);
+      await pump(tester, size: const Size(390, 400));
       await saveLook(tester, 'Night Out');
       await shrinkToOption(tester);
       await expectLater(
@@ -607,13 +619,17 @@ void main() {
       }
 
       Future<void> expectUpdateOffered(WidgetTester tester, String name) async {
-        await tester.tap(
-          find.byKey(const ValueKey<String>('appearanceLookActions')),
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('appearanceLookStatusBar')),
+            matching: find.text('$name*'),
+          ),
+          findsOneWidget,
         );
-        await tester.pumpAndSettle();
-        expect(find.text('Update “$name”'), findsOneWidget);
-        await tester.tapAt(const Offset(5, 395));
-        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('appearanceLookUpdate')),
+          findsOneWidget,
+        );
       }
 
       testWidgets('Update is still offered after leaving and re-entering', (
@@ -787,6 +803,258 @@ void main() {
     });
   });
 
+  group('Looks row layout', () {
+    final chips = find.byKey(const ValueKey<String>('appearanceLookChips'));
+    final saveNew = find.byKey(const ValueKey<String>('appearanceLookSaveNew'));
+    final dots = find.byKey(const ValueKey<String>('appearanceLookActions'));
+
+    testWidgets('the chips wrap alone; Save and the dots sit in a row below', (
+      tester,
+    ) async {
+      await pump(tester);
+      await saveLook(tester, 'Night Out');
+      // The chips are the Wrap's only children.
+      expect(
+        find.descendant(of: chips, matching: find.byType(ChoiceChip)),
+        findsNWidgets(5),
+      );
+      expect(find.descendant(of: chips, matching: saveNew), findsNothing);
+      expect(find.descendant(of: chips, matching: dots), findsNothing);
+      // Below the chips: Save at the start, the dots at the end, one row.
+      expect(
+        tester.getTopLeft(saveNew).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(chips).dy),
+      );
+      expect(
+        tester.getCenter(saveNew).dy,
+        closeTo(tester.getCenter(dots).dy, 1),
+      );
+      expect(
+        tester.getTopLeft(saveNew).dx,
+        lessThan(tester.getTopLeft(dots).dx),
+      );
+      expect(
+        tester.getTopLeft(saveNew).dx,
+        closeTo(tester.getTopLeft(chips).dx, 1),
+      );
+      final section = tester.getTopRight(find.byType(AppearanceChoiceSection));
+      expect(tester.getTopRight(dots).dx, closeTo(section.dx, 24));
+      expect(tester.getTopRight(dots).dx, greaterThan(300));
+    });
+
+    testWidgets('no dots while no saved or edited Look exists', (tester) async {
+      await pump(tester);
+      expect(saveNew, findsOneWidget);
+      expect(dots, findsNothing);
+      // A chosen starter is built in: still nothing to manage.
+      await chooseLook(tester, 'Paper');
+      expect(dots, findsNothing);
+    });
+  });
+
+  group('Look status bar', () {
+    final bar = find.byKey(const ValueKey<String>('appearanceLookStatusBar'));
+    final saveToLook = find.byKey(
+      const ValueKey<String>('appearanceLookUpdate'),
+    );
+    final saveAsNew = find.byKey(
+      const ValueKey<String>('appearanceLookSaveNew'),
+    );
+    final revert = find.byKey(const ValueKey<String>('appearanceLookDiscard'));
+
+    Future<void> applyLook(WidgetTester tester, String id) async {
+      var done = false;
+      final applying = container
+          .read(appearanceLooksControllerProvider.notifier)
+          .apply(id)
+          .whenComplete(() => done = true);
+      for (var i = 0; i < 20 && !done; i++) {
+        await settleWrites(tester);
+      }
+      await applying;
+      await tester.pumpAndSettle();
+    }
+
+    for (final (page, size) in <(AppearancePage, Size)>[
+      (AppearancePage.layout, const Size(390, 1500)),
+      (AppearancePage.shape, const Size(390, 1500)),
+      (AppearancePage.layout, const Size(1280, 1500)),
+      (AppearancePage.shape, const Size(1280, 1500)),
+    ]) {
+      testWidgets(
+        'a custom Look edited on ${page.name} at ${size.width.toInt()} '
+        'dp shows the bar and Save to Look writes it',
+        (tester) async {
+          await pump(tester, screen: true, page: page, size: size);
+          expect(bar, findsNothing);
+          await saveLook(tester, 'Night Out');
+          expect(bar, findsNothing);
+          await change(tester, [
+            () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+          ]);
+          expect(bar, findsOneWidget);
+          expect(
+            find.descendant(of: bar, matching: find.text('Night Out*')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: bar, matching: find.text('Modified')),
+            findsOneWidget,
+          );
+          expect(saveToLook, findsOneWidget);
+          expect(saveAsNew, findsOneWidget);
+          expect(revert, findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(saveToLook);
+          await settleWrites(tester);
+          await tester.pumpAndSettle();
+          expect(looks().looks.single.snapshot.density, 'compact');
+          expect(bar, findsNothing);
+        },
+      );
+    }
+
+    testWidgets('a starter edited outside the keys it carries shows the bar '
+        'without Save to Look; Save as New works', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.shape,
+        size: const Size(390, 1500),
+      );
+      await applyLook(tester, 'starter.paper');
+      expect(bar, findsNothing);
+      await change(tester, [
+        () => database.appSettingsDao.updateCoverArtShape('circle'),
+      ]);
+      expect(bar, findsOneWidget);
+      expect(
+        find.descendant(of: bar, matching: find.text('Paper*')),
+        findsOneWidget,
+      );
+      expect(saveToLook, findsNothing);
+      expect(revert, findsOneWidget);
+
+      await tester.tap(saveAsNew);
+      await tester.pumpAndSettle();
+      expect(await submitName(tester, 'My Paper'), isNull);
+      expect(looks().looks.single.name, 'My Paper');
+      expect(looks().looks.single.snapshot.coverArtShape, 'circle');
+      expect(looks().selectedLookId, looks().looks.single.id);
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('editing back to the Look hides the bar', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.layout,
+        size: const Size(390, 1500),
+      );
+      await saveLook(tester, 'Night Out');
+      await change(tester, [
+        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+      ]);
+      expect(bar, findsOneWidget);
+      await change(tester, [
+        () => database.appSettingsDao.updateDensity(NavisDensity.comfortable),
+      ]);
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('a deleted Look leaves no bar', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.layout,
+        size: const Size(390, 1500),
+      );
+      await saveLook(tester, 'Night Out');
+      await change(tester, [
+        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+      ]);
+      expect(bar, findsOneWidget);
+      var done = false;
+      final deleting = container
+          .read(appearanceLooksControllerProvider.notifier)
+          .delete(looks().looks.single.id)
+          .whenComplete(() => done = true);
+      for (var i = 0; i < 20 && !done; i++) {
+        await settleWrites(tester);
+      }
+      await deleting;
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('Revert restores the Look after confirming', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.layout,
+        size: const Size(390, 1500),
+      );
+      await saveLook(tester, 'Night Out');
+      await change(tester, [
+        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+      ]);
+      await tester.tap(revert);
+      await tester.pumpAndSettle();
+      // Cancelling keeps the edits.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(bar, findsOneWidget);
+      await tester.tap(revert);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('appearanceLookDiscardConfirm')),
+      );
+      await settleWrites(tester);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(appSettingsProvider).requireValue.density,
+        NavisDensity.comfortable,
+      );
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('the bar survives a restart', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.shape,
+        size: const Size(390, 1500),
+      );
+      await applyLook(tester, 'starter.paper');
+      await change(tester, [
+        () => database.appSettingsDao.updateCoverArtShape('circle'),
+      ]);
+      expect(bar, findsOneWidget);
+      await restart(tester, screen: true, page: AppearancePage.shape);
+      expect(bar, findsOneWidget);
+      expect(looks().originLookId, 'starter.paper');
+      expect(looks().selectedLookId, isNull);
+    });
+
+    testWidgets('on Colors the bar replaces the Save button beside the chips', (
+      tester,
+    ) async {
+      await pump(tester, screen: true);
+      await saveLook(tester, 'Night Out');
+      expect(saveAsNew, findsOneWidget);
+      expect(bar, findsNothing);
+      await change(tester, [
+        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+      ]);
+      expect(bar, findsOneWidget);
+      // One Save as New: the bar's.
+      expect(saveAsNew, findsOneWidget);
+      expect(find.descendant(of: bar, matching: saveAsNew), findsOneWidget);
+      expect(saveToLook, findsOneWidget);
+    });
+  });
+
   test('every failure has words, for Looks and for presets', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     for (final failure in PresetFailure.values) {
@@ -886,11 +1154,6 @@ void main() {
           ]),
         );
 
-    Future<void> openMenu(WidgetTester tester) async {
-      await tester.tap(actionsButton);
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('the four come before the saved Looks', (tester) async {
       await pump(tester);
       await saveLook(tester, 'Night Out');
@@ -926,19 +1189,20 @@ void main() {
       expect(pickerText(tester), 'Custom');
     });
 
-    testWidgets('its menu never offers Update, Rename or Delete', (
+    testWidgets('a starter has no menu and no Save to Look, only Revert', (
       tester,
     ) async {
       await pump(tester);
       await chooseLook(tester, 'Paper');
       // Chosen and unchanged: nothing to offer.
-      expect(tester.widget<IconButton>(actionsButton).onPressed, isNull);
+      expect(actionsButton, findsNothing);
 
       await change(tester, [
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
       expect(pickerText(tester), edited('Paper'));
-      await openMenu(tester);
+      // Built in: nothing to rename, delete or update.
+      expect(actionsButton, findsNothing);
       for (final action in <String>['Update', 'Rename', 'Delete']) {
         expect(
           find.byKey(ValueKey<String>('appearanceLook$action')),

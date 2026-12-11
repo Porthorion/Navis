@@ -89,6 +89,7 @@ class AppSettingsModel {
     this.surfaceDepthDark = 0,
     this.appearanceLooks = const [],
     this.selectedAppearanceLookId,
+    this.appearanceLookBaseline,
     this.customColorPresets = const [],
     this.surfaceDepthLight = 0,
     this.surfaceTintLight = 0,
@@ -208,6 +209,7 @@ class AppSettingsModel {
       surfaceDepthDark = 0,
       appearanceLooks = const [],
       selectedAppearanceLookId = null,
+      appearanceLookBaseline = null,
       customColorPresets = const [],
       surfaceDepthLight = 0,
       surfaceTintLight = 0,
@@ -328,6 +330,7 @@ class AppSettingsModel {
   final int surfaceDepthDark;
   final List<AppearanceLook> appearanceLooks;
   final String? selectedAppearanceLookId;
+  final AppearanceLookBaseline? appearanceLookBaseline;
   final List<int> customColorPresets;
   final int surfaceDepthLight;
   final int surfaceTintLight;
@@ -605,6 +608,7 @@ class AppSettingsModel {
     List<AppearanceLook>? appearanceLooks,
     String? selectedAppearanceLookId,
     bool clearSelectedAppearanceLookId = false,
+    AppearanceLookBaseline? appearanceLookBaseline,
     List<int>? customColorPresets,
     int? surfaceDepthLight,
     int? surfaceTintLight,
@@ -756,6 +760,8 @@ class AppSettingsModel {
       selectedAppearanceLookId: clearSelectedAppearanceLookId
           ? null
           : selectedAppearanceLookId ?? this.selectedAppearanceLookId,
+      appearanceLookBaseline:
+          appearanceLookBaseline ?? this.appearanceLookBaseline,
       customColorPresets: customColorPresets ?? this.customColorPresets,
       surfaceDepthLight: surfaceDepthLight ?? this.surfaceDepthLight,
       surfaceTintLight: surfaceTintLight ?? this.surfaceTintLight,
