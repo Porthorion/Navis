@@ -816,17 +816,9 @@ class _ListenBrainzWeeklyDetailContentState
 
   Future<void> _rematchPlaylist() async {
     try {
-      final matched = await ref
+      await ref
           .read(listenBrainzPlaylistRematchControllerProvider.notifier)
           .rematch(playlist);
-      if (!mounted) return;
-      showAppNotice(
-        context,
-        message: AppLocalizations.of(
-          context,
-        )!.weeklyPlaylistMatchSuccess(matched.matchedCount, matched.totalCount),
-        level: AppNoticeLevel.success,
-      );
     } on Object {
       if (!mounted) return;
       showAppNotice(
@@ -863,6 +855,7 @@ class _ListenBrainzWeeklyDetailContentState
         ref,
         song.id,
         albumId: song.albumId,
+        confirm: false,
       );
 
   void _enqueuePendingDownloads(List<SongsTableData> serverSongs) {

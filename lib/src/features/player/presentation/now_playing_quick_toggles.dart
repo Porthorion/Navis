@@ -78,7 +78,8 @@ class _NowPlayingQuickToggles extends ConsumerWidget {
             id: 'mix',
             label: mix.label,
             on: mix.active,
-            onTap: mix.onPressed,
+            onTap: mix.unavailable ? null : mix.onPressed,
+            disabledReason: mix.unavailableReason,
             glyph: mix.loading
                 ? SizedBox.square(
                     dimension: 20,

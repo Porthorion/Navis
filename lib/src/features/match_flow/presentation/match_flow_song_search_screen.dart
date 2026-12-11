@@ -117,11 +117,6 @@ class _MatchFlowSongSearchScreenState
     try {
       await ref.read(matchFlowDaoProvider).addSong(widget.flowId, song.id);
       if (!mounted) return;
-      showAppNotice(
-        context,
-        message: l10n.matchFlowSongAdded(song.title),
-        level: AppNoticeLevel.success,
-      );
       NavService.back(context, fallback: AppRoutes.matchFlow);
     } on MatchFlowException catch (error) {
       if (!mounted) return;

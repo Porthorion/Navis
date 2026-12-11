@@ -99,12 +99,14 @@ Future<DownloadQualityChoice?> requestDownloadQuality(
 }
 
 /// Asks for the download quality, queues [songId], and shows the
-/// "queued" notice. Does nothing when the picker is cancelled.
+/// "queued" notice unless [confirm] is false (the tapped row already shows
+/// the download state). Does nothing when the picker is cancelled.
 Future<void> downloadSongWithQualityPrompt(
   BuildContext context,
   WidgetRef ref,
   String songId, {
   String? albumId,
+  bool confirm = true,
 }) async {
   final choice = await requestDownloadQuality(context, ref);
   if (choice == null || !context.mounted) return;
@@ -116,7 +118,7 @@ Future<void> downloadSongWithQualityPrompt(
         quality: choice.quality,
         format: choice.format,
       );
-  if (!context.mounted) return;
+  if (!confirm || !context.mounted) return;
   final l10n = AppLocalizations.of(context)!;
   showAppNotice(
     context,

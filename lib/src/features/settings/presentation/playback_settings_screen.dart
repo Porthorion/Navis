@@ -1220,11 +1220,6 @@ class _PlaybackSettingsScreenState
       setState(() {
         _hydrate(persisted);
       });
-      showAppNotice(
-        context,
-        message: l10n.playbackSettingsResetSuccess,
-        level: AppNoticeLevel.success,
-      );
     } on Object {
       if (!mounted) {
         return;

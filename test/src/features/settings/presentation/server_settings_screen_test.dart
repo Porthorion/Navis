@@ -298,7 +298,7 @@ void main() {
     expect(find.textContaining('Voyage'), findsNothing);
   });
 
-  testWidgets('test connection action shows success', (tester) async {
+  testWidgets('test connection action shows a Reachable chip, no toast', (tester) async {
     final fakeConnection = _FakeServerConnectionService();
     final fakeSignOut = _FakeSignOutService();
 
@@ -312,9 +312,12 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Test Connection'));
-    await tester.pump();
+    await tester.pumpAndSettle(const Duration(seconds: 7));
 
     expect(fakeConnection.callCount, 1);
+    // The result is a chip on the address, not a toast.
+    expect(find.text('Reachable'), findsOneWidget);
+    expect(find.textContaining('Connection successful'), findsNothing);
   });
 
   testWidgets('server details are read-only static text', (tester) async {

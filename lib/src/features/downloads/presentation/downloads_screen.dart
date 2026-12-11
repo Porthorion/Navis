@@ -403,16 +403,6 @@ Future<void> _applyCustomDownloadFolder(
     } else {
       await controller.disable();
     }
-    if (!context.mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    AppNoticeMessenger.of(context).clearSnackBars();
-    showAppNotice(
-      context,
-      message: enabled
-          ? l10n.downloadsCustomFolderSaved
-          : l10n.downloadsCustomFolderDisabled,
-      level: AppNoticeLevel.success,
-    );
   } on Object catch (error) {
     AppLogger.warning('Download folder update failed: ${error.runtimeType}');
     if (!context.mounted) return;
@@ -1590,13 +1580,6 @@ class _DownloadedTrackTile extends ConsumerWidget {
           quality: choice.quality,
           format: choice.format,
         );
-        if (context.mounted) {
-          showAppNotice(
-            context,
-            message: l10n.downloadsRedownloadQueued,
-            level: AppNoticeLevel.success,
-          );
-        }
         return;
       case _DownloadedTrackAction.addQueue:
         final song = ref.read(songByIdProvider(track.songId)).asData?.value;
@@ -1799,14 +1782,6 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
       await ref
           .read(downloadServiceProvider)
           .removeDownloadedTracks(tracks.map((t) => t.songId));
-      if (mounted) {
-        AppNoticeMessenger.of(context).clearSnackBars();
-        showAppNotice(
-          context,
-          message: l10n.cacheSettingsClearSuccess,
-          level: AppNoticeLevel.success,
-        );
-      }
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -1856,15 +1831,8 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
     final matchingNotifier = ref.read(manualDownloadMatchingProvider.notifier);
     _importingManual = true;
     try {
-      final result = await folder.importManual(preview, manualSongIds);
+      await folder.importManual(preview, manualSongIds);
       matchingNotifier.markImported(manualSongIds.keys);
-      if (!mounted) return;
-      showAppNotice(
-        context,
-        message: AppLocalizations.of(context)!
-            .downloadsManualImported(result.importedCount),
-        level: AppNoticeLevel.success,
-      );
     } on Object catch (error, stackTrace) {
       AppLogger.warning('Manual download import failed. $error\n$stackTrace');
       if (mounted) {

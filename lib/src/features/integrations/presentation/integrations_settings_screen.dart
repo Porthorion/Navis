@@ -607,13 +607,6 @@ class _IntegrationsSettingsScreenState
         _lastFmKeyError = null;
         _lastFmKeySaved = key.isNotEmpty;
       });
-      showAppNotice(
-        context,
-        message: key.isEmpty
-            ? l10n.configurationLastFmApiKeyCleared
-            : l10n.configurationLastFmApiKeySaved,
-        level: AppNoticeLevel.success,
-      );
     } on Object {
       if (!mounted) return;
       showAppNotice(

@@ -111,16 +111,6 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
           ref.read(audioHandlerProvider)?.rollingCacheProtectedSongIds ??
           const <String>{},
     );
-
-    if (mounted) {
-      final l10n = AppLocalizations.of(context)!;
-      AppNoticeMessenger.of(context).clearSnackBars();
-      showAppNotice(
-        context,
-        message: l10n.cacheSettingsBudgetSaved,
-        level: AppNoticeLevel.success,
-      );
-    }
   }
 
   Future<void> _saveCoverArtMax(int maxObjects) async {
@@ -130,15 +120,6 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
     // limit. Safe here because the manager has been running since startup and
     // its SQLite DB is fully initialized.
     ref.invalidate(coverArtCacheManagerProvider);
-    if (mounted) {
-      final l10n = AppLocalizations.of(context)!;
-      AppNoticeMessenger.of(context).clearSnackBars();
-      showAppNotice(
-        context,
-        message: l10n.cacheSettingsCoverArtMaxSaved,
-        level: AppNoticeLevel.success,
-      );
-    }
   }
 
   Future<void> _clearRollingCache() async {
@@ -155,7 +136,6 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
     setState(() => _clearing = true);
     try {
       await _clearCacheByType(CacheType.rolling);
-      if (mounted) _showClearedSnackBar();
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -175,10 +155,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
     setState(() => _clearing = true);
     try {
       await ref.read(clearCoverArtCachesProvider)();
-      if (mounted) {
-        setState(() => _coverArtStorageBytes = 0);
-        _showClearedSnackBar();
-      }
+      if (mounted) setState(() => _coverArtStorageBytes = 0);
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -283,16 +260,6 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
     }
   }
 
-  void _showClearedSnackBar() {
-    final l10n = AppLocalizations.of(context)!;
-    AppNoticeMessenger.of(context).clearSnackBars();
-    showAppNotice(
-      context,
-      message: l10n.cacheSettingsClearSuccess,
-      level: AppNoticeLevel.success,
-    );
-  }
-
   // ---------------------------------------------------------------------------
   // Pre-cache cover art
   // ---------------------------------------------------------------------------
@@ -301,7 +268,6 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
     final api = ref.read(subsonicApiProvider);
     if (api == null) return;
 
-    final l10n = AppLocalizations.of(context)!;
     final albums = await ref
         .read(navisDatabaseProvider)
         .libraryDao
@@ -340,13 +306,6 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
       setState(() => _isCaching = false);
       // Refresh storage size display
       await _loadCoverArtStorageBytes();
-      if (!mounted) return;
-      AppNoticeMessenger.of(context).clearSnackBars();
-      showAppNotice(
-        context,
-        message: l10n.cacheSettingsPrecacheSuccess(done),
-        level: AppNoticeLevel.success,
-      );
     }
   }
 

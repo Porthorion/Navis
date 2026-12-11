@@ -4,7 +4,6 @@ import 'package:flutter/rendering.dart' show FlexParentData, RenderFlex;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
@@ -529,12 +528,14 @@ class _TransportVolume extends ConsumerWidget {
 /// What the Instant Mix / Same Vibes control shows and does for `songId`:
 /// the transport button and the settings-sheet tile share it. No seed song
 /// leaves `onPressed` null; a remote seed in legacy mode (`unavailable`)
-/// explains instead of toggling.
+/// keeps `onPressed` as a no-op (the button stays focusable) and carries the
+/// `unavailableReason` as its tooltip and label.
 ({
   String label,
   bool active,
   bool loading,
   bool unavailable,
+  String? unavailableReason,
   VoidCallback? onPressed,
 })
 nowPlayingMixAction(
@@ -554,14 +555,13 @@ nowPlayingMixAction(
     active: mix.active,
     loading: mix.loading,
     unavailable: unavailable,
+    unavailableReason: unavailable
+        ? l10n.remoteSourceInstantMixUnavailable
+        : null,
     onPressed: songId == null
         ? null
         : unavailable
-        ? () => showAppNotice(
-            context,
-            message: l10n.remoteSourceInstantMixUnavailable,
-            level: AppNoticeLevel.error,
-          )
+        ? () {}
         : () => unawaited(
             togglePreferredMixMode(actionRef ?? ref, seedSongId: songId),
           ),
@@ -589,7 +589,7 @@ class _NowPlayingMixButton extends ConsumerWidget {
     return IconButton(
       key: buttonKey,
       visualDensity: visualDensity,
-      tooltip: mix.label,
+      tooltip: mix.unavailableReason ?? mix.label,
       isSelected: mixActive,
       onPressed: mix.onPressed,
       icon: mix.loading

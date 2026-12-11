@@ -298,12 +298,6 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     }
   }
 
-  void clearSnackbar() {
-    if (state.pendingSnackbar != null) {
-      state = state.copyWith(clearSnackbar: true);
-    }
-  }
-
   void _resetPlayedThrough() {
     _playedThrough.clear();
     _mixArtists.clear();

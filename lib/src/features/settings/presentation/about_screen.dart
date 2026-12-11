@@ -131,7 +131,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             checksAllowed: checksAllowed,
             update: updateAsync,
             version: version,
-            onCheckNow: () => checkForUpdatesNow(ref),
+            onCheckNow: () => checkForUpdatesNow(ref, announceUpToDate: false),
             onInstall: updateAsync.asData?.value == null
                 ? null
                 : () => unawaited(
@@ -362,12 +362,6 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
 
     try {
       await ref.read(networkUsageMeterProvider).clearAll();
-      if (!mounted || !context.mounted) return;
-      showAppNotice(
-        context,
-        message: l10n.aboutDataUsageResetComplete,
-        level: AppNoticeLevel.info,
-      );
     } on Object {
       if (!mounted || !context.mounted) return;
       showAppNotice(

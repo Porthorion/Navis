@@ -37,12 +37,13 @@ class _OnlineReachability extends ServerReachabilityController {
 }
 
 class _Launcher extends ConsumerWidget {
-  const new();
+  const new({this.songIds = const ['a']});
+
+  final List<String> songIds;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => FilledButton(
-    onPressed: () =>
-        showCreatePlaylistDialog(context, ref, songIds: const ['a']),
+    onPressed: () => showCreatePlaylistDialog(context, ref, songIds: songIds),
     child: const Text('Open create'),
   );
 }
@@ -54,6 +55,7 @@ Future<void> _pump(
   AppNoticeController notices, {
   NetworkType network = NetworkType.wifi,
   List<Override> extraOverrides = const <Override>[],
+  List<String> songIds = const ['a'],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -74,7 +76,7 @@ Future<void> _pump(
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) =>
             AppNoticeScope(notifier: notices, child: child!),
-        home: const Scaffold(body: Center(child: _Launcher())),
+        home: Scaffold(body: Center(child: _Launcher(songIds: songIds))),
       ),
     ),
   );
@@ -193,6 +195,16 @@ void main() {
       isTrue,
     );
     notices.dismiss();
+  }, skip: !sqliteAvailable);
+
+  testWidgets('an empty new playlist shows no success notice', (tester) async {
+    await _pump(tester, database, api, notices, songIds: const <String>[]);
+
+    await _create(tester, 'Empty');
+    await _submit(tester);
+    await tester.pump(const Duration(seconds: 7));
+
+    expect(notices.notice, isNull);
   }, skip: !sqliteAvailable);
 
   testWidgets('a failed creation shows a notice', (tester) async {

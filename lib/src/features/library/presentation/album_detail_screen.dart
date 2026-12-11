@@ -7,6 +7,7 @@ import 'package:navis/src/common_widgets/song_sheet_header.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:flutter/services.dart';
 import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/common_widgets/album_download_badge.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/common_widgets/artist_context_menu.dart';
@@ -713,16 +714,26 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         // The summary gets its own line so a wrapped artist
                         // list never leaves a line starting with a separator.
                         const SizedBox(height: 2),
-                        Text(
-                          entityCollectionSummary(
-                            l10n,
-                            year: details.year,
-                            songCount: songs.length,
-                            totalSeconds: _totalDurationSeconds(songs),
-                          ),
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            Text(
+                              entityCollectionSummary(
+                                l10n,
+                                year: details.year,
+                                songCount: songs.length,
+                                totalSeconds: _totalDurationSeconds(songs),
+                              ),
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                            // Shows the queued, progress and downloaded state
+                            // the download action used to toast.
+                            if (!details.isExternal)
+                              AlbumDownloadBadge(albumId: widget.albumId),
+                          ],
                         ),
                       ],
                     ),
@@ -2411,6 +2422,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
         ref,
         song.id,
         albumId: widget.albumId,
+        confirm: false,
       );
 
   Future<void> _toggleStar({required bool isStarred}) async {
@@ -2932,28 +2944,18 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     );
   }
 
-  /// Downloads all tracks in the current album (same logic as the old inline
-  /// download button).
+  /// Downloads all tracks in the current album. No notice: the header's
+  /// [AlbumDownloadBadge] shows the queued state and progress.
   Future<void> _downloadAlbumSongs(BuildContext ctx) async {
     final choice = await requestDownloadQuality(ctx, ref);
     if (choice == null || !ctx.mounted) return;
-    final service = ref.read(downloadServiceProvider);
-    final count = await service.enqueueAlbum(
-      widget.albumId,
-      quality: choice.quality,
-      format: choice.format,
-    );
-    if (!ctx.mounted) return;
-    final l10n = AppLocalizations.of(ctx)!;
-    showAppNotice(
-      ctx,
-      message: downloadQueuedNotice(
-        l10n,
-        l10n.downloadAlbumQueued(count),
-        choice,
-      ),
-      level: AppNoticeLevel.success,
-    );
+    await ref
+        .read(downloadServiceProvider)
+        .enqueueAlbum(
+          widget.albumId,
+          quality: choice.quality,
+          format: choice.format,
+        );
   }
 
   /// Shows a confirmation dialog and removes all downloaded tracks in [songs].

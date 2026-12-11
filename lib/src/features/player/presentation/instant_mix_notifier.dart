@@ -147,12 +147,6 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
     }
   }
 
-  void clearSnackbar() {
-    if (state.pendingSnackbar != null) {
-      state = state.copyWith(clearSnackbar: true);
-    }
-  }
-
   void _onSnapshotChanged(PlaybackSnapshot? prev, PlaybackSnapshot next) {
     if (!state.active) return;
     if (_activationInProgress) return;

@@ -924,14 +924,18 @@ void main() {
     await _pumpNowPlaying(tester, container, notices: notices);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey<String>('nowPlayingMixButton')));
-    await tester.pump();
+    final mixButton = find.byKey(
+      const ValueKey<String>('nowPlayingMixButton'),
+    );
+    // Stays enabled and focusable (TalkBack), explained by its tooltip.
+    final button = tester.widget<IconButton>(mixButton);
+    expect(button.onPressed, isNotNull);
+    expect(button.tooltip, 'Instant Mix requires a locally scanned track.');
+    await tester.tap(mixButton);
+    await tester.pump(const Duration(seconds: 7));
 
     expect(spy.activations, isEmpty);
-    expect(
-      notices.notice?.message,
-      'Instant Mix requires a locally scanned track.',
-    );
+    expect(notices.notice, isNull);
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
@@ -5358,7 +5362,7 @@ void main() {
         expect(spy.activations, <String>['song-1']);
       }, skip: !sqliteAvailable);
 
-      testWidgets('(g) Mix tile on a remote song shows the notice', (
+      testWidgets('(g) Mix tile on a remote song shows no notice', (
         tester,
       ) async {
         final spy = _SpyInstantMixNotifier();
@@ -5380,12 +5384,9 @@ void main() {
           ],
         );
         await tester.tap(tile('mix'));
-        await tester.pump();
+        await tester.pump(const Duration(seconds: 7));
         expect(spy.activations, isEmpty);
-        expect(
-          notices.notice?.message,
-          'Instant Mix requires a locally scanned track.',
-        );
+        expect(notices.notice, isNull);
       }, skip: !sqliteAvailable);
 
       for (final scale in const <double>[1.3, 2]) {
