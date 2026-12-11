@@ -20,6 +20,7 @@ import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/type_to_filter.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_refresh_indicator.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
@@ -35,6 +36,7 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_actions_menu.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
@@ -261,6 +263,30 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
               onLikedOnlyChanged: (value) => setState(() => _likedOnly = value),
               onDownloadedOnlyChanged: (value) =>
                   setState(() => _downloadedOnly = value),
+            ),
+          if (_editable case final playlist?)
+            Builder(
+              builder: (buttonContext) => IconButton(
+                key: const ValueKey<String>('playlist-detail-more'),
+                icon: const Icon(Icons.more_horiz),
+                tooltip: l10n.actionMore,
+                onPressed: () {
+                  Offset? anchor;
+                  if (desktopMode) {
+                    final box = buttonContext.findRenderObject();
+                    if (box is! RenderBox) return;
+                    anchor = box.localToGlobal(box.size.center(Offset.zero));
+                  }
+                  showPlaylistActions(
+                    context,
+                    ref,
+                    playlist,
+                    anchor: anchor,
+                    onDeleted: () =>
+                        NavService.back(context, fallback: AppRoutes.library),
+                  );
+                },
+              ),
             ),
         ],
       ),
