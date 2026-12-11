@@ -1543,8 +1543,7 @@ target-selection rules.
     (phone, rail and compact), desktop player bar Play (now `IconButton.filled`,
     it was a filled-tonal button), desktop mini player Play, entity Play
     (`EntityActionBar`, labelled and compact), album-card hover Play, You Might
-    Like play, the Equalizer save button and the FAB. Routed tonal: Shuffle,
-    Instant Radio (`FilledButton.tonalIcon`, no hand-set colours), every
+    Like play, the Equalizer save button and the FAB. Routed tonal: Shuffle, every
     `FilledButton.tonal*` and `IconButton.filledTonal`, rail and sub-navigation
     tile selection, the Navigation Bar indicator (theme), the Navbar style
     picker, EQ band chips, the Downloads count badge and the Equalizer quick
@@ -2185,8 +2184,8 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
   no gap. Loading keeps its shimmer slot; errors keep Retry. A quiet footer
   ("More shelves appear as you listen.") ends the page.
 - **Header:** touch Home is one row: the sync logo (pull progress and
-  refresh ring), a soft borderless Instant Radio pill, and the Liked and
-  Downloaded toggles (plain icons, accent-coloured when on). Desktop keeps its brand row.
+  refresh ring), an icon-only Instant Radio button (state tooltip, spinner while starting),
+  and the Liked and Downloaded toggles (plain icons, accent-coloured when on). Desktop keeps its brand row.
 
 ### Home: You Might Like
 
@@ -2275,7 +2274,10 @@ then always one plain ellipsis (`Text`, one or two lines). `app.dart` carries th
 flag in `NavisDensityScope.keepTitleVersion` and `MarqueeText` reads it with
 `NavisDensityScope.keepTitleVersionOf` (true when no scope, as in tests); the
 scrolling itself is unchanged.
-Track rows (`AdaptiveTrackRow`) make the title active only while the row is
+Track rows (`AdaptiveTrackRow`) draw the selected highlight (and ripple) square
+when the row is within 16 px of the window width (edge to edge, incl. the 8 px
+phone Home gutter) and rounded (`mdAll`) when inset (rail, panes, Downloads).
+They make the title active only while the row is
 hovered (loops; `TrackRowEmphasisScope.hovered`) or playing (2 passes) on
 desktop and tablets; phone rows never scroll (two-line titles), and the
 wide artist and album cells only while hovered; the compact secondary
@@ -5139,7 +5141,7 @@ upgraders get each one next to its default neighbour.
   downloaded-ids load is an error with Retry, not a shimmer.
 - **Look.** Every section title is one style (`titleLarge`); list rows keep
   duration and a More button on touch; Quick Picks tiles are 164 x 56 with
-  flush art; Genre and Radio tiles share `homeTileGradient` (six dark hues,
+  flush art and titles on up to two lines; Genre and Radio tiles share `homeTileGradient` (six dark hues,
   white text, any theme); the By Decade row scrolls the selected chip into
   view.
 - **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own

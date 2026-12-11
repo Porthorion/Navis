@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_density_scope.dart';
 
 import '../../helpers/adaptive_test_harness.dart';
@@ -40,6 +41,8 @@ void main() {
     VoidCallback? onTap,
     bool rtl = false,
     bool realGlyphWhenRemote = false,
+    double gutter = 0,
+    double? rowWidth,
   }) async {
     setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
@@ -69,68 +72,78 @@ void main() {
                   body: Column(
                     children: [
                       AdaptiveTrackHeader(actionExtent: buttons * 48),
-                      RepaintBoundary(
-                        key: const ValueKey('mobile-row-boundary'),
-                        child: AdaptiveTrackRow(
-                          key: rowKey,
-                          title: title,
-                          twoLineTitle: twoLineTitle,
-                          artist: artist,
-                          album: album,
-                          duration: duration,
-                          leadingExtent: leading,
-                          leading: const SizedBox(
-                            key: leadingKey,
-                            height: 48,
-                            child: Icon(Icons.album),
-                          ),
-                          isRemote: remote,
-                          badge: badge,
-                          selected: selected,
-                          onTap: onTap,
-                          actionExtent: buttons * 48,
-                          downloadStatus: status == null
-                              ? null
-                              : remote && !realGlyphWhenRemote
-                              ? const SizedBox.shrink()
-                              : const SongDownloadStatusGlyph(songId: 'row'),
-                          actions: buttons == 0
-                              ? null
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (status == null)
-                                      SizedBox(
-                                        width: 48,
-                                        height: 48,
-                                        child:
-                                            downloadControl ??
-                                            IconButton(
-                                              key: downloadKey,
-                                              tooltip: 'Download',
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: gutter),
+                        child: SizedBox(
+                          width: rowWidth,
+                          child: RepaintBoundary(
+                            key: const ValueKey('mobile-row-boundary'),
+                            child: AdaptiveTrackRow(
+                              key: rowKey,
+                              title: title,
+                              twoLineTitle: twoLineTitle,
+                              artist: artist,
+                              album: album,
+                              duration: duration,
+                              leadingExtent: leading,
+                              leading: const SizedBox(
+                                key: leadingKey,
+                                height: 48,
+                                child: Icon(Icons.album),
+                              ),
+                              isRemote: remote,
+                              badge: badge,
+                              selected: selected,
+                              onTap: onTap,
+                              actionExtent: buttons * 48,
+                              downloadStatus: status == null
+                                  ? null
+                                  : remote && !realGlyphWhenRemote
+                                  ? const SizedBox.shrink()
+                                  : const SongDownloadStatusGlyph(
+                                      songId: 'row',
+                                    ),
+                              actions: buttons == 0
+                                  ? null
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (status == null)
+                                          SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child:
+                                                downloadControl ??
+                                                IconButton(
+                                                  key: downloadKey,
+                                                  tooltip: 'Download',
+                                                  onPressed: () {},
+                                                  icon: const Icon(
+                                                    Icons.download,
+                                                  ),
+                                                ),
+                                          ),
+                                        if (buttons >= 2)
+                                          SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child: IconButton(
+                                              key: moreKey,
+                                              tooltip: 'More',
                                               onPressed: () {},
-                                              icon: const Icon(Icons.download),
+                                              icon: const Icon(Icons.more_vert),
                                             ),
-                                      ),
-                                    if (buttons >= 2)
-                                      SizedBox(
-                                        width: 48,
-                                        height: 48,
-                                        child: IconButton(
-                                          key: moreKey,
-                                          tooltip: 'More',
-                                          onPressed: () {},
-                                          icon: const Icon(Icons.more_vert),
-                                        ),
-                                      ),
-                                    if (buttons == 3)
-                                      const SizedBox(
-                                        width: 48,
-                                        height: 48,
-                                        child: Icon(Icons.drag_handle),
-                                      ),
-                                  ],
-                                ),
+                                          ),
+                                        if (buttons == 3)
+                                          const SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child: Icon(Icons.drag_handle),
+                                          ),
+                                      ],
+                                    ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -148,6 +161,68 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
   }
+
+  group('selected highlight corners', () {
+    Material highlight(WidgetTester tester) => tester.widget(
+      find
+          .descendant(
+            of: find.byType(AdaptiveTrackRow),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    InkWell ink(WidgetTester tester) => tester.widget(
+      find
+          .descendant(
+            of: find.byType(AdaptiveTrackRow),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    void expectRadius(WidgetTester tester, BorderRadius? expected) {
+      expect(highlight(tester).borderRadius, expected);
+      expect(ink(tester).borderRadius, expected);
+    }
+
+    testWidgets('row spanning the window is square', (tester) async {
+      await render(tester, selected: true);
+      expectRadius(tester, BorderRadius.zero);
+    });
+
+    testWidgets('row in an 8 px gutter is still square', (tester) async {
+      await render(tester, selected: true, gutter: 8);
+      expectRadius(tester, BorderRadius.zero);
+    });
+
+    testWidgets('RTL row spanning the window is square', (tester) async {
+      await render(tester, selected: true, rtl: true);
+      expectRadius(tester, BorderRadius.zero);
+    });
+
+    testWidgets('row inset 12 px keeps rounded corners', (tester) async {
+      await render(tester, selected: true, gutter: 12);
+      final expected = NavisShapeData.of(
+        tester.element(find.byType(AdaptiveTrackRow)),
+      ).mdAll;
+      expect(expected, isNot(BorderRadius.zero));
+      expectRadius(tester, expected);
+    });
+
+    testWidgets('narrow row in a wide window keeps rounded corners', (
+      tester,
+    ) async {
+      await render(
+        tester,
+        size: const Size(1000, 700),
+        selected: true,
+        rowWidth: 600,
+      );
+      final expected = NavisShapeData.of(
+        tester.element(find.byType(AdaptiveTrackRow)),
+      ).mdAll;
+      expectRadius(tester, expected);
+    });
+  });
 
   for (final width in [320.0, 360.0, 390.0, 448.0]) {
     testWidgets(

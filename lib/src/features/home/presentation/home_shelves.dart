@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/common_widgets/content_shelf.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart' show textLineHeight;
 import 'package:navis/src/common_widgets/mouse_drag_scroll.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
@@ -179,12 +180,15 @@ class HomeQuickPicksGrid extends ConsumerWidget {
   static const double _minTileHeight = 56;
   static const double _gap = 8;
 
+  static TextStyle? _titleStyle(ThemeData theme) =>
+      theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Two lines of scaled title text plus padding, never below the art size.
     final tileHeight = math.max(
       _minTileHeight,
-      MediaQuery.textScalerOf(context).scale(20) + 16,
+      2 * textLineHeight(context, _titleStyle(Theme.of(context))!) + 16,
     );
     return SizedBox(
       height: tileHeight * 2 + _gap,
@@ -278,11 +282,9 @@ class _QuickPickTile extends ConsumerWidget {
             Expanded(
               child: Text(
                 title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: HomeQuickPicksGrid._titleStyle(theme),
               ),
             ),
             const SizedBox(width: 8),

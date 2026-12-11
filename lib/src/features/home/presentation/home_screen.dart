@@ -5386,97 +5386,58 @@ class _HomeActionRow extends ConsumerWidget {
       onPressed: toggleDownloadedOnly,
     );
 
+    Widget radioButton(BoxConstraints? constraints) => IconButton(
+      tooltip: radioState.busy
+          ? l10n.instantRadioLoading
+          : radioState.retryCount >= 5
+          ? l10n.instantRadioRetry
+          : radioState.active
+          ? l10n.instantRadioStop
+          : l10n.instantRadioAction,
+      constraints: constraints,
+      color: colorScheme.onSurfaceVariant,
+      icon: radioState.busy
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              radioState.retryCount >= 5
+                  ? Icons.refresh_rounded
+                  : radioState.active
+                  ? Icons.stop_rounded
+                  : Icons.radio_rounded,
+            ),
+      onPressed: (radioAvailable || radioState.active) && !radioState.busy
+          ? startInstantRadio
+          : null,
+    );
+
     if (variant == _HomeActionRowVariant.desktop ||
         variant == _HomeActionRowVariant.compactWide) {
+      final constraints = variant == _HomeActionRowVariant.compactWide
+          ? iconConstraints
+          : null;
       return Row(
         key: variant == _HomeActionRowVariant.compactWide
             ? const ValueKey<String>('homeCompactWideActionRow')
             : null,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          likedButton(
-            variant == _HomeActionRowVariant.compactWide
-                ? iconConstraints
-                : null,
-          ),
-          downloadedButton(
-            variant == _HomeActionRowVariant.compactWide
-                ? iconConstraints
-                : null,
-          ),
-          IconButton(
-            tooltip: radioState.retryCount >= 5
-                ? l10n.instantRadioRetry
-                : radioState.active
-                ? l10n.instantRadioStop
-                : l10n.instantRadioAction,
-            constraints: variant == _HomeActionRowVariant.compactWide
-                ? iconConstraints
-                : null,
-            icon: radioState.busy
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Icon(
-                    radioState.retryCount >= 5
-                        ? Icons.refresh_rounded
-                        : radioState.active
-                        ? Icons.stop_rounded
-                        : Icons.radio_rounded,
-                  ),
-            onPressed: (radioAvailable || radioState.active) && !radioState.busy
-                ? startInstantRadio
-                : null,
-          ),
+          likedButton(constraints),
+          downloadedButton(constraints),
+          radioButton(constraints),
         ],
       );
     }
 
-    // Phone: Instant Radio is a quiet soft pill, the filters sit after it.
+    // Phone: icon-only Instant Radio first, then the two filters.
     return Row(
       key: const ValueKey<String>('homeMobileActionRow'),
       mainAxisAlignment: MainAxisAlignment.end,
       children: <Widget>[
-        Flexible(
-          child: FilledButton.tonalIcon(
-            style: FilledButton.styleFrom(
-              iconSize: 18,
-              visualDensity: VisualDensity.compact,
-              backgroundColor: colorScheme.surfaceContainerHigh,
-              foregroundColor: colorScheme.onSurface,
-            ),
-            onPressed: (radioAvailable || radioState.active) && !radioState.busy
-                ? startInstantRadio
-                : null,
-            icon: radioState.busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Icon(
-                    radioState.retryCount >= 5
-                        ? Icons.refresh_rounded
-                        : radioState.active
-                        ? Icons.stop_rounded
-                        : Icons.radio_rounded,
-                  ),
-            label: Text(
-              radioState.busy
-                  ? l10n.instantRadioLoading
-                  : radioState.retryCount >= 5
-                  ? l10n.instantRadioRetry
-                  : radioState.active
-                  ? l10n.instantRadioStop
-                  : l10n.instantRadioAction,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
+        radioButton(iconConstraints),
         likedButton(iconConstraints),
         downloadedButton(iconConstraints),
       ],
