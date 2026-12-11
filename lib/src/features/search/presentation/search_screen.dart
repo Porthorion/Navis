@@ -737,7 +737,9 @@ class _SearchBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final border = OutlineInputBorder(
-      borderRadius: NavisShapeData.of(context).mdAll,
+      borderRadius: desktopMode
+          ? NavisShapeData.of(context).mdAll
+          : NavisShapeData.of(context).controlAll,
       borderSide: BorderSide.none,
     );
     return TextField(
@@ -753,10 +755,9 @@ class _SearchBar extends StatelessWidget {
         focusedBorder: border,
         fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
         filled: true,
-        // The phone field sits inside the app bar, so it stays compact.
-        contentPadding: EdgeInsets.symmetric(
+        contentPadding: const EdgeInsets.symmetric(
           horizontal: NavisSpace.sm,
-          vertical: desktopMode ? 14 : 10,
+          vertical: 14,
         ),
         suffixIcon: onClear != null
             ? IconButton(

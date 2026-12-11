@@ -109,6 +109,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       controller: _tabController,
       isScrollable: scrollable,
       tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
+      indicatorSize: TabBarIndicatorSize.tab,
+      dividerHeight: 0,
       tabs: tabs,
     );
   }
@@ -167,6 +169,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   )
                 else if (showSearch)
                   ListFilterField(
+                    pill: true,
                     controller: _searchController,
                     hint: searchHint,
                     onChanged: (value) => setState(() => _query = value),
@@ -852,6 +855,9 @@ class _QueueItemTile extends ConsumerWidget {
             padding: const EdgeInsets.only(top: 4),
             child: LinearProgressIndicator(
               value: item.progress > 0 ? item.progress : null,
+              backgroundColor: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest,
             ),
           )
         : null;

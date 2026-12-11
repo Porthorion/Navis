@@ -6,6 +6,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../../helpers/adaptive_test_harness.dart';
@@ -93,4 +94,40 @@ void main() {
       }
     },
   );
+
+  InputDecoration decorationOf(WidgetTester tester) =>
+      tester.widget<TextField>(find.byType(TextField)).decoration!;
+
+  testWidgets('phone field uses the control radius and 14 vertical padding', (
+    tester,
+  ) async {
+    if (!sqliteAvailable) return;
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    await _pumpSearchScreen(tester, _createContainerWithDatabase());
+    final shape = NavisShapeData.of(tester.element(find.byType(TextField)));
+    final border = decorationOf(tester).border! as OutlineInputBorder;
+    expect(border.borderRadius, shape.controlAll);
+    expect((decorationOf(tester).contentPadding! as EdgeInsets).vertical, 28);
+  });
+
+  testWidgets('desktop field keeps the md radius', (tester) async {
+    if (!sqliteAvailable) return;
+    setAdaptiveTestViewport(tester, const Size(1200, 1000));
+    await _pumpSearchScreen(tester, _createContainerWithDatabase());
+    final shape = NavisShapeData.of(tester.element(find.byType(TextField)));
+    final border = decorationOf(tester).border! as OutlineInputBorder;
+    expect(border.borderRadius, shape.mdAll);
+  });
+
+  testWidgets('320x568 at text scale 2.0: the field does not overflow', (
+    tester,
+  ) async {
+    if (!sqliteAvailable) return;
+    setAdaptiveTestViewport(tester, const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpSearchScreen(tester, _createContainerWithDatabase());
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
