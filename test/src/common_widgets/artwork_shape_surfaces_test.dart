@@ -5,7 +5,9 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/api/models/models.dart' show Album, Artist;
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/search/presentation/quick_search_preview.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -179,5 +181,35 @@ void main() {
       _tileDecoration(tester, find.byType(CoverArtImage)).borderRadius,
       NavisRadius.lgAll,
     );
+  });
+
+  testWidgets('quick search row art follows the shapes of its hit kind', (
+    tester,
+  ) async {
+    final list = QuickSearchPreviewList(
+      hits: const <Object>[
+        Album(id: 'al-1', name: 'Album'),
+        Artist(id: 'ar-1', name: 'Artist'),
+      ],
+      selected: 0,
+      onOpen: (_) {},
+    );
+
+    await _pump(tester, list, coverArtShape: 'rounded');
+    var art = find.byType(CoverArtImage);
+    expect(tester.getSize(art.at(0)), const Size(40, 40));
+    // 40 px reaches NavisRadius.sm; the artist row is a circle.
+    expect(_tileDecoration(tester, art.at(0)).borderRadius, NavisRadius.smAll);
+    expect(_tileDecoration(tester, art.at(1)).shape, BoxShape.circle);
+
+    await _pump(
+      tester,
+      list,
+      coverArtShape: 'square',
+      artistCardShape: 'square',
+    );
+    art = find.byType(CoverArtImage);
+    expect(_tileDecoration(tester, art.at(0)).borderRadius, BorderRadius.zero);
+    expect(_tileDecoration(tester, art.at(1)).borderRadius, BorderRadius.zero);
   });
 }

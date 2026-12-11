@@ -2140,7 +2140,18 @@ target-selection rules.
     the artwork themselves (cards, Hero covers, playlist mosaics, the mini
     player's radio and remote art, empty artwork slots) call
     `artworkBorderRadius` with their own size. Full-bleed headers and the
-    full-screen cover viewer stay unshaped. Before 1.4.1 most rows, the
+    full-screen cover viewer stay unshaped. Art inside a rounded, clipping
+    container (Quick Picks, Jump Back In, Top Results) is square and flush to
+    the container's start, top and bottom edges (the container's clip draws
+    the outer corners, the inner edge stays square), as a start slot as tall
+    as the container and as wide as a fixed cap. The art is square at the
+    default text size (Quick Picks, Jump Back In, the Top Result hero and a
+    plain Top Result tile) and centre-cropped when larger text makes the
+    container taller; a remote tile is taller (its Remote label) and crops
+    too; a desktop tile stretched to the hero's height has an art slot of
+    min(its height, half its width) (`FlushArtRow`, or Quick Picks' slot);
+    standalone art follows Artwork
+    Shape or Artist Card Shape. Before 1.4.1 most rows, the
     queue, the players and Now Playing song covers ignored these settings.
 - `motion_policy.dart`: owns every duration, including the reduced-motion
   zero values.
@@ -5638,8 +5649,14 @@ menu of their own); Play and Shuffle on an album go through `playAlbumById`, whi
 fetches an album the library has not stored yet. The tint shares the player's colour
 cache but reads the cover at the size the card shows (so the image cache serves it), only
 where the next-song prefetch rule (`nextSongPrefetchAllowed`) allows; a cover that
-failed is asked for again when the card is shown again. Covers follow Artwork Shape and
-Artist Card Shape, cards follow Corner Style.
+failed is asked for again when the card is shown again. The art is flush square (the
+card's clip draws the outer corners, so it follows neither Artwork Shape nor Artist Card
+Shape, artists included): a start slot as tall as the card and 120 px wide in the hero, 72 px in a
+tile (`FlushArtRow`). It is square at the default text size (hero and plain tile: a tile's
+title and subtitle are one line each); a remote tile keeps its Remote label, so it may be
+taller and its art crops; larger text also crops. On desktop the tiles take the hero's
+height and their art slot is min(tile height, tile width / 2) wide; it asks for
+`kCoverArtStandardSize`. Cards follow Corner Style.
 
 ## Update Checker
 

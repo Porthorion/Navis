@@ -65,6 +65,7 @@ class PlaylistCoverMosaic extends ConsumerWidget {
     this.height,
     this.maxSlices,
     this.fallbackIcon = Icons.auto_awesome_outlined,
+    this.borderRadius,
     super.key,
   });
 
@@ -74,13 +75,15 @@ class PlaylistCoverMosaic extends ConsumerWidget {
   final int? maxSlices;
   final IconData fallbackIcon;
 
+  /// Replaces the Artwork Shape corners (zero inside a clipping chip).
+  final BorderRadius? borderRadius;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final extentY = height ?? size;
-    final borderRadius = artworkBorderRadius(
-      ref.watch(coverArtShapeProvider),
-      extent: size,
-    );
+    final borderRadius =
+        this.borderRadius ??
+        artworkBorderRadius(ref.watch(coverArtShapeProvider), extent: size);
     final covers = coverArtIds
         .where((id) => id.trim().isNotEmpty)
         .toSet()

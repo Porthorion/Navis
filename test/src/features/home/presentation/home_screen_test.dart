@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
@@ -6136,12 +6137,17 @@ void main() {
       List<Album> recentlyAdded = const <Album>[],
       List<Override> overrides = const <Override>[],
       Duration lastPlayedAgo = const Duration(hours: 3),
+      TextDirection? direction,
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
         lastPlayedAgo: lastPlayedAgo,
+        wrapHome: direction == null
+            ? null
+            : (context, home) =>
+                  Directionality(textDirection: direction, child: home),
         appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
           homeSectionOrder: order,
           homeSectionsHidden: _hiddenExcept(order),
@@ -6240,22 +6246,61 @@ void main() {
       expect(spy.lastReplaceIds, <String>['jbi-song-1', 'jbi-song-2']);
     });
 
-    testWidgets('Jump Back In art is 120 and fits at text scale 2.0', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
-        textScaler: const TextScaler.linear(2),
-      );
+    for (final scale in <double>[1, 2]) {
+      for (final direction in TextDirection.values) {
+        testWidgets('Jump Back In art is a flush square slot at scale $scale '
+            '($direction)', (tester) async {
+          await pump(
+            tester,
+            played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
+            textScaler: TextScaler.linear(scale),
+            direction: direction,
+            overrides: <Override>[
+              coverArtShapeProvider.overrideWithValue('rounded'),
+            ],
+          );
 
-      final art = find.descendant(
-        of: find.byKey(card),
-        matching: find.byType(CoverArtImage),
-      );
-      expect(tester.getSize(art), const Size(120, 120));
-      expect(tester.takeException(), isNull);
-    });
+          final cardRect = tester.getRect(find.byKey(card));
+          final art = find.byKey(const ValueKey<String>('homeJumpBackInArt'));
+          final rect = tester.getRect(art);
+          expect(rect.height, cardRect.height);
+          expect(rect.height, greaterThanOrEqualTo(120));
+          if (scale == 1) {
+            // Square: as wide as the card is tall.
+            expect(rect.width, 144);
+            expect(rect.height, 144);
+          } else {
+            // Capped at 144, centre-cropped to the taller card.
+            expect(rect.width, 144);
+            expect(rect.height, greaterThan(144));
+          }
+          expect(rect.top, cardRect.top);
+          if (direction == TextDirection.ltr) {
+            expect(rect.left, cardRect.left);
+          } else {
+            expect(rect.right, cardRect.right);
+          }
+          // Square art: the card's own clip draws the corners.
+          final image = find.descendant(
+            of: art,
+            matching: find.byType(CoverArtImage),
+          );
+          expect(tester.getRect(image), rect);
+          expect(
+            tester.widget<CoverArtImage>(image).borderRadius,
+            BorderRadius.zero,
+          );
+          expect(
+            tester.widget<CoverArtImage>(image).size,
+            kCoverArtStandardSize,
+          );
+          final material = tester.widget<Material>(find.byKey(card));
+          expect(material.borderRadius, NavisRadius.lgAll);
+          expect(material.clipBehavior, Clip.antiAlias);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
 
     testWidgets('Quick Picks tiles are 164 x 56 with flush art', (
       tester,
@@ -6273,6 +6318,169 @@ void main() {
         tester.getTopLeft(art).dx,
         tester.getTopLeft(pick('album', 'a2')).dx,
       );
+    });
+
+    // Quick Picks art sits in a clipping chip: it fills the start edge, square,
+    // and the chip's own clip draws the outer corners.
+    group('Quick Picks art is flush with the chip', () {
+      const kinds = <(String, String)>[
+        ('album', 'a4'),
+        ('liked', 'songs'),
+        ('playlist', 'p1'),
+        ('playlist', 'p2'),
+        ('playlist', 'p3'),
+      ];
+
+      Future<void> pumpMixed(
+        WidgetTester tester, {
+        double scale = 1,
+        TextDirection? direction,
+        String shape = 'rounded',
+      }) => pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        likedSongs: <SongsTableData>[
+          _songRow(id: 'l1', title: 'Liked one', albumId: 'x'),
+        ],
+        playlists: <PlaylistsTableData>[
+          // No cover at all, a server cover and a device mosaic.
+          playlist('p1'),
+          const PlaylistsTableData(
+            id: 'p2',
+            name: 'List p2',
+            coverArt: 'c-p2',
+            isLocal: false,
+          ),
+          playlist('p3'),
+        ],
+        size: const Size(1800, 1000),
+        textScaler: TextScaler.linear(scale),
+        direction: direction,
+        overrides: <Override>[
+          coverArtShapeProvider.overrideWithValue(shape),
+          devicePlaylistCoverArtIdsProvider.overrideWith(
+            (ref) => Stream.value(<String, List<String>>{
+              'p3': <String>['m1', 'm2'],
+            }),
+          ),
+        ],
+      );
+
+      Finder artOf((String, String) kind) => find.descendant(
+        of: pick(kind.$1, kind.$2),
+        matching: find.byKey(const ValueKey<String>('homeQuickPickArt')),
+      );
+
+      for (final scale in <double>[1, 1.3, 2]) {
+        testWidgets('fills the start, top and bottom edges at scale $scale', (
+          tester,
+        ) async {
+          await pumpMixed(tester, scale: scale);
+
+          for (final kind in kinds) {
+            final tile = tester.getRect(pick(kind.$1, kind.$2));
+            final art = tester.getRect(artOf(kind));
+            expect(art.left, tile.left, reason: '$kind');
+            expect(art.top, tile.top, reason: '$kind');
+            expect(art.bottom, tile.bottom, reason: '$kind');
+            // Square up to 72 px; past that it keeps 72 wide and crops.
+            expect(
+              art.width,
+              moreOrLessEquals(math.min(tile.height, 72)),
+              reason: '$kind',
+            );
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('mirrors to the right edge in RTL', (tester) async {
+        await pumpMixed(tester, direction: TextDirection.rtl);
+
+        for (final kind in kinds) {
+          final tile = tester.getRect(pick(kind.$1, kind.$2));
+          final art = tester.getRect(artOf(kind));
+          expect(art.right, tile.right, reason: '$kind');
+          expect(art.top, tile.top, reason: '$kind');
+          expect(art.bottom, tile.bottom, reason: '$kind');
+        }
+      });
+
+      for (final shape in <String>['square', 'rounded']) {
+        testWidgets('draws square corners under $shape artwork', (
+          tester,
+        ) async {
+          await pumpMixed(tester, shape: shape);
+
+          for (final kind in kinds) {
+            expect(
+              find.descendant(
+                of: artOf(kind),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is ClipOval ||
+                      (widget is ClipRRect &&
+                          widget.borderRadius != BorderRadius.zero),
+                ),
+              ),
+              findsNothing,
+              reason: '$kind',
+            );
+            for (final box in tester.widgetList<DecoratedBox>(
+              find.descendant(
+                of: artOf(kind),
+                matching: find.byType(DecoratedBox),
+              ),
+            )) {
+              final decoration = box.decoration;
+              if (decoration is BoxDecoration) {
+                expect(
+                  decoration.borderRadius ?? BorderRadius.zero,
+                  BorderRadius.zero,
+                  reason: '$kind',
+                );
+                expect(decoration.shape, BoxShape.rectangle, reason: '$kind');
+              }
+            }
+            // The chip's own clip draws the outer corners.
+            final material = tester.widget<Material>(pick(kind.$1, kind.$2));
+            expect(material.borderRadius, NavisRadius.mdAll, reason: '$kind');
+            expect(material.clipBehavior, Clip.antiAlias, reason: '$kind');
+          }
+        });
+      }
+
+      testWidgets('an album without a cover fills the same slot', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          played: <AlbumsTableData>[
+            for (var i = 1; i <= 9; i++)
+              AlbumsTableData(
+                isProvisional: false,
+                isExternal: false,
+                id: 'n$i',
+                name: 'Album n$i',
+                songsHydrated: false,
+                artists: const <ArtistRef>[],
+              ),
+          ],
+          order: const <String>[qp],
+        );
+
+        final tile = tester.getRect(pick('album', 'n2'));
+        final art = tester.getRect(artOf(('album', 'n2')));
+        expect(art, Rect.fromLTWH(tile.left, tile.top, 56, 56));
+        expect(
+          find.descendant(
+            of: artOf(('album', 'n2')),
+            matching: find.byType(ClipRRect),
+          ),
+          findsNothing,
+        );
+      });
     });
 
     testWidgets('Quick Picks fit at text scale 1.3', (tester) async {

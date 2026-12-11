@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/common_widgets/content_shelf.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/flush_art_row.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart' show textLineHeight;
 import 'package:navis/src/common_widgets/mouse_drag_scroll.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
@@ -47,6 +48,10 @@ class HomeJumpBackInCard extends ConsumerWidget {
   final AlbumsTableData album;
   final double horizontalPadding;
 
+  /// The art slot is this wide and the card at least this tall: square at
+  /// the default text size.
+  static const double _artWidth = 144;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -80,67 +85,68 @@ class HomeJumpBackInCard extends ConsumerWidget {
                     onLongPress: withLongPressHaptic(
                       () => showAlbumContextMenu(context, ref, album.id),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: <Widget>[
-                          CoverArtImage(
-                            coverArtId: album.coverArt,
-                            revision: album.coverArtRevision ?? 0,
-                            size: 240,
-                            width: 120,
-                            height: 120,
-                            shape: ArtworkShapeRole.cover,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                // Clear of the close button above.
-                                Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    end: 24,
-                                  ),
-                                  child: Text(
-                                    album.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleLarge,
+                    // The art fills the card's start edge, square up to the
+                    // cap; the card's clip draws the corners, the text sets
+                    // the height.
+                    child: FlushArtRow(
+                      artKey: const ValueKey<String>('homeJumpBackInArt'),
+                      art: CoverArtImage(
+                        coverArtId: album.coverArt,
+                        revision: album.coverArtRevision ?? 0,
+                        size: kCoverArtStandardSize,
+                        borderRadius: BorderRadius.zero,
+                      ),
+                      artWidth: _artWidth,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              // Clear of the close button above.
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  end: 24,
+                                ),
+                                child: Text(
+                                  album.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleLarge,
+                                ),
+                              ),
+                              if (album.artistName != null)
+                                Text(
+                                  album.artistName!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
                                   ),
                                 ),
-                                if (album.artistName != null)
-                                  Text(
-                                    album.artistName!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
+                              if (caption != null)
+                                Text(
+                                  caption,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
                                   ),
-                                if (caption != null)
-                                  Text(
-                                    caption,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                const SizedBox(height: 8),
-                                FilledButton.icon(
-                                  key: const ValueKey<String>(
-                                    'homeJumpBackInPlay',
-                                  ),
-                                  onPressed: () => playAlbumById(ref, album.id),
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                  label: Text(l10n.albumDetailPlayAction),
                                 ),
-                              ],
-                            ),
+                              const SizedBox(height: 8),
+                              FilledButton.icon(
+                                key: const ValueKey<String>(
+                                  'homeJumpBackInPlay',
+                                ),
+                                onPressed: () => playAlbumById(ref, album.id),
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                label: Text(l10n.albumDetailPlayAction),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -203,7 +209,8 @@ class HomeQuickPicksGrid extends ConsumerWidget {
             crossAxisSpacing: _gap,
           ),
           itemCount: picks.length,
-          itemBuilder: (context, index) => _QuickPickTile(pick: picks[index]),
+          itemBuilder: (context, index) =>
+              _QuickPickTile(pick: picks[index], extent: tileHeight),
         ),
       ),
     );
@@ -211,28 +218,31 @@ class HomeQuickPicksGrid extends ConsumerWidget {
 }
 
 class _QuickPickTile extends ConsumerWidget {
-  const new({required this.pick});
+  const new({required this.pick, required this.extent});
 
   final HomeQuickPick pick;
+
+  /// The tile height, which the art fills edge to edge.
+  final double extent;
+
+  /// The art stays this wide at large text sizes so the title keeps its room.
+  static const double _maxArtWidth = 72;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    const cover = HomeQuickPicksGrid._minTileHeight;
     final title = pick.kind == HomeQuickPickKind.liked
         ? l10n.libraryLikedSongsSectionTitle
         : pick.title;
+    // Square: the tile's own clip draws the outer corners, so the art meets
+    // the chip edge without a second, mismatched radius.
+    const flush = BorderRadius.zero;
     final art = switch (pick.kind) {
-      HomeQuickPickKind.liked => SizedBox(
-        width: cover,
-        height: cover,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.primaryContainer,
-            borderRadius: NavisRadius.smAll,
-          ),
+      HomeQuickPickKind.liked => ColoredBox(
+        color: colors.primaryContainer,
+        child: Center(
           child: Icon(
             Icons.favorite_rounded,
             size: 24,
@@ -242,14 +252,15 @@ class _QuickPickTile extends ConsumerWidget {
       ),
       HomeQuickPickKind.playlist => PlaylistCoverThumb(
         playlist: pick.playlist!,
-        size: cover,
+        size: extent,
+        borderRadius: flush,
       ),
       HomeQuickPickKind.album => CoverArtImage(
         coverArtId: pick.coverArt,
-        size: 80,
-        width: cover,
-        height: cover,
-        shape: ArtworkShapeRole.cover,
+        size: kCoverArtStandardSize,
+        width: extent,
+        height: extent,
+        borderRadius: flush,
       ),
     };
     return Material(
@@ -276,15 +287,28 @@ class _QuickPickTile extends ConsumerWidget {
           ),
         },
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            art,
+            SizedBox(
+              key: const ValueKey<String>('homeQuickPickArt'),
+              width: math.min(extent, _maxArtWidth),
+              // Square up to the cap, then a centre crop of the full height.
+              child: FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox.square(dimension: extent, child: art),
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: HomeQuickPicksGrid._titleStyle(theme),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: HomeQuickPicksGrid._titleStyle(theme),
+                ),
               ),
             ),
             const SizedBox(width: 8),
