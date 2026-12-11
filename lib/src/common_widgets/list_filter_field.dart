@@ -20,6 +20,7 @@ class ListFilterField extends StatelessWidget {
     this.fieldKey,
     this.autofocus = false,
     this.closeAlways = false,
+    this.pill = false,
   });
 
   final TextEditingController controller;
@@ -32,6 +33,10 @@ class ListFilterField extends StatelessWidget {
   /// Shows the close button while the field is empty too, for a field that
   /// [onClear] dismisses (the Library toolbar's search).
   final bool closeAlways;
+
+  /// Rounds the field with the control radius (a pill in Rounded) instead of
+  /// the medium one.
+  final bool pill;
 
   /// Insets by `ContentLayout.padding` (the Library grids' inset) instead of a
   /// fixed 12, so the field lines up with the chips and cards below it.
@@ -50,6 +55,12 @@ class ListFilterField extends StatelessWidget {
   }
 
   Widget _field(BuildContext context, double inset) {
+    final shape = NavisShapeData.of(context);
+    final radius = pill ? shape.controlAll : shape.mdAll;
+    final border = OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide.none,
+    );
     return Padding(
       padding: dense
           ? EdgeInsets.zero
@@ -73,18 +84,9 @@ class ListFilterField extends StatelessWidget {
               : null,
           filled: true,
           fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          border: OutlineInputBorder(
-            borderRadius: NavisShapeData.of(context).mdAll,
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: NavisShapeData.of(context).mdAll,
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: NavisShapeData.of(context).mdAll,
-            borderSide: BorderSide.none,
-          ),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border,
           contentPadding: EdgeInsets.symmetric(
             horizontal: 14,
             vertical: dense ? 10 : 14,
