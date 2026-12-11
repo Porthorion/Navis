@@ -1989,9 +1989,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Navis will stop using this address. You can add it again at any time.';
 
   @override
-  String get serverSettingsNameLabel => 'Name';
-
-  @override
   String get serverSettingsUrlLabel => 'URL';
 
   @override

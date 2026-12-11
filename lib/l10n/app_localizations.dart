@@ -3076,12 +3076,6 @@ abstract class AppLocalizations {
   /// **'Navis will stop using this address. You can add it again at any time.'**
   String get serverSettingsRemoveSecondAddressMessage;
 
-  /// No description provided for @serverSettingsNameLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Name'**
-  String get serverSettingsNameLabel;
-
   /// No description provided for @serverSettingsUrlLabel.
   ///
   /// In en, this message translates to:

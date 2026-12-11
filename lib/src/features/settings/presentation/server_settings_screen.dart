@@ -615,6 +615,9 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
 
   Future<void> _remove() async {
     final l10n = AppLocalizations.of(context)!;
+    if (_busy) return;
+    // Busy while asking too, so a second tap cannot stack another dialog.
+    setState(() => _busy = true);
     final confirmed = await showConfirmDialog(
       context,
       title: l10n.serverSettingsRemoveSecondAddressTitle,
@@ -622,8 +625,11 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
       confirmLabel: l10n.commonRemove,
       destructive: true,
     );
-    if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
+    if (!mounted) return;
+    if (!confirmed) {
+      setState(() => _busy = false);
+      return;
+    }
     try {
       await ref
           .read(serverConfigProvider.notifier)
@@ -805,33 +811,35 @@ class _ServerInfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // Label above value: a URL gets the full width instead of a 60% column.
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 16,
-        vertical: 8,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(label, style: theme.textTheme.bodyLarge),
-                Text(value, style: _valueStyle(theme)),
-                if (badges.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Wrap(spacing: 8, runSpacing: 4, children: badges),
-                  ),
-              ],
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 16,
+          vertical: 8,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(label, style: theme.textTheme.bodyLarge),
+                  Text(value, style: _valueStyle(theme)),
+                  if (badges.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Wrap(spacing: 8, runSpacing: 4, children: badges),
+                    ),
+                ],
+              ),
             ),
-          ),
-          if (trailing != null) ...<Widget>[
-            const SizedBox(width: 12),
-            trailing!,
+            if (trailing != null) ...<Widget>[
+              const SizedBox(width: 12),
+              trailing!,
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

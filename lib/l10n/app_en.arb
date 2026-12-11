@@ -785,7 +785,6 @@
   "serverSettingsTechnicalDetails": "Technical details",
   "serverSettingsRemoveSecondAddressTitle": "Remove second address?",
   "serverSettingsRemoveSecondAddressMessage": "Navis will stop using this address. You can add it again at any time.",
-  "serverSettingsNameLabel": "Name",
   "serverSettingsUrlLabel": "URL",
   "serverSettingsUsernameLabel": "Username",
   "serverSettingsApiVersionLabel": "API Version",

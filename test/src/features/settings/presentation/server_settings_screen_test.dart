@@ -825,6 +825,26 @@ void main() {
       expect(find.text('Remove'), findsOneWidget);
     });
 
+    testWidgets('desktop: confirm stacks over the form dialog and removes', (
+      tester,
+    ) async {
+      debugDesktopRuntimeOverride = true;
+      final h = await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove second address?'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNWidgets(2));
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(h.notifier.edit?.url, isNull);
+      expect(h.notifier.edit, isNotNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Add a home or outside address'), findsOneWidget);
+    });
+
     testWidgets('removing the second address clears it once confirmed', (
       tester,
     ) async {
