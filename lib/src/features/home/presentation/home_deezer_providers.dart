@@ -26,10 +26,6 @@ const int _kNewReleasesWorkers = 3;
 /// Span name on `IntegrationCallRecorder`, for the diagnostics endpoint.
 const String kHomeNewReleasesSpan = 'home.newReleases';
 
-/// The fewest playable chart songs Trending Now needs to join the You Might
-/// Like hero.
-const int kTrendingMinimumPlayable = 8;
-
 /// Chart songs searched on the server at once while Home refreshes by
 /// itself, and after a pull to refresh.
 const int _kTrendingSearchWorkers = 2;

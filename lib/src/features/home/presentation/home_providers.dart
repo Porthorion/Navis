@@ -16,11 +16,9 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/library/data/local_track_matcher.dart';
 import 'package:navis/src/features/library/data/provisional_search_songs.dart';
-import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/data/song_identity_cache_epoch.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
@@ -37,8 +35,8 @@ import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 
 enum HomeRandomShowcaseSource { likedDiscovery, serverRandom, localFallback }
 
-/// An item of the You Might Like hero: an album, or a virtual playlist
-/// ([HomeRandomShowcasePlaylist]). Widgets switch over it exhaustively.
+/// An item of the You Might Like hero. Albums are the only subtype today; the
+/// sealed base keeps the exhaustive switches in the widgets.
 sealed class HomeRandomShowcaseItem {
   const new();
 
@@ -134,135 +132,6 @@ final class HomeRandomShowcaseAlbum extends HomeRandomShowcaseItem {
 
   @override
   String get stableId => 'album:$id';
-}
-
-/// A virtual playlist in the hero: a weekly ListenBrainz playlist or
-/// Trending Now. They share one look: a mosaic of their songs' covers, a
-/// title, an availability line and a numbered song list.
-sealed class HomeRandomShowcasePlaylist extends HomeRandomShowcaseItem {
-  const new();
-
-  /// True while the playlist is still being fetched.
-  bool get isLoading;
-
-  /// The cover art of the playlist's songs, in order, for the mosaic and the
-  /// hero's colour wash.
-  Iterable<String> get coverArtIds;
-
-  String localizedTitle(AppLocalizations l10n);
-}
-
-final class HomeRandomShowcaseListenBrainz extends HomeRandomShowcasePlaylist {
-  factory({required ListenBrainzDiscoverPlaylist playlist}) {
-    return HomeRandomShowcaseListenBrainz._(
-      playlist: playlist,
-      sourcePatch: playlist.playlist.sourcePatch,
-      displayTitle: playlist.displayTitle,
-      isLoading: playlist.recommendations.isEmpty && !playlist.matchingComplete,
-    );
-  }
-
-  const new loading({required this.sourcePatch, required this.displayTitle})
-    : playlist = null,
-      isLoading = true;
-
-  const new _({
-    required this.playlist,
-    required this.sourcePatch,
-    required this.displayTitle,
-    required this.isLoading,
-  });
-
-  final ListenBrainzDiscoverPlaylist? playlist;
-  final String? sourcePatch;
-  final String displayTitle;
-  @override
-  final bool isLoading;
-
-  @override
-  Iterable<String> get coverArtIds => <String>[
-    for (final recommendation
-        in playlist?.recommendations ??
-            const <ListenBrainzResolvedRecommendation>[])
-      if (recommendation.song?.coverArt ?? recommendation.tableSong?.coverArt
-          case final cover? when cover.trim().isNotEmpty)
-        cover,
-  ];
-
-  @override
-  String localizedTitle(AppLocalizations l10n) => localizedWeeklyPlaylistTitle(
-    l10n,
-    sourcePatch: sourcePatch,
-    fallback: displayTitle,
-  );
-
-  @override
-  String get stableId {
-    final source = sourcePatch?.trim();
-    if (source != null && source.isNotEmpty) {
-      return 'listenbrainz:$source';
-    }
-    return 'listenbrainz:${playlist!.playlist.identifier}';
-  }
-}
-
-/// Trending Now: every Deezer chart song in chart order, each ranked by its
-/// chart position, playable or not (see `homeTrendingProvider`).
-final class HomeRandomShowcaseTrending extends HomeRandomShowcasePlaylist {
-  /// [entries] and [songs] keep only the [tracks] with a resolved song and
-  /// share one index.
-  factory({required List<ResolvedArtistTopTrack> tracks}) {
-    final entries = <({int rank, Song song})>[
-      for (final track in tracks)
-        if (track.resolvedSong case final song?) (rank: track.rank, song: song),
-    ];
-    return HomeRandomShowcaseTrending._(
-      tracks: List<ResolvedArtistTopTrack>.unmodifiable(tracks),
-      entries: List<({int rank, Song song})>.unmodifiable(entries),
-    );
-  }
-
-  const new _({required this.tracks, required this.entries});
-
-  /// Builds the hero item when at least [kTrendingMinimumPlayable] chart
-  /// songs are playable, else null.
-  static HomeRandomShowcaseTrending? forHero(
-    List<ResolvedArtistTopTrack> tracks,
-  ) {
-    final playable = tracks.where((track) => track.resolvedSong != null);
-    return playable.length < kTrendingMinimumPlayable
-        ? null
-        : HomeRandomShowcaseTrending(tracks: tracks);
-  }
-
-  /// Every chart song in chart order, with its song when one was found.
-  final List<ResolvedArtistTopTrack> tracks;
-
-  /// Each playable song with its chart position, in chart order.
-  final List<({int rank, Song song})> entries;
-
-  /// The songs to queue, in chart order.
-  List<Song> get songs =>
-      entries.map((entry) => entry.song).toList(growable: false);
-
-  /// Whether the server is still being searched for some songs.
-  bool get isMatching => tracks.any((track) => track.isMatching);
-
-  @override
-  bool get isLoading => false;
-
-  @override
-  Iterable<String> get coverArtIds => <String>[
-    for (final entry in entries)
-      if (entry.song.coverArt case final cover? when cover.trim().isNotEmpty)
-        cover,
-  ];
-
-  @override
-  String localizedTitle(AppLocalizations l10n) => l10n.homeTrendingTitle;
-
-  @override
-  String get stableId => 'trending:deezer';
 }
 
 const int _homeRandomShowcaseLimit = 12;
@@ -2547,121 +2416,11 @@ final homeRandomShowcaseProvider =
     Provider.family<
       AsyncValue<List<HomeRandomShowcaseItem>>,
       ({bool downloadedOnly, bool likedOnly})
-    >((ref, filters) {
-      final listenBrainz = ref.watch(listenBrainzDiscoverStreamProvider);
-      final albumsAsync = ref.watch(homeRandomAlbumShowcaseProvider(filters));
-      // Trending is chart music, so it never joins the downloaded-only or
-      // liked-only hero, and it is not even fetched under them.
-      final trendingTracks = filters.downloadedOnly || filters.likedOnly
-          ? null
-          : ref.watch(homeTrendingProvider).value;
-      final trending = trendingTracks == null
-          ? null
-          : HomeRandomShowcaseTrending.forHero(trendingTracks);
-
-      List<HomeRandomShowcaseItem>? playlists() {
-        final weekly = _listenBrainzShowcasePrefix(ref, filters, listenBrainz);
-        if (weekly == null && trending == null) return null;
-        return <HomeRandomShowcaseItem>[...?weekly, ?trending];
-      }
-
-      return albumsAsync.when(
-        loading: () {
-          final staged = playlists();
-          if (staged != null && staged.isNotEmpty) {
-            return AsyncData(staged);
-          }
-          return const AsyncLoading();
-        },
-        error: AsyncError.new,
-        data: (albums) {
-          final prefix = playlists();
-          return AsyncData(
-            prefix == null
-                ? albums
-                : <HomeRandomShowcaseItem>[
-                    ...prefix,
-                    ...albums.take(_homeRandomShowcaseLimit - prefix.length),
-                  ],
-          );
-        },
-      );
-    });
-
-List<HomeRandomShowcaseItem>? _listenBrainzShowcasePrefix(
-  Ref ref,
-  ({bool downloadedOnly, bool likedOnly}) filters,
-  AsyncValue<List<ListenBrainzDiscoverPlaylist>> listenBrainz,
-) {
-  if (filters.downloadedOnly || filters.likedOnly) {
-    return null;
-  }
-  final streamItems = listenBrainz.maybeWhen(
-    data: (playlists) => <HomeRandomShowcaseListenBrainz>[
-      for (final playlist in playlists)
-        HomeRandomShowcaseListenBrainz(playlist: playlist),
-    ],
-    orElse: () => null,
-  );
-  if (streamItems != null) {
-    if (streamItems.isEmpty) {
-      final lastVisible = _listenBrainzDiscoverLastVisible;
-      if (lastVisible != null && lastVisible.isNotEmpty) {
-        return <HomeRandomShowcaseItem>[
-          for (final playlist in lastVisible)
-            HomeRandomShowcaseListenBrainz(playlist: playlist),
-        ];
-      }
-      return null;
-    }
-    return <HomeRandomShowcaseItem>[...streamItems];
-  }
-  final cached = _listenBrainzDiscoverSessionCache;
-  if (cached != null && cached.isNotEmpty) {
-    return <HomeRandomShowcaseItem>[
-      for (final playlist in cached)
-        HomeRandomShowcaseListenBrainz(playlist: playlist),
-    ];
-  }
-  final lastVisible = _listenBrainzDiscoverLastVisible;
-  if (lastVisible != null) {
-    return <HomeRandomShowcaseItem>[
-      for (final playlist in lastVisible)
-        HomeRandomShowcaseListenBrainz(playlist: playlist),
-    ];
-  }
-  final items = listenBrainz.maybeWhen(
-    loading: () => _listenBrainzLoadingShowcaseItems(ref),
-    orElse: () => const <HomeRandomShowcaseListenBrainz>[],
-  );
-  if (items.isEmpty) {
-    return null;
-  }
-  return <HomeRandomShowcaseItem>[...items];
-}
-
-List<HomeRandomShowcaseListenBrainz> _listenBrainzLoadingShowcaseItems(
-  Ref ref,
-) {
-  final settings =
-      ref.watch(appSettingsProvider).asData?.value ??
-      const AppSettingsModel.defaults();
-  if (!settings.listenBrainzTokenValid ||
-      settings.listenBrainzUserName?.trim().isEmpty != false ||
-      ref.watch(networkTypeProvider) == NetworkType.offline) {
-    return const <HomeRandomShowcaseListenBrainz>[];
-  }
-  return const <HomeRandomShowcaseListenBrainz>[
-    HomeRandomShowcaseListenBrainz.loading(
-      sourcePatch: 'weekly-exploration',
-      displayTitle: 'Weekly Exploration',
-    ),
-    HomeRandomShowcaseListenBrainz.loading(
-      sourcePatch: 'weekly-jams',
-      displayTitle: 'Weekly Jams',
-    ),
-  ];
-}
+    >(
+      // You Might Like is library albums only: weekly playlists and Trending
+      // live in Made For You.
+      (ref, filters) => ref.watch(homeRandomAlbumShowcaseProvider(filters)),
+    );
 
 List<ListenBrainzDiscoverPlaylist> _listenBrainzLoadingDiscoverPlaylists() {
   return const <ListenBrainzDiscoverPlaylist>[

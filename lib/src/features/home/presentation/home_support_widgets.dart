@@ -255,19 +255,6 @@ class _ListenBrainzArtwork extends StatelessWidget {
   }
 }
 
-Future<void> _showListenBrainzDiscoverDetail(
-  BuildContext context,
-  WidgetRef ref,
-  ListenBrainzDiscoverPlaylist playlist,
-) {
-  NavService.openListenBrainzWeeklyDetail(
-    context,
-    ref,
-    playlist.playlist.sourcePatch ?? '',
-  );
-  return Future<void>.value();
-}
-
 class _ListenBrainzRecommendationTile extends ConsumerWidget {
   const new({
     required this.recommendation,
@@ -276,9 +263,6 @@ class _ListenBrainzRecommendationTile extends ConsumerWidget {
     required this.onSearch,
     this.contentPadding,
     this.horizontalTitleGap = 6,
-    this.minHeight = 64,
-    this.leadingExtent,
-    this.twoLineTitle = true,
     super.key,
   });
 
@@ -288,14 +272,6 @@ class _ListenBrainzRecommendationTile extends ConsumerWidget {
   final ValueChanged<ListenBrainzPlaylistTrack> onSearch;
   final EdgeInsetsGeometry? contentPadding;
   final double horizontalTitleGap;
-  final double minHeight;
-
-  /// Width of the number slot; null follows the Density cover size so titles
-  /// line up with the matched rows' artwork.
-  final double? leadingExtent;
-
-  /// See [AdaptiveTrackRow.twoLineTitle].
-  final bool twoLineTitle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -341,11 +317,9 @@ class _ListenBrainzRecommendationTile extends ConsumerWidget {
           padding:
               contentPadding ??
               const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          leadingExtent: leadingExtent,
           leadingGap: horizontalTitleGap,
           actionExtent: 96,
-          minHeight: minHeight,
-          twoLineTitle: twoLineTitle,
+          minHeight: 64,
           titleBadge: statusKind == null
               ? null
               : TrackMatchStatusLabel(kind: statusKind),

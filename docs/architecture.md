@@ -1668,7 +1668,7 @@ target-selection rules.
     make `ColorScheme.shadow`, `ThemeData.shadowColor` and the OLED dialog
     shadow transparent when the surfaces area is selected. The following Flat
     behaviour applies within each selected area: the Home You Might Like
-    section (phone, tablet and desktop, which includes the Trending hero) draws
+    section (phone, tablet and desktop) draws
     no wash, band, gradient or tint at all and sits directly on the page
     background, with its captions in the normal on-surface colours (the cover
     card's flat-mode shadow rule is unchanged); art-tinted Now Playing is one
@@ -4531,7 +4531,7 @@ and Subsonic delivery continues independently.
   A failed manual check shows an error notice and a "check failed" tile subtitle in About.
 - **Weekly playlists.** `listenBrainzDiscoverStreamProvider` watches
   `isEnabled(listenbrainz.weeklyPlaylists)`. When the gate closes it clears the
-  session cache and last-visible list, so the Home hero and Library › Playlists
+  session cache and last-visible list, so Made for You and Library › Playlists
   lose the virtual playlists at once. The check is repeated after every wait
   (the stored token, the caches, the startup idle delay), and its requests carry
   a `CancelToken` cancelled when the provider rebuilds, so turning the switch
@@ -5241,8 +5241,7 @@ there, one that already places it is left alone). `homeNewReleasesProvider`
   Deezer. Pull-to-refresh invalidates it.
 
 **Trending Now** (`deezer.trending`). No shelf of its own: a virtual playlist
-in the You Might Like hero, after the ListenBrainz weekly playlists and before
-the albums, and in Library › Playlists right under the weekly playlists. It
+in Made for You and in Library › Playlists right under the weekly playlists. It
 works like the weekly playlists. `homeTrendingProvider`
 (`home_deezer_providers.dart`, a `StreamProvider`):
 - Returns nothing without asking Deezer while the switch is off, no account
@@ -5279,10 +5278,6 @@ works like the weekly playlists. `homeTrendingProvider`
   store.
 - Spans: `trending.localMatch`, `trending.serverMatch` and `home.trending`
   (`chart`, `playable`, `remote`, `manual`).
-- `homeRandomShowcaseProvider` adds it as a `HomeRandomShowcaseTrending`
-  (`HomeRandomShowcaseTrending.forHero`) once at least 8 chart songs are
-  playable, unless the downloaded-only or liked-only filter is on; under them
-  `homeTrendingProvider` is not even read.
 - `playlistLibraryItemsProvider` groups rows as Your playlists, Made for you,
   then Other playlists. Device and own server playlists sort together by name
   ignoring case; other server playlists sort the same way. The DAO also uses
@@ -5463,18 +5458,11 @@ any remaining slots, including when every candidate is short. Server random,
 liked discovery and local downloaded/liked/offline candidates reuse their
 existing song counts without additional API requests.
 
-**Hero items.** `HomeRandomShowcaseItem` is `sealed`: a
-`HomeRandomShowcaseAlbum`, or a `HomeRandomShowcasePlaylist` (sealed too:
-`HomeRandomShowcaseListenBrainz` or `HomeRandomShowcaseTrending`). The hero
-widgets switch over them exhaustively. Playlists share one look through
-`isLoading`, `coverArtIds` and `localizedTitle`: a `PlaylistCoverMosaic`
-(`listenbrainz_playlist_artwork.dart`; weekly playlists show ListenBrainz's own
-image when there is one), the title, an availability line ("12 of 50 available",
-"12 tracks available, matching") and a reason ("ListenBrainz", "Popular on
-Deezer"). Tapping a playlist opens its page; only albums show Play. On desktop a
-playlist's page lists its songs, Trending's numbered by chart position with
-unmatched songs in place; a row plays like a weekly song (the whole playlist's
-playable songs from it with Album Queue on, match flows collapsed).
+**Hero items.** You Might Like shows library albums only
+(`HomeRandomShowcaseAlbum`; `HomeRandomShowcaseItem` stays `sealed` with that one
+subtype). Weekly ListenBrainz playlists and Trending Now live only in Made for
+You, with no fallback into the hero when Made for You is hidden. Only albums show
+Play in the hero.
 
 **1.5.0 notice** (`IntegrationsNoticeCard`,
 `features/integrations/presentation/integrations_notice_card.dart`). A

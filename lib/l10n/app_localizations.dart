@@ -2668,29 +2668,11 @@ abstract class AppLocalizations {
   /// **'{matched} of {total} available'**
   String weeklyPlaylistAvailableCount(int matched, int total);
 
-  /// No description provided for @weeklyPlaylistFetching.
-  ///
-  /// In en, this message translates to:
-  /// **'Fetching ListenBrainz playlist...'**
-  String get weeklyPlaylistFetching;
-
-  /// No description provided for @weeklyPlaylistLoading.
-  ///
-  /// In en, this message translates to:
-  /// **'Loading playlist...'**
-  String get weeklyPlaylistLoading;
-
   /// No description provided for @weeklyPlaylistNoTracksYet.
   ///
   /// In en, this message translates to:
   /// **'No Tracks Yet'**
   String get weeklyPlaylistNoTracksYet;
-
-  /// No description provided for @weeklyPlaylistReady.
-  ///
-  /// In en, this message translates to:
-  /// **'Ready'**
-  String get weeklyPlaylistReady;
 
   /// No description provided for @weeklyPlaylistMatching.
   ///
@@ -2733,12 +2715,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unclear Match'**
   String get weeklyPlaylistAmbiguousMatchShort;
-
-  /// No description provided for @homeShowcaseReasonTrending.
-  ///
-  /// In en, this message translates to:
-  /// **'Popular on Deezer'**
-  String get homeShowcaseReasonTrending;
 
   /// No description provided for @homeTrendingTitle.
   ///
@@ -5486,12 +5462,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Instant Radio'**
   String get instantRadioAction;
-
-  /// No description provided for @homeShowcaseReasonListenBrainz.
-  ///
-  /// In en, this message translates to:
-  /// **'ListenBrainz'**
-  String get homeShowcaseReasonListenBrainz;
 
   /// No description provided for @homeMoreShelvesFooter.
   ///

@@ -1758,16 +1758,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get weeklyPlaylistFetching => 'Fetching ListenBrainz playlist...';
-
-  @override
-  String get weeklyPlaylistLoading => 'Loading playlist...';
-
-  @override
   String get weeklyPlaylistNoTracksYet => 'No Tracks Yet';
-
-  @override
-  String get weeklyPlaylistReady => 'Ready';
 
   @override
   String get weeklyPlaylistMatching => 'Matching';
@@ -1791,9 +1782,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get weeklyPlaylistAmbiguousMatchShort => 'Unclear Match';
-
-  @override
-  String get homeShowcaseReasonTrending => 'Popular on Deezer';
 
   @override
   String get homeTrendingTitle => 'Trending Now';
@@ -3459,9 +3447,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get instantRadioAction => 'Instant Radio';
-
-  @override
-  String get homeShowcaseReasonListenBrainz => 'ListenBrainz';
 
   @override
   String get homeMoreShelvesFooter => 'More shelves appear as you listen.';

@@ -12,7 +12,6 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_refresh_indicator.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderBox;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_card.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
@@ -56,12 +55,10 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/home/presentation/home_scroll_provider.dart';
 import 'package:navis/src/features/home/presentation/recommendation_auto_advance.dart';
-import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
 import 'package:navis/src/routing/home_activity_scope.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart'
     show quickSearchOverlayVisibleProvider;
 import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
-import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/liked_playback_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
@@ -2281,10 +2278,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) {
-              final hasListenBrainzItems = albums.any(
-                (item) => item is HomeRandomShowcaseListenBrainz,
-              );
-              final freezeListUpdates = syncRunning && !hasListenBrainzItems;
+              final freezeListUpdates = syncRunning;
               return desktopMode
                   ? _DesktopRandomAlbumsPager(
                       albums: albums,
@@ -2624,33 +2618,10 @@ bool _homeRandomShowcaseItemsVisuallyChanged(
     if (prior.stableId != incoming.stableId) {
       return true;
     }
-    final changed = switch ((prior, incoming)) {
-      (
-        final HomeRandomShowcaseListenBrainz prior,
-        final HomeRandomShowcaseListenBrainz incoming,
-      ) =>
-        prior.isLoading != incoming.isLoading ||
-            (prior.playlist?.recommendations.length ?? 0) !=
-                (incoming.playlist?.recommendations.length ?? 0),
-      (
-        final HomeRandomShowcaseTrending prior,
-        final HomeRandomShowcaseTrending incoming,
-      ) =>
-        prior.isMatching != incoming.isMatching ||
-            prior.tracks.length != incoming.tracks.length ||
-            !listEquals(
-              prior.songs.map((song) => song.id).toList(growable: false),
-              incoming.songs.map((song) => song.id).toList(growable: false),
-            ),
-      (
-        final HomeRandomShowcaseAlbum prior,
-        final HomeRandomShowcaseAlbum incoming,
-      ) =>
-        prior.coverArtId != incoming.coverArtId ||
-            prior.coverArtRevision != incoming.coverArtRevision,
-      _ => false,
-    };
-    if (changed) {
+    if (prior is HomeRandomShowcaseAlbum &&
+        incoming is HomeRandomShowcaseAlbum &&
+        (prior.coverArtId != incoming.coverArtId ||
+            prior.coverArtRevision != incoming.coverArtRevision)) {
       return true;
     }
   }
@@ -3365,7 +3336,6 @@ class _DesktopRandomAlbumPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return switch (album) {
-      final HomeRandomShowcasePlaylist item => _DesktopPlaylistPage(item: item),
       final HomeRandomShowcaseAlbum album => _albumPage(context, album),
     };
   }
@@ -3552,206 +3522,6 @@ class _DesktopRandomAlbumVisual extends ConsumerWidget {
   }
 }
 
-/// A hero playlist on desktop: its cover beside its song list.
-class _DesktopPlaylistPage extends ConsumerWidget {
-  const new({required this.item});
-
-  final HomeRandomShowcasePlaylist item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final flat = NavisColorStyleData.of(context).flatSurfaces;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final pageHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : 330.0;
-        final coverWidth = math.min(pageHeight, constraints.maxWidth * 0.4);
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            SizedBox(
-              width: coverWidth,
-              height: pageHeight,
-              child: _ShowcasePlaylistVisual(item: item),
-            ),
-            SizedBox(width: flat ? NavisSpace.md : 8),
-            Expanded(
-              child: SizedBox(
-                height: pageHeight,
-                child: _desktopPageSurface(
-                  radius: NavisShapeData.of(context).xlAll,
-                  flat: flat,
-                  colors: Theme.of(context).colorScheme,
-                  child: switch (item) {
-                    final HomeRandomShowcaseListenBrainz item =>
-                      _DesktopListenBrainzSongList(
-                        key: ValueKey<String>(item.stableId),
-                        item: item,
-                      ),
-                    final HomeRandomShowcaseTrending item =>
-                      _DesktopTrendingSongList(
-                        key: ValueKey<String>(item.stableId),
-                        item: item,
-                      ),
-                  },
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// A hero playlist's cover on desktop, with its title and availability.
-class _ShowcasePlaylistVisual extends ConsumerWidget {
-  const new({required this.item});
-
-  final HomeRandomShowcasePlaylist item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: artworkBorderRadius(
-          ref.watch(coverArtShapeProvider),
-          extent: double.infinity,
-        ),
-      ),
-      child: InkWell(
-        onTap: _showcasePlaylistOpener(context, ref, item),
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            _ShowcasePlaylistArtwork(item: item, size: 480),
-            ArtworkScrim(alphas: const <int>[0, 199]),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      item.localizedTitle(AppLocalizations.of(context)!),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _showcasePlaylistAvailability(l10n, item),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (item.isLoading)
-              const Positioned(
-                top: 14,
-                right: 14,
-                child: SizedBox.square(
-                  dimension: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DesktopListenBrainzSongList extends ConsumerStatefulWidget {
-  const new({required this.item, super.key});
-
-  final HomeRandomShowcaseListenBrainz item;
-
-  @override
-  ConsumerState<_DesktopListenBrainzSongList> createState() =>
-      _DesktopListenBrainzSongListState();
-}
-
-class _DesktopListenBrainzSongListState
-    extends ConsumerState<_DesktopListenBrainzSongList> {
-  final ScrollController _scrollController = ScrollController();
-  var _hadRecommendations = false;
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context)!;
-    final item = widget.item;
-    final recommendations = item.playlist?.recommendations ?? const [];
-    if (recommendations.isNotEmpty) {
-      _hadRecommendations = true;
-    }
-    if ((item.isLoading || item.playlist == null) && !_hadRecommendations) {
-      return Center(
-        child: Text(
-          l10n.weeklyPlaylistLoading,
-          style: theme.textTheme.bodySmall,
-        ),
-      );
-    }
-    if (recommendations.isEmpty) {
-      return Center(
-        child: Text(
-          l10n.weeklyPlaylistNoTracksYet,
-          style: theme.textTheme.bodySmall,
-        ),
-      );
-    }
-    return ListView.builder(
-      key: PageStorageKey<String>('lb-desktop-songs-${item.stableId}'),
-      controller: _scrollController,
-      padding: EdgeInsets.zero,
-      itemCount: recommendations.length,
-      itemBuilder: (context, index) {
-        final recommendation = recommendations[index];
-        return _ListenBrainzRecommendationTile(
-          recommendation: recommendation,
-          index: index + 1,
-          // Numbered hero list without artwork: denser rows.
-          minHeight: 48,
-          twoLineTitle: false,
-          leadingExtent: 32,
-          onPlay: (_) => _playWeeklyRecommendation(ref, recommendations, index),
-          onSearch: (track) {
-            NavService.openSearch(
-              context,
-              ref,
-              '${track.title} ${track.creator ?? ''}'.trim(),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
 /// Plays the weekly-playlist recommendation at [index]. With Album Queue on
 /// the whole playlist's matched songs (on the server or remote) are queued
 /// from that song, like an album; otherwise only that song plays. Match
@@ -3764,143 +3534,6 @@ void _playWeeklyRecommendation(
   final playback = listenBrainzPlaybackFrom(recommendations, index);
   if (playback == null) return;
   playSongInCollection(ref, playback.songs, playback.startIndex);
-}
-
-/// Trending Now's chart in the desktop hero: every song numbered by chart
-/// position, playable ones played like a weekly playlist (see
-/// [playSongInCollection]), the others marked like weekly-playlist rows
-/// with a Search action.
-class _DesktopTrendingSongList extends ConsumerWidget {
-  const new({required this.item, super.key});
-
-  final HomeRandomShowcaseTrending item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final songs = item.songs;
-    // The play index of each chart row with a song.
-    final playIndexes = <int, int>{};
-    var playable = 0;
-    for (var i = 0; i < item.tracks.length; i++) {
-      if (item.tracks[i].resolvedSong != null) playIndexes[i] = playable++;
-    }
-    return ListView.builder(
-      key: const PageStorageKey<String>('trending-desktop-songs'),
-      padding: EdgeInsets.zero,
-      itemCount: item.tracks.length,
-      itemBuilder: (context, index) {
-        final playIndex = playIndexes[index];
-        return _TrendingSongRow(
-          track: item.tracks[index],
-          onTap: playIndex == null
-              ? null
-              : () => playSongInCollection(ref, songs, playIndex),
-        );
-      },
-    );
-  }
-}
-
-class _TrendingSongRow extends ConsumerWidget {
-  const new({required this.track, required this.onTap});
-
-  final ResolvedArtistTopTrack track;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final song = track.resolvedSong;
-    final unavailable = song == null && !track.isMatching;
-    final playbackState = song == null
-        ? SongPlaybackIndicatorState.inactive
-        : ref.watch(songPlaybackIndicatorStateProvider(song.id));
-    final row = AdaptiveTrackRow(
-      key: ValueKey<String>(
-        song == null
-            ? 'trending-desktop-row-rank-${track.rank}'
-            : 'trending-desktop-row-${song.id}',
-      ),
-      title: song?.title ?? track.title,
-      artist: song?.artist ?? track.artist,
-      album: song?.album,
-      duration: song?.duration,
-      selected: playbackState.isSelected,
-      isRemote:
-          song != null &&
-          isExternalCatalogSource(id: song.id, apiIsExternal: song.isExternal),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      leadingExtent: 32,
-      leadingGap: 6,
-      // Constant so matched rows (no action) line up with unmatched rows
-      // (Search action).
-      actionExtent: 96,
-      // Numbered hero list without artwork: denser rows.
-      minHeight: 48,
-      twoLineTitle: false,
-      titleBadge: song != null
-          ? null
-          : TrackMatchStatusLabel(
-              kind: track.isMatching
-                  ? TrackMatchLabelKind.matching
-                  : TrackMatchLabelKind.unavailable,
-            ),
-      leading: SizedBox(
-        width: 32,
-        child: Center(
-          child: playbackState.isSelected
-              ? SongPlaybackMarker(state: playbackState)
-              : Text('${track.rank}', maxLines: 1),
-        ),
-      ),
-      actions: song != null
-          ? null
-          : IconButton(
-              tooltip: track.isMatching
-                  ? l10n.weeklyPlaylistMatching
-                  : l10n.weeklyPlaylistSearchAction,
-              icon: Icon(
-                track.isMatching
-                    ? Icons.hourglass_empty_rounded
-                    : Icons.search_rounded,
-              ),
-              onPressed: track.isMatching
-                  ? null
-                  : () => NavService.openSearch(
-                      context,
-                      ref,
-                      '${track.title} ${track.artist}'.trim(),
-                    ),
-            ),
-      onTap: onTap,
-    );
-    return SongPlaybackSemantics(
-      state: playbackState,
-      child: Opacity(
-        opacity: unavailable ? TrackMatchStatusLabel.unavailableOpacity : 1,
-        child: row,
-      ),
-    );
-  }
-}
-
-class _ListenBrainzLoadingArtwork extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(color: colors.surfaceContainerHighest),
-      child: Center(
-        child: Icon(
-          Icons.graphic_eq_rounded,
-          size: 72,
-          color: colors.onSurfaceVariant.withValues(alpha: 0.72),
-        ),
-      ),
-    );
-  }
 }
 
 /// Height of one Home hero track row (48 px minimum plus 4 px padding above
@@ -4250,10 +3883,6 @@ class _RandomMiniCover extends StatelessWidget {
     return ClipRRect(
       borderRadius: borderRadius,
       child: switch (item) {
-        final HomeRandomShowcasePlaylist playlist => _ShowcasePlaylistArtwork(
-          item: playlist,
-          size: 96,
-        ),
         final HomeRandomShowcaseAlbum album => CoverArtImage(
           coverArtId: album.coverArtId,
           revision: album.coverArtRevision,
@@ -4896,9 +4525,6 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return switch (album) {
-      final HomeRandomShowcasePlaylist item => _RandomPlaylistHeroCard(
-        item: item,
-      ),
       final HomeRandomShowcaseAlbum album => _albumCard(context, ref, album),
     };
   }
@@ -5011,102 +4637,6 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A hero playlist as one card, in the narrow desktop pager.
-class _RandomPlaylistHeroCard extends ConsumerWidget {
-  const new({required this.item});
-
-  final HomeRandomShowcasePlaylist item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: artworkBorderRadius(
-          ref.watch(coverArtShapeProvider),
-          extent: double.infinity,
-        ),
-      ),
-      child: InkWell(
-        onTap: _showcasePlaylistOpener(context, ref, item),
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            _ShowcasePlaylistArtwork(item: item, size: 420),
-            ArtworkScrim(alphas: const <int>[0, 199]),
-            Align(
-              alignment: Alignment.bottomLeft,
-              child: SizedBox(
-                width: double.infinity,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 44, 14, 14),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        item.localizedTitle(AppLocalizations.of(context)!),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _showcasePlaylistAvailability(l10n, item),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.86),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        switch (item) {
-                          HomeRandomShowcaseListenBrainz(
-                            :final playlist?,
-                            isLoading: false,
-                          ) =>
-                            playlist.matchingComplete
-                                ? l10n.weeklyPlaylistReady
-                                : l10n.weeklyPlaylistMatching,
-                          HomeRandomShowcaseListenBrainz() =>
-                            l10n.weeklyPlaylistLoading,
-                          HomeRandomShowcaseTrending() =>
-                            l10n.homeShowcaseReasonTrending,
-                        },
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            if (item.isLoading)
-              const Positioned(
-                top: 14,
-                right: 14,
-                child: SizedBox.square(
-                  dimension: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
-                ),
-              ),
           ],
         ),
       ),

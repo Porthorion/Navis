@@ -6,13 +6,11 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/deezer_api_client.dart';
-import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
-import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/integrations/data/integration_call_recorder.dart';
 import 'package:navis/src/features/integrations/data/integration_json_cache.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
@@ -677,106 +675,4 @@ void main() {
       expect(api.queries, hasLength(2));
     },
   );
-
-  test('joins the hero after the weekly playlists, never filtered', () async {
-    final tracks = <ResolvedArtistTopTrack>[
-      for (var i = 1; i <= 8; i++)
-        ResolvedArtistTopTrack(
-          rank: i,
-          title: 'T$i',
-          artist: 'Known',
-          resolvedSong: Song(id: 's$i', title: 'T$i', coverArt: 'c$i'),
-        ),
-      const ResolvedArtistTopTrack(rank: 9, title: 'T9', artist: 'Other'),
-    ];
-    var trendingReads = 0;
-    final c = ProviderContainer(
-      overrides: withTestDatabase(
-        database,
-        overrides: <Override>[
-          listenBrainzDiscoverStreamProvider.overrideWith(
-            (ref) => Stream.value(const <ListenBrainzDiscoverPlaylist>[
-              ListenBrainzDiscoverPlaylist(
-                playlist: ListenBrainzPlaylist(
-                  identifier: 'jams',
-                  title: 'Weekly Jams',
-                  sourcePatch: 'weekly-jams',
-                  tracks: <ListenBrainzPlaylistTrack>[],
-                ),
-                recommendations: <ListenBrainzResolvedRecommendation>[],
-                matchingComplete: true,
-              ),
-            ]),
-          ),
-          homeRandomAlbumShowcaseProvider.overrideWith(
-            (ref, filters) async => const <HomeRandomShowcaseAlbum>[
-              HomeRandomShowcaseAlbum(
-                id: 'a',
-                name: 'Album',
-                source: HomeRandomShowcaseSource.serverRandom,
-              ),
-            ],
-          ),
-          homeTrendingProvider.overrideWith((ref) {
-            trendingReads++;
-            return Stream.value(tracks);
-          }),
-        ],
-      ),
-    );
-    addTearDown(c.dispose);
-    const all = (downloadedOnly: false, likedOnly: false);
-    final subscription = c.listen(homeRandomShowcaseProvider(all), (_, _) {});
-    addTearDown(subscription.close);
-    await c.read(homeTrendingProvider.future);
-    await c.read(listenBrainzDiscoverStreamProvider.future);
-    await c.read(homeRandomAlbumShowcaseProvider(all).future);
-    final items = c.read(homeRandomShowcaseProvider(all)).requireValue;
-    expect(items.map((item) => item.stableId), <String>[
-      'listenbrainz:weekly-jams',
-      'trending:deezer',
-      'album:a',
-    ]);
-    final trending = items[1] as HomeRandomShowcaseTrending;
-    expect(trending.coverArtIds.take(2), <String>['c1', 'c2']);
-    expect(trending.tracks, hasLength(9));
-    expect(trending.songs, hasLength(8));
-
-    for (final filters in <({bool downloadedOnly, bool likedOnly})>[
-      (downloadedOnly: true, likedOnly: false),
-      (downloadedOnly: false, likedOnly: true),
-    ]) {
-      final filtered = c.listen(homeRandomShowcaseProvider(filters), (_, _) {});
-      addTearDown(filtered.close);
-      await c.read(homeRandomAlbumShowcaseProvider(filters).future);
-      expect(
-        c
-            .read(homeRandomShowcaseProvider(filters))
-            .requireValue
-            .whereType<HomeRandomShowcaseTrending>(),
-        isEmpty,
-      );
-    }
-    expect(trendingReads, 1);
-  });
-
-  test('the hero needs eight playable chart songs, matched rows count', () {
-    List<ResolvedArtistTopTrack> chart(
-      int playable,
-    ) => <ResolvedArtistTopTrack>[
-      for (var i = 1; i <= 20; i++)
-        ResolvedArtistTopTrack(
-          rank: i,
-          title: 'T$i',
-          artist: 'A',
-          resolvedSong: i <= playable ? Song(id: 's$i', title: 'T$i') : null,
-        ),
-    ];
-    expect(HomeRandomShowcaseTrending.forHero(chart(7)), isNull);
-    final item = HomeRandomShowcaseTrending.forHero(chart(8));
-    expect(item?.tracks, hasLength(20));
-    expect(item?.entries.map((entry) => entry.rank), <int>[
-      for (var i = 1; i <= 8; i++) i,
-    ]);
-  });
 }
