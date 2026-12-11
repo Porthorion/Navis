@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -120,6 +121,9 @@ void main() {
       double? column,
       FocusNode? option,
       List<Type>? probes,
+      TextDirection? direction,
+      double textScale = 1,
+      ThemeData? theme,
     }) {
       Widget body = SectionPreviewScrollView(
         sections: <PreviewSection>[
@@ -155,11 +159,18 @@ void main() {
         );
       }
       return MaterialApp(
+        theme: theme,
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
-          child: child!,
+        builder: (context, child) => Directionality(
+          textDirection: direction ?? Directionality.of(context),
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: reduce,
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: child!,
+          ),
         ),
         home: Scaffold(body: Material(child: body)),
       );
@@ -216,6 +227,104 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    group('phone dash ink', () {
+      Finder dash(int i) => find.byKey(ValueKey<String>('sectionIndicator$i'));
+
+      void phone(WidgetTester tester, {Size size = const Size(390, 844)}) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+      }
+
+      testWidgets('the ink rect hugs the dash, not the 48 dp hit box', (
+        tester,
+      ) async {
+        phone(tester);
+        await tester.pumpWidget(app());
+        await tester.pump();
+        for (var i = 0; i < 5; i++) {
+          final ink = tester.widget<InkResponse>(dash(i));
+          final box = tester.renderObject<RenderBox>(dash(i));
+          // The 4 dp dash sits 8 dp above the bottom, inflated 4 dp each way.
+          expect(
+            ink.getRectCallback(box)!(),
+            Rect.fromLTWH(0, box.size.height - 16, box.size.width, 12),
+          );
+        }
+      });
+
+      testWidgets('hover paints a pill on the dash only', (tester) async {
+        phone(tester);
+        await tester.pumpWidget(app());
+        await tester.pump();
+        final box = tester.renderObject<RenderBox>(dash(2));
+        final bottom = box.localToGlobal(box.size.bottomCenter(Offset.zero));
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: tester.getCenter(dash(2)));
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(bottom - const Offset(0, 10));
+        await tester.pump(const Duration(milliseconds: 200));
+        final material = Material.of(tester.element(dash(2))) as RenderBox;
+        Offset local(Offset global) => material.globalToLocal(global);
+        expect(
+          material,
+          paints..clipPath(
+            pathMatcher: isPathThat(
+              includes: <Offset>[local(bottom - const Offset(0, 10))],
+              excludes: <Offset>[
+                local(bottom - const Offset(0, 24)),
+                local(box.localToGlobal(box.size.topCenter(Offset.zero))),
+              ],
+            ),
+          ),
+        );
+      });
+
+      testWidgets('the tap target stays 48 high and 44+ wide', (tester) async {
+        phone(tester, size: const Size(320, 640));
+        await tester.pumpWidget(app());
+        await tester.pump();
+        for (var i = 0; i < 5; i++) {
+          final size = tester.getSize(dash(i));
+          expect(size.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(size.width, greaterThanOrEqualTo(44));
+        }
+        // A tap well above the pill, inside the hit box, still jumps.
+        final top = tester.getTopLeft(dash(3)) + const Offset(10, 4);
+        await tester.tapAt(top);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(dash(3)).width,
+          greaterThan(tester.getSize(dash(0)).width),
+          reason: 'section 3 became the active, double-width dash',
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('RTL, text scale 2 and dark keep the same rect', (
+        tester,
+      ) async {
+        phone(tester);
+        await tester.pumpWidget(
+          app(
+            direction: TextDirection.rtl,
+            textScale: 2,
+            theme: ThemeData.dark(),
+          ),
+        );
+        await tester.pump();
+        final a = tester.getTopLeft(dash(0));
+        final b = tester.getTopLeft(dash(4));
+        expect(a.dx, greaterThan(b.dx), reason: 'dash order mirrors in RTL');
+        final ink = tester.widget<InkResponse>(dash(1));
+        final box = tester.renderObject<RenderBox>(dash(1));
+        expect(
+          ink.getRectCallback(box)!(),
+          Rect.fromLTWH(0, box.size.height - 16, box.size.width, 12),
+        );
+      });
+    });
 
     testWidgets('fewer sections re-pump without an exception', (tester) async {
       wide(tester);
