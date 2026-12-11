@@ -145,7 +145,15 @@ Future<void> _pumpSyncSettings(
                       child: Stack(
                         children: <Widget>[
                           child!,
-                          AppNoticeHost(controller: notices),
+                          // The error toast's Dismiss tooltip needs an Overlay, as in the shell.
+                          Overlay(
+                            initialEntries: [
+                              OverlayEntry(
+                                builder: (_) =>
+                                    AppNoticeHost(controller: notices),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -882,7 +890,7 @@ void main() {
         findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 7));
     },
   );
 

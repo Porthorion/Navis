@@ -50,7 +50,6 @@ import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
-import 'package:navis/src/common_widgets/notice_icon_disc.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
@@ -12148,10 +12147,7 @@ void main() {
       return (container, fake);
     }
 
-    Finder noticePills() => find.descendant(
-      of: find.byType(AppNoticeHost),
-      matching: find.byType(NoticeIconDisc),
-    );
+    Finder noticePills() => find.byKey(const ValueKey<String>('appNoticePill'));
 
     String? openedDevice(WidgetTester tester) => tester
         .widgetList<CastDeviceSettingsScreen>(
@@ -15479,6 +15475,25 @@ void main() {
     Future<void> resize(WidgetTester tester, Size size) async {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
+    }
+
+    // NT1: a toast centres on the whole window, never on the page beside
+    // the sidebar or the docked panel.
+    for (final open in <bool>[true, false]) {
+      testWidgets('1440x900: a toast centres on the window, panel '
+          '${open ? 'open' : 'closed'}', (tester) async {
+        await pumpPanel(tester, const Size(1440, 900), open: open);
+        expect(panel, open ? findsOneWidget : findsNothing);
+        AppNoticeScope.maybeOf(
+          tester.element(find.byType(DesktopNavigationPresentationScope)),
+        )!.show(message: 'Centred', duration: const Duration(seconds: 30));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+        expect(tester.getCenter(pill).dx, closeTo(720, 1));
+        await tester.pump(const Duration(seconds: 31));
+        await tester.pumpAndSettle();
+      });
     }
 
     testWidgets('1280x800: the buttons dock the panel beside the page', (

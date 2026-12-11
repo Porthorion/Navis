@@ -307,7 +307,7 @@ void main() {
       expect(aliases, isEmpty);
 
       // Let the notice's auto-dismiss timer finish.
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 7));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 1));
     },

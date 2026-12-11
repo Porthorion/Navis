@@ -3034,17 +3034,29 @@ class _AppShellState extends ConsumerState<AppShell> {
                             builder: (context, bannerExtent) => AppNoticeHost(
                               controller: _appNoticeController,
                               topOffset: 12 + bannerExtent,
-                              // Desktop pages put their titles and actions at the
-                              // top; rest notices above the player bar instead.
-                              bottomOffset: useDesktopShell && !isMiniPlayerMode
-                                  // The bar slides away under the stage, so
-                                  // notices rest at the window bottom then.
-                                  ? (desktopStage != null
-                                            ? 0
-                                            : DesktopPlaybackProgress.playerHeight(
-                                                context,
-                                              )) +
-                                        12
+                              // Desktop pages put their titles and actions at
+                              // the top; rest notices above the player bar.
+                              // A phone rests them 8 above the dock (or the
+                              // navigation bar when nothing plays); the
+                              // expanded player covers both, so top.
+                              bottomOffset: useDesktopShell
+                                  ? (!isMiniPlayerMode
+                                        // The bar slides away under the stage,
+                                        // so notices rest at the window bottom.
+                                        ? (desktopStage != null
+                                                  ? 0
+                                                  : DesktopPlaybackProgress.playerHeight(
+                                                      context,
+                                                    )) +
+                                              12
+                                        : null)
+                                  : hasBottomNav && !(showPlayer && isExpanded)
+                                  ? _BottomNavInset.of(context) +
+                                        (showPlayer && touchDock
+                                            ? dockGeometry.slotHeight -
+                                                  dockGeometry.top
+                                            : 0) +
+                                        8
                                   : null,
                             ),
                           ),

@@ -109,7 +109,14 @@ void main() {
             child: Stack(
               children: <Widget>[
                 child!,
-                AppNoticeHost(controller: notices),
+                // The error toast's Dismiss tooltip needs an Overlay, as in the shell.
+                Overlay(
+                  initialEntries: [
+                    OverlayEntry(
+                      builder: (_) => AppNoticeHost(controller: notices),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -189,7 +196,7 @@ void main() {
       await confirmRevoke(tester);
       expect(fake.revokeCastKeysCalls, ['server-1']);
       expect(find.text(text), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 7));
     });
   }
 
@@ -207,7 +214,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tile().enabled, isTrue);
     expect(find.text('No cast keys to revoke'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('a failing revoke shows an error and re-enables the tile', (

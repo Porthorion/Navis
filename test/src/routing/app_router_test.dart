@@ -1096,12 +1096,14 @@ void main() {
     expect(collapsingFrames, greaterThan(3));
     await tester.pumpAndSettle();
     expect(banner, findsNothing);
-    // Back in its usual place below the status bar.
-    expect(tester.getTopLeft(notice).dy, greaterThan(24 + 12));
-    expect(tester.getTopLeft(notice).dy, lessThan(24 + 12 + 24));
+    // On a phone it rests at the bottom, 8 above the navigation bar, so the
+    // banner's collapse never moves it.
+    final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
+    expect(tester.getBottomLeft(notice).dy, lessThanOrEqualTo(navTop - 8));
+    expect(tester.getBottomLeft(notice).dy, greaterThan(navTop - 8 - 48));
   });
 
-  testWidgets('app notices sit below the offline strip', (tester) async {
+  testWidgets('app notices rest above the bottom nav', (tester) async {
     tester.view
       ..devicePixelRatio = 2
       ..physicalSize = const Size(400, 800) * 2
@@ -1161,9 +1163,11 @@ void main() {
     expect(notice, findsOneWidget);
     expect(
       tester.getTopLeft(notice).dy,
-      greaterThanOrEqualTo(tester.getBottomLeft(strip).dy + 12),
+      greaterThanOrEqualTo(tester.getBottomLeft(strip).dy),
     );
-    expect(tester.getTopLeft(notice).dy, lessThan(48 + 24 + 12 + 24));
+    final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
+    expect(tester.getBottomLeft(notice).dy, lessThanOrEqualTo(navTop - 8));
+    expect(tester.getBottomLeft(notice).dy, greaterThan(navTop - 8 - 48));
   });
 
   testWidgets('supports route params for detail pages', (tester) async {

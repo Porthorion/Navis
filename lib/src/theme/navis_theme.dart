@@ -582,11 +582,6 @@ ThemeData _buildNavisTheme(
       // extended one. Soft and Square keep the large corner.
       shape: roundedCorners ? const StadiumBorder() : shape.lgShape,
     ),
-    // Fixed snackbars render no shape and floating ones Material's 4 px, so
-    // Rounded stays unset; Soft and Square theme both.
-    snackBarTheme: roundedCorners
-        ? null
-        : SnackBarThemeData(shape: shape.smShape),
     navigationRailTheme: NavigationRailThemeData(
       indicatorShape: shape.controlShape,
     ),
