@@ -911,6 +911,25 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('unmounting the host mid-hold releases the pause', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved');
+      await tester.pump();
+      await tester.pump(sec);
+      tester.semantics.performAction(
+        find.semantics.byLabel('Saved'),
+        SemanticsAction.didGainAccessibilityFocus,
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(sec * 5);
+      expect(controller.notice, isNull);
+      handle.dispose();
+    });
+
     testWidgets('a disposed controller ignores show, pause and resume', (
       tester,
     ) async {

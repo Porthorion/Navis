@@ -400,8 +400,8 @@ class _NoticePill extends StatefulWidget {
 class _NoticePillState extends State<_NoticePill> {
   bool _hover = false;
   bool _focus = false;
-  // Screen-reader focus sits on the pill, the action or the close button; the
-  // hold lasts while any of them has it.
+  // Screen-reader focus sits on the pill or the action; the hold lasts while
+  // either has it.
   int _reader = 0;
   bool _held = false;
 
@@ -415,6 +415,15 @@ class _NoticePillState extends State<_NoticePill> {
       _held = held;
       widget.onHold(held);
     }
+  }
+
+  @override
+  void dispose() {
+    // A host torn down mid-hold must not leave the controller paused forever.
+    if (_held) {
+      widget.onHold(false);
+    }
+    super.dispose();
   }
 
   @override
