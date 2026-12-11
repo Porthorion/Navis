@@ -226,10 +226,92 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Current Connection'), findsOneWidget);
-    expect(find.textContaining('example.com'), findsWidgets);
-    expect(find.text('https://example.com'), findsOneWidget);
+    // Identity header: the server's name, then its URL (also an Addresses row).
+    expect(find.text('Current Connection'), findsNothing);
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('https://example.com'), findsNWidgets(2));
+    expect(find.text('Addresses'), findsOneWidget);
+    expect(find.text('Account'), findsOneWidget);
     expect(find.text('alice'), findsOneWidget);
+    expect(find.text('Test Connection'), findsOneWidget);
+    expect(find.text('Sign Out'), findsOneWidget);
+  });
+
+  testWidgets('a server without a name titles the page with its URL', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        configNotifier: _TestServerConfigNotifier(
+          const ServerConfigModel(
+            url: 'https://example.com',
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+        ),
+        connectionService: _FakeServerConnectionService(),
+        signOutService: _FakeSignOutService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Header title plus the URL row; no second URL line under the title.
+    expect(find.text('https://example.com'), findsNWidgets(2));
+    expect(find.text('Name'), findsNothing);
+  });
+
+  group('technical details', () {
+    Future<void> pump(WidgetTester tester, ServerConfigModel config) async {
+      await tester.pumpWidget(
+        _buildTestApp(
+          configNotifier: _TestServerConfigNotifier(config),
+          connectionService: _FakeServerConnectionService(),
+          signOutService: _FakeSignOutService(),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('API version and auth mode start collapsed', (tester) async {
+      await pump(tester, initialConfig);
+      expect(find.text('Technical details'), findsOneWidget);
+      expect(find.text('API Version'), findsNothing);
+      expect(find.text('Auth Mode'), findsNothing);
+      await tester.ensureVisible(find.text('Technical details'));
+      await tester.tap(find.text('Technical details'));
+      await tester.pumpAndSettle();
+      expect(find.text('API Version'), findsOneWidget);
+      expect(find.text('1.16.1'), findsOneWidget);
+      expect(find.text('Auth Mode'), findsOneWidget);
+      expect(find.text('Token'), findsOneWidget);
+    });
+
+    testWidgets('shows the legacy password auth mode', (tester) async {
+      await pump(tester, initialConfig.copyWith(useLegacyAuth: true));
+      await tester.ensureVisible(find.text('Technical details'));
+      await tester.tap(find.text('Technical details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Legacy Password'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Sign Out is the last control, full width', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        configNotifier: _TestServerConfigNotifier(initialConfig),
+        connectionService: _FakeServerConnectionService(),
+        signOutService: _FakeSignOutService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final signOut = find.widgetWithText(FilledButton, 'Sign Out');
+    await tester.ensureVisible(signOut);
+    final test = find.widgetWithText(FilledButton, 'Test Connection');
+    expect(
+      tester.getTopLeft(signOut).dy,
+      greaterThan(tester.getBottomLeft(test).dy),
+    );
+    expect(tester.getSize(signOut).width, greaterThan(300));
   });
 
   testWidgets('uses a continuous workspace and Settings return on desktop', (
@@ -248,8 +330,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Back'), findsOneWidget);
-    final cardContext = tester.element(find.byType(Card).first);
-    expect(Theme.of(cardContext).cardTheme.color, Colors.transparent);
+    // Flat rows on the page, no card chrome.
+    expect(find.byType(Card), findsNothing);
   });
 
   testWidgets('is titled Server Information and has no Integrations link', (
@@ -334,8 +416,8 @@ void main() {
 
     // Server details are displayed as static text, not editable form fields.
     expect(find.byType(TextFormField), findsNothing);
-    expect(find.text('Current Connection'), findsOneWidget);
-    expect(find.text('https://example.com'), findsOneWidget);
+    expect(find.text('Addresses'), findsOneWidget);
+    expect(find.text('https://example.com'), findsNWidgets(2));
   });
 
   testWidgets('sign out shows the teardown phase next to the spinner', (
@@ -492,16 +574,22 @@ void main() {
       expect(find.textContaining('Home network'), findsOneWidget);
       expect(find.textContaining('Outside address'), findsOneWidget);
       expect(find.text('http://192.168.1.20:4533'), findsOneWidget);
-      expect(find.text('https://music.example.com'), findsOneWidget);
+      // Under the title, too.
+      expect(find.text('https://music.example.com'), findsNWidgets(2));
       expect(find.text('Edit second address'), findsOneWidget);
+      expect(find.text('Addresses'), findsOneWidget);
       // The active address seeds to the identity (outside) address.
       expect(find.text('In use'), findsOneWidget);
+      final outside = find.byKey(
+        const ValueKey<String>('server-address-external'),
+      );
+      expect(
+        find.descendant(of: outside, matching: find.text('In use')),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
-          of: find.ancestor(
-            of: find.text('In use'),
-            matching: find.byType(Column),
-          ),
+          of: outside,
           matching: find.text('https://music.example.com'),
         ),
         findsOneWidget,
@@ -713,14 +801,68 @@ void main() {
       expect(h.notifier.edit, isNull);
     });
 
-    testWidgets('removing the second address clears it', (tester) async {
+    testWidgets('removing the second address asks first, Cancel keeps it', (
+      tester,
+    ) async {
       final h = await pumpAddresses(tester, twoAddresses);
       await tester.ensureVisible(find.text('Edit second address'));
       await tester.tap(find.text('Edit second address'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
+      expect(find.text('Remove second address?'), findsOneWidget);
+      expect(h.notifier.edit, isNull, reason: 'nothing removed before confirm');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Cancel'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Remove second address?'), findsNothing);
+      expect(h.notifier.edit, isNull);
+      // The form is still open with its Remove button.
+      expect(find.text('Remove'), findsOneWidget);
+    });
+
+    testWidgets('desktop: confirm stacks over the form dialog and removes', (
+      tester,
+    ) async {
+      debugDesktopRuntimeOverride = true;
+      final h = await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove second address?'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNWidgets(2));
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
       expect(h.notifier.edit?.url, isNull);
+      expect(h.notifier.edit, isNotNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Add a home or outside address'), findsOneWidget);
+    });
+
+    testWidgets('removing the second address clears it once confirmed', (
+      tester,
+    ) async {
+      final h = await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Remove'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(h.notifier.edit?.url, isNull);
+      expect(h.notifier.edit, isNotNull);
       expect(find.text('Add a home or outside address'), findsOneWidget);
       expect(find.text('In use'), findsNothing);
     });
@@ -736,7 +878,8 @@ void main() {
       });
       const url = 'https://music.example.com/with/a/long/path/that/wraps/over';
       await pumpAddresses(tester, initialConfig.copyWith(url: url));
-      final value = tester.getRect(find.text(url));
+      // The row value, below the identity header's own URL line.
+      final value = tester.getRect(find.text(url).last);
       final label = tester.getRect(find.text('URL'));
       expect(label.bottom, lessThanOrEqualTo(value.top));
       expect(label.left, value.left);
@@ -801,6 +944,34 @@ void main() {
         'check http://192.168.1.20:4533',
       ]);
       expect(find.text('Reachable'), findsNWidgets(2));
+    });
+
+    testWidgets('everything fits at 320 wide and 200% text, tested + HTTP', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      await pumpAddresses(
+        tester,
+        twoAddresses.copyWith(
+          url: 'http://music.example.com:4533',
+          useLegacyAuth: true,
+        ),
+        outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.unreachable},
+      );
+      await testConnection(tester);
+      await tester.ensureVisible(find.text('Technical details'));
+      await tester.tap(find.text('Technical details'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sign Out'));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('readable form'), findsOneWidget);
     });
 
     testWidgets('the address rows fit at 200% text scale', (tester) async {

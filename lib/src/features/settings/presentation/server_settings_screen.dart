@@ -5,7 +5,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
+import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +30,8 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 class ServerSettingsScreen extends ConsumerStatefulWidget {
@@ -60,12 +63,6 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
     final cs = theme.colorScheme;
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final activeRole = ref.watch(activeServerAddressProvider);
-    final sectionGap = desktopMode
-        ? const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Divider(),
-          )
-        : const SizedBox(height: 12);
 
     return Scaffold(
       appBar: AppBar(
@@ -80,251 +77,251 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
             : null,
         title: Text(l10n.serverSettingsTitle),
       ),
-      body: Theme(
-        data: desktopMode
-            ? theme.copyWith(
-                cardTheme: const CardThemeData(
-                  color: Colors.transparent,
-                  elevation: 0,
-                  margin: EdgeInsets.zero,
-                  shadowColor: Colors.transparent,
-                  surfaceTintColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(),
+      body: configAsync.when(
+        data: (config) {
+          if (config == null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  l10n.serverSettingsNotAuthenticated,
+                  textAlign: TextAlign.center,
                 ),
-              )
-            : theme,
-        child: configAsync.when(
-          data: (config) {
-            if (config == null) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    l10n.serverSettingsNotAuthenticated,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              );
-            }
-
-            final testConnectionAction = FilledButton.tonal(
-              style: NavisColorStyleData.tonalStyleOf(context),
-              onPressed: _isBusy ? null : () => _testConnection(config),
-              child: _isTestingConnection
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(l10n.serverSettingsTestConnection),
-            );
-            final signOutAction = FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: cs.error,
-                foregroundColor: cs.onError,
               ),
-              onPressed: _isBusy
-                  ? null
-                  : () => _showSignOutConfirmation(context),
-              child: _isSigningOut
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        SizedBox(
-                          height: 18,
-                          width: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: cs.onError,
-                          ),
-                        ),
-                        if (transition.phaseText(l10n)
-                            case final phase?) ...<Widget>[
-                          const SizedBox(width: 12),
-                          Flexible(child: Text(phase)),
-                        ],
-                      ],
-                    )
-                  : Text(l10n.serverSettingsSignOut),
             );
+          }
 
-            return SettingsFocusScope(
-              focus: widget.focus,
-              child: SafeArea(
-                bottom: false,
-                child: SettingsPageWidth(
-                  child: DockInsetBuilder(
-                    builder: (context, dockInset) => SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        desktopMode ? 24 : 16,
-                        desktopMode ? 24 : 16,
-                        desktopMode ? 24 : 16,
-                        16 + dockInset,
+          final testConnectionAction = FilledButton.tonal(
+            style: NavisColorStyleData.tonalStyleOf(context),
+            onPressed: _isBusy ? null : () => _testConnection(config),
+            child: _isTestingConnection
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(l10n.serverSettingsTestConnection),
+          );
+          final signOutAction = FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+            onPressed: _isBusy ? null : () => _showSignOutConfirmation(context),
+            child: _isSigningOut
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: cs.onError,
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: SettingsColumns.split(context, <Widget>[
-                          // ── Server section ──────────────────────────────────────
-                          NavisSectionHeader(
-                            title: l10n.configurationServerSection,
-                            compact: true,
-                            maxLines: null,
-                            padding: const EdgeInsetsDirectional.only(
-                              start: 4,
-                              bottom: 2,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
+                      if (transition.phaseText(l10n)
+                          case final phase?) ...<Widget>[
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(phase)),
+                      ],
+                    ],
+                  )
+                : Text(l10n.serverSettingsSignOut),
+          );
+          final hasSecond = config.alternateUrl != null;
+          final name = config.name;
+          final singleStatus = hasSecond
+              ? null
+              : _addressStatus[primaryRole(config)];
 
-                          // Connection info card
-                          SettingsSearchTarget(
-                            item: SettingsSearchItem.serverConnection,
-                            child: Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
+          return SettingsFocusScope(
+            focus: widget.focus,
+            child: SafeArea(
+              bottom: false,
+              child: SettingsPageWidth(
+                child: DockInsetBuilder(
+                  builder: (context, dockInset) => SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      desktopMode ? 8 : 0,
+                      8,
+                      desktopMode ? 8 : 0,
+                      16 + dockInset,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        SettingsSearchTarget(
+                          item: SettingsSearchItem.serverConnection,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              // ── Identity: name, URL and the connection test
+                              Padding(
+                                padding: const EdgeInsetsDirectional.fromSTEB(
+                                  16,
+                                  8,
+                                  16,
+                                  0,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: <Widget>[
                                     Text(
-                                      l10n.serverSettingsCurrentConnection,
-                                      style: theme.textTheme.titleMedium,
+                                      name ?? config.url,
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: cs.onSurface,
+                                          ),
                                     ),
+                                    if (name != null)
+                                      Text(
+                                        config.url,
+                                        style: _valueStyle(theme),
+                                      ),
                                     const SizedBox(height: 12),
-                                    if (config.alternateUrl == null)
-                                      _ServerInfoRow(
-                                        label: l10n.serverSettingsUrlLabel,
-                                        value: config.url,
-                                        // The test result shows here, not
-                                        // as a toast.
-                                        badges: <Widget>[
-                                          if (_addressStatus[primaryRole(
-                                                config,
-                                              )]
-                                              case final status?)
-                                            _addressResultChip(l10n, status),
-                                        ],
-                                      )
-                                    else
-                                      for (final role in const [
-                                        ServerAddressRole.internal,
-                                        ServerAddressRole.external,
-                                      ])
-                                        _ServerInfoRow(
-                                          label:
-                                              role == ServerAddressRole.internal
-                                              ? l10n.loginRoleHome
-                                              : l10n.loginRoleOutside,
-                                          value: urlFor(config, role),
-                                          badges: <Widget>[
-                                            if (role == activeRole)
-                                              _AddressStatusChip(
-                                                label: l10n
-                                                    .serverSettingsAddressInUse,
-                                                icon: Icons.link,
-                                                tonal: true,
-                                              ),
-                                            if (_addressStatus[role]
-                                                case final status?)
-                                              _addressResultChip(l10n, status),
-                                          ],
-                                        ),
-                                    _ServerInfoRow(
-                                      label: l10n.serverSettingsUsernameLabel,
-                                      value: config.username,
-                                    ),
-                                    if (config.name != null)
-                                      _ServerInfoRow(
-                                        label: l10n.serverSettingsNameLabel,
-                                        value: config.name!,
-                                      ),
-                                    _ServerInfoRow(
-                                      label: l10n.serverSettingsApiVersionLabel,
-                                      value: config.apiVersion,
-                                    ),
-                                    _ServerInfoRow(
-                                      label: l10n.serverSettingsAuthModeLabel,
-                                      value: config.useLegacyAuth
-                                          ? l10n.serverSettingsAuthModeLegacy
-                                          : l10n.serverSettingsAuthModeToken,
-                                    ),
-                                    Align(
-                                      alignment:
-                                          AlignmentDirectional.centerStart,
-                                      child: TextButton(
-                                        style: TextButton.styleFrom(
-                                          minimumSize: const Size(0, 48),
-                                          padding: EdgeInsets.zero,
-                                        ),
-                                        onPressed: _isBusy
-                                            ? null
-                                            : () => _editSecondAddress(config),
-                                        child: Text(
-                                          config.alternateUrl == null
-                                              ? l10n.serverSettingsAddSecondAddress
-                                              : l10n.serverSettingsEditSecondAddress,
-                                        ),
-                                      ),
+                                    Wrap(
+                                      spacing: 12,
+                                      runSpacing: 8,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: <Widget>[
+                                        testConnectionAction,
+                                        // One address: its result sits by
+                                        // the button that produced it.
+                                        if (singleStatus != null)
+                                          _addressResultChip(
+                                            l10n,
+                                            singleStatus,
+                                          ),
+                                      ],
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ),
-                          if (isInsecureRemoteHttpUrl(config.url)) ...<Widget>[
-                            const SizedBox(height: 8),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Icon(
-                                  Icons.lock_open_outlined,
-                                  size: 16,
-                                  color: cs.tertiary,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    config.useLegacyAuth
-                                        ? l10n.serverSettingsHttpLegacyReminder
-                                        : l10n.serverSettingsHttpReminder,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
+                              if (isInsecureRemoteHttpUrl(
+                                config.url,
+                              )) ...<Widget>[
+                                const SizedBox(height: 8),
+                                StatusCard(
+                                  glyph: Icon(
+                                    Icons.lock_open_outlined,
+                                    size: 20,
+                                    color: cs.tertiary,
                                   ),
+                                  title: config.useLegacyAuth
+                                      ? l10n.serverSettingsHttpLegacyReminder
+                                      : l10n.serverSettingsHttpReminder,
                                 ),
                               ],
-                            ),
-                          ],
-                          sectionGap,
-                          if (desktopMode) ...<Widget>[
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 8,
-                              children: <Widget>[
-                                testConnectionAction,
-                                signOutAction,
-                              ],
-                            ),
-                          ] else ...<Widget>[
-                            testConnectionAction,
-                            sectionGap,
-                            signOutAction,
-                          ],
-                        ]),
-                      ),
+                              // ── Addresses
+                              AppearanceHeading(
+                                title: l10n.serverSettingsAddressesSection,
+                                level: AppearanceHeadingLevel.section,
+                              ),
+                              if (!hasSecond)
+                                _ServerInfoRow(
+                                  label: l10n.serverSettingsUrlLabel,
+                                  value: config.url,
+                                )
+                              else
+                                for (final role in const [
+                                  ServerAddressRole.internal,
+                                  ServerAddressRole.external,
+                                ])
+                                  _ServerInfoRow(
+                                    key: ValueKey<String>(
+                                      'server-address-${role.name}',
+                                    ),
+                                    label: role == ServerAddressRole.internal
+                                        ? l10n.loginRoleHome
+                                        : l10n.loginRoleOutside,
+                                    value: urlFor(config, role),
+                                    trailing: role == activeRole
+                                        ? _AddressStatusChip(
+                                            label:
+                                                l10n.serverSettingsAddressInUse,
+                                            icon: Icons.link,
+                                            tonal: true,
+                                          )
+                                        : null,
+                                    badges: <Widget>[
+                                      if (_addressStatus[role]
+                                          case final status?)
+                                        _addressResultChip(l10n, status),
+                                    ],
+                                  ),
+                              ListTile(
+                                key: const ValueKey<String>(
+                                  'server-second-address',
+                                ),
+                                contentPadding:
+                                    const EdgeInsetsDirectional.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                enabled: !_isBusy,
+                                onTap: () => _editSecondAddress(config),
+                                title: Text(
+                                  hasSecond
+                                      ? l10n.serverSettingsEditSecondAddress
+                                      : l10n.serverSettingsAddSecondAddress,
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // ── Account
+                        AppearanceHeading(
+                          title: l10n.serverSettingsAccountSection,
+                          level: AppearanceHeadingLevel.section,
+                        ),
+                        _ServerInfoRow(
+                          label: l10n.serverSettingsUsernameLabel,
+                          value: config.username,
+                        ),
+                        const SizedBox(height: 8),
+                        // API version and auth mode: facts for troubleshooting.
+                        SettingsCollapsibleGroup(
+                          leading: const Icon(Icons.info_outline),
+                          title: l10n.serverSettingsTechnicalDetails,
+                          buildCollapsed: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              _ServerInfoRow(
+                                label: l10n.serverSettingsApiVersionLabel,
+                                value: config.apiVersion,
+                              ),
+                              _ServerInfoRow(
+                                label: l10n.serverSettingsAuthModeLabel,
+                                value: config.useLegacyAuth
+                                    ? l10n.serverSettingsAuthModeLegacy
+                                    : l10n.serverSettingsAuthModeToken,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+                          child: signOutAction,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            );
-          },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                l10n.serverSettingsLoadError,
-                textAlign: TextAlign.center,
-              ),
+            ),
+          );
+        },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              l10n.serverSettingsLoadError,
+              textAlign: TextAlign.center,
             ),
           ),
         ),
@@ -617,7 +614,22 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
   }
 
   Future<void> _remove() async {
+    final l10n = AppLocalizations.of(context)!;
+    if (_busy) return;
+    // Busy while asking too, so a second tap cannot stack another dialog.
     setState(() => _busy = true);
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.serverSettingsRemoveSecondAddressTitle,
+      message: l10n.serverSettingsRemoveSecondAddressMessage,
+      confirmLabel: l10n.commonRemove,
+      destructive: true,
+    );
+    if (!mounted) return;
+    if (!confirmed) {
+      setState(() => _busy = false);
+      return;
+    }
     try {
       await ref
           .read(serverConfigProvider.notifier)
@@ -773,37 +785,61 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
 // Shared internal widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
+TextStyle? _valueStyle(ThemeData theme) => theme.textTheme.bodyMedium?.copyWith(
+  color: theme.colorScheme.onSurfaceVariant,
+);
+
 class _ServerInfoRow extends StatelessWidget {
-  const new({required this.label, required this.value, this.badges = const []});
+  const new({
+    required this.label,
+    required this.value,
+    this.trailing,
+    this.badges = const [],
+    super.key,
+  });
 
   final String label;
   final String value;
 
-  /// Status chips under the value ("In use", "Reachable", ...).
+  /// Sits at the end of the row ("In use").
+  final Widget? trailing;
+
+  /// Status chips under the value ("Reachable", ...).
   final List<Widget> badges;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // Label above value: a URL gets the full width instead of a 60% column.
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 16,
+          vertical: 8,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(label, style: theme.textTheme.bodyLarge),
+                  Text(value, style: _valueStyle(theme)),
+                  if (badges.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Wrap(spacing: 8, runSpacing: 4, children: badges),
+                    ),
+                ],
+              ),
             ),
-          ),
-          Text(value, style: theme.textTheme.bodyMedium),
-          if (badges.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Wrap(spacing: 8, runSpacing: 4, children: badges),
-            ),
-        ],
+            if (trailing != null) ...<Widget>[
+              const SizedBox(width: 12),
+              trailing!,
+            ],
+          ],
+        ),
       ),
     );
   }
