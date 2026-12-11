@@ -91,12 +91,14 @@ double miniDockCardRadius(String coverShape, double coverExtent) =>
 double miniCoverRingRadius(String coverShape, double art) =>
     _coverRadius(coverShape, art) + 2.5 + kMiniRingStroke / 2;
 
-/// The mini player card's fill: raised on the page colour, the page colour
-/// itself on OLED. Popovers and cards that sit beside the dock reuse it.
+/// The mini player card's fill: raised on the page colour. On OLED it is the
+/// scheme's own top surface (#121212 in Neutral) so the card reads off the
+/// black page, next to its hairline. Popovers and cards that sit beside the
+/// dock reuse it.
 Color miniDockFill(BuildContext context) {
   final cs = Theme.of(context).colorScheme;
   return NavisColorStyleData.of(context).oled
-      ? cs.surface
+      ? cs.surfaceContainerHighest
       : cs.surfaceContainerHigh;
 }
 

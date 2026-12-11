@@ -407,11 +407,34 @@ class NowPlayingTransport extends StatelessWidget {
                 slot(
                   5,
                   IconButton(
-                    icon: Icon(
-                      repeatIcon,
-                      color: isRepeatActive
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
+                    icon: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        Icon(
+                          repeatIcon,
+                          color: isRepeatActive
+                              ? Theme.of(context).colorScheme.primary
+                              : null,
+                        ),
+                        // Board "acc + dot when on": drawn below the glyph
+                        // box, so toggling never shifts the row.
+                        if (isRepeatActive)
+                          Positioned(
+                            bottom: -6,
+                            child: Container(
+                              key: const ValueKey<String>(
+                                'nowPlayingRepeatDot',
+                              ),
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     visualDensity: density,
                     tooltip: repeatTooltip,

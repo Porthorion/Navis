@@ -189,6 +189,20 @@ void main() {
     addTearDown(() => debugDesktopRuntimeOverride = null);
   });
 
+  testWidgets('T1b the Rating row is one line: no hint subtitle', (
+    tester,
+  ) async {
+    await _pump(tester, const Size(390, 844));
+    await _openSettings(tester);
+    final tile = find.ancestor(
+      of: find.text('Rating'),
+      matching: find.byType(ListTile),
+    );
+    expect(tile, findsOneWidget);
+    expect(find.text('Tap a star to set or clear'), findsNothing);
+    expect(tester.getSize(tile).height, lessThanOrEqualTo(56));
+  }, skip: !sqliteAvailable);
+
   testWidgets('T1 phone portrait opens a bottom sheet, no popover', (
     tester,
   ) async {

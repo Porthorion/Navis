@@ -90,7 +90,6 @@ List<Widget> _nowPlayingSettingsItems(
         textColor: dimRemoteRatingTile && isRemote ? disabledColor : null,
         leading: const Icon(Icons.star_outline),
         title: Text(l10n.ratingTitle),
-        subtitle: Text(l10n.ratingHint),
         trailing: isRemote
             ? IgnorePointer(
                 child: Opacity(
@@ -125,7 +124,7 @@ List<Widget> _nowPlayingSettingsItems(
       ),
     if (onOpenFullscreenLyrics != null)
       ListTile(
-        leading: const Icon(Icons.fullscreen),
+        leading: const Icon(Icons.lyrics_outlined),
         title: Text(l10n.nowPlayingLyrics),
         onTap: onOpenFullscreenLyrics,
       ),

@@ -125,9 +125,8 @@ Future<PlaybackSpeedNudgeResult?> nudgePlaybackSpeed(
 
 /// Player control that shows the current speed and opens Speed & Pitch.
 ///
-/// At normal settings it is a plain speed icon. A changed speed replaces the
-/// icon with the multiplier (for example `1.25×`); a pitch-only change tints
-/// the icon. The glyph slot has a fixed width so transport rows never shift.
+/// It always shows the multiplier (`1×`, `1.25×`); any speed or pitch change
+/// tints it. The glyph slot has a fixed width so transport rows never shift.
 class PlaybackSpeedQuickButton extends ConsumerWidget {
   const new({
     this.enabled = true,
@@ -188,7 +187,12 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
         : l10n.playbackQuickAdjustmentsTooltip(
             formatPlaybackAdjustments(l10n, values, includePitch: !casting),
           );
-    final foreground = enabled && active ? colors.primary : null;
+    // A disabled button dims its label like its glyph does.
+    final foreground = !enabled
+        ? colors.onSurface.withValues(alpha: 0.38)
+        : active
+        ? colors.primary
+        : null;
     return IconButton(
       tooltip: tooltip,
       style: quickActionDenseStyle(style, dense: dense),
@@ -200,22 +204,18 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
       icon: quickActionGlyphSlot(
         dense: dense,
         size,
-        speedChanged
-            ? FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  l10n.playbackSpeedMultiplierValue(
-                    formatCompactAdjustmentNumber(values.speed),
-                  ),
-                  key: const ValueKey<String>('playbackSpeedQuickLabel'),
-                  maxLines: 1,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
-                  ),
-                ),
-              )
-            : Icon(Icons.speed, size: size, color: foreground),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            l10n.playbackSpeedMultiplierValue(
+              formatCompactAdjustmentNumber(values?.speed ?? 1),
+            ),
+            key: const ValueKey<String>('playbackSpeedQuickLabel'),
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(fontWeight: FontWeight.w700, color: foreground),
+          ),
+        ),
       ),
     );
   }
@@ -223,7 +223,7 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
 
 /// Fixed-width glyph area shared by the player quick buttons.
 ///
-/// The Speed button swaps its icon for a label such as `1.25×`, so both
+/// The Speed button shows a label such as `1.25×`, so both
 /// quick buttons reserve the same slot; flanking the transport with equal
 /// widths keeps Play exactly centred.
 Widget quickActionGlyphSlot(double size, Widget child, {bool dense = false}) =>

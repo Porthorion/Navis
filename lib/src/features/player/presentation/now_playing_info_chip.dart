@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
@@ -46,6 +47,11 @@ class NowPlayingInfoChip extends StatefulWidget {
   @override
   State<NowPlayingInfoChip> createState() => _NowPlayingInfoChipState();
 }
+
+/// The widest the value gets on a wide host; a narrow one gets what is left
+/// of its width after the icon (14 + 6) and the gap and dots (8 + 8 per page
+/// but the active one's 16), so a 320 px phone still fits every page.
+const double _valueCap = 210;
 
 class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
   int _pageIndex = 0;
@@ -109,96 +115,116 @@ class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
         }),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Column(
-            children: <Widget>[
-              AnimatedSwitcher(
-                key: const ValueKey<String>('nowPlayingInfoSwitcher'),
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOut,
-                switchOutCurve: Curves.easeIn,
-                child: Row(
-                  key: ValueKey<String>(
-                    '${page.semanticLabel}:${page.value}:$showInlineEditor',
-                  ),
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      page.icon,
-                      size: 14,
-                      color: colors.onSurfaceVariant.withValues(alpha: 0.72),
-                    ),
-                    const SizedBox(width: 6),
-                    AnimatedSize(
-                      key: const ValueKey<String>('nowPlayingInfoSize'),
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: showInlineEditor ? 132 : 210,
-                        ),
-                        child: showInlineEditor
-                            ? RatingWidget(
-                                rating: widget.rating,
-                                compact: true,
-                                dense: true,
-                                onChanged: (next) {
-                                  setState(
-                                    () => _showInlineRatingEditor = false,
-                                  );
-                                  onRate(next);
-                                },
-                              )
-                            : withNowPlayingHoldHint(
-                                nowPlayingInfoPageHold(l10n, page),
-                                open,
-                                NowPlayingInfoValue(
-                                  page: page,
-                                  maxLines: 1,
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: colors.onSurfaceVariant
-                                            .withValues(alpha: 0.82),
-                                      ),
-                                ),
-                              ),
+          // The dots share the value's row, so the chip is one line tall.
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final dotsW = pages.length > 1
+                  ? 8 + 8 * (pages.length - 1) + 16
+                  : 0;
+              final cap = box.hasBoundedWidth
+                  ? math.min(
+                      _valueCap,
+                      math.max(0.0, box.maxWidth - 20 - dotsW),
+                    )
+                  : _valueCap;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  AnimatedSwitcher(
+                    key: const ValueKey<String>('nowPlayingInfoSwitcher'),
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    child: Row(
+                      key: ValueKey<String>(
+                        '${page.semanticLabel}:${page.value}:$showInlineEditor',
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              if (pages.length > 1) ...<Widget>[
-                const SizedBox(height: 6),
-                // Shows that tapping cycles through more details.
-                ExcludeSemantics(
-                  child: Row(
-                    key: const ValueKey<String>('nowPlayingInfoPageDots'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      for (var i = 0; i < pages.length; i++)
-                        AnimatedContainer(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          page.icon,
+                          size: 14,
+                          color: colors.onSurfaceVariant.withValues(
+                            alpha: 0.72,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        AnimatedSize(
+                          key: const ValueKey<String>('nowPlayingInfoSize'),
                           duration: reduceMotion
                               ? Duration.zero
                               : const Duration(milliseconds: 180),
-                          margin: const EdgeInsets.symmetric(horizontal: 2),
-                          width: i == activeIndex ? 12 : 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            borderRadius: NavisRadius.pillAll,
-                            color: colors.onSurfaceVariant.withValues(
-                              alpha: i == activeIndex ? 0.8 : 0.3,
+                          curve: Curves.easeOut,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: showInlineEditor ? 132 : cap,
                             ),
+                            child: showInlineEditor
+                                ? RatingWidget(
+                                    rating: widget.rating,
+                                    compact: true,
+                                    dense: true,
+                                    onChanged: (next) {
+                                      setState(
+                                        () => _showInlineRatingEditor = false,
+                                      );
+                                      onRate(next);
+                                    },
+                                  )
+                                : withNowPlayingHoldHint(
+                                    nowPlayingInfoPageHold(l10n, page),
+                                    open,
+                                    NowPlayingInfoValue(
+                                      page: page,
+                                      maxLines: 1,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant
+                                                .withValues(alpha: 0.82),
+                                          ),
+                                    ),
+                                  ),
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ],
+                  if (pages.length > 1) ...<Widget>[
+                    const SizedBox(width: 8),
+                    // Shows that tapping cycles through more details.
+                    ExcludeSemantics(
+                      child: Row(
+                        key: const ValueKey<String>('nowPlayingInfoPageDots'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          for (var i = 0; i < pages.length; i++)
+                            AnimatedContainer(
+                              duration: reduceMotion
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              width: i == activeIndex ? 12 : 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                borderRadius: NavisRadius.pillAll,
+                                color: colors.onSurfaceVariant.withValues(
+                                  alpha: i == activeIndex ? 0.8 : 0.3,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       ),

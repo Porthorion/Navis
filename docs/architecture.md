@@ -1331,7 +1331,7 @@ target-selection rules.
   take their colours from the scheme's container roles, whose chroma styled
   schemes cap at 2 so they read black-ish. OLED chrome is true black: the
   phone mini player (the Docked strip; the Floating and Compact card is
-  `surface` with a hairline ring), desktop sidebar and desktop player bar are
+  `surfaceContainerHighest` with a hairline ring), desktop sidebar and desktop player bar are
   `surface` (`#000000`) with a hairline `outlineVariant` separator like the
   navigation bar, never a tinted container.
 - Colour styles (`navis_color_style.dart`, `navis_style_schemes.dart`,
@@ -2889,11 +2889,12 @@ phone the band is capped by the page height (not its width) so the art fills
 down to the title, cropped at the sides.
 
 **Phone action row (NP-o1).** On the portrait phone the four layouts share one
-row of five equal slots over the full body width, in order Queue, Like, Lyrics,
-Cast, Settings (`NowPlayingActionRow.phoneGrid`; slot 4 stays empty when casting
-is off; radio in Just the Music keeps Cast and Equalizer on slots 4 and 5; Classic,
-Cover First and Up Next radio have no row). The grid is centred on the body's
-axis, so Lyrics sits under Play, and its outer slots sit under the transport's
+row of five equal slots over the full body width, in order Cast, Queue, Like,
+Lyrics, Settings (owner 2026-12-11; `NowPlayingActionRow.phoneGrid`). With casting
+off the row collapses to four buttons spread evenly over the same span, Queue
+first, never an empty slot; radio in Just the Music shows Cast then Equalizer
+(a lone one is centred); Classic, Cover First and Up Next radio have no row. The
+grid is centred on the body's axis, so with Cast present Like sits under Play (the collapsed four-button row has no centre slot), and its outer slots sit under the transport's
 outer buttons: the transport row measures the distance after layout
 (`NowPlayingTransport.outerHalfSpan`, published like `quickActionsShown`) and
 the row reads it (Just the Music's quiet transport has no outer buttons and
@@ -2953,9 +2954,9 @@ or on a wide touch body `nowPlayingWideGeometry` in side or stack form with the
 column capped at 440. The branch builds its own `_TransportControls(quiet:
 true)` and `_ActionRow(quiet: true)`; the shared transport and row used by
 the other layouts are unchanged. The quiet transport is Previous, a large Play
-(88/96) and Next; radio is Play and a Stop button. The quiet row is Queue,
-Lyrics, Cast and Settings on tablets, laid out centred (radio: Equalizer, only when supported and
-not cast-blocked, then Cast), and Cast, hidden from the top bar in this layout
+(88/96) and Next; radio is Play and a Stop button. The quiet row is Cast,
+Queue, Lyrics and Settings on tablets (Like sits beside the title), laid out centred (radio: Cast, then
+Equalizer, only when supported and not cast-blocked), and Cast, hidden from the top bar in this layout
 on touch, shows the device name under its glyph. On the desktop stage the row
 holds no Cast (the top bar's pill shows the device) and `NowPlayingActionRow`'s
 `trailing` volume ends the cluster (radio: Equalizer if supported, then the
@@ -6774,7 +6775,7 @@ Repeat, Speed. Shuffle reorders the queue, so it lives in the queue header
 While shuffle is on, `QueueShuffleBadge` marks the phone and desktop Queue
 buttons, and their accessible labels read "Queue, shuffle on". The compact
 Mini Player keeps Shuffle in its More menu. The phone Now Playing action row
-is Queue, Like, Lyrics and Settings.
+is Cast (when casting is on), Queue, Like, Lyrics and Settings.
 Configurable desktop shortcuts (default Ctrl/Cmd+`.`, `,` and `0`; Cmd+`-` for slower on macOS) step speed by
 0.10 or reset it through `nudgePlaybackSpeed`, preserving pitch settings, and
 confirm with an app notice.

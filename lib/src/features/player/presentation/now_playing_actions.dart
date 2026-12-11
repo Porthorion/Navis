@@ -15,14 +15,16 @@ import 'package:navis/src/features/player/presentation/queue_shuffle_controls.da
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
-/// The Now Playing action row: Queue, Like, Lyrics, the cast button (when
-/// [NowPlayingViewModel.showCastButton]) and Settings. Takes data from the
-/// view model and actions as callbacks; the Queue shuffle badge and the cast
-/// button read their own state. With [onSlotGrid] the four actions sit on
-/// slots 1, 3, 5 and 7 of the transport row (1, 3, 4, 5, 7 with the cast button).
-/// With [phoneGrid] (the portrait phone body) the five slots (cast included,
-/// empty when casting is off) are equal and span the full width, centred on
-/// the body's axis with [phoneHalfSpan] from it to the outer slots' centres.
+/// The Now Playing action row: the cast button (first, when
+/// [NowPlayingViewModel.showCastButton]), Queue, Like, Lyrics and Settings.
+/// Takes data from the view model and actions as callbacks; the Queue shuffle
+/// badge and the cast button read their own state. Without the cast button the
+/// row collapses (Queue first, never an empty slot). With [onSlotGrid] the
+/// four actions sit on slots 1, 3, 5 and 7 of the transport row (1, 3, 4, 5, 7
+/// with the cast button). With [phoneGrid] (the portrait phone body) the
+/// buttons sit in equal slots spread over the full width (five with the cast
+/// button, four without), centred on the body's axis with [phoneHalfSpan] from
+/// it to the outer slots' centres; a lone button is centred.
 /// [includeCast] false leaves the
 /// cast button to the top bar ([NowPlayingCastAction]). [quiet] (Just the
 /// Music) drops Like, centres the glyphs and, for a radio, shows only the
@@ -132,25 +134,23 @@ class NowPlayingActionRow extends StatelessWidget {
           const eqButton = EqualizerQuickButton(
             key: ValueKey<String>('nowPlayingEqualizerButton'),
           );
-          // Phone: cast and EQ on slots 4 and 5 of the shared grid.
+          // Cast first, then the Equalizer (where Settings sits elsewhere).
           if (phoneGrid) {
-            return _phoneGrid(<Widget?>[
-              null,
-              null,
-              null,
-              castButton,
+            return _phoneGrid(<Widget>[
+              ?castButton,
               if (eq) eqButton,
             ], captionStyle);
           }
           return _quietRow(context, <Widget>[
-            if (eq) eqButton,
             ?castButton,
+            if (eq) eqButton,
           ], captionStyle);
         },
       );
     }
 
     final actionButtons = <Widget>[
+      ?castButton,
       _NowPlayingActionButton(
         icon: QueueShuffleBadge(
           child: Icon(
@@ -176,7 +176,6 @@ class NowPlayingActionRow extends StatelessWidget {
         label: l10n.nowPlayingLyrics,
         onTap: vm.songId == null ? null : onLyrics,
       ),
-      ?castButton,
       Builder(
         builder: (buttonContext) => _NowPlayingActionButton(
           icon: Icon(
@@ -190,20 +189,12 @@ class NowPlayingActionRow extends StatelessWidget {
       ),
     ];
     if (phoneGrid) {
-      // Slot 4 stays an empty slot when casting is off, so the grid holds.
-      final castSlot = actionButtons.indexWhere((b) => b is CastButton);
-      return _phoneGrid(<Widget?>[
-        actionButtons[0],
-        actionButtons[1],
-        actionButtons[2],
-        castSlot < 0 ? null : actionButtons[castSlot],
-        actionButtons.last,
-      ], captionStyle);
+      return _phoneGrid(actionButtons, captionStyle);
     }
     if (quiet) return _quietRow(context, actionButtons, captionStyle);
 
-    // The device name goes under the cast button wherever it sits (slot 4 in
-    // Classic and Cover First).
+    // The device name goes under the cast button wherever it sits (the first
+    // slot).
     final castAt = actionButtons.indexWhere((b) => b is CastButton);
     final trailing = this.trailing;
     // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
@@ -297,9 +288,11 @@ class NowPlayingActionRow extends StatelessWidget {
     );
   }
 
-  /// The phone grid: five equal [slots] (null is empty), the middle one on the
-  /// body's axis. The device caption fits from a 64 px step (not at 320).
-  Widget _phoneGrid(List<Widget?> slots, TextStyle? captionStyle) =>
+  /// The phone grid: [slots] equal and spread over five steps (the full row's
+  /// span, outer centres on the transport's outer buttons), so fewer buttons
+  /// collapse without an empty slot; one button is centred. The device caption
+  /// fits from a 64 px step (not at 320).
+  Widget _phoneGrid(List<Widget> slots, TextStyle? captionStyle) =>
       LayoutBuilder(
         builder: (context, box) => ValueListenableBuilder<double?>(
           valueListenable: phoneHalfSpan ?? _noHalfSpan,
@@ -315,13 +308,14 @@ class NowPlayingActionRow extends StatelessWidget {
                 width: 5 * step,
                 height: 48,
                 child: Row(
+                  mainAxisAlignment: slots.length == 1
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.spaceBetween,
                   children: <Widget>[
                     for (final b in slots)
                       SizedBox(
                         width: step,
-                        child: b == null
-                            ? null
-                            : b is CastButton && captions
+                        child: b is CastButton && captions
                             ? _slotButton(
                                 b,
                                 caption: vm.castDeviceName,

@@ -29,6 +29,7 @@ class NowPlayingSeekBar extends StatefulWidget {
     required this.progress,
     required this.readHandler,
     this.inlineTimes = false,
+    this.showRemaining = false,
   });
 
   final NowPlayingViewModel vm;
@@ -36,6 +37,10 @@ class NowPlayingSeekBar extends StatefulWidget {
   /// Puts the elapsed and total times at both ends of the slider, in a row
   /// (the desktop stage's strip), instead of under it.
   final bool inlineTimes;
+
+  /// Shows the time left (`−2:31`) under the slider instead of the total, so
+  /// the phone and tablet readout counts down like the board.
+  final bool showRemaining;
   final ValueListenable<NowPlayingProgress> progress;
   final NavisPlaybackHandler? Function() readHandler;
 
@@ -198,6 +203,13 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
         liveLabel: '',
       );
     }
+    final shown = _draggingValue != null
+        ? Duration(milliseconds: _draggingValue!.round())
+        : position;
+    final left = duration - shown;
+    final trailing = widget.showRemaining && duration > Duration.zero
+        ? '\u2212${formatDuration(left.isNegative ? Duration.zero : left)}'
+        : formatDuration(duration);
     return Column(
       children: <Widget>[
         slider,
@@ -207,9 +219,19 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               Text(elapsed, style: Theme.of(context).textTheme.bodySmall),
-              Text(
-                formatDuration(duration),
-                style: Theme.of(context).textTheme.bodySmall,
+              // The minus is one char wider than the total: scale down at
+              // huge text instead of overflowing. LTR keeps the minus in
+              // front under RTL too.
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(
+                    trailing,
+                    textDirection: TextDirection.ltr,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               ),
             ],
           ),

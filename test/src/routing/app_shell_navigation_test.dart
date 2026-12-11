@@ -2617,6 +2617,8 @@ void main() {
         find.byKey(const ValueKey<String>('desktopMiniPlayerTightPlayback')),
         findsNothing,
       );
+      // The Mini Player window keeps the total, not the time left.
+      expect(find.textContaining('\u2212'), findsNothing);
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byKey(const ValueKey('desktopMiniPlayerSurface')),
@@ -12030,7 +12032,12 @@ void main() {
           expect(volume.left, greaterThan(settings.right));
           expect(volume.width, greaterThanOrEqualTo(120));
         } else {
-          expect(queue.left, closeTo(seek.left, 1));
+          // Cast is first (owner 2026-12-11), so it takes the left end.
+          final cast = tester.getRect(
+            find.byTooltip('Casting to Living Room TV'),
+          );
+          expect(cast.left, closeTo(seek.left, 1));
+          expect(cast.right, lessThan(queue.left));
           expect(settings.right, closeTo(seek.right, 1));
           expect(volume.top, greaterThanOrEqualTo(like.bottom));
           expect(volume.left, closeTo(seek.left, 1));
@@ -12249,7 +12256,10 @@ void main() {
           eqAndSpeed ? findsNothing : findsOneWidget,
         );
         expect(
-          find.descendant(of: speed, matching: find.byIcon(Icons.speed)),
+          find.descendant(
+            of: speed,
+            matching: find.byKey(const ValueKey('playbackSpeedQuickLabel')),
+          ),
           eqAndSpeed ? findsOneWidget : findsNothing,
         );
         expect(tester.takeException(), isNull);

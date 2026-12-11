@@ -49,6 +49,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.isExternalSource = false,
     this.phone,
     this.startAligned = false,
+    this.plainTitle = false,
   });
 
   final String title;
@@ -78,6 +79,11 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// mode, where the title shares the cover's left edge) instead of centring.
   final bool startAligned;
 
+  /// The title keeps the plain text colour instead of the accent. A [phone]
+  /// layout implies it (the boards draw the phone title white); Just the Music
+  /// has no phone layout, so it sets this; tablet and desktop keep the accent.
+  final bool plainTitle;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -93,7 +99,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     final titleStyle = textTheme.titleLarge?.copyWith(
       fontWeight: FontWeight.bold,
       fontSize: titleSize,
-      color: onTitleTap != null
+      color: phone == null && !plainTitle && onTitleTap != null
           ? NowPlayingArtworkLayerScope.accentOf(context)
           : null,
     );

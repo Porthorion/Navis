@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
@@ -39,6 +41,7 @@ NowPlayingViewModel _vm({
   bool canSeek = true,
   bool likeUnavailableRemote = false,
   bool isLiked = false,
+  AudioServiceRepeatMode repeatMode = AudioServiceRepeatMode.none,
   bool showCastButton = false,
   String? castDeviceName,
 }) => NowPlayingViewModel(
@@ -48,7 +51,7 @@ NowPlayingViewModel _vm({
   playing: playing,
   loading: false,
   duration: const Duration(minutes: 3),
-  repeatMode: AudioServiceRepeatMode.none,
+  repeatMode: repeatMode,
   canSeek: canSeek,
   isLiked: isLiked,
   likeUnavailableRemote: likeUnavailableRemote,
@@ -94,6 +97,79 @@ void main() {
       await tester.pump();
       expect(tester.widget<Slider>(_sliderKey).value, 25000);
       expect(find.text('0:25'), findsOneWidget);
+    });
+
+    testWidgets('showRemaining counts down; the default keeps the total', (
+      tester,
+    ) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(118));
+      addTearDown(progress.dispose);
+      Widget bar({required bool remaining}) => _app(
+        NowPlayingSeekBar(
+          vm: _vm(),
+          progress: progress,
+          readHandler: () => null,
+          showRemaining: remaining,
+        ),
+      );
+      await tester.pumpWidget(bar(remaining: true));
+      expect(find.text('\u22121:02'), findsOneWidget);
+      progress.value = _progress(170);
+      await tester.pump();
+      expect(find.text('\u22120:10'), findsOneWidget);
+      // Past the end (a late position tick) clamps at zero.
+      progress.value = _progress(200);
+      await tester.pump();
+      expect(find.text('\u22120:00'), findsOneWidget);
+      await tester.pumpWidget(bar(remaining: false));
+      expect(find.text('3:00'), findsOneWidget);
+    });
+
+    testWidgets('showRemaining keeps the minus in front under RTL', (
+      tester,
+    ) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(118));
+      addTearDown(progress.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: _app(
+            NowPlayingSeekBar(
+              vm: _vm(),
+              progress: progress,
+              readHandler: () => null,
+              showRemaining: true,
+            ),
+          ),
+        ),
+      );
+      final label = tester.widget<Text>(find.text('\u22121:02'));
+      expect(label.textDirection, TextDirection.ltr);
+    });
+
+    testWidgets('showRemaining fits a 310 wide row at 3.1x text', (
+      tester,
+    ) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(1));
+      addTearDown(progress.dispose);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(3.1)),
+          child: _app(
+            SizedBox(
+              width: 342,
+              child: NowPlayingSeekBar(
+                vm: _vm(),
+                progress: progress,
+                readHandler: () => null,
+                showRemaining: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('\u22122:59'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('canSeek false disables the slider', (tester) async {
@@ -171,6 +247,21 @@ void main() {
       await tester.tap(find.byTooltip('Previous'));
       await tester.tap(find.byTooltip('Repeat Off'));
       expect(calls, ['playPause', 'next', 'previous', 'repeat']);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the repeat dot shows for repeat all and one, not off', (
+      tester,
+    ) async {
+      final dot = find.byKey(const ValueKey<String>('nowPlayingRepeatDot'));
+      for (final (mode, shown) in <(AudioServiceRepeatMode, bool)>[
+        (AudioServiceRepeatMode.none, false),
+        (AudioServiceRepeatMode.all, true),
+        (AudioServiceRepeatMode.one, true),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await pumpTransport(tester, _vm(repeatMode: mode));
+        expect(dot, shown ? findsOneWidget : findsNothing, reason: '$mode');
+      }
     }, skip: !sqliteAvailable);
 
     testWidgets('radio shows Stop and calls onStopRadio', (tester) async {
@@ -259,7 +350,8 @@ void main() {
     }, skip: !sqliteAvailable);
 
     // N2b: on the 360 px slot grid, 4 buttons sit on slots 0/2/4/6 (Classic,
-    // pinned) and 5 on 0/2/3/4/6. Slot centres: 24 72 120 180 240 288 336.
+    // pinned) and 5 on 0/2/3/4/6 (Cast first). Slot centres: 24 72 120 180
+    // 240 288 336.
     Future<List<double>> centres(
       WidgetTester tester,
       NowPlayingViewModel vm,
@@ -268,10 +360,10 @@ void main() {
       final left = tester.getTopLeft(find.byType(NowPlayingActionRow)).dx;
       return <double>[
         for (final f in <Finder>[
+          if (vm.showCastButton) find.byType(CastButton),
           find.byKey(const ValueKey('nowPlayingQueueAction')),
           find.byKey(const ValueKey('nowPlayingLikeAction')),
           find.byKey(const ValueKey('nowPlayingLyricsAction')),
-          if (vm.showCastButton) find.byType(CastButton),
           find.byKey(const ValueKey('nowPlayingSettingsAction')),
         ])
           tester.getCenter(f).dx - left,
@@ -295,6 +387,190 @@ void main() {
         expect(xs[i], closeTo(want, 1));
       }
     }, skip: !sqliteAvailable);
+
+    // G6 P3 (owner 2026-12-11): Cast, Queue, Like, Lyrics, Settings in every
+    // form of the row; visual, focus and screen-reader order agree.
+    const orderKeys = <String>[
+      'nowPlayingQueueAction',
+      'nowPlayingLikeAction',
+      'nowPlayingLyricsAction',
+      'nowPlayingSettingsAction',
+    ];
+    List<double> orderXs(WidgetTester tester) => <double>[
+      tester.getCenter(find.byType(CastButton)).dx,
+      for (final k in orderKeys)
+        tester.getCenter(find.byKey(ValueKey<String>(k))).dx,
+    ];
+
+    for (final (name, grid, width, trailingBox)
+        in <(String, bool, double, bool)>[
+          ('plain row', false, 400.0, false),
+          ('slot grid', true, 360.0, false),
+          ('with trailing (side by side)', false, 600.0, true),
+          ('with trailing (stacked)', false, 300.0, true),
+        ]) {
+      testWidgets('order $name: Cast < Queue < Like < Lyrics < Settings', (
+        tester,
+      ) async {
+        await pumpRow(
+          tester,
+          _vm(showCastButton: true),
+          onSlotGrid: grid,
+          width: width,
+          trailing: trailingBox
+              ? const SizedBox(key: ValueKey('testTrailing'), height: 40)
+              : null,
+        );
+        final xs = orderXs(tester);
+        for (var i = 1; i < xs.length; i++) {
+          expect(xs[i], greaterThan(xs[i - 1]), reason: '$name step $i');
+        }
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('focus traversal follows the visual order, Cast first', (
+      tester,
+    ) async {
+      await pumpRow(tester, _vm(showCastButton: true));
+      final seen = <String>[];
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        seen.add(
+          FocusManager.instance.primaryFocus!.context!
+                  .findAncestorWidgetOfExactType<IconButton>()
+                  ?.tooltip ??
+              '?',
+        );
+      }
+      expect(seen, ['Cast to Device', 'Queue', 'Like', 'Lyrics', 'Settings']);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('screen-reader order follows the visual order, Cast first', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpRow(tester, _vm(showCastButton: true));
+      final labels = <String>[];
+      void walk(SemanticsNode n) {
+        final name = n.label.isNotEmpty ? n.label : n.tooltip;
+        if (const {
+          'Cast to Device',
+          'Queue',
+          'Like',
+          'Lyrics',
+          'Settings',
+        }.contains(name)) {
+          labels.add(name);
+        }
+        n.visitChildren((c) {
+          walk(c);
+          return true;
+        });
+      }
+
+      walk(tester.getSemantics(find.byType(NowPlayingActionRow)));
+      expect(labels, ['Cast to Device', 'Queue', 'Like', 'Lyrics', 'Settings']);
+      handle.dispose();
+    }, skip: !sqliteAvailable);
+
+    // Casting UX condition 1: no cast, no empty slot; the row collapses and
+    // spreads evenly, at a narrow and a wide width, on the plain row and the
+    // slot grid (no empty slot 0 on the 7-slot grid: Queue is slot 0).
+    for (final (width, grid) in <(double, bool)>[
+      (320, false),
+      (1280, false),
+      (360, true),
+      (1280, true),
+    ]) {
+      {
+        testWidgets(
+          'cast unavailable at $width (slotGrid=$grid): the row collapses, '
+          'Queue first, no empty slot',
+          (tester) async {
+            tester.view.physicalSize = const Size(1300, 600);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.resetPhysicalSize);
+            addTearDown(tester.view.resetDevicePixelRatio);
+            await pumpRow(tester, _vm(), onSlotGrid: grid, width: width);
+            expect(find.byType(CastButton), findsNothing);
+            final left = tester.getTopLeft(find.byType(NowPlayingActionRow)).dx;
+            final xs = <double>[
+              for (final k in orderKeys)
+                tester.getCenter(find.byKey(ValueKey<String>(k))).dx - left,
+            ];
+            if (grid) {
+              // 4 on slots 0/2/4/6: Queue sits on slot 0 (centre 24).
+              expect(xs.first, closeTo(24, 1));
+              expect(xs.last, closeTo(width - 24, 1));
+              final gap = xs[1] - xs[0];
+              for (var i = 1; i < xs.length; i++) {
+                // 0/2/4/6 are equally spaced except for the 72 px slot 3.
+                expect(xs[i] - xs[i - 1], closeTo(gap, gap * 0.25));
+              }
+            } else {
+              // spaceEvenly: equal gaps between buttons and the row's ends.
+              final gaps = <double>[
+                xs.first - 24,
+                for (var i = 1; i < xs.length; i++) xs[i] - xs[i - 1] - 48,
+                width - 24 - xs.last,
+              ];
+              for (final g in gaps) {
+                expect(g, closeTo(gaps.first, 1));
+              }
+            }
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+    }
+
+    // UX-22 anchor: the cast button's long-press label (and the casting
+    // caption) sit on screen, not clipped, with Cast on the first slot.
+    for (final width in <double>[360, 1280]) {
+      testWidgets('Cast on the first slot: its tooltip and caption stay on '
+          'screen at ${width.toInt()}', (tester) async {
+        tester.view.physicalSize = Size(width + 200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pumpRow(
+          tester,
+          _vm(showCastButton: true, castDeviceName: 'Living Room'),
+          onSlotGrid: true,
+          castCaption: true,
+          width: width,
+        );
+        final caption = find.text('Living Room');
+        // The caption may overhang the row, never the screen, and no
+        // ancestor inside the row clips it.
+        expect(tester.getRect(caption).left, greaterThanOrEqualTo(0));
+        expect(
+          find.descendant(
+            of: find.byType(NowPlayingActionRow),
+            matching: find.byType(ClipRect),
+          ),
+          findsNothing,
+        );
+        // Ahem overflows any name, so "not ellipsized short" is the default
+        // 72 px caption box rather than the slot's 48.
+        expect(
+          tester.getSize(caption).width,
+          closeTo(72, 0.5),
+          reason: 'caption box is the default 72 px',
+        );
+        await tester.longPress(find.byType(CastButton));
+        await tester.pump(const Duration(milliseconds: 600));
+        final tip = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(Overlay),
+                matching: find.text('Cast to Device'),
+              )
+              .last,
+        );
+        expect(tip.left, greaterThanOrEqualTo(0));
+      }, skip: !sqliteAvailable);
+    }
 
     // N5a pin (green today): at the stage column of 440 the slot grid spreads
     // the 7 slots [48,48,48,72,48,48,48] with equal gaps (80 / 6).
@@ -415,7 +691,7 @@ void main() {
 
   group('NowPlayingInfoChip (no ProviderScope)', () {
     const quality = NowPlayingInfoPage(
-      icon: Icons.info_outline,
+      icon: Icons.graphic_eq,
       semanticLabel: 'Audio quality',
       value: 'FLAC',
       isQualityPage: true,
@@ -456,6 +732,181 @@ void main() {
         ),
       ),
     );
+
+    final dots = find.byKey(const ValueKey<String>('nowPlayingInfoPageDots'));
+
+    int dotCount(WidgetTester tester) =>
+        (tester.widget(dots) as Row).children.length;
+
+    testWidgets('the page dots sit inline after the value, on its row', (
+      tester,
+    ) async {
+      await tester.pumpWidget(chip([quality, queue, rating]));
+      final text = find.text('FLAC');
+      expect(tester.getCenter(dots).dy, closeTo(tester.getCenter(text).dy, 1));
+      expect(
+        tester.getTopLeft(dots).dx,
+        greaterThanOrEqualTo(tester.getTopRight(text).dx),
+      );
+      expect(dotCount(tester), 3);
+    });
+
+    testWidgets('the page dots mirror under RTL', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: SizedBox(
+              width: 300,
+              child: NowPlayingInfoChip(
+                vm: _vm(),
+                pages: [quality, queue, rating],
+                openFor: (_) => null,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getTopRight(dots).dx,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('FLAC')).dx),
+      );
+    });
+
+    group('the value cap follows the width left', () {
+      const longCast = NowPlayingInfoPage(
+        icon: Icons.cast_connected,
+        semanticLabel: 'Playing on the long one',
+        value: 'Playing on The Whole House Living Room Speaker Group',
+        isCastPage: true,
+      );
+      const release = NowPlayingInfoPage(
+        icon: Icons.calendar_today_outlined,
+        semanticLabel: 'Release date',
+        value: '12 Dec 2026',
+      );
+      const speed = NowPlayingInfoPage(
+        icon: Icons.speed_outlined,
+        semanticLabel: 'Speed',
+        value: '1.25x',
+      );
+      const replayGain = NowPlayingInfoPage(
+        icon: Icons.volume_down_outlined,
+        semanticLabel: 'ReplayGain',
+        value: 'Track -6.2 dB',
+        isReplayGainPage: true,
+      );
+      final sevenPages = <NowPlayingInfoPage>[
+        longCast,
+        quality,
+        replayGain,
+        queue,
+        release,
+        speed,
+        rating,
+      ];
+
+      Widget at(double width, double scale) => _app(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: SizedBox(
+            width: width,
+            child: NowPlayingInfoChip(
+              vm: _vm(castDeviceName: 'TV'),
+              pages: sevenPages,
+              openFor: (_) => null,
+            ),
+          ),
+        ),
+      );
+
+      for (final scale in const <double>[1, 2]) {
+        testWidgets('seven pages at 272 wide, text x$scale: no overflow', (
+          tester,
+        ) async {
+          await tester.pumpWidget(at(272, scale));
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.getSize(find.byType(NowPlayingInfoChip)).width,
+            lessThanOrEqualTo(272),
+          );
+        });
+      }
+
+      testWidgets('a wide host gives the value more than 160 px, up to 210', (
+        tester,
+      ) async {
+        await tester.pumpWidget(at(600, 1));
+        expect(tester.takeException(), isNull);
+        final width = tester
+            .getSize(
+              find.text(
+                'Playing on The Whole House Living Room '
+                'Speaker Group',
+              ),
+            )
+            .width;
+        expect(width, greaterThan(160));
+        expect(width, lessThanOrEqualTo(210));
+      });
+    });
+
+    testWidgets('a lone page shows no dots', (tester) async {
+      await tester.pumpWidget(chip([quality]));
+      expect(dots, findsNothing);
+    });
+
+    testWidgets('the dots count the cast page while casting, then drop it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(chip([quality, queue]));
+      expect(dotCount(tester), 2);
+      await tester.pumpWidget(
+        chip([cast, quality, queue], castDeviceName: 'TV'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Playing on TV'), findsOneWidget);
+      expect(dotCount(tester), 3);
+      await tester.pumpWidget(chip([quality, queue]));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(dotCount(tester), 2);
+      expect(find.text('FLAC'), findsOneWidget);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('the cast page with six dots fits 272 wide at x$scale', (
+        tester,
+      ) async {
+        const longCast = NowPlayingInfoPage(
+          icon: Icons.cast_connected,
+          semanticLabel: 'Playing on Living Room Speaker Group',
+          value: 'Playing on Living Room Speaker Group',
+          isCastPage: true,
+        );
+        await tester.pumpWidget(
+          _app(
+            MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: SizedBox(
+                width: 272,
+                child: NowPlayingInfoChip(
+                  vm: _vm(castDeviceName: 'TV'),
+                  pages: [longCast, quality, queue, quality, queue, rating],
+                  openFor: (_) => null,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(dotCount(tester), 6);
+        final chipBox = tester.getRect(find.byType(NowPlayingInfoChip));
+        expect(tester.getRect(dots).right, lessThanOrEqualTo(chipBox.right));
+        expect(tester.getRect(dots).left, greaterThanOrEqualTo(chipBox.left));
+      });
+    }
 
     testWidgets('a tap cycles through the pages', (tester) async {
       await tester.pumpWidget(chip([quality, queue]));
@@ -607,6 +1058,72 @@ void main() {
       await tester.tap(find.text('Album'));
       await tester.tap(find.text('Artist'));
       expect(taps, <String>['album', 'artist']);
+    });
+
+    testWidgets('phone titles are plain text; others keep the accent', (
+      tester,
+    ) async {
+      Color? titleColor(WidgetTester tester) => tester
+          .widget<MarqueeText>(find.byType(MarqueeText).first)
+          .style
+          .color;
+      final phone = NowPlayingPhoneLayout.compute(
+        width: 390,
+        height: 844,
+        textScaler: TextScaler.noScaling,
+      );
+      for (final (label, block) in <(String, NowPlayingTitleBlock)>[
+        (
+          'phone',
+          NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'A',
+            album: 'B',
+            phone: phone,
+            onTitleTap: () {},
+          ),
+        ),
+        (
+          'just the music',
+          NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'A',
+            album: 'B',
+            plainTitle: true,
+            onTitleTap: () {},
+          ),
+        ),
+      ]) {
+        await tester.pumpWidget(
+          _app(
+            NowPlayingArtworkLayerScope(
+              active: true,
+              accent: const Color(0xFFFF0000),
+              child: block,
+            ),
+          ),
+        );
+        expect(
+          titleColor(tester),
+          isNot(const Color(0xFFFF0000)),
+          reason: label,
+        );
+      }
+      await tester.pumpWidget(
+        _app(
+          NowPlayingArtworkLayerScope(
+            active: true,
+            accent: const Color(0xFFFF0000),
+            child: NowPlayingTitleBlock(
+              title: 'T',
+              artist: 'A',
+              album: 'B',
+              onTitleTap: () {},
+            ),
+          ),
+        ),
+      );
+      expect(titleColor(tester), const Color(0xFFFF0000));
     });
 
     testWidgets('isExternalSource shows the inline indicator', (tester) async {
@@ -1010,8 +1527,8 @@ void main() {
     for (final width in <double>[390, 320]) {
       for (final cast in <bool>[false, true]) {
         testWidgets(
-          '(c) quiet row at $width, cast=$cast: no Like, Queue < Lyrics < '
-          'Cast < Settings, centred',
+          '(c) quiet row at $width, cast=$cast: no Like, Cast < Queue < Lyrics < '
+          'Settings, centred',
           (tester) async {
             await pumpRow(
               tester,
@@ -1022,19 +1539,21 @@ void main() {
             expect(tester.takeException(), isNull);
             expect(byKey('nowPlayingLikeAction'), findsNothing);
             final xs = <double>[
+              if (cast) tester.getCenter(find.byType(CastButton)).dx,
               for (final k in const [
                 'nowPlayingQueueAction',
                 'nowPlayingLyricsAction',
               ])
                 tester.getCenter(byKey(k)).dx,
-              if (cast) tester.getCenter(find.byType(CastButton)).dx,
               tester.getCenter(byKey('nowPlayingSettingsAction')).dx,
             ];
             for (var i = 1; i < xs.length; i++) {
               expect(xs[i], greaterThan(xs[i - 1]));
             }
             final row = tester.getRect(find.byType(NowPlayingActionRow));
-            final first = tester.getRect(byKey('nowPlayingQueueAction'));
+            final first = tester.getRect(
+              cast ? find.byType(CastButton) : byKey('nowPlayingQueueAction'),
+            );
             final last = tester.getRect(byKey('nowPlayingSettingsAction'));
             expect(
               first.left - row.left,
@@ -1073,7 +1592,7 @@ void main() {
 
     testWidgets(
       '(d) Classic row (not quiet) still captions the cast button, which '
-      'is at index 4',
+      'is first',
       (tester) async {
         await pumpRow(
           tester,

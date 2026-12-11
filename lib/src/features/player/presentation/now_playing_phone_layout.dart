@@ -244,8 +244,8 @@ class NowPlayingPhoneLayout {
     if (isExternalSource) {
       titleBlock += _line(textScaler, 11, _labelSmallLine) + titleGap;
     }
-    // Info line (Material insets 4 + 4) and its page dots (6 + 4).
-    final infoBlock = 8 + _line(textScaler, 12, _bodySmallLine) + 10;
+    // Info line (Material insets 4 + 4); its page dots sit inline after it.
+    final infoBlock = 8 + _line(textScaler, 12, _bodySmallLine);
     // Slider track area plus the position and duration labels.
     final seekBlock = 28 + _line(textScaler, 12, _bodySmallLine);
     final largeTransport = tall && width >= largeTransportMinWidth;

@@ -17,6 +17,7 @@ class _TrackInfo extends NowPlayingTitleBlock {
     super.isExternalSource,
     super.phone,
     super.startAligned,
+    super.plainTitle,
   });
 }
 
@@ -173,7 +174,7 @@ List<NowPlayingInfoPage> _buildNowPlayingInfoPages({
         isCastPage: true,
       ),
     NowPlayingInfoPage(
-      icon: Icons.info_outline,
+      icon: Icons.graphic_eq,
       semanticLabel: l10n.nowPlayingAudioQuality,
       value: _formatAudioQuality(song: song, mediaItem: currentMediaItem),
       valueLeadingIcon: transcodingApplied ? Icons.transform : null,

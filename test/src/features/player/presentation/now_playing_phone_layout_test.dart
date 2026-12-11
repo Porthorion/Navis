@@ -178,7 +178,9 @@ void main() {
   test('big text shrinks the cover before the upper part is scaled', () {
     final fits = NowPlayingPhoneLayout.compute(
       width: 360,
-      height: 620,
+      // 10 px lower than before: the dots sit inline, so the info line is 10
+      // px shorter and the cover reaches its preferred size sooner.
+      height: 510,
       textScaler: const TextScaler.linear(2),
     );
     // Below the preferred 62% of the width, still above the floor.
@@ -205,7 +207,9 @@ void main() {
           textScaler: TextScaler.linear(scale),
         );
     expect(at(574, 1).showInfo, isTrue);
-    expect(at(520, 1.3).showInfo, isFalse);
+    expect(at(510, 1.3).showInfo, isFalse);
+    // The dots are inline: 10 px less is needed, so 520 now fits it.
+    expect(at(520, 1.3).showInfo, isTrue);
     // Normal and tall phones always keep it.
     expect(at(700, 2).showInfo, isTrue);
   });
