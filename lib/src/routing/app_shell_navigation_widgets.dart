@@ -503,6 +503,17 @@ class _RailSidebar extends ConsumerWidget {
               },
             ),
           ),
+          if (desktopForm)
+            ExcludeFocus(
+              excluding: peekCollapsed,
+              child: ExcludeSemantics(
+                excluding: peekCollapsed,
+                child: LibrarySyncSidebarRow(
+                  iconsOnly: iconsOnly,
+                  peekStrip: peekStrip,
+                ),
+              ),
+            ),
         ],
       ),
     );
