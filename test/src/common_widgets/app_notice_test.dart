@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -303,7 +306,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('notice switches immediately when reduced motion is requested', (
+  testWidgets('reduced motion fades the notice with no translation', (
     tester,
   ) async {
     final controller = AppNoticeController();
@@ -327,14 +330,22 @@ void main() {
       ),
     );
 
+    final pill = find.byKey(const ValueKey<String>('appNoticePill'));
     controller.show(message: 'Saved');
     await tester.pump();
-
-    expect(
-      tester.widget<AnimatedSwitcher>(find.byType(AnimatedSwitcher)).duration,
-      Duration.zero,
+    await tester.pump(const Duration(milliseconds: 60));
+    final fade = tester.widget<FadeTransition>(
+      find
+          .descendant(
+            of: find.byType(AnimatedSwitcher),
+            matching: find.byType(FadeTransition),
+          )
+          .first,
     );
-    expect(find.text('Saved'), findsOneWidget);
+    expect(fade.opacity.value, inExclusiveRange(0, 1));
+    final midTop = tester.getTopLeft(pill);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(pill), midTop);
 
     controller.dismiss();
     await tester.pumpAndSettle();
@@ -462,6 +473,11 @@ void main() {
       double? bottomOffset,
       EdgeInsets padding = EdgeInsets.zero,
       double keyboard = 0,
+      // The raw window inset; the shell strips it from MediaQuery.
+      double? viewKeyboard,
+      // A focused text field at this top offset, or none.
+      double? fieldTop,
+      double? hostHeight,
       double textScale = 1,
       TextDirection direction = TextDirection.ltr,
     }) async {
@@ -469,6 +485,9 @@ void main() {
       addTearDown(controller.dispose);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: viewKeyboard ?? keyboard,
+      );
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
@@ -480,16 +499,32 @@ void main() {
             ),
             child: Directionality(textDirection: direction, child: child!),
           ),
-          home: AppNoticeScope(
-            notifier: controller,
-            child: Stack(
-              children: <Widget>[
-                const SizedBox.expand(),
-                AppNoticeHost(
-                  controller: controller,
-                  bottomOffset: bottomOffset,
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              height: hostHeight,
+              child: AppNoticeScope(
+                notifier: controller,
+                child: Stack(
+                  children: <Widget>[
+                    const SizedBox.expand(),
+                    if (fieldTop != null)
+                      Positioned(
+                        top: fieldTop,
+                        left: 20,
+                        right: 20,
+                        height: 48,
+                        child: const Material(
+                          child: TextField(autofocus: true),
+                        ),
+                      ),
+                    AppNoticeHost(
+                      controller: controller,
+                      bottomOffset: bottomOffset,
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -547,20 +582,91 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('a bottom toast moves to the top while the keyboard is up', (
-      tester,
-    ) async {
-      final controller = await pumpHost(
+    group('keyboard', () {
+      const padding = EdgeInsets.only(top: 24);
+
+      Future<Rect> showAndMeasure(
+        WidgetTester tester,
+        AppNoticeController controller,
+      ) async {
+        controller.show(message: 'Wrong password');
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(pill);
+        controller.dismiss();
+        await tester.pumpAndSettle();
+        return rect;
+      }
+
+      testWidgets('a non-resizing host adds the inset above the keyboard', (
         tester,
-        bottomOffset: 12,
-        padding: const EdgeInsets.only(top: 24),
-        keyboard: 300,
-      );
-      controller.show(message: 'Wrong password');
-      await tester.pumpAndSettle();
-      expect(tester.getRect(pill).top, 24 + 12);
-      controller.dismiss();
-      await tester.pumpAndSettle();
+      ) async {
+        final controller = await pumpHost(
+          tester,
+          bottomOffset: 12,
+          padding: padding,
+          keyboard: 300,
+          fieldTop: 100,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          (await showAndMeasure(tester, controller)).bottom,
+          844 - 300 - 12,
+        );
+      });
+
+      testWidgets('a field inside the toast band flips it to the top', (
+        tester,
+      ) async {
+        // The band is 64 dp above the resting bottom edge (532): 468..532.
+        final controller = await pumpHost(
+          tester,
+          bottomOffset: 12,
+          padding: padding,
+          keyboard: 300,
+          fieldTop: 480,
+        );
+        await tester.pumpAndSettle();
+        expect((await showAndMeasure(tester, controller)).top, 24 + 12);
+      });
+
+      testWidgets('a resizing shell host flips only for a field in the band', (
+        tester,
+      ) async {
+        // The shell strips the inset from MediaQuery and shrinks the host.
+        var controller = await pumpHost(
+          tester,
+          bottomOffset: 12,
+          padding: padding,
+          viewKeyboard: 300,
+          hostHeight: 544,
+          fieldTop: 480,
+        );
+        await tester.pumpAndSettle();
+        expect((await showAndMeasure(tester, controller)).top, 24 + 12);
+
+        controller = await pumpHost(
+          tester,
+          bottomOffset: 12,
+          padding: padding,
+          viewKeyboard: 300,
+          hostHeight: 544,
+          fieldTop: 100,
+        );
+        await tester.pumpAndSettle();
+        expect((await showAndMeasure(tester, controller)).bottom, 544 - 12);
+      });
+
+      testWidgets('without the keyboard a field in the band changes nothing', (
+        tester,
+      ) async {
+        final controller = await pumpHost(
+          tester,
+          bottomOffset: 12,
+          fieldTop: 780,
+        );
+        await tester.pumpAndSettle();
+        expect((await showAndMeasure(tester, controller)).bottom, 844 - 12);
+      });
     });
 
     testWidgets('a bottom toast clears the home indicator', (tester) async {
@@ -620,6 +726,153 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.widget<Text>(find.textContaining('Could not')).maxLines, 2);
       expect(find.text('Try again later'), findsOneWidget);
+    });
+  });
+
+  group('timing, pause and screen reader', () {
+    final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+    const sec = Duration(seconds: 1);
+
+    Future<AppNoticeController> pumpSimple(WidgetTester tester) async {
+      final controller = AppNoticeController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppNoticeScope(
+              notifier: controller,
+              child: Stack(
+                children: <Widget>[
+                  const SizedBox.expand(),
+                  AppNoticeHost(controller: controller),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return controller;
+    }
+
+    Future<void> expectGoneIn(WidgetTester tester, Duration d) async {
+      // Small steps: one big pump builds a single frame at the end.
+      const step = Duration(milliseconds: 100);
+      for (var t = Duration.zero; t < d - step; t += step) {
+        await tester.pump(step);
+      }
+      expect(pill, findsOneWidget);
+      await tester.pump(step * 2);
+      await tester.pumpAndSettle();
+      expect(pill, findsNothing);
+    }
+
+    testWidgets('a plain notice lasts 4 s', (tester) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved');
+      await tester.pump();
+      await expectGoneIn(tester, sec * 4);
+    });
+
+    testWidgets('a notice with an action lasts 6 s', (tester) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved', actionLabel: 'Undo', onAction: () {});
+      await tester.pump();
+      await expectGoneIn(tester, sec * 6);
+    });
+
+    testWidgets('an explicit duration is kept', (tester) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved', duration: sec * 10);
+      await tester.pump();
+      await expectGoneIn(tester, sec * 10);
+    });
+
+    testWidgets('hovering pauses the timer and keeps the remaining time', (
+      tester,
+    ) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved');
+      await tester.pump();
+      await tester.pump(sec);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(1, 500));
+      await mouse.moveTo(tester.getCenter(pill));
+      await tester.pump();
+      await tester.pump(sec * 10);
+      expect(pill, findsOneWidget);
+      await mouse.moveTo(const Offset(1, 500));
+      await tester.pump();
+      await expectGoneIn(tester, sec * 3);
+    });
+
+    testWidgets('keyboard focus on the action pauses the timer', (
+      tester,
+    ) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved', actionLabel: 'Undo', onAction: () {});
+      await tester.pump();
+      await tester.pump(sec);
+      Focus.of(tester.element(find.text('Undo'))).requestFocus();
+      await tester.pump();
+      await tester.pump(sec * 20);
+      expect(pill, findsOneWidget);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await expectGoneIn(tester, sec * 5);
+    });
+
+    testWidgets('screen reader focus pauses the timer', (tester) async {
+      final handle = tester.ensureSemantics();
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved');
+      await tester.pump();
+      await tester.pump(sec);
+      tester.semantics.performAction(
+        find.semantics.byLabel('Saved'),
+        SemanticsAction.didGainAccessibilityFocus,
+      );
+      await tester.pump(sec * 20);
+      expect(pill, findsOneWidget);
+      tester.semantics.performAction(
+        find.semantics.byLabel('Saved'),
+        SemanticsAction.didLoseAccessibilityFocus,
+      );
+      await tester.pump();
+      await expectGoneIn(tester, sec * 3);
+      handle.dispose();
+    });
+
+    testWidgets('leaving hover while focused keeps the timer paused', (
+      tester,
+    ) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved', actionLabel: 'Undo', onAction: () {});
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(1, 500));
+      await mouse.moveTo(tester.getCenter(pill));
+      Focus.of(tester.element(find.text('Undo'))).requestFocus();
+      await tester.pump();
+      await mouse.moveTo(const Offset(1, 500));
+      await tester.pump(sec * 20);
+      expect(pill, findsOneWidget);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.pump(sec * 7);
+      await tester.pumpAndSettle();
+      expect(pill, findsNothing);
+    });
+
+    testWidgets('an error has no timer to pause', (tester) async {
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Failed', level: AppNoticeLevel.error);
+      controller
+        ..pause()
+        ..resume();
+      await tester.pump(sec * 30);
+      expect(pill, findsOneWidget);
+      controller.dismiss();
+      await tester.pumpAndSettle();
     });
   });
 }

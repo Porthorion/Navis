@@ -62,11 +62,18 @@ class AppNoticeController extends ChangeNotifier {
 
   Timer? _dismissTimer;
   int _nextId = 0;
+  Duration _remaining = Duration.zero;
+  bool _paused = false;
 
+  // The remaining time is spent in short steps so a pause keeps it without a
+  // wall clock (which the widget tests cannot fake); it loses at most a step.
+  static const _step = Duration(milliseconds: 100);
+
+  /// [duration] defaults to 4 s, or 6 s when the notice carries an action.
   void show({
     required String message,
     AppNoticeLevel level = AppNoticeLevel.info,
-    Duration duration = const Duration(seconds: 2),
+    Duration? duration,
     bool replaceCurrent = true,
     String? actionLabel,
     VoidCallback? onAction,
@@ -86,23 +93,54 @@ class AppNoticeController extends ChangeNotifier {
       return;
     }
     _dismissTimer?.cancel();
+    _paused = false;
+    _remaining =
+        duration ??
+        Duration(seconds: actionLabel != null && onAction != null ? 6 : 4);
     _notice = AppNoticeData(
       id: ++_nextId,
       message: message,
       level: level,
-      duration: duration,
+      duration: _remaining,
       actionLabel: actionLabel,
       onAction: onAction,
     );
     notifyListeners();
     if (level != AppNoticeLevel.error) {
-      _dismissTimer = Timer(duration, dismiss);
+      _countDown();
     }
+  }
+
+  void _countDown() {
+    final step = _remaining < _step ? _remaining : _step;
+    _dismissTimer = Timer(step, () {
+      _remaining -= step;
+      _remaining > Duration.zero ? _countDown() : dismiss();
+    });
+  }
+
+  /// Holds the countdown while a person is reading or reaching the notice.
+  /// No-op for errors (no timer) and when nothing shows.
+  void pause() {
+    if (_paused || _dismissTimer == null) {
+      return;
+    }
+    _paused = true;
+    _dismissTimer!.cancel();
+  }
+
+  void resume() {
+    if (!_paused) {
+      return;
+    }
+    _paused = false;
+    _countDown();
   }
 
   void dismiss() {
     _dismissTimer?.cancel();
     _dismissTimer = null;
+    _paused = false;
     if (_notice == null) {
       return;
     }
@@ -131,7 +169,7 @@ void showAppNotice(
   BuildContext context, {
   required String message,
   AppNoticeLevel level = AppNoticeLevel.info,
-  Duration duration = const Duration(seconds: 2),
+  Duration? duration,
   bool replaceCurrent = true,
   String? actionLabel,
   VoidCallback? onAction,
@@ -168,7 +206,7 @@ class AppNoticeMessenger {
   }
 }
 
-class AppNoticeHost extends StatelessWidget {
+class AppNoticeHost extends StatefulWidget {
   const new({
     required this.controller,
     this.topOffset = 12,
@@ -180,62 +218,142 @@ class AppNoticeHost extends StatelessWidget {
   final double topOffset;
 
   /// When set, notices sit this far above the bottom edge instead of at the
-  /// top: above the player bar on desktop, above the dock on a phone. They
-  /// move back to the top while the keyboard covers the bottom (the login
-  /// screens do not resize for it).
+  /// top: above the player bar on desktop, above the dock on a phone. While
+  /// the keyboard is up they stay above it, and move to the top only when
+  /// the focused field sits in the toast's band.
   final double? bottomOffset;
+
+  @override
+  State<AppNoticeHost> createState() => _AppNoticeHostState();
+}
+
+class _AppNoticeHostState extends State<AppNoticeHost> {
+  /// The toast's band: its 48 dp height plus a 16 dp margin.
+  static const _bandHeight = 48.0 + 16;
+
+  bool _flipTop = false;
+  bool _keyboardUp = false;
+  double _bottom = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_syncFlip);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_syncFlip);
+    super.dispose();
+  }
+
+  /// Whether the focused text field overlaps the band above the resting
+  /// bottom edge. Only evaluated while the keyboard is up.
+  bool _focusInBand() {
+    final focus = FocusManager.instance.primaryFocus;
+    final field = focus?.context?.findRenderObject();
+    final host = context.findRenderObject();
+    // Only a text field counts: a page-wide focus scope or the toast's own
+    // button would flip the toast (and flip it back).
+    if (!_keyboardUp ||
+        field is! RenderBox ||
+        host is! RenderBox ||
+        !field.hasSize ||
+        !host.hasSize ||
+        focus!.context!.findAncestorWidgetOfExactType<EditableText>() == null) {
+      return false;
+    }
+    final box = host.localToGlobal(Offset.zero) & host.size;
+    return focus.rect.overlaps(
+      Rect.fromLTRB(
+        box.left,
+        box.bottom - _bottom - _bandHeight,
+        box.right,
+        box.bottom - _bottom,
+      ),
+    );
+  }
+
+  void _syncFlip() {
+    final flip = _focusInBand();
+    if (mounted && flip != _flipTop) {
+      setState(() => _flipTop = flip);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final mediaPadding = MediaQuery.paddingOf(context);
-    final bottom = MediaQuery.viewInsetsOf(context).bottom > 0
-        ? null
-        : bottomOffset;
+    final bottomOffset = widget.bottomOffset;
+    // The shell resizes for the keyboard and strips it from MediaQuery, so
+    // its bottom anchor already rides above it; a host that does not resize
+    // (the login screens) still sees the inset, which is added instead.
+    _keyboardUp = View.of(context).viewInsets.bottom > 0;
+    _bottom =
+        mediaPadding.bottom +
+        (bottomOffset ?? 0) +
+        MediaQuery.viewInsetsOf(context).bottom;
+    if (!_keyboardUp) {
+      _flipTop = false;
+    } else if (bottomOffset != null) {
+      // The host's box is only known after layout.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFlip());
+    }
+    final atTop = bottomOffset == null || _flipTop;
     final wide = MediaQuery.sizeOf(context).width >= 600;
     return Align(
-      alignment: bottom == null ? Alignment.topCenter : Alignment.bottomCenter,
+      alignment: atTop ? Alignment.topCenter : Alignment.bottomCenter,
       child: Padding(
-        padding: bottom == null
+        padding: atTop
             ? EdgeInsets.only(
-                top: mediaPadding.top + topOffset,
+                top: mediaPadding.top + widget.topOffset,
                 left: 12,
                 right: 12,
               )
-            : EdgeInsets.only(
-                bottom: mediaPadding.bottom + bottom,
-                left: 12,
-                right: 12,
-              ),
+            : EdgeInsets.only(bottom: _bottom, left: 12, right: 12),
         child: AnimatedBuilder(
-          animation: controller,
+          animation: widget.controller,
           builder: (context, _) {
             final motion = MotionPolicy.of(context);
+            final notice = widget.controller.notice;
             return AnimatedSwitcher(
-              duration: motion.surface,
+              // Reduced motion keeps a short crossfade and drops the travel.
+              duration: motion.reduceMotion ? motion.track : motion.surface,
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               transitionBuilder: (child, animation) => FadeTransition(
                 opacity: animation,
-                child: AnimatedBuilder(
-                  animation: animation,
-                  builder: (context, child) => Transform.translate(
-                    offset: Offset(
-                      0,
-                      (1 - animation.value) * (bottom == null ? -12 : 12),
-                    ),
-                    child: child,
-                  ),
-                  child: child,
-                ),
+                child: motion.reduceMotion
+                    ? child
+                    : AnimatedBuilder(
+                        animation: animation,
+                        builder: (context, child) => Transform.translate(
+                          offset: Offset(
+                            0,
+                            (1 - animation.value) * (atTop ? -12 : 12),
+                          ),
+                          child: child,
+                        ),
+                        child: child,
+                      ),
               ),
-              child: controller.notice == null
+              child: notice == null
                   ? const SizedBox.shrink()
                   : _NoticePill(
-                      key: ValueKey<int>(controller.notice!.id),
-                      notice: controller.notice!,
-                      fromBottom: bottom != null,
+                      key: ValueKey<int>(notice.id),
+                      notice: notice,
+                      fromBottom: !atTop,
                       wide: wide,
-                      onDismissed: controller.dismiss,
+                      onDismissed: widget.controller.dismiss,
+                      // A pill fading out must not release its successor.
+                      onHold: (held) {
+                        if (widget.controller.notice?.id != notice.id) {
+                          return;
+                        }
+                        held
+                            ? widget.controller.pause()
+                            : widget.controller.resume();
+                      },
                     ),
             );
           },
@@ -245,12 +363,13 @@ class AppNoticeHost extends StatelessWidget {
   }
 }
 
-class _NoticePill extends StatelessWidget {
+class _NoticePill extends StatefulWidget {
   const new({
     required this.notice,
     required this.fromBottom,
     required this.wide,
     required this.onDismissed,
+    required this.onHold,
     super.key,
   });
 
@@ -263,8 +382,36 @@ class _NoticePill extends StatelessWidget {
   final bool wide;
   final VoidCallback onDismissed;
 
+  /// Called with whether the notice is being hovered, focused or read by a
+  /// screen reader; the countdown holds meanwhile.
+  final ValueChanged<bool> onHold;
+
+  @override
+  State<_NoticePill> createState() => _NoticePillState();
+}
+
+class _NoticePillState extends State<_NoticePill> {
+  bool _hover = false;
+  bool _focus = false;
+  bool _reader = false;
+  bool _held = false;
+
+  /// One source letting go (hover exit) must not release another (focus).
+  void _hold({bool? hover, bool? focus, bool? reader}) {
+    _hover = hover ?? _hover;
+    _focus = focus ?? _focus;
+    _reader = reader ?? _reader;
+    final held = _hover || _focus || _reader;
+    if (held != _held) {
+      _held = held;
+      widget.onHold(held);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final notice = widget.notice;
+    final onDismissed = widget.onDismissed;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isError = notice.level == AppNoticeLevel.error;
@@ -288,81 +435,101 @@ class _NoticePill extends StatelessWidget {
       ),
     );
 
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      button: !isError,
-      label: notice.message,
-      onTap: isError ? null : onDismissed,
-      child: Dismissible(
-        key: ValueKey<(String, int)>(('h', notice.id)),
-        direction: DismissDirection.horizontal,
-        onDismissed: (_) => onDismissed(),
-        child: Dismissible(
-          key: ValueKey<int>(notice.id),
-          direction: fromBottom ? DismissDirection.down : DismissDirection.up,
-          onDismissed: (_) => onDismissed(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: 48,
-              maxWidth: wide ? 480 : double.infinity,
-            ),
-            child: MiniDockCard(
-              key: const ValueKey<String>('appNoticePill'),
-              radius: NavisShapeData.of(context).control,
-              child: InkWell(
-                onTap: isError ? null : onDismissed,
-                child: Padding(
-                  // No vertical padding: the 48 minimum height and the
-                  // 48 close button set one height for every kind.
-                  padding: const EdgeInsetsDirectional.only(
-                    start: NavisSpace.md,
-                    end: NavisSpace.xs,
-                  ),
-                  child: Row(
-                    mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
-                    children: <Widget>[
-                      if (icon != null) ...<Widget>[
-                        Icon(icon, size: 20, color: iconColor),
-                        const SizedBox(width: NavisSpace.sm),
-                      ],
-                      if (wide)
-                        Flexible(child: text)
-                      else
-                        Expanded(child: text),
-                      if (notice.actionLabel != null && notice.onAction != null)
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            foregroundColor: colorScheme.primary,
-                            textStyle: theme.textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
+    return MouseRegion(
+      onEnter: (_) => _hold(hover: true),
+      onExit: (_) => _hold(hover: false),
+      child: Focus(
+        skipTraversal: true,
+        canRequestFocus: false,
+        onFocusChange: (focused) => _hold(focus: focused),
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          button: !isError,
+          label: notice.message,
+          onTap: isError ? null : onDismissed,
+          onDidGainAccessibilityFocus: () => _hold(reader: true),
+          onDidLoseAccessibilityFocus: () => _hold(reader: false),
+          child: Dismissible(
+            key: ValueKey<(String, int)>(('h', notice.id)),
+            direction: DismissDirection.horizontal,
+            onDismissed: (_) => onDismissed(),
+            child: Dismissible(
+              key: ValueKey<int>(notice.id),
+              direction: widget.fromBottom
+                  ? DismissDirection.down
+                  : DismissDirection.up,
+              onDismissed: (_) => onDismissed(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: 48,
+                  maxWidth: widget.wide ? 480 : double.infinity,
+                ),
+                child: MiniDockCard(
+                  key: const ValueKey<String>('appNoticePill'),
+                  radius: NavisShapeData.of(context).control,
+                  child: InkWell(
+                    onTap: isError ? null : onDismissed,
+                    child: Padding(
+                      // No vertical padding: the 48 minimum height and the
+                      // 48 close button set one height for every kind.
+                      padding: const EdgeInsetsDirectional.only(
+                        start: NavisSpace.md,
+                        end: NavisSpace.xs,
+                      ),
+                      child: Row(
+                        mainAxisSize: widget.wide
+                            ? MainAxisSize.min
+                            : MainAxisSize.max,
+                        children: <Widget>[
+                          if (icon != null) ...<Widget>[
+                            Icon(icon, size: 20, color: iconColor),
+                            const SizedBox(width: NavisSpace.sm),
+                          ],
+                          if (widget.wide)
+                            Flexible(child: text)
+                          else
+                            Expanded(child: text),
+                          if (notice.actionLabel != null &&
+                              notice.onAction != null)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: colorScheme.primary,
+                                textStyle: theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onPressed: () {
+                                onDismissed();
+                                notice.onAction!();
+                              },
+                              // Capped so a long label at large text scale
+                              // shortens instead of overflowing the row.
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 160,
+                                ),
+                                child: Text(
+                                  notice.actionLabel!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ),
-                          ),
-                          onPressed: () {
-                            onDismissed();
-                            notice.onAction!();
-                          },
-                          // Capped so a long label at large text scale
-                          // shortens instead of overflowing the row.
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text(
-                              notice.actionLabel!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          if (isError)
+                            IconButton(
+                              key: const ValueKey<String>(
+                                'appNoticeDismissAction',
+                              ),
+                              onPressed: onDismissed,
+                              icon: const Icon(Icons.close),
+                              tooltip:
+                                  AppLocalizations.of(context)?.updateDismiss ??
+                                  'Dismiss',
                             ),
-                          ),
-                        ),
-                      if (isError)
-                        IconButton(
-                          key: const ValueKey<String>('appNoticeDismissAction'),
-                          onPressed: onDismissed,
-                          icon: const Icon(Icons.close),
-                          tooltip:
-                              AppLocalizations.of(context)?.updateDismiss ??
-                              'Dismiss',
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
