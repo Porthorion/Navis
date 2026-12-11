@@ -100,7 +100,14 @@ void main() {
             fit: StackFit.expand,
             children: <Widget>[
               child!,
-              AppNoticeHost(controller: notices),
+              // The error toast's Dismiss tooltip needs an Overlay, as in the shell.
+              Overlay(
+                initialEntries: [
+                  OverlayEntry(
+                    builder: (_) => AppNoticeHost(controller: notices),
+                  ),
+                ],
+              ),
             ],
           ),
         ),

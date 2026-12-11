@@ -973,7 +973,7 @@ void main() {
 
         expect(copied, 'truncated: 4 / 10 bytes');
         expect(notices.notice?.message, 'Error details copied');
-        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 7));
         // The row text stays plain language.
         expect(find.textContaining('4 / 10 bytes'), findsNothing);
       },

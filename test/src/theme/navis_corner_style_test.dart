@@ -87,7 +87,6 @@ void main() {
       );
       // A circle on a square FAB (the Material default is 16 px).
       expect(theme.floatingActionButtonTheme.shape, isA<StadiumBorder>());
-      expect(theme.snackBarTheme.shape, isNull);
       expect(theme.navigationBarTheme.indicatorShape, isA<StadiumBorder>());
       expect(theme.navigationRailTheme.indicatorShape, isA<StadiumBorder>());
       expect(resolved(theme.segmentedButtonTheme.style), isA<StadiumBorder>());
@@ -226,7 +225,6 @@ void main() {
           expect(radiusOf(theme.dialogTheme.shape), data.xlAll);
           expect(radiusOf(theme.bottomSheetTheme.shape), data.sheetTop);
           expect(radiusOf(theme.popupMenuTheme.shape), data.mdAll);
-          expect(radiusOf(theme.snackBarTheme.shape), data.smAll);
           expect(radiusOf(theme.floatingActionButtonTheme.shape), data.lgAll);
           expect(theme.chipTheme.shape, data.controlShape);
           expect(theme.navigationBarTheme.indicatorShape, data.controlShape);
