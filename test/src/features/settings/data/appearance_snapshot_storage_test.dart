@@ -54,6 +54,9 @@ void main() {
       nowPlayingBackground: NowPlayingBackground.artwork,
       miniPlayerStyle: 'compact',
       miniPlayerProgress: 'fill',
+      nowPlayingLayout: 'upNext',
+      nowPlayingTitleAlign: 'start',
+      lyricsModeStyle: 'immersive',
       keepTitleVersionVisible: false,
       appLocale: 'en',
       homeRecommendationsAutoAdvance: true,
@@ -66,7 +69,7 @@ void main() {
     final original = AppearanceSnapshot.capture(await repository.getSettings());
     expect(
       original.toJson().length,
-      30,
+      33,
     ); // Every Look setting; tuning is Custom.
     await dao.applyAppearanceSnapshot(
       AppearanceSnapshot.capture(const AppSettingsModel.defaults()),
@@ -81,6 +84,9 @@ void main() {
     );
     final restored = await repository.getSettings();
     expect(AppearanceSnapshot.capture(restored), original);
+    expect(restored.nowPlayingLayout, 'upNext');
+    expect(restored.nowPlayingTitleAlign, 'start');
+    expect(restored.lyricsModeStyle, 'immersive');
     // Song Titles lives on the Interface page, not in a Look.
     expect(original.toJson().containsKey('keepTitleVersionVisible'), isFalse);
     expect(restored.keepTitleVersionVisible, isTrue);
@@ -130,8 +136,14 @@ void main() {
     return after;
   }
 
+  const nowPlayingKeys = [
+    'nowPlayingLayout',
+    'nowPlayingTitleAlign',
+    'lyricsModeStyle',
+  ];
+
   test('applying a Look writes its mini player style and progress, leaves '
-      'now playing layout and the side panel alone', () async {
+      'the side panel alone', () async {
     final database = createTestDatabase();
     addTearDown(database.close);
     final before = await SettingsRepository(database.appSettingsDao)
@@ -145,16 +157,32 @@ void main() {
     expect(after.themeMode, 'light');
     expect(after.miniPlayerStyle, 'compact');
     expect(after.miniPlayerProgress, 'edgeLine');
-    expect(after.nowPlayingLayout, 'coverFirst');
     expect(after.desktopSidePanelOpen, isTrue);
     expect(after.desktopSidePanelTab, 'info');
     expect(after.desktopSidePanelStyle, 'floating');
-    expect(after.lyricsModeStyle, 'immersive');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
 
-  test('applying a Look without the mini player keys keeps the stored '
-      'style and progress', () async {
+  test('applying a Look writes its Now Playing layout, title alignment and '
+      'lyrics style', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final before = await SettingsRepository(database.appSettingsDao)
+        .getSettings();
+    final after = await applyLook(database, {
+      ...AppearanceSnapshot.capture(before).toJson(),
+      'nowPlayingLayout': 'justTheMusic',
+      'nowPlayingTitleAlign': 'start',
+      'lyricsModeStyle': 'coverStays',
+    });
+    expect(after.nowPlayingLayout, 'justTheMusic');
+    expect(after.nowPlayingTitleAlign, 'start');
+    expect(after.lyricsModeStyle, 'coverStays');
+    expect(matchingAppearanceLookId(after), 'plain');
+  }, skip: !sqliteAvailable);
+
+  test('applying a Look without the mini player or Now Playing keys keeps '
+      'the stored values', () async {
     final database = createTestDatabase();
     addTearDown(database.close);
     final before = await SettingsRepository(database.appSettingsDao)
@@ -162,11 +190,13 @@ void main() {
     final captured = AppearanceSnapshot.capture(before).toJson()
       ..remove('miniPlayerStyle')
       ..remove('miniPlayerProgress');
+    nowPlayingKeys.forEach(captured.remove);
     final after = await applyLook(database, captured);
     expect(after.themeMode, 'light');
     expect(after.miniPlayerStyle, 'docked');
     expect(after.miniPlayerProgress, 'fill');
     expect(after.nowPlayingLayout, 'coverFirst');
+    expect(after.lyricsModeStyle, 'immersive');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
 

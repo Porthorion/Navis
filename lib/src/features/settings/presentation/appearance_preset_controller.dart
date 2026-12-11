@@ -82,7 +82,13 @@ class AppearanceLooksState {
               settings,
               prefer: activeAppearanceLookBaseline(settings)?.lookId,
             ),
-      originLookId = appearanceLookOriginId(settings);
+      originLookId = appearanceLookOriginId(settings),
+      atInstallDefaults =
+          AppearanceSnapshot.capture(settings) == _installDefaults;
+
+  static final _installDefaults = AppearanceSnapshot.capture(
+    const AppSettingsModel.defaults(),
+  );
 
   /// The user's saved Looks.
   final List<AppearanceLook> looks;
@@ -94,6 +100,10 @@ class AppearanceLooksState {
   /// The Look the appearance is on, else (Custom or modified) the one it was
   /// last on.
   final String? originLookId;
+
+  /// Whether every Look value is still what a fresh install starts with, which
+  /// matches no Look but is not something the user changed.
+  final bool atInstallDefaults;
 }
 
 class AppearanceLooksController extends Notifier<AppearanceLooksState> {
@@ -118,10 +128,14 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   }
 
   /// A Look applied before baselines existed has none: once its Look is
-  /// known, capture the current settings as its baseline, after the build.
+  /// known, capture the current settings as its baseline, after the build. A
+  /// baseline stored before the Now Playing keys became Look keys gets them
+  /// filled in from the current values.
   void _scheduleBaseline(AppSettingsModel settings) {
-    if (activeAppearanceLookBaseline(settings) != null ||
-        matchingAppearanceLookId(settings) == null) {
+    final hasBaseline = activeAppearanceLookBaseline(settings) != null;
+    if (hasBaseline
+        ? completedAppearanceLookBaseline(settings) == null
+        : matchingAppearanceLookId(settings) == null) {
       return;
     }
     unawaited(Future.microtask(_ensureBaseline));
@@ -131,6 +145,20 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<void> _ensureBaseline() => _writes.run(() async {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
+      final completed = completedAppearanceLookBaseline(settings);
+      if (completed != null) {
+        await ref
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateAppearanceLooks(
+              selectedLookId: storedAppearanceLookId(settings),
+              looksJson: encodeAppearanceLooks(
+                settings.appearanceLooks,
+                completed,
+              ),
+            );
+        return;
+      }
       final id = matchingAppearanceLookId(settings);
       if (activeAppearanceLookBaseline(settings) != null || id == null) return;
       await ref

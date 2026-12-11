@@ -40,6 +40,9 @@ class AppearanceSnapshot {
     this.nowPlayingBackground,
     this.miniPlayerStyle,
     this.miniPlayerProgress,
+    this.nowPlayingLayout,
+    this.nowPlayingTitleAlign,
+    this.lyricsModeStyle,
     this.clearColorSchemeSeed = false,
     this.clearAlbumGridDensity = false,
   });
@@ -75,6 +78,9 @@ class AppearanceSnapshot {
     nowPlayingBackground: s.nowPlayingBackground.storageKey,
     miniPlayerStyle: s.miniPlayerStyle,
     miniPlayerProgress: s.miniPlayerProgress,
+    nowPlayingLayout: s.nowPlayingLayout,
+    nowPlayingTitleAlign: s.nowPlayingTitleAlign,
+    lyricsModeStyle: s.lyricsModeStyle,
     clearColorSchemeSeed: s.colorSchemeSeed == null,
     clearAlbumGridDensity: s.albumGridDensity == null,
   );
@@ -166,6 +172,18 @@ class AppearanceSnapshot {
         raw['miniPlayerProgress'],
         AppSettingsModel.miniPlayerProgressStyles,
       ),
+      nowPlayingLayout: _choice(
+        raw['nowPlayingLayout'],
+        AppSettingsModel.nowPlayingLayouts,
+      ),
+      nowPlayingTitleAlign: _choice(
+        raw['nowPlayingTitleAlign'],
+        AppSettingsModel.nowPlayingTitleAligns,
+      ),
+      lyricsModeStyle: _choice(
+        raw['lyricsModeStyle'],
+        AppSettingsModel.lyricsModeStyles,
+      ),
       clearColorSchemeSeed:
           raw.containsKey('colorSchemeSeed') && raw['colorSchemeSeed'] == null,
       clearAlbumGridDensity:
@@ -204,6 +222,9 @@ class AppearanceSnapshot {
   final String? nowPlayingBackground;
   final String? miniPlayerStyle;
   final String? miniPlayerProgress;
+  final String? nowPlayingLayout;
+  final String? nowPlayingTitleAlign;
+  final String? lyricsModeStyle;
   final bool clearColorSchemeSeed;
   final bool clearAlbumGridDensity;
 
@@ -246,6 +267,10 @@ class AppearanceSnapshot {
       'nowPlayingBackground': nowPlayingBackground,
     if (miniPlayerStyle != null) 'miniPlayerStyle': miniPlayerStyle,
     if (miniPlayerProgress != null) 'miniPlayerProgress': miniPlayerProgress,
+    if (nowPlayingLayout != null) 'nowPlayingLayout': nowPlayingLayout,
+    if (nowPlayingTitleAlign != null)
+      'nowPlayingTitleAlign': nowPlayingTitleAlign,
+    if (lyricsModeStyle != null) 'lyricsModeStyle': lyricsModeStyle,
   };
 
   @override
@@ -489,6 +514,33 @@ AppearanceLookBaseline? activeAppearanceLookBaseline(
           findAppearanceLook(settings, baseline.lookId) != null
       ? baseline
       : null;
+}
+
+/// Look keys added after baselines were first stored (NPL1): a baseline that
+/// predates them cannot see edits to these.
+const _nowPlayingLookKeys = <String>[
+  'nowPlayingLayout',
+  'nowPlayingTitleAlign',
+  'lyricsModeStyle',
+];
+
+/// The active baseline with the Now Playing keys it lacks filled in from the
+/// current values, or null when it has none to fill (or there is no baseline).
+AppearanceLookBaseline? completedAppearanceLookBaseline(
+  AppSettingsModel settings,
+) {
+  final baseline = activeAppearanceLookBaseline(settings);
+  if (baseline == null) return null;
+  final stored = baseline.snapshot.toJson();
+  if (_nowPlayingLookKeys.every(stored.containsKey)) return null;
+  final current = AppearanceSnapshot.capture(settings).toJson();
+  return AppearanceLookBaseline(
+    lookId: baseline.lookId,
+    snapshot: AppearanceSnapshot.fromJson({
+      for (final key in _nowPlayingLookKeys) key: current[key],
+      ...stored,
+    }),
+  );
 }
 
 /// Whether any value differs from the active baseline, whichever keys the

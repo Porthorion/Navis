@@ -1611,8 +1611,16 @@ target-selection rules.
     both album-title shade flags, intensity, both brightness values, both tint
     values and Controls directly, Flat switch and area mask, corner style,
     library/carousel/Now Playing/artist artwork shapes, artwork size, legacy
-    grid-column override, density, artist list/grid view and Now Playing
-    background. Editing any captured setting makes the picker read Custom;
+    grid-column override, density, artist list/grid view, Now Playing
+    background, and (NPL1) the Now Playing layout, Title Alignment and Lyrics
+    Style (`nowPlayingLayout`, `nowPlayingTitleAlign`, `lyricsModeStyle`;
+    starters leave them null, so applying a starter never changes them).
+    Looks saved before NPL1 lack the three keys and leave them untouched. A
+    baseline stored before NPL1 lacks them too, so the controller fills them
+    in from the current values once (`completedAppearanceLookBaseline`);
+    edits made before that first run are not seen. A saved Look carrying the
+    keys applies them in Auto too (they are not Auto-owned): each light/dark
+    switch can change the layout. Editing any captured setting makes the picker read Custom;
     the persisted last-chosen Look remains the Update target. Excluded:
     Home section order/visibility,
     page visibility/order and Desktop Navbar (they organize content and
@@ -1904,10 +1912,14 @@ target-selection rules.
     Save as New Look. A starter is built in, so its "Save" is a named copy:
     the name dialog opens prefilled "Paper 2" (`nextAppearanceLookName`, the
     first free number) and saving selects the copy. With no Look to come
-    from (Custom, or the Look was deleted): "Custom Appearance" and Save as
-    New Look. Nothing shows when the values match a Look again. NP Layout,
-    Title Align and Lyrics Style are not Look keys and never mark a Look
-    modified.
+    from (Custom, or the Look was deleted, with values off the install defaults):
+    "Custom Appearance" and Save as
+    New Look. Nothing shows when the values match a Look again, nor while
+    the whole appearance is still the fresh-install defaults with no Look to
+    come from (`AppearanceLooksState.atInstallDefaults`, which
+    `appearanceLookBarShown` checks): the defaults match no Look, but the
+    user has changed nothing to save. NP Layout, Title Align and Lyrics Style
+    are Look keys (NPL1) and mark a Look modified.
     Setup does not show Looks (they write settings directly).
   - Decision record:
     [decisions/2026-10-07-colour-styles.md](decisions/2026-10-07-colour-styles.md).
@@ -2868,8 +2880,8 @@ window, legacy desktop paths and the compact-wide landscape strip stay Classic.
 The settings row is visible on every platform; on desktop its Classic, Cover
 First and Cover with What's Next tiles use desktop subtitles
 (`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
-own sub per tile), not segments: four names clip on phones. Looks do not capture
-the setting.
+own sub per tile), not segments: four names clip on phones. Looks capture the
+setting (NPL1; starters do not carry it).
 
 `AppSettings.nowPlayingTitleAlign` (`now_playing_title_align`; Appearance › Layout,
 Title Alignment, a Centred / Left segmented control right under the layout list)
@@ -6498,7 +6510,7 @@ stored value.
 
 Schema 127 (`from126To127`, guarded by `_columnExists`) adds
 `app_settings.lyrics_mode_style` (`coverStays`; `immersive` is the other value,
-unknown values read as `coverStays`). No backfill; not part of a Look. Written
+unknown values read as `coverStays`). No backfill; a Look key since NPL1. Written
 by `updateLyricsModeStyle`; the desktop-only Appearance row (Lyrics Style, under
 Now Playing Layout) and the diagnostics `lyricsModeStyle` key are its only
 writers.
@@ -6514,7 +6526,7 @@ Appearance › Layout Mini Player Art Shape row and the diagnostics
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds
 `app_settings.now_playing_title_align` (`center`; `start` is the other value,
-unknown values read as `center`). No backfill; not part of a Look. Written by
+unknown values read as `center`). No backfill; a Look key since NPL1. Written by
 `updateNowPlayingTitleAlign`; the Appearance › Layout Title Alignment row and the
 diagnostics `nowPlayingTitleAlign` key are its only writers.
 

@@ -6,7 +6,9 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common/preset_names.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -455,7 +457,7 @@ void main() {
       expect(await controller.update('partial'), isNull);
       final saved =
           (await repository.getSettings()).appearanceLooks.single.snapshot;
-      expect(saved.toJson(), hasLength(30));
+      expect(saved.toJson(), hasLength(33));
       await dao.updateDensity(NavisDensity.comfortable);
       final restarted = ProviderContainer(
         overrides: withTestDatabase(database),
@@ -533,12 +535,15 @@ void main() {
           'nowPlayingBackground': 'artwork',
           'miniPlayerStyle': 'compact',
           'miniPlayerProgress': 'fill',
+          'nowPlayingLayout': 'coverFirst',
+          'nowPlayingTitleAlign': 'start',
+          'lyricsModeStyle': 'immersive',
           // Legacy 1.5.2 dev keys are ignored (G4).
           'customizeQueueAndMenus': true,
           'queueBackground': 'plain',
           'menuBackground': 'artwork',
         });
-        expect(before.toJson(), hasLength(30));
+        expect(before.toJson(), hasLength(33));
         expect(before.toJson(), isNot(contains('queueBackground')));
         await database.appSettingsDao.applyAppearanceSnapshot(before);
         String? previousLookId;
@@ -713,6 +718,9 @@ void main() {
             gridArtworkSize: 'large',
             artistViewMode: 'list',
             albumGridDensity: 7,
+            nowPlayingLayout: 'upNext',
+            nowPlayingTitleAlign: 'start',
+            lyricsModeStyle: 'immersive',
           ),
         );
         final mine = (await t.controller.saveAsNew('Mine')).value!;
@@ -744,6 +752,8 @@ void main() {
           after.miniPlayerStyle == before.miniPlayerStyle,
           after.miniPlayerProgress == before.miniPlayerProgress,
           after.nowPlayingLayout == before.nowPlayingLayout,
+          after.nowPlayingTitleAlign == before.nowPlayingTitleAlign,
+          after.lyricsModeStyle == before.lyricsModeStyle,
           after.coverArtShape == before.coverArtShape,
           after.gridArtworkSize == before.gridArtworkSize,
           after.artistViewMode == before.artistViewMode,
@@ -1003,6 +1013,86 @@ void main() {
       expect(state.selectedLookId, isNull);
       expect(state.originLookId, 'starter.paper');
     }, skip: !sqliteAvailable);
+
+    test('a baseline stored before the Now Playing keys is completed once, so '
+        'their edits read as modified and Revert restores them', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final paper = starterAppearanceLooks.firstWhere(
+        (l) => l.id == 'starter.paper',
+      );
+      await database.appSettingsDao.applyAppearanceSnapshot(paper.snapshot);
+      final stored =
+          AppearanceSnapshot.capture(
+              await SettingsRepository(database.appSettingsDao).getSettings(),
+            ).toJson()
+            ..remove('nowPlayingLayout')
+            ..remove('nowPlayingTitleAlign')
+            ..remove('lyricsModeStyle');
+      await database.appSettingsDao.updateAppearanceLooks(
+        selectedLookId: 'starter.paper',
+        looksJson: encodeAppearanceLooks(
+          const [],
+          AppearanceLookBaseline(
+            lookId: 'starter.paper',
+            snapshot: AppearanceSnapshot.fromJson(stored),
+          ),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: withTestDatabase(database),
+      );
+      addTearDown(container.dispose);
+      container.listen(appearanceLooksControllerProvider, (_, _) {});
+      final repository = container.read(settingsRepositoryProvider);
+      await container.read(appSettingsProvider.future);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final settings = await repository.getSettings();
+      expect(settings.appearanceLookBaseline?.lookId, 'starter.paper');
+      expect(
+        settings.appearanceLookBaseline?.snapshot,
+        AppearanceSnapshot.capture(settings),
+      );
+
+      await database.appSettingsDao.updateNowPlayingLayout('upNext');
+      await container.read(appSettingsProvider.future);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final state = container.read(appearanceLooksControllerProvider);
+      expect(state.selectedLookId, isNull);
+      expect(state.originLookId, 'starter.paper');
+      expect(appearanceLookBarShown(state), isTrue);
+
+      final controller = container.read(
+        appearanceLooksControllerProvider.notifier,
+      );
+      expect(await controller.revert('starter.paper'), isNotNull);
+      expect((await repository.getSettings()).nowPlayingLayout, 'classic');
+    }, skip: !sqliteAvailable);
+
+    test('the Look bar waits for a change from the install defaults', () {
+      const defaults = AppSettingsModel.defaults();
+      bool shown(AppSettingsModel s) =>
+          appearanceLookBarShown(AppearanceLooksState(s));
+      expect(shown(defaults), isFalse);
+      // A deleted origin Look at the defaults is still nothing to save.
+      expect(shown(defaults.copyWith(selectedAppearanceLookId: 'gone')), false);
+      expect(shown(defaults.copyWith(nowPlayingTitleAlign: 'start')), isTrue);
+      expect(shown(defaults.copyWith(density: NavisDensity.compact)), isTrue);
+      // Back at the defaults after leaving a Look: Modified, not nothing.
+      final paper = starterAppearanceLooks.first;
+      expect(
+        shown(
+          defaults.copyWith(
+            selectedAppearanceLookId: paper.id,
+            appearanceLookBaseline: AppearanceLookBaseline(
+              lookId: paper.id,
+              snapshot: paper.snapshot,
+            ),
+          ),
+        ),
+        isTrue,
+      );
+    });
 
     test('the baseline stays out of the Look list and follows save, update and '
         'delete', () async {

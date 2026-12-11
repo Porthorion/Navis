@@ -152,6 +152,7 @@ void main() {
     Future<void> Function()? seed,
     AppearancePage page = AppearancePage.colors,
     Size? size,
+    bool freshInstall = false,
   }) async {
     setAdaptiveTestViewport(
       tester,
@@ -160,6 +161,7 @@ void main() {
     database = createTestDatabase();
     await tester.runAsync(() async {
       await database.appSettingsDao.getSettings();
+      if (freshInstall) return;
       await database.appSettingsDao.updateColorStyle('pastel');
       await database.appSettingsDao.updateThemeMode('dark');
     });
@@ -1335,6 +1337,153 @@ void main() {
       expect(saveAsNew, findsOneWidget);
       expect(find.descendant(of: bar, matching: saveAsNew), findsOneWidget);
       expect(saveToLook, findsOneWidget);
+    });
+
+    group('Now Playing keys', () {
+      final writes = <String, (String, Future<void> Function())>{
+        'nowPlayingLayout': (
+          'coverFirst',
+          () => database.appSettingsDao.updateNowPlayingLayout('coverFirst'),
+        ),
+        'nowPlayingTitleAlign': (
+          'start',
+          () => database.appSettingsDao.updateNowPlayingTitleAlign('start'),
+        ),
+        'lyricsModeStyle': (
+          'immersive',
+          () => database.appSettingsDao.updateLyricsModeStyle('immersive'),
+        ),
+      };
+
+      for (final entry in writes.entries) {
+        testWidgets('editing ${entry.key} marks a starter and a saved Look '
+            'modified; Save to Look keeps it', (tester) async {
+          await pump(
+            tester,
+            screen: true,
+            page: AppearancePage.layout,
+            size: const Size(390, 844),
+          );
+          await applyLook(tester, 'starter.paper');
+          expect(bar, findsNothing);
+          await change(tester, [entry.value.$2]);
+          expect(
+            find.descendant(of: bar, matching: find.text('Paper* Modified')),
+            findsOneWidget,
+          );
+          expect(saveToLook, findsNothing);
+          await tester.tap(revert);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey<String>('appearanceLookDiscardConfirm')),
+          );
+          await settleWrites(tester);
+          await tester.pumpAndSettle();
+          expect(bar, findsNothing, reason: 'Revert puts the old value back');
+
+          await saveLook(tester, 'Night Out');
+          await change(tester, [entry.value.$2]);
+          expect(
+            find.descendant(
+              of: bar,
+              matching: find.text('Night Out* Modified'),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(saveToLook);
+          await settleWrites(tester);
+          await tester.pumpAndSettle();
+          expect(bar, findsNothing);
+          expect(
+            looks().looks.single.snapshot.toJson()[entry.key],
+            entry.value.$1,
+          );
+        });
+      }
+
+      testWidgets('a saved Look round-trips the keys through apply and a '
+          'restart; a starter leaves them alone', (tester) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 844),
+        );
+        await change(tester, [for (final write in writes.values) write.$2]);
+        await saveLook(tester, 'Mine');
+        final mine = looks().looks.single;
+        expect(mine.snapshot.nowPlayingLayout, 'coverFirst');
+        expect(mine.snapshot.nowPlayingTitleAlign, 'start');
+        expect(mine.snapshot.lyricsModeStyle, 'immersive');
+
+        // A starter changes the look, not the Now Playing keys.
+        await applyLook(tester, 'starter.paper');
+        var stored = (await tester.runAsync(
+          () => container.read(settingsRepositoryProvider).getSettings(),
+        ))!;
+        expect(stored.nowPlayingLayout, 'coverFirst');
+        expect(stored.nowPlayingTitleAlign, 'start');
+        expect(stored.lyricsModeStyle, 'immersive');
+        expect(looks().selectedLookId, 'starter.paper');
+
+        // Edit all three away, then apply Mine: they come back.
+        await change(tester, [
+          () => database.appSettingsDao.updateNowPlayingLayout('upNext'),
+          () => database.appSettingsDao.updateNowPlayingTitleAlign('center'),
+          () => database.appSettingsDao.updateLyricsModeStyle('coverStays'),
+        ]);
+        expect(bar, findsOneWidget);
+        await applyLook(tester, mine.id);
+        stored = (await tester.runAsync(
+          () => container.read(settingsRepositoryProvider).getSettings(),
+        ))!;
+        expect(stored.nowPlayingLayout, 'coverFirst');
+        expect(stored.nowPlayingTitleAlign, 'start');
+        expect(stored.lyricsModeStyle, 'immersive');
+        expect(looks().selectedLookId, mine.id);
+        expect(bar, findsNothing);
+
+        await restart(tester, screen: true, page: AppearancePage.layout);
+        expect(looks().selectedLookId, mine.id);
+        expect(bar, findsNothing);
+        await change(tester, [
+          () => database.appSettingsDao.updateNowPlayingLayout('upNext'),
+        ]);
+        expect(
+          find.descendant(of: bar, matching: find.text('Mine* Modified')),
+          findsOneWidget,
+        );
+      });
+    });
+
+    group('fresh install', () {
+      testWidgets('shows no Custom bar until something is edited', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 844),
+          freshInstall: true,
+        );
+        expect(bar, findsNothing);
+        await restart(tester, screen: true, page: AppearancePage.layout);
+        expect(bar, findsNothing);
+
+        await change(tester, [
+          () => database.appSettingsDao.updateNowPlayingLayout('coverFirst'),
+        ]);
+        expect(
+          find.descendant(of: bar, matching: find.text('Custom Appearance')),
+          findsOneWidget,
+        );
+        // Back to the install values: nothing to save any more.
+        await change(tester, [
+          () => database.appSettingsDao.updateNowPlayingLayout('classic'),
+        ]);
+        expect(bar, findsNothing);
+      });
     });
   });
 

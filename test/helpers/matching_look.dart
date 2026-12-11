@@ -2,8 +2,8 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 
 /// [settings] with a saved, selected Look holding exactly their appearance, so
-/// the Appearance pages show no Look status bar (the default appearance is
-/// Custom, which pins one under every page).
+/// the Appearance pages show no Look status bar (an edited appearance on no
+/// Look is Custom, which pins one under every page).
 AppSettingsModel withMatchingAppearanceLook(AppSettingsModel settings) {
   final look = AppearanceLook(
     id: 'matching-look',

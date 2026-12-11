@@ -10,6 +10,7 @@ import 'package:navis/src/features/library/presentation/unavailable_review_scree
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
@@ -31,8 +32,8 @@ import '../../../../helpers/test_database.dart';
 /// slot as bottom padding; each page must keep its viewport and add exactly
 /// that much scroll extent, and phone Settings keeps its pinned search field
 /// above the card.
-/// [custom]: the default appearance, which is on no Look (the Look status
-/// bar shows); otherwise it is on a saved Look and no bar shows.
+/// [custom]: an edited default appearance, which is on no Look (the Look
+/// status bar shows); otherwise it is on a saved Look and no bar shows.
 List<Override> _overrides(NavisDatabase database, {bool custom = false}) =>
     withTestDatabase(
       database,
@@ -44,7 +45,9 @@ List<Override> _overrides(NavisDatabase database, {bool custom = false}) =>
         appSettingsProvider.overrideWithValue(
           AsyncData(
             custom
-                ? const AppSettingsModel.defaults()
+                ? const AppSettingsModel.defaults().copyWith(
+                    cornerStyle: NavisCornerStyle.square,
+                  )
                 : withMatchingAppearanceLook(const AppSettingsModel.defaults()),
           ),
         ),
@@ -124,7 +127,7 @@ void main() {
   testWidgets('the Look status bar sits above the floating dock', (
     tester,
   ) async {
-    // The default appearance is Custom, so the bar shows.
+    // An edited appearance is Custom, so the bar shows.
     setAdaptiveTestViewport(tester, const Size(390, 844));
     _padBottom(tester, 76);
     await tester.pumpWidget(
