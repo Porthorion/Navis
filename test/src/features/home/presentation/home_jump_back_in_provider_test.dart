@@ -161,6 +161,29 @@ void main() {
       expect(await cardId(container), isNull);
     });
 
+    test('last play exactly 1 h ago shows it', () async {
+      await play('a1', const Duration(hours: 1));
+      expect(await cardId(containerWith()), 'A');
+    });
+
+    test('hidden while the saved queue items are still loading', () async {
+      await play('a1', const Duration(hours: 3));
+      final container = containerWith(
+        overrides: <Override>[
+          homePersistedQueueItemsProvider.overrideWith(
+            (ref) => const Stream<List<SongsTableData>>.empty(),
+          ),
+        ],
+      );
+      expect(await cardId(container), isNull);
+    });
+
+    test('hidden while the playback snapshot is still loading', () async {
+      await play('a1', const Duration(hours: 3));
+      snapshots = const Stream<PlaybackSnapshot>.empty();
+      expect(await cardId(containerWith()), isNull);
+    });
+
     test('resume after an hour away shows it', () async {
       await play('a1', const Duration(minutes: 30));
       final container = containerWith();
