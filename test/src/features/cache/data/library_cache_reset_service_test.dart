@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -684,7 +685,11 @@ void main() {
       expect(await marker(database), 1006);
     }, skip: !sqliteAvailable);
 
-    for (final path in ['cache upgrade rebuild', 'manual cache reset']) {
+    for (final path in [
+      'cache upgrade rebuild',
+      'manual cache reset',
+      'sign-out wipe',
+    ]) {
       test('marker survives $path and Home is not reset again', () async {
         final database = createTestDatabase();
         addTearDown(database.close);
@@ -698,8 +703,11 @@ void main() {
         if (path == 'cache upgrade rebuild') {
           await service.resetAndMarkCurrent();
           expect(await database.cacheSystemStateDao.getVersion(), 1006);
-        } else {
+        } else if (path == 'manual cache reset') {
           await LibraryCacheResetService(database: database).reset();
+        } else {
+          await ServerDataResetService(database: database)
+              .reset(fenceSync: true);
         }
         expect(await marker(database), 1006);
         await service.applyHomeDefaultsOnce();
