@@ -848,10 +848,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncSettingsTitle => 'Sync Settings';
 
   @override
-  String get syncSettingsStatusLabel => 'Current Sync Status';
+  String get syncSettingsNeverSynced => 'Never synced';
 
   @override
-  String get syncSettingsNeverSynced => 'Never synced';
+  String get syncSettingsAutomaticSection => 'Automatic Sync';
+
+  @override
+  String get syncSettingsLibrarySection => 'Library';
+
+  @override
+  String get syncSettingsDetailsTitle => 'Sync details';
+
+  @override
+  String get syncSettingsReviewAction => 'Review';
+
+  @override
+  String syncSettingsHeroLastChecked(Object when) {
+    return 'Last checked $when';
+  }
+
+  @override
+  String get syncSettingsHeroNeverChecked => 'Not checked yet';
+
+  @override
+  String syncSettingsHeroNextCheck(Object when) {
+    return 'Next check $when';
+  }
+
+  @override
+  String get syncSettingsHeroManualOnly => 'Manual checks only';
 
   @override
   String get syncSettingsStatusIdle => 'Idle';
@@ -921,12 +946,6 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0 • $bytes';
   }
-
-  @override
-  String get syncSettingsLastCheckedLabel => 'Last Checked';
-
-  @override
-  String get syncSettingsNextAutomaticCheckLabel => 'Next Automatic Check';
 
   @override
   String get syncSettingsNextAutomaticCheckScheduling => 'Scheduling…';
@@ -1968,9 +1987,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get serverSettingsNotAuthenticated =>
       'No active server session. Sign in to manage server settings.';
-
-  @override
-  String get serverSettingsCurrentConnection => 'Current Connection';
 
   @override
   String get serverSettingsAddressesSection => 'Addresses';

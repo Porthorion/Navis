@@ -92,7 +92,7 @@ enum SettingsSearchItem {
     final haptics = l.hapticsTitle;
     return switch (this) {
       serverConnection => (
-        title: l.serverSettingsCurrentConnection,
+        title: l.serverSettingsAddressesSection,
         path: l.settingsServerTitle,
         keywords: l.settingsSearchKeywordsServerConnection,
       ),

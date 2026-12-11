@@ -67,8 +67,8 @@ final _unindexed = <String, Map<String, String>>{
     ]),
   },
   'sync': _because('sync status or detail, reached through the Sync category', [
-    'Last Checked',
-    'Next Automatic Check',
+    'Auto-Sync Interval',
+    'Repair Library',
     'Last Catalog Update',
     'Starred and Playlist Headers',
   ]),

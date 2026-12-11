@@ -271,8 +271,25 @@
     "description": "Link at the end of the in-app Privacy page that opens the full policy on the Navis website."
   },
   "syncSettingsTitle": "Sync Settings",
-  "syncSettingsStatusLabel": "Current Sync Status",
   "syncSettingsNeverSynced": "Never synced",
+  "syncSettingsAutomaticSection": "Automatic Sync",
+  "syncSettingsLibrarySection": "Library",
+  "syncSettingsDetailsTitle": "Sync details",
+  "syncSettingsReviewAction": "Review",
+  "syncSettingsHeroLastChecked": "Last checked {when}",
+  "@syncSettingsHeroLastChecked": {
+    "placeholders": {
+      "when": {}
+    }
+  },
+  "syncSettingsHeroNeverChecked": "Not checked yet",
+  "syncSettingsHeroNextCheck": "Next check {when}",
+  "@syncSettingsHeroNextCheck": {
+    "placeholders": {
+      "when": {}
+    }
+  },
+  "syncSettingsHeroManualOnly": "Manual checks only",
   "syncSettingsStatusIdle": "Idle",
   "syncSettingsStatusSucceeded": "Last sync succeeded",
   "syncSettingsStatusPartial": "Sync paused with work remaining",
@@ -311,8 +328,6 @@
       }
     }
   },
-  "syncSettingsLastCheckedLabel": "Last Checked",
-  "syncSettingsNextAutomaticCheckLabel": "Next Automatic Check",
   "syncSettingsNextAutomaticCheckScheduling": "Scheduling…",
   "syncSettingsNextRetryLabel": "Automatic Retry After Failure",
   "syncSettingsLastCatalogUpdateLabel": "Last Catalog Update",
@@ -779,7 +794,6 @@
   "serverSettingsLoadError": "Could Not Load Server Settings.",
   "serverSettingsSaveError": "Failed to save. Please try again.",
   "serverSettingsNotAuthenticated": "No active server session. Sign in to manage server settings.",
-  "serverSettingsCurrentConnection": "Current Connection",
   "serverSettingsAddressesSection": "Addresses",
   "serverSettingsAccountSection": "Account",
   "serverSettingsTechnicalDetails": "Technical details",
