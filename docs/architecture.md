@@ -2275,8 +2275,8 @@ flag in `NavisDensityScope.keepTitleVersion` and `MarqueeText` reads it with
 `NavisDensityScope.keepTitleVersionOf` (true when no scope, as in tests); the
 scrolling itself is unchanged.
 Track rows (`AdaptiveTrackRow`) draw the selected highlight (and ripple) square
-when the row is within 16 px of the window width minus the safe-area padding (edge to edge, incl. the 8 px
-phone Home gutter) and rounded (`mdAll`) when inset (rail, panes, Downloads).
+when the row is within 16 px of the window width minus the safe-area padding (edge to edge; phone Home
+song lists are flush like Library since FP1-H6) and rounded (`mdAll`) when inset (rail, panes, Downloads).
 They make the title active only while the row is
 hovered (loops; `TrackRowEmphasisScope.hovered`) or playing (2 passes) on
 desktop and tablets; phone rows never scroll (two-line titles), and the
@@ -4113,9 +4113,9 @@ puts its duration on a separate line, or only some rows have a badge
 `trackRowReservedContentHeight` plus the separate duration line, and the
 controls row comes on top of it. Loading skeletons
 (`ShimmerListTile(songRows: true)`, `trackRowSkeletonHeight`) take the same
-height; Home shelves and Home hero
-rows pass `twoLineTitle: false` and keep one line and today's
-heights. Long metadata truncates first; Remote labels, duration and badges may
+height; the Home hero row and Home song lists on tablet, desktop, wide Home
+and compact-wide landscape pass `twoLineTitle: false` and keep one line and
+today's heights; phone Home song lists use two lines (72 tall, like Library). Long metadata truncates first; Remote labels, duration and badges may
 use additional lines inside that block. Controls move below only when the
 remaining text area is narrower than 96px scaled by the current text scaler,
 and align to the trailing edge. A row with actions and the default padding

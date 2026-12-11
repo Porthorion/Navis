@@ -2729,9 +2729,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('compact density keeps the row flush with 4 px padding', (
-      tester,
-    ) async {
+    testWidgets('compact density keeps the row flush', (tester) async {
       await pump(
         tester,
         const Size(390, 844),

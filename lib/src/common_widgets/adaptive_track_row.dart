@@ -132,8 +132,8 @@ class _TrackMetadata extends StatelessWidget {
   );
 }
 
-/// Phone list gutter per side (8 px Home shelves) that still counts as edge to
-/// edge for the square selected highlight.
+/// Phone list gutter per side (up to 8 px) that still counts as edge to edge
+/// for the square selected highlight.
 const _edgeToEdgeSlack = 16.0;
 
 double _durationWidth(BuildContext context) {
