@@ -1144,7 +1144,13 @@ void main() {
             null) {
           break;
         }
-        reached.add(focus!.findAncestorWidgetOfExactType<InkWell>()?.key);
+        Key? ink;
+        focus!.visitAncestorElements((e) {
+          if (e.widget is! InkResponse) return true;
+          ink = e.widget.key;
+          return false;
+        });
+        reached.add(ink);
       }
       expect(reached, <Key>[
         for (var i = 0; i < 5; i++) ValueKey<String>('sectionIndicator$i'),
@@ -1299,7 +1305,7 @@ void main() {
       );
     });
 
-    testWidgets('five dashes: 44 tall hit boxes inside the band, active 2x', (
+    testWidgets('five dashes: 48 tall hit boxes inside the band, active 2x', (
       tester,
     ) async {
       phone(tester);
@@ -1307,7 +1313,7 @@ void main() {
       final band = tester.getRect(bandBox());
       final rects = <Rect>[for (var i = 0; i < 5; i++) tester.getRect(dash(i))];
       for (final r in rects) {
-        expect(r.height, 44);
+        expect(r.height, kMinInteractiveDimension);
         expect(r.bottom, band.bottom);
         expect(band.contains(r.topLeft), isTrue);
       }

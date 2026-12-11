@@ -578,9 +578,35 @@ class _BandCell extends StatelessWidget {
   }
 }
 
-/// Hit height of a dash: its 20 dp zone plus 24 dp over the stage's bottom
+/// Hit height of a dash: its 20 dp zone plus 28 dp over the stage's bottom
 /// (a pinned header hit-tests only inside its own extent, so not below it).
-const double _kDashHitHeight = 44;
+/// The ink is tighter: see [_DashInk].
+const double _kDashHitHeight = kMinInteractiveDimension;
+
+const double _kDashHeight = 4;
+
+/// Gap under the dash, centring it in the [kSectionDashZone].
+const double _kDashBottom = 8;
+
+/// A dash's highlight, hover and splash: the dash inflated by 4 dp, a pill, so
+/// a press never washes over the stage the 48 dp hit box overlaps.
+class _DashInk extends InkResponse {
+  const new({super.key, super.onTap, super.child})
+    : super(
+        containedInkWell: true,
+        highlightShape: BoxShape.rectangle,
+        customBorder: const StadiumBorder(),
+      );
+
+  @override
+  RectCallback? getRectCallback(RenderBox referenceBox) =>
+      () => Rect.fromLTWH(
+        0,
+        referenceBox.size.height - _kDashBottom - _kDashHeight - NavisSpace.xxs,
+        referenceBox.size.width,
+        _kDashHeight + 2 * NavisSpace.xxs,
+      );
+}
 
 Semantics _tabSemantics(
   BuildContext context, {
@@ -632,14 +658,13 @@ class _SectionDashes extends StatelessWidget {
                   count: labels.length,
                   label: labels[i],
                   selected: i == active,
-                  child: InkWell(
+                  child: _DashInk(
                     key: ValueKey<String>('sectionIndicator$i'),
                     onTap: () => onTap(i),
                     child: Align(
                       alignment: Alignment.bottomCenter,
                       child: Padding(
-                        // Centres the 4 dp dash in the 20 dp zone.
-                        padding: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.only(bottom: _kDashBottom),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: colorOf(i),
@@ -647,7 +672,7 @@ class _SectionDashes extends StatelessWidget {
                           ),
                           child: const SizedBox(
                             width: double.infinity,
-                            height: 4,
+                            height: _kDashHeight,
                           ),
                         ),
                       ),

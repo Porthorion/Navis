@@ -1954,7 +1954,8 @@ target-selection rules.
     by any scroll that is not its own jump. The indicator is one dash per section
     plus an "n / count" counter on phones (`isPhoneFormFactor && !useDesktopShell`)
     with at most `kMaxSectionDashes` (5) sections, so each dash keeps 44 dp at
-    320 dp; `TabBar` tabs in every other band (Colors' eight on phones) and a
+    320 dp (48 dp tall hit box; its hover, press and focus ink is a 12 dp pill
+    around the dash, never the stage); `TabBar` tabs in every other band (Colors' eight on phones) and a
     list under the column; tapping
     animates the heading to the edge (`MotionPolicy.navigationForward`, a jump
     under Reduce Motion), clamped at the end. Headings are read from layout, so text
