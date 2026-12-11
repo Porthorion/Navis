@@ -236,7 +236,7 @@ void _test(String name, Future<void> Function(WidgetTester tester) body) =>
 
 void main() {
   group('phone Search tab', () {
-    _test('the field rides on the keyboard, not above the dock slot', (
+    _test('the field rides above the keyboard and the dock card', (
       tester,
     ) async {
       final container = await _pumpShell(
@@ -258,11 +258,9 @@ void main() {
       const keyboardTop = 844 - 300;
       final bottom = tester.getBottomLeft(field).dy;
       expect(bottom, lessThanOrEqualTo(keyboardTop));
-      expect(
-        keyboardTop - bottom,
-        lessThan(16),
-        reason: 'no dock slot between field and keyboard (idle $idleBottom)',
-      );
+      // The floating card rides the keyboard too, so the field keeps its
+      // clearance (search_mini_overlap_test checks the card itself).
+      expect(bottom, lessThan(idleBottom));
     });
   });
 
