@@ -580,8 +580,9 @@ void main() {
         final l10n = lookupAppLocalizations(const Locale('en'));
         await tester.tap(find.widgetWithText(ListTile, l10n.updateCheckTitle));
         await tester.pump(const Duration(seconds: 8));
+        // The result is the row's own subtitle, not a notice.
         expect(notices.notice, isNull);
-        expect(find.text(l10n.updateUpToDate), findsNothing);
+        expect(find.text(l10n.updateUpToDate), findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

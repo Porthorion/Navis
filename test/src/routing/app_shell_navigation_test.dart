@@ -107,6 +107,7 @@ import 'package:navis/src/features/player/presentation/player_sheet_provider.dar
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
+import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -321,6 +322,20 @@ ProviderContainer _createContainerWithDatabase({
 /// final steps of a spring settle that a real device renders.
 // The stage title marquee repeats for as long as it shows (#569), so a long
 // title never lets pumpAndSettle finish; a bounded pump covers the motion.
+/// Keeps the Integrations screen off the platform keystore, whose read leaves
+/// a pending timeout timer in widget tests.
+class _MemoryScrobbleCredentialStore
+    implements ExternalScrobbleCredentialStore {
+  @override
+  Future<void> clearListenBrainzToken() async {}
+
+  @override
+  Future<String?> readListenBrainzToken() async => null;
+
+  @override
+  Future<void> saveListenBrainzToken(String value) async {}
+}
+
 class _ScriptedSameVibes extends SameVibesNotifier {
   @override
   SameVibesState build() => const SameVibesState.inactive();
@@ -613,6 +628,9 @@ void main() {
           ),
           sameVibesProvider.overrideWith(() => vibes),
           instantMixProvider.overrideWith(() => mix),
+          externalScrobbleCredentialStoreProvider.overrideWithValue(
+            _MemoryScrobbleCredentialStore(),
+          ),
         ],
       );
       await tester.pumpWidget(
