@@ -16,6 +16,7 @@ import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
 /// The desktop quick-search overlay lists at most this many rows.
@@ -244,7 +245,9 @@ class _QuickSearchPreviewListState extends State<QuickSearchPreviewList> {
           size: 80,
           width: 40,
           height: 40,
-          borderRadius: NavisShapeData.of(context).smAll,
+          shape: hit is Artist
+              ? ArtworkShapeRole.artist
+              : ArtworkShapeRole.cover,
           placeholderIcon: hit is Artist
               ? Icons.person_outline
               : Icons.album_outlined,

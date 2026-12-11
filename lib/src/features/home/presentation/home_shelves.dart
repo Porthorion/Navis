@@ -203,7 +203,8 @@ class HomeQuickPicksGrid extends ConsumerWidget {
             crossAxisSpacing: _gap,
           ),
           itemCount: picks.length,
-          itemBuilder: (context, index) => _QuickPickTile(pick: picks[index]),
+          itemBuilder: (context, index) =>
+              _QuickPickTile(pick: picks[index], extent: tileHeight),
         ),
       ),
     );
@@ -211,28 +212,31 @@ class HomeQuickPicksGrid extends ConsumerWidget {
 }
 
 class _QuickPickTile extends ConsumerWidget {
-  const new({required this.pick});
+  const new({required this.pick, required this.extent});
 
   final HomeQuickPick pick;
+
+  /// The tile height, which the art fills edge to edge.
+  final double extent;
+
+  /// The art stays this wide at large text sizes so the title keeps its room.
+  static const double _maxArtWidth = 72;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    const cover = HomeQuickPicksGrid._minTileHeight;
     final title = pick.kind == HomeQuickPickKind.liked
         ? l10n.libraryLikedSongsSectionTitle
         : pick.title;
+    // Square: the tile's own clip draws the outer corners, so the art meets
+    // the chip edge without a second, mismatched radius.
+    const flush = BorderRadius.zero;
     final art = switch (pick.kind) {
-      HomeQuickPickKind.liked => SizedBox(
-        width: cover,
-        height: cover,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.primaryContainer,
-            borderRadius: NavisRadius.smAll,
-          ),
+      HomeQuickPickKind.liked => ColoredBox(
+        color: colors.primaryContainer,
+        child: Center(
           child: Icon(
             Icons.favorite_rounded,
             size: 24,
@@ -242,14 +246,15 @@ class _QuickPickTile extends ConsumerWidget {
       ),
       HomeQuickPickKind.playlist => PlaylistCoverThumb(
         playlist: pick.playlist!,
-        size: cover,
+        size: extent,
+        borderRadius: flush,
       ),
       HomeQuickPickKind.album => CoverArtImage(
         coverArtId: pick.coverArt,
-        size: 80,
-        width: cover,
-        height: cover,
-        shape: ArtworkShapeRole.cover,
+        size: (extent * 2).round(),
+        width: extent,
+        height: extent,
+        borderRadius: flush,
       ),
     };
     return Material(
@@ -276,15 +281,28 @@ class _QuickPickTile extends ConsumerWidget {
           ),
         },
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            art,
+            SizedBox(
+              key: const ValueKey<String>('homeQuickPickArt'),
+              width: math.min(extent, _maxArtWidth),
+              // Square up to the cap, then a centre crop of the full height.
+              child: FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox.square(dimension: extent, child: art),
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: HomeQuickPicksGrid._titleStyle(theme),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: HomeQuickPicksGrid._titleStyle(theme),
+                ),
               ),
             ),
             const SizedBox(width: 8),

@@ -25,7 +25,10 @@ import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -168,6 +171,7 @@ void main() {
     VoidCallback? onOpenQueue,
     Future<Map<String, dynamic>?> Function()? detailsLoader,
     int? albumYear,
+    String coverArtShape = 'rounded',
   }) async {
     setAdaptiveTestViewport(tester, size);
     final fake = FakeCastController();
@@ -176,6 +180,13 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                coverArtShape: coverArtShape,
+              ),
+            ),
+          ),
           playerStateProvider.overrideWithValue(snapshot),
           songByIdProvider.overrideWith(
             (ref, id) => Stream.value(songMissing ? null : song),
@@ -295,6 +306,28 @@ void main() {
   );
 
   group('layout', () {
+    // The header art is standalone, so it follows Artwork Shape (8 px at
+    // 56 px rounded), not a fixed radius.
+    for (final (shape, radius) in <(String, BorderRadius)>[
+      ('square', BorderRadius.zero),
+      ('rounded', NavisRadius.smAll),
+    ]) {
+      testWidgets('the header art follows Artwork Shape $shape', (
+        tester,
+      ) async {
+        await pump(tester, coverArtShape: shape);
+
+        final art = find.byWidgetPredicate(
+          (widget) => widget is CoverArtImage && widget.size == 56,
+        );
+        expect(tester.getSize(art), const Size(56, 56));
+        final tile = tester.widget<Container>(
+          find.descendant(of: art, matching: find.byType(Container)).first,
+        );
+        expect((tile.decoration! as BoxDecoration).borderRadius, radius);
+      });
+    }
+
     testWidgets('downloaded FLAC 24/96: section, hero, detail, grid', (
       tester,
     ) async {
@@ -606,6 +639,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            appSettingsProvider.overrideWithValue(
+              const AsyncData(AppSettingsModel.defaults()),
+            ),
             playerStateProvider.overrideWithValue(queue),
             songByIdProvider.overrideWith((ref, id) => Stream.value(_song)),
             songServerDetailsProvider.overrideWith((ref, id) async => null),
@@ -1475,6 +1511,10 @@ class _Rig {
   late ProviderContainer _container;
 
   late final overrides = [
+    // The header art follows Artwork Shape, which reads the settings.
+    appSettingsProvider.overrideWithValue(
+      const AsyncData(AppSettingsModel.defaults()),
+    ),
     playerStateProvider.overrideWith((ref) => ref.watch(_snapshotBox)),
     networkTypeProvider.overrideWith((ref) => ref.watch(_networkBox)),
     serverConfigStateProvider.overrideWith(

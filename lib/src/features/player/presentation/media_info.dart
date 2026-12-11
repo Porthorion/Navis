@@ -23,6 +23,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
@@ -443,7 +444,9 @@ class _MediaInfoHeader extends StatelessWidget {
             CoverArtImage(
               coverArtId: song!.coverArt,
               size: 56,
-              borderRadius: NavisRadius.mdAll,
+              width: 56,
+              height: 56,
+              shape: ArtworkShapeRole.cover,
               isExternalSource: info?.origin == MediaInfoOrigin.remote,
               remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
             ),

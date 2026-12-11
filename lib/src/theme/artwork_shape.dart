@@ -25,6 +25,10 @@ enum ArtworkShapeRole {
 /// `double.infinity` for artwork that fills a card or header. A circle is
 /// fully rounded; callers that know the artwork is square may clip it with
 /// an oval instead.
+///
+/// Standalone artwork uses this. Artwork inside a clipping container (a chip
+/// or card) draws square and fills its slot flush to the container edge, so
+/// the container's own clip draws the outer corners; pass `BorderRadius.zero`.
 BorderRadius artworkBorderRadius(String shape, {required double extent}) {
   switch (shape) {
     case 'square':
