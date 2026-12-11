@@ -751,11 +751,13 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final radioArtUrl = widget.radioArtUrl;
     final wide = widget.wide && g != null;
     final slot = g?.coverExtent ?? (compact ? 40.0 : 48.0);
-    // A fixed-height card cannot grow for two lines of large text: it keeps
-    // the title only (the title itself still scales up to 1.6x).
+    // A fixed-height card or phone Docked strip (its 64 px reserve) cannot
+    // grow for two lines of large text: it keeps the title only (the title
+    // itself still scales up to 1.6x). Rail Docked (flattenWideStyle) grows.
     final titleOnly =
         compact ||
-        (g != null && MediaQuery.textScalerOf(context).scale(1) > 1.15);
+        ((g != null || !widget.flattenWideStyle) &&
+            MediaQuery.textScalerOf(context).scale(1) > 1.15);
     // Radio draws no progress, so its cover keeps the full slot (as Off).
     final coverRing =
         widget.progressStyle == MiniProgressStyle.coverRing && !isRadio;
@@ -827,7 +829,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         ),
         const SizedBox(width: 12),
         Expanded(
-          // ponytail: this strip is two fixed lines; at 3x text one
+          // ponytail: this strip is two lines (one above 1.15x text, so the
+          // phone strip keeps its reserve); at 3x text one
           // ellipsis-only word fits, so cap at 1.6x. Wider
           // layouts and Now Playing keep full scaling.
           child: _ArrivalRise(
