@@ -265,13 +265,6 @@ void main() {
           .firstOrNull ??
       'Custom';
 
-  Future<void> openLookMenu(WidgetTester tester) async {
-    await tap(
-      tester,
-      find.byKey(const ValueKey<String>('appearanceLookActions')),
-    );
-  }
-
   Future<void> saveBaseLook(WidgetTester tester) async {
     var done = false;
     final saving = container
@@ -1402,14 +1395,12 @@ void main() {
         }
         expect(looks().originLookId, looks().looks.single.id);
 
-        // 4. Update is offered exactly then, and saving selects the Look.
-        await openLookMenu(tester);
+        // 4. Save to Look is offered exactly then, and saving selects the Look.
         expect(
           find.byKey(const ValueKey<String>('appearanceLookUpdate')),
           captured ? findsOneWidget : findsNothing,
         );
         if (captured) {
-          expect(find.text('Update “Base”'), findsOneWidget);
           await tap(
             tester,
             find.byKey(const ValueKey<String>('appearanceLookUpdate')),

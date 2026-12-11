@@ -246,6 +246,13 @@ const List<ChangelogVersion> changelogs = [
         'in Appearance › Colors.',
       ),
       ChangelogEntry(
+        'Editing a Look you are on now shows "Modified" with Save to Look, '
+        'Save as New Look and Revert on Appearance › Colors, Layout and Shape, '
+        'whichever setting you changed. The Looks row keeps its Save button '
+        'under the chips with the menu at the end.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'On small phones with large text, the Downloads tabs scroll instead '
         'of cutting their names short.',
         type: ChangelogEntryType.fix,

@@ -433,6 +433,7 @@ class SettingsRepository {
       controlColor: row.controlColor,
       appearanceLooks: decodeAppearanceLooks(row.appearanceLooks),
       selectedAppearanceLookId: row.selectedAppearanceLookId,
+      appearanceLookBaseline: decodeAppearanceLookBaseline(row.appearanceLooks),
       customColorPresets: decodeAccentSeeds(row.customColorPresets),
       albumArtShade: row.albumArtShade,
       albumArtColoredShade: row.albumArtColoredShade,

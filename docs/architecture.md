@@ -1858,23 +1858,50 @@ target-selection rules.
     the saved Looks, each with a 20 dp two-tone dot (page and accent colour
     from `buildStyledColorScheme` over the Look's snapshot, current settings
     filling missing fields). The selected chip is tonal; starter chips read
-    "{name}, starter Look" to assistive tech. A "Save Current as New Look" text
-    button follows, then a ⋮ menu (`PresetActionsMenu`, shared with
-    `PresetPicker` through `PresetActions`) offering Update, Rename, Delete and
-    Discard through `AppearanceLooksController`; starters offer Discard only (the
-    controller refuses to update, rename or delete them). A changed
-    appearance keeps the Look it came from: `selected_appearance_look_id`
-    stays set while the values are Custom (`storedAppearanceLookId`; Save,
-    Update, Rename, Apply and Undo write it, Delete clears it; Undo back to an
-    appearance that was on no Look clears it), the origin chip reads "{name}*"
-    (the equalizer's convention) and Update, Rename, Delete and
-    Discard (re-applies the Look after a confirmation) act on that origin
-    (`AppearanceLooksState.originLookId`), so they survive leaving the page and
-    restarts. Choosing a Look
+    "{name}, starter Look" to assistive tech. Below the chips one row holds a
+    "Save Current as New Look" text button at the start and a ⋮ menu
+    (`PresetActionsMenu`, shared with `PresetPicker` through `PresetActions`)
+    at the end offering Rename and Delete for the shown saved Look; it is
+    absent for a starter (the controller refuses to rename or delete them) or
+    when nothing is shown. Choosing a Look
     applies it and raises an "Applied {name}" notice with Undo (six seconds,
     `showAppNotice`) that calls `restore` with the snapshot `apply` returned;
     a failed restore shows the existing failure notice. The clone-only apply
     endpoint offers no Undo. With nothing chosen no chip is selected (Custom).
+  - **Modified Looks (OW1c).** A Look carries only some keys (starters carry
+    few), so "does it still match" cannot see edits to the rest. Applying,
+    saving or updating a Look therefore stores a baseline
+    (`AppearanceLookBaseline`: the Look id and the full
+    `AppearanceSnapshot.capture` of the values then) as one extra
+    `{"baseline": {...}}` entry in the existing `appearance_looks` JSON
+    (`encodeAppearanceLooks` / `decodeAppearanceLookBaseline`; every Look
+    reader skips it, no schema change). The appearance is modified when any
+    baseline value differs (`isAppearanceLookModified`; Auto-owned fields
+    are skipped in Auto, and an Auto apply drops them from the baseline). A
+    modified appearance has no selected chip (`selectedLookId` null) and keeps
+    the Look it came from (`originLookId` = the baseline's Look, so it also
+    survives restarts); the origin chip reads "{name}*".
+    `selected_appearance_look_id` stays set while the values are Custom
+    (`storedAppearanceLookId`; Save, Update, Rename, Apply and Undo write it,
+    Delete clears it). An install whose Look was applied before baselines
+    existed gets one lazily: when the controller sees no active baseline but
+    `matchingAppearanceLookId` resolves to a Look, `_ensureBaseline` (a
+    microtask after the build or a settings change, inside the write lane,
+    idempotent) stores the current settings as that Look's baseline; until
+    then the key-carrying `matchingAppearanceLookId` rules decide. Update, Rename, Apply, Save, Delete and Undo keep the baseline in
+    step (Undo restores the one it replaced); Delete of the baseline's Look
+    drops it, so no bar shows for a deleted Look.
+  - `AppearanceLookStatusBar` shows while modified, at the top of the Colors
+    row (under the chips, standing in for the row's Save button, so the page
+    never has two) and as the first child of Appearance › Layout and Shape:
+    one l10n string, "{name}* Modified" (`appearanceLooksModifiedStatus`), Save
+    to Look (saved Looks only; starters are built in), Save as New Look and
+    Revert (the existing confirmed Discard, wired to
+    `AppearanceLooksController.revert`: it re-applies the stored baseline
+    snapshot, so keys the Look does not carry come back too, and keeps that
+    baseline; without a baseline for that Look it falls back to `apply`). Nothing shows when the values
+    match again, no Look is active or its Look was deleted. NP Layout, Title
+    Align and Lyrics Style are not Look keys and never mark a Look modified.
     Setup does not show Looks (they write settings directly).
   - Decision record:
     [decisions/2026-10-07-colour-styles.md](decisions/2026-10-07-colour-styles.md).

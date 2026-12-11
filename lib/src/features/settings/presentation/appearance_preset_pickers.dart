@@ -9,6 +9,7 @@ import 'package:navis/src/common_widgets/preset_picker.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -134,16 +135,172 @@ class _LookDot extends StatelessWidget {
   }
 }
 
+void _lookNotice(BuildContext context, PresetFailure? failure) {
+  if (failure == null || !context.mounted) return;
+  showAppNotice(
+    context,
+    message: presetFailureMessage(
+      AppLocalizations.of(context)!,
+      failure,
+      look: true,
+    ),
+    level: AppNoticeLevel.error,
+  );
+}
+
+/// The Looks commands over [AppearanceLooksController], shared by the Looks
+/// row and [AppearanceLookStatusBar].
+PresetActions _looksActions(BuildContext context, WidgetRef ref) {
+  final l10n = AppLocalizations.of(context)!;
+  final controller = ref.read(appearanceLooksControllerProvider.notifier);
+  Future<void> report(Future<PresetFailure?> command) async {
+    final failure = await command;
+    if (context.mounted) _lookNotice(context, failure);
+  }
+
+  return PresetActions(
+    keyPrefix: 'appearanceLook',
+    labels: _labels(
+      l10n,
+      custom: l10n.appearancePresetCustom,
+      picker: l10n.appearanceLooksPicker,
+      actions: l10n.appearanceLooksActions,
+      saveNew: l10n.appearanceLooksSaveNew,
+      nameField: l10n.appearanceLooksName,
+    ),
+    onSaveNew: (name) async {
+      final failure = (await controller.saveAsNew(name)).failure;
+      return failure == null
+          ? null
+          : presetFailureMessage(l10n, failure, look: true);
+    },
+    onUpdate: (id) => report(controller.update(id)),
+    onDiscard: (id) async {
+      if (await controller.revert(id) == null && context.mounted) {
+        _lookNotice(context, PresetFailure.persistence);
+      }
+    },
+    onRename: (id, name) async {
+      final failure = await controller.rename(id, name);
+      return failure == null
+          ? null
+          : presetFailureMessage(l10n, failure, look: true);
+    },
+    onDelete: (id) => report(controller.delete(id)),
+  );
+}
+
+/// The Look the appearance was changed from, with what to do about it: "`Look`*
+/// Modified" and Save to Look (saved Looks only; starters are built in), Save
+/// as New Look and Revert.
+///
+/// It reads the Looks controller, so every Appearance page shows the same bar
+/// while the values differ from the Look's baseline (see
+/// [AppearanceLookBaseline]) and nothing while they match it, no Look is
+/// active or the Look was deleted. [inset] adds the page gutter and a top gap
+/// for use as a page's first child; the Looks row embeds it without.
+class AppearanceLookStatusBar extends ConsumerWidget {
+  const new({this.inset = false, super.key});
+
+  final bool inset;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(appearanceLooksControllerProvider);
+    final id = state.selectedLookId == null ? state.originLookId : null;
+    final look = [
+      ...state.starters,
+      ...state.looks,
+    ].where((look) => look.id == id).firstOrNull;
+    if (look == null) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final name = _lookName(l10n, look);
+    final actions = _looksActions(context, ref);
+    final controller = ref.read(appearanceLooksControllerProvider.notifier);
+    final bar = Semantics(
+      container: true,
+      child: DecoratedBox(
+        key: const ValueKey<String>('appearanceLookStatusBar'),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(NavisRadius.md),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(NavisSpace.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                l10n.appearanceLooksModifiedStatus(name),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: NavisSpace.xs),
+              Wrap(
+                spacing: NavisSpace.xs,
+                runSpacing: NavisSpace.xxs,
+                children: <Widget>[
+                  // Starters are built in: only a saved Look can be updated.
+                  if (!isStarterAppearanceLookId(look.id))
+                    FilledButton.tonal(
+                      key: actions.key('Update'),
+                      onPressed: () async {
+                        final failure = await controller.update(look.id);
+                        if (context.mounted) _lookNotice(context, failure);
+                      },
+                      child: Text(l10n.appearanceLooksSaveToLook),
+                    ),
+                  TextButton(
+                    key: const ValueKey<String>('appearanceLookSaveNew'),
+                    onPressed: () => unawaited(actions.nameDialog(context)),
+                    child: Text(l10n.appearanceLooksSaveAsNew),
+                  ),
+                  TextButton(
+                    key: actions.key('Discard'),
+                    onPressed: () => unawaited(
+                      actions.confirmDiscard(
+                        context,
+                        PresetPickerEntry(id: look.id, label: name),
+                      ),
+                    ),
+                    child: Text(l10n.appearanceLooksRevert),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return inset
+        ? Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppearanceLayout.gutterOf(context),
+              NavisSpace.md,
+              AppearanceLayout.gutterOf(context),
+              0,
+            ),
+            child: bar,
+          )
+        : bar;
+  }
+}
+
 /// Looks at the top of the Colors page: four starter Looks, then the user's
 /// saved Looks, as a wrapping row of chips.
 ///
 /// Choosing a chip applies that Look's whole appearance through
-/// [AppearanceLooksController] and offers Undo. "Save Current as New Look"
-/// follows the chips and the ⋮ menu holds Update, Rename, Delete and Discard.
-/// A changed appearance reads "`Look`*" on the Look it came from; Update saves
-/// over that Look, which is the stored selection, so it survives leaving the
-/// page and restarts; Discard re-applies it. Starters cannot be updated,
-/// renamed or deleted, so their menu offers Discard only.
+/// [AppearanceLooksController] and offers Undo. Below the chips one row holds
+/// "Save Current as New Look" at the start and, at the end, a ⋮ menu with
+/// Rename and Delete for the shown saved Look (no menu for a starter or with
+/// nothing shown). A changed appearance reads "`Look`*" on the Look it came
+/// from and shows [AppearanceLookStatusBar] under the chips, whose Save as New
+/// Look then stands in for the row's button; Save to Look writes that Look,
+/// which is the stored selection, so it survives leaving the page and restarts,
+/// and Revert re-applies it.
 class AppearanceLooksOption extends ConsumerStatefulWidget {
   const new({super.key});
 
@@ -153,31 +310,23 @@ class AppearanceLooksOption extends ConsumerStatefulWidget {
 }
 
 class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
-  void _notice(PresetFailure? failure) {
-    if (failure == null || !mounted) return;
-    showAppNotice(
-      context,
-      message: presetFailureMessage(
-        AppLocalizations.of(context)!,
-        failure,
-        look: true,
-      ),
-      level: AppNoticeLevel.error,
-    );
-  }
-
   Future<void> _apply(String id, String name) async {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(appearanceLooksControllerProvider.notifier);
     final previous = await controller.apply(id);
-    if (previous == null) return _notice(PresetFailure.persistence);
     if (!mounted) return;
+    if (previous == null) {
+      return _lookNotice(context, PresetFailure.persistence);
+    }
     showAppNotice(
       context,
       message: l10n.appearanceLooksApplied(name),
       duration: const Duration(seconds: 6),
       actionLabel: l10n.commonUndo,
-      onAction: () async => _notice(await controller.restore(previous)),
+      onAction: () async {
+        final failure = await controller.restore(previous);
+        if (mounted) _lookNotice(context, failure);
+      },
     );
   }
 
@@ -185,7 +334,6 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final state = ref.watch(appearanceLooksControllerProvider);
-    final controller = ref.read(appearanceLooksControllerProvider.notifier);
     final settings =
         ref.watch(appSettingsProvider).asData?.value ??
         const AppSettingsModel.defaults();
@@ -197,42 +345,13 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
     final edited = selected == null ? origin : null;
     final looks = [...state.starters, ...state.looks];
     final names = {for (final look in looks) look.id: _lookName(l10n, look)};
-    PresetPickerEntry? entry(String? id) => id == null || !names.containsKey(id)
+    final actions = _looksActions(context, ref);
+    // The bar carries Save as New Look while the values are modified.
+    final barShown = edited != null && names.containsKey(edited);
+    // Starters are built in: only saved Looks can be renamed or deleted.
+    final manage = isStarterAppearanceLookId(shown) || !names.containsKey(shown)
         ? null
-        : PresetPickerEntry(id: id, label: names[id]!);
-    // Starters are built in: only saved Looks can be updated, renamed, deleted.
-    PresetPickerEntry? saved(String? id) =>
-        isStarterAppearanceLookId(id) ? null : entry(id);
-    final actions = PresetActions(
-      keyPrefix: 'appearanceLook',
-      labels: _labels(
-        l10n,
-        custom: l10n.appearancePresetCustom,
-        picker: l10n.appearanceLooksPicker,
-        actions: l10n.appearanceLooksActions,
-        saveNew: l10n.appearanceLooksSaveNew,
-        nameField: l10n.appearanceLooksName,
-      ),
-      onSaveNew: (name) async {
-        final failure = (await controller.saveAsNew(name)).failure;
-        return failure == null
-            ? null
-            : presetFailureMessage(l10n, failure, look: true);
-      },
-      onUpdate: (id) async => _notice(await controller.update(id)),
-      onDiscard: (id) async {
-        if (await controller.apply(id) == null) {
-          _notice(PresetFailure.persistence);
-        }
-      },
-      onRename: (id, name) async {
-        final failure = await controller.rename(id, name);
-        return failure == null
-            ? null
-            : presetFailureMessage(l10n, failure, look: true);
-      },
-      onDelete: (id) async => _notice(await controller.delete(id)),
-    );
+        : PresetPickerEntry(id: shown!, label: names[shown]!);
     return HighlightedAppearanceOption(
       highlight: SetupHighlight.appearanceLooks,
       builder: (context, adornment) => AppearanceChoiceSection(
@@ -242,37 +361,59 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
         selector: Semantics(
           container: true,
           label: l10n.appearanceLooksPicker,
-          child: Wrap(
-            key: const ValueKey<String>('appearanceLookChips'),
-            spacing: NavisSpace.xs,
-            runSpacing: NavisSpace.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              for (final look in looks)
-                _chip(context, look, names[look.id]!, settings, platform, (
-                  selected: look.id == shown,
-                  edited: look.id == edited,
-                  // The current Look stays enabled (screen readers, focus);
-                  // tapping it again does nothing.
-                  onTap: look.id == selected
-                      ? () {}
-                      : () => unawaited(_apply(look.id, names[look.id]!)),
-                )),
-              TextButton.icon(
-                key: const ValueKey<String>('appearanceLookSaveNew'),
-                icon: const Icon(Icons.add),
-                label: Text(l10n.appearanceLooksSaveNew),
-                onPressed: () => unawaited(actions.nameDialog(context)),
+              Wrap(
+                key: const ValueKey<String>('appearanceLookChips'),
+                spacing: NavisSpace.xs,
+                runSpacing: NavisSpace.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  for (final look in looks)
+                    _chip(context, look, names[look.id]!, settings, platform, (
+                      selected: look.id == shown,
+                      edited: look.id == edited,
+                      // The current Look stays enabled (screen readers,
+                      // focus); tapping it again does nothing.
+                      onTap: look.id == selected
+                          ? () {}
+                          : () => unawaited(_apply(look.id, names[look.id]!)),
+                    )),
+                ],
               ),
-              PresetActionsMenu(
-                actions: actions,
-                showSaveNew: false,
-                // Update only while the values differ from the Look they came
-                // from; Rename and Delete act on the shown Look.
-                update: saved(edited),
-                manage: saved(shown),
-                discard: entry(edited),
-              ),
+              if (barShown) ...<Widget>[
+                const SizedBox(height: NavisSpace.xs),
+                const AppearanceLookStatusBar(),
+              ],
+              if (!barShown || manage != null)
+                Row(
+                  key: const ValueKey<String>('appearanceLookActionRow'),
+                  children: <Widget>[
+                    Expanded(
+                      child: barShown
+                          ? const SizedBox.shrink()
+                          : Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton.icon(
+                                key: const ValueKey<String>(
+                                  'appearanceLookSaveNew',
+                                ),
+                                icon: const Icon(Icons.add),
+                                label: Text(l10n.appearanceLooksSaveNew),
+                                onPressed: () =>
+                                    unawaited(actions.nameDialog(context)),
+                              ),
+                            ),
+                    ),
+                    if (manage != null)
+                      PresetActionsMenu(
+                        actions: actions,
+                        showSaveNew: false,
+                        manage: manage,
+                      ),
+                  ],
+                ),
             ],
           ),
         ),

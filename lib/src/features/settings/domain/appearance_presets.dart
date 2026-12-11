@@ -303,6 +303,56 @@ class AppearanceLook {
   }
 }
 
+/// What the whole appearance held when [lookId] was last applied or saved.
+///
+/// A Look carries only some keys, so "does it still match" cannot see edits to
+/// the rest; the appearance counts as modified when any value here differs.
+/// It lives in the Looks column as one extra `{"baseline": {...}}` entry
+/// beside the Looks, which every Look reader skips (no schema change).
+@immutable
+class AppearanceLookBaseline {
+  const new({required this.lookId, required this.snapshot});
+
+  final String lookId;
+  final AppearanceSnapshot snapshot;
+
+  Map<String, Object?> toJson() => {
+    'baseline': {'lookId': lookId, 'snapshot': snapshot.toJson()},
+  };
+}
+
+/// The Looks column's JSON: the saved [looks], then the [baseline] entry.
+String encodeAppearanceLooks(
+  List<AppearanceLook> looks,
+  AppearanceLookBaseline? baseline,
+) => jsonEncode([
+  for (final look in looks) look.toJson(),
+  if (baseline != null) baseline.toJson(),
+]);
+
+AppearanceLookBaseline? decodeAppearanceLookBaseline(String raw) {
+  try {
+    final json = jsonDecode(raw);
+    if (json is! List) return null;
+    for (final item in json) {
+      if (item case {
+        'baseline': {
+          'lookId': final String id,
+          'snapshot': final Map<String, dynamic> snapshot,
+        },
+      }) {
+        return AppearanceLookBaseline(
+          lookId: id,
+          snapshot: AppearanceSnapshot.fromJson(snapshot),
+        );
+      }
+    }
+  } on FormatException {
+    // Unreadable: no baseline.
+  }
+  return null;
+}
+
 /// Look fields Auto owns at the top level: theme mode, OLED for Auto and the
 /// Night schedule. A Look used by Auto presets never applies them.
 const autoOwnedLookFields = <String>{
@@ -413,6 +463,44 @@ bool isStarterAppearanceLookId(String? id) =>
 AppearanceLook? findAppearanceLook(AppSettingsModel settings, String id) =>
     allAppearanceLooks(settings).where((look) => look.id == id).firstOrNull;
 
+/// In Auto with presets on, Auto owns those fields, so a Look never counts
+/// them. The switch stays on after leaving Auto, but then nothing is owned.
+Set<String> _autoOwnedFields(AppSettingsModel settings) =>
+    settings.autoLooksEnabled && settings.themeMode == 'system'
+    ? autoOwnedLookFields
+    : const <String>{};
+
+/// The stored baseline while its Look still exists.
+AppearanceLookBaseline? activeAppearanceLookBaseline(
+  AppSettingsModel settings,
+) {
+  final baseline = settings.appearanceLookBaseline;
+  return baseline != null &&
+          findAppearanceLook(settings, baseline.lookId) != null
+      ? baseline
+      : null;
+}
+
+/// Whether any value differs from the active baseline, whichever keys the
+/// Look carries. False without a baseline (older installs): those fall back
+/// to [matchingAppearanceLookId].
+bool isAppearanceLookModified(AppSettingsModel settings) {
+  final baseline = activeAppearanceLookBaseline(settings);
+  if (baseline == null) return false;
+  final current = AppearanceSnapshot.capture(settings).toJson();
+  final ignored = _autoOwnedFields(settings);
+  return baseline.snapshot.toJson().entries.any(
+    (entry) =>
+        !ignored.contains(entry.key) && current[entry.key] != entry.value,
+  );
+}
+
+/// The Look the appearance is on or was last on: the baseline's, else the
+/// stored selection while it still matches or exists.
+String? appearanceLookOriginId(AppSettingsModel settings) =>
+    activeAppearanceLookBaseline(settings)?.lookId ??
+    storedAppearanceLookId(settings);
+
 /// The Look the current appearance is on.
 ///
 /// Several Looks can hold the same appearance, so the explicitly chosen one
@@ -420,11 +508,7 @@ AppearanceLook? findAppearanceLook(AppSettingsModel settings, String id) =>
 /// other matching Look comes next, and a changed appearance is Custom (null).
 String? matchingAppearanceLookId(AppSettingsModel settings, {String? prefer}) {
   final current = AppearanceSnapshot.capture(settings).toJson();
-  // In Auto with presets on, Auto owns those fields, so a Look never counts
-  // them. The switch stays on after leaving Auto, but then nothing is owned.
-  final ignored = settings.autoLooksEnabled && settings.themeMode == 'system'
-      ? autoOwnedLookFields
-      : const <String>{};
+  final ignored = _autoOwnedFields(settings);
   // Missing saved fields preserve current settings and do not make a Look Custom.
   bool matches(AppearanceLook look) => look.snapshot.toJson().entries.every(
     (entry) => ignored.contains(entry.key) || current[entry.key] == entry.value,
