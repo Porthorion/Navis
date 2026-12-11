@@ -2154,22 +2154,32 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
   no gap. Loading keeps its shimmer slot; errors keep Retry. A quiet footer
   ("More shelves appear as you listen.") ends the page.
 - **Header:** touch Home is one row: the sync logo (pull progress and
-  refresh ring), a quiet outlined Instant Radio pill, and the Liked and
-  Downloaded toggles. Desktop keeps its brand row.
+  refresh ring), a soft borderless Instant Radio pill, and the Liked and
+  Downloaded toggles (plain icons, accent-coloured when on). Desktop keeps its brand row.
 
 ### Home: You Might Like
 
 `you_might_like_widgets.dart` (a part of `home_screen.dart`) renders the
 recommendation showcase.
 
-**Phones and tablets: a focused cover flow.**
+**Phones: a left-aligned shelf.** `AdaptiveLayoutClass.phoneCompact` shows
+~220 px cards (capped at 42% of the screen height) starting at the 16 px page
+inset, 12 px apart, with the next card peeking. Each card has its title,
+artist and "year • songs" (or playlist source credit) below it
+(`_ShowcaseCaption`, the same three fixed-height lines) and its own Play
+button; there are no page dots, no neighbour scale or dimming and no colour
+wash (`showcaseBackdrop` is false). Paging, loop, auto-advance and the
+height rules below are unchanged. The cover radius follows the cover-art
+shape setting.
+
+**Tablets: a focused cover flow.**
 - **Cover size:** square and uncropped, 62% of the width, capped at 260 px
   (300–320 px on tablets) and at 42% of the screen height so landscape
   still fits.
 - **Neighbours:** the page controller's viewport fraction is derived from
   that size so neighbours peek. Their scale and opacity follow the page
   offset continuously.
-- **Play:** only the focused cover shows Play, which calls
+- **Play:** only the focused cover shows Play (phones: every card), which calls
   `playAlbumById` in `album_context_menu.dart`. ListenBrainz picks open
   their weekly playlist instead.
 - **Info panel:** `_ShowcaseInfoPanel` under the carousel crossfades the
@@ -5087,6 +5097,11 @@ upgraders get each one next to its default neighbour.
   Recently Played). Quick Picks skips that album too, and shows only unfiltered:
   Liked and Downloaded hide it. Under the Downloaded filter a failed
   downloaded-ids load is an error with Retry, not a shimmer.
+- **Look.** Every section title is one style (`titleLarge`); list rows keep
+  duration and a More button on touch; Quick Picks tiles are 164 x 56 with
+  flush art; Genre and Radio tiles share `homeTileGradient` (six dark hues,
+  white text, any theme); the By Decade row scrolls the selected chip into
+  view.
 - **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own
   playlists, then recently played albums, at most 8 tiles. It stays loading until
   every source of a page that is on has a value, errors if one failed, and hides

@@ -1995,7 +1995,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('square'),
+    defaultValue: const Constant('rounded'),
   );
   static const VerificationMeta _nowPlayingArtShapeMeta =
       const VerificationMeta('nowPlayingArtShape');
@@ -4818,7 +4818,8 @@ class AppSettingsTableData extends DataClass
   /// Border radius (logical px) for the Now Playing album art. Default 16.
   final double nowPlayingArtBorderRadius;
 
-  /// Cover art shape preset: 'square' or 'rounded'. Default 'square'.
+  /// Cover art shape preset: 'square' or 'rounded'. Default 'rounded' for new
+  /// installs; existing installs keep their stored value (no migration).
   final String coverArtShape;
 
   /// Now Playing art shape preset: 'square', 'rounded', or 'circle'. Default 'rounded'.

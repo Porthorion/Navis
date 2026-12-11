@@ -243,7 +243,7 @@ class AppSettingsModel {
       gridArtworkSize = GridArtworkSize.auto,
       homeRecommendationsAutoAdvance = false,
       homeRecommendationsIntervalSeconds = defaultRecommendationIntervalSeconds,
-      coverArtShape = 'square',
+      coverArtShape = 'rounded',
       nowPlayingArtShape = 'rounded',
       miniPlayerArtShape = 'rounded',
       artistCardShape = 'circle',

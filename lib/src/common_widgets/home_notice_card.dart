@@ -31,6 +31,7 @@ class HomeNoticeCard extends StatelessWidget {
     this.openKey,
     this.dismissKey,
     this.dismissTooltip,
+    this.dismissLabel,
     this.onOpen,
     this.onDismiss,
     this.subtitle = '',
@@ -80,6 +81,10 @@ class HomeNoticeCard extends StatelessWidget {
   final VoidCallback? onDismiss;
   final String? dismissTooltip;
 
+  /// When set, dismissing is a text button at the end of the action row
+  /// instead of the close icon beside the title.
+  final String? dismissLabel;
+
   final NoticeAction? primaryAction;
   final NoticeAction? secondaryAction;
 
@@ -99,12 +104,14 @@ class HomeNoticeCard extends StatelessWidget {
     final onDismiss = this.onDismiss;
     final primaryAction = this.primaryAction;
     final secondaryAction = this.secondaryAction;
-    final hasActions = primaryAction != null || secondaryAction != null;
+    final labelledDismiss = onDismiss != null && dismissLabel != null;
+    final hasActions =
+        primaryAction != null || secondaryAction != null || labelledDismiss;
     final content = Padding(
       padding: EdgeInsets.fromLTRB(
         startPadding,
         NavisSpace.md,
-        onDismiss == null ? NavisSpace.md : NavisSpace.xs,
+        onDismiss == null || labelledDismiss ? NavisSpace.md : NavisSpace.xs,
         NavisSpace.md,
       ),
       child: Column(
@@ -141,7 +148,7 @@ class HomeNoticeCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onDismiss != null)
+              if (onDismiss != null && !labelledDismiss)
                 IconButton(
                   key: dismissKey,
                   tooltip: dismissTooltip,
@@ -161,28 +168,42 @@ class HomeNoticeCard extends StatelessWidget {
           if (hasActions)
             Padding(
               // The close button's own box keeps the end inset smaller.
-              padding: EdgeInsets.only(
+              padding: EdgeInsetsDirectional.only(
                 top: NavisSpace.sm,
-                right: onDismiss == null ? 0 : NavisSpace.xs,
+                end: onDismiss == null || labelledDismiss ? 0 : NavisSpace.xs,
               ),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: NavisSpace.xs,
-                runSpacing: NavisSpace.xxs,
+              child: Row(
                 children: <Widget>[
-                  if (secondaryAction != null)
-                    TextButton(
-                      key: secondaryAction.key,
-                      onPressed: secondaryAction.onPressed,
-                      child: Text(secondaryAction.label),
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: NavisSpace.xs,
+                      runSpacing: NavisSpace.xxs,
+                      children: <Widget>[
+                        if (primaryAction != null)
+                          FilledButton(
+                            key: primaryAction.key,
+                            onPressed: primaryAction.onPressed,
+                            style: NavisColorStyleData.tonalStyleOf(context),
+                            child: Text(primaryAction.label),
+                          ),
+                        if (secondaryAction != null)
+                          TextButton(
+                            key: secondaryAction.key,
+                            onPressed: secondaryAction.onPressed,
+                            child: Text(secondaryAction.label),
+                          ),
+                      ],
                     ),
-                  if (primaryAction != null)
-                    FilledButton(
-                      key: primaryAction.key,
-                      onPressed: primaryAction.onPressed,
-                      style: NavisColorStyleData.tonalStyleOf(context),
-                      child: Text(primaryAction.label),
+                  ),
+                  if (labelledDismiss)
+                    TextButton(
+                      key: dismissKey,
+                      onPressed: onDismiss,
+                      style: TextButton.styleFrom(
+                        foregroundColor: colorScheme.onSurfaceVariant,
+                      ),
+                      child: Text(dismissLabel!),
                     ),
                 ],
               ),
