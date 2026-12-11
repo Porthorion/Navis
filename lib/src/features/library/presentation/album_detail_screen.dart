@@ -1345,21 +1345,32 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                               ],
                                             ),
                                             const SizedBox(height: 4),
-                                            Text(
-                                              entityCollectionSummary(
-                                                l10n,
-                                                year: details.year,
-                                                songCount: songs.length,
-                                                totalSeconds:
-                                                    _totalDurationSeconds(
-                                                      songs,
-                                                    ),
-                                              ),
-                                              style: textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    color:
-                                                        colors.onSurfaceVariant,
+                                            Wrap(
+                                              spacing: 8,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: <Widget>[
+                                                Text(
+                                                  entityCollectionSummary(
+                                                    l10n,
+                                                    year: details.year,
+                                                    songCount: songs.length,
+                                                    totalSeconds:
+                                                        _totalDurationSeconds(
+                                                          songs,
+                                                        ),
                                                   ),
+                                                  style: textTheme.bodySmall
+                                                      ?.copyWith(
+                                                        color: colors
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                ),
+                                                if (!details.isExternal)
+                                                  AlbumDownloadBadge(
+                                                    albumId: widget.albumId,
+                                                  ),
+                                              ],
                                             ),
                                             _genreChips(songs, top: 6),
                                           ],
@@ -1714,18 +1725,31 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     16,
                                     8,
                                   ),
-                                  child: Text(
-                                    entityCollectionSummary(
-                                      l10n,
-                                      year: details.year,
-                                      songCount: songs.length,
-                                      totalSeconds: _totalDurationSeconds(
-                                        songs,
+                                  child: Wrap(
+                                    spacing: 8,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: <Widget>[
+                                      Text(
+                                        entityCollectionSummary(
+                                          l10n,
+                                          year: details.year,
+                                          songCount: songs.length,
+                                          totalSeconds: _totalDurationSeconds(
+                                            songs,
+                                          ),
+                                        ),
+                                        style: mobileTextTheme.bodyMedium
+                                            ?.copyWith(
+                                              color:
+                                                  mobileColors.onSurfaceVariant,
+                                            ),
                                       ),
-                                    ),
-                                    style: mobileTextTheme.bodyMedium?.copyWith(
-                                      color: mobileColors.onSurfaceVariant,
-                                    ),
+                                      if (!details.isExternal)
+                                        AlbumDownloadBadge(
+                                          albumId: widget.albumId,
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 // Action buttons:
