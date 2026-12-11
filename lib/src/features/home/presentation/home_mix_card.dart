@@ -201,8 +201,6 @@ class HomeMixCard extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.titleMedium?.copyWith(
                                 color: Colors.white,
-                                fontSize: 18,
-                                height: 22 / 18,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -213,8 +211,6 @@ class HomeMixCard extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodySmall?.copyWith(
                               color: Colors.white.withValues(alpha: 0.8),
-                              fontSize: 12,
-                              height: 16 / 12,
                             ),
                           ),
                         ],
