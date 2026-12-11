@@ -527,33 +527,50 @@ void main() {
 
     // UX-22 anchor: the cast button's long-press label (and the casting
     // caption) sit on screen, not clipped, with Cast on the first slot.
-    testWidgets('Cast on the first slot: its tooltip and caption stay on '
-        'screen at 360', (tester) async {
-      await pumpRow(
-        tester,
-        _vm(showCastButton: true, castDeviceName: 'Living Room'),
-        onSlotGrid: true,
-        castCaption: true,
-        width: 360,
-      );
-      final row = tester.getRect(find.byType(NowPlayingActionRow));
-      expect(
-        tester.getRect(find.text('Living Room')).left,
-        greaterThanOrEqualTo(row.left),
-        reason: 'caption not clipped at the left edge',
-      );
-      await tester.longPress(find.byType(CastButton));
-      await tester.pump(const Duration(milliseconds: 600));
-      final tip = tester.getRect(
-        find
-            .descendant(
-              of: find.byType(Overlay),
-              matching: find.text('Cast to Device'),
-            )
-            .last,
-      );
-      expect(tip.left, greaterThanOrEqualTo(0));
-    }, skip: !sqliteAvailable);
+    for (final width in <double>[360, 1280]) {
+      testWidgets('Cast on the first slot: its tooltip and caption stay on '
+          'screen at ${width.toInt()}', (tester) async {
+        tester.view.physicalSize = Size(width + 200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pumpRow(
+          tester,
+          _vm(showCastButton: true, castDeviceName: 'Living Room'),
+          onSlotGrid: true,
+          castCaption: true,
+          width: width,
+        );
+        final caption = find.text('Living Room');
+        // The caption may overhang the row, never the screen, and no
+        // ancestor inside the row clips it.
+        expect(tester.getRect(caption).left, greaterThanOrEqualTo(0));
+        expect(
+          find.descendant(
+            of: find.byType(NowPlayingActionRow),
+            matching: find.byType(ClipRect),
+          ),
+          findsNothing,
+        );
+        // Ahem overflows any name, so "not ellipsized short" is the default
+        // 72 px caption box rather than the slot's 48.
+        expect(
+          tester.getSize(caption).width,
+          closeTo(72, 0.5),
+          reason: 'caption box is the default 72 px',
+        );
+        await tester.longPress(find.byType(CastButton));
+        await tester.pump(const Duration(milliseconds: 600));
+        final tip = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(Overlay),
+                matching: find.text('Cast to Device'),
+              )
+              .last,
+        );
+        expect(tip.left, greaterThanOrEqualTo(0));
+      }, skip: !sqliteAvailable);
+    }
 
     // N5a pin (green today): at the stage column of 440 the slot grid spreads
     // the 7 slots [48,48,48,72,48,48,48] with equal gaps (80 / 6).
@@ -754,6 +771,84 @@ void main() {
         tester.getTopRight(dots).dx,
         lessThanOrEqualTo(tester.getTopLeft(find.text('FLAC')).dx),
       );
+    });
+
+    group('the value cap follows the width left', () {
+      const longCast = NowPlayingInfoPage(
+        icon: Icons.cast_connected,
+        semanticLabel: 'Playing on the long one',
+        value: 'Playing on The Whole House Living Room Speaker Group',
+        isCastPage: true,
+      );
+      const release = NowPlayingInfoPage(
+        icon: Icons.calendar_today_outlined,
+        semanticLabel: 'Release date',
+        value: '12 Dec 2026',
+      );
+      const speed = NowPlayingInfoPage(
+        icon: Icons.speed_outlined,
+        semanticLabel: 'Speed',
+        value: '1.25x',
+      );
+      const replayGain = NowPlayingInfoPage(
+        icon: Icons.volume_down_outlined,
+        semanticLabel: 'ReplayGain',
+        value: 'Track -6.2 dB',
+        isReplayGainPage: true,
+      );
+      final sevenPages = <NowPlayingInfoPage>[
+        longCast,
+        quality,
+        replayGain,
+        queue,
+        release,
+        speed,
+        rating,
+      ];
+
+      Widget at(double width, double scale) => _app(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: SizedBox(
+            width: width,
+            child: NowPlayingInfoChip(
+              vm: _vm(castDeviceName: 'TV'),
+              pages: sevenPages,
+              openFor: (_) => null,
+            ),
+          ),
+        ),
+      );
+
+      for (final scale in const <double>[1, 2]) {
+        testWidgets('seven pages at 272 wide, text x$scale: no overflow', (
+          tester,
+        ) async {
+          await tester.pumpWidget(at(272, scale));
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.getSize(find.byType(NowPlayingInfoChip)).width,
+            lessThanOrEqualTo(272),
+          );
+        });
+      }
+
+      testWidgets('a wide host gives the value more than 160 px, up to 210', (
+        tester,
+      ) async {
+        await tester.pumpWidget(at(600, 1));
+        expect(tester.takeException(), isNull);
+        final width = tester
+            .getSize(
+              find.text(
+                'Playing on The Whole House Living Room '
+                'Speaker Group',
+              ),
+            )
+            .width;
+        expect(width, greaterThan(160));
+        expect(width, lessThanOrEqualTo(210));
+      });
     });
 
     testWidgets('a lone page shows no dots', (tester) async {

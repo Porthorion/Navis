@@ -352,6 +352,14 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(button.tooltip, 'Nothing is playing');
+    // The label dims like a disabled icon, not full strength.
+    final label = tester.widget<Text>(
+      find.byKey(const ValueKey('playbackSpeedQuickLabel')),
+    );
+    final disabled = Theme.of(
+      tester.element(find.byKey(const ValueKey('speedButton'))),
+    ).colorScheme.onSurface.withValues(alpha: 0.38);
+    expect(label.style?.color, disabled);
   });
 
   testWidgets('equalizer button is hidden without backend support', (

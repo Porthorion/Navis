@@ -459,14 +459,27 @@ void main() {
       );
     });
 
-    testWidgets('390 casting: the device caption is not clipped at the left '
-        'edge', (tester) async {
-      await _pump(tester, const Size(390, 844), casting: true);
-      expect(
-        tester.getRect(find.text('Living Room')).left,
-        greaterThanOrEqualTo(0),
-      );
-    });
+    // The phone grid sizes its caption to its step (ellipsis there is the
+    // grid's own call); the tablet and desktop rows keep the full 72 px box.
+    for (final (size, layout, whole) in const <(Size, String, bool)>[
+      (Size(390, 844), 'classic', false),
+      (Size(360, 800), 'classic', false),
+      (Size(800, 1000), 'coverFirst', true),
+      (Size(1280, 800), 'coverFirst', true),
+    ]) {
+      testWidgets('$layout ${size.width.toInt()} casting: the device caption '
+          'stays on screen${whole ? ', 72 px wide' : ''}', (tester) async {
+        await _pump(tester, size, layout: layout, casting: true);
+        final caption = find.text('Living Room');
+        expect(caption, findsOneWidget);
+        expect(tester.getRect(caption).left, greaterThanOrEqualTo(0));
+        expect(tester.getRect(caption).right, lessThanOrEqualTo(size.width));
+        final paragraph = tester.renderObject<RenderParagraph>(caption);
+        // Tests render in Ahem, where any name overflows, so "not clipped
+        // short" is the caption's 72 px box rather than the slot's 48.
+        if (whole) expect(paragraph.size.width, closeTo(72, 0.5));
+      });
+    }
   });
 
   group('radio', () {

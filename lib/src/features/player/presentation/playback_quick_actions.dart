@@ -187,7 +187,12 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
         : l10n.playbackQuickAdjustmentsTooltip(
             formatPlaybackAdjustments(l10n, values, includePitch: !casting),
           );
-    final foreground = enabled && active ? colors.primary : null;
+    // A disabled button dims its label like its glyph does.
+    final foreground = !enabled
+        ? colors.onSurface.withValues(alpha: 0.38)
+        : active
+        ? colors.primary
+        : null;
     return IconButton(
       tooltip: tooltip,
       style: quickActionDenseStyle(style, dense: dense),

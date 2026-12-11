@@ -216,9 +216,6 @@ class NowPlayingActionRow extends StatelessWidget {
                           ? vm.castDeviceName
                           : null,
                       captionStyle: captionStyle,
-                      // Cast is first, on the row's left edge: the caption
-                      // stays within the 48 px slot rather than overhang it.
-                      captionWidth: 48,
                     )
                   : null,
             ),
@@ -241,7 +238,6 @@ class NowPlayingActionRow extends StatelessWidget {
                 actionButtons[i],
                 caption: vm.castDeviceName,
                 captionStyle: captionStyle,
-                captionWidth: 48,
               )
             else
               actionButtons[i],
