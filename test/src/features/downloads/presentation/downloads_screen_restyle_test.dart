@@ -489,6 +489,20 @@ void main() {
     );
   }
 
+  testWidgets('the paused card fits a 390x844 phone at text scale 2', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      size: const Size(390, 844),
+      textScale: 2,
+      queue: mixed.take(2).toList(),
+      paused: true,
+    );
+    expect(find.byKey(const ValueKey('downloadsPausedBanner')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('status cards sit on the 16 dp edge of the list and search', (
     tester,
   ) async {

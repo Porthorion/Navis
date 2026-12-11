@@ -722,25 +722,31 @@ class _QueueTab extends ConsumerWidget {
                   );
             return Column(
               children: <Widget>[
+                // At large text on a short phone the card shares the space
+                // with the list (at most half) and scrolls on its own.
                 if (paused)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: StatusCard(
-                      key: const ValueKey<String>('downloadsPausedBanner'),
-                      glyph: Icon(
-                        Icons.pause_circle_outline,
-                        size: 24,
-                        color: NavisTokens.of(context).quietWarningAccent,
-                      ),
-                      title: l10n.downloadsPausedBanner,
-                      actionLabel: l10n.downloadsResumeAll,
-                      actionKey: const ValueKey<String>(
-                        'downloadsPausedResume',
-                      ),
-                      onAction: () => unawaited(
-                        ref
-                            .read(downloadServiceProvider)
-                            .setPaused(paused: false),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: StatusCard(
+                          key: const ValueKey<String>('downloadsPausedBanner'),
+                          glyph: Icon(
+                            Icons.pause_circle_outline,
+                            size: 24,
+                            color: NavisTokens.of(context).quietWarningAccent,
+                          ),
+                          title: l10n.downloadsPausedBanner,
+                          actionLabel: l10n.downloadsResumeAll,
+                          actionKey: const ValueKey<String>(
+                            'downloadsPausedResume',
+                          ),
+                          onAction: () => unawaited(
+                            ref
+                                .read(downloadServiceProvider)
+                                .setPaused(paused: false),
+                          ),
+                        ),
                       ),
                     ),
                   ),
