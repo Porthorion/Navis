@@ -6248,48 +6248,56 @@ void main() {
 
     for (final scale in <double>[1, 2]) {
       for (final direction in TextDirection.values) {
-        testWidgets(
-          'Jump Back In art is 120 wide, flush with the card at scale $scale '
-          '($direction)',
-          (tester) async {
-            await pump(
-              tester,
-              played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
-              textScaler: TextScaler.linear(scale),
-              direction: direction,
-              overrides: <Override>[
-                coverArtShapeProvider.overrideWithValue('rounded'),
-              ],
-            );
+        testWidgets('Jump Back In art is a flush square slot at scale $scale '
+            '($direction)', (tester) async {
+          await pump(
+            tester,
+            played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
+            textScaler: TextScaler.linear(scale),
+            direction: direction,
+            overrides: <Override>[
+              coverArtShapeProvider.overrideWithValue('rounded'),
+            ],
+          );
 
-            final cardRect = tester.getRect(find.byKey(card));
-            final art = find.byKey(const ValueKey<String>('homeJumpBackInArt'));
-            final rect = tester.getRect(art);
-            expect(rect.width, 120);
-            expect(rect.height, cardRect.height);
-            expect(rect.height, greaterThanOrEqualTo(120));
-            expect(rect.top, cardRect.top);
-            if (direction == TextDirection.ltr) {
-              expect(rect.left, cardRect.left);
-            } else {
-              expect(rect.right, cardRect.right);
-            }
-            // Square art: the card's own clip draws the corners.
-            final image = find.descendant(
-              of: art,
-              matching: find.byType(CoverArtImage),
-            );
-            expect(tester.getRect(image), rect);
-            expect(
-              tester.widget<CoverArtImage>(image).borderRadius,
-              BorderRadius.zero,
-            );
-            final material = tester.widget<Material>(find.byKey(card));
-            expect(material.borderRadius, NavisRadius.lgAll);
-            expect(material.clipBehavior, Clip.antiAlias);
-            expect(tester.takeException(), isNull);
-          },
-        );
+          final cardRect = tester.getRect(find.byKey(card));
+          final art = find.byKey(const ValueKey<String>('homeJumpBackInArt'));
+          final rect = tester.getRect(art);
+          expect(rect.height, cardRect.height);
+          expect(rect.height, greaterThanOrEqualTo(120));
+          if (scale == 1) {
+            // Square: as wide as the card is tall.
+            expect(rect.width, rect.height);
+          } else {
+            // Capped at 144, centre-cropped to the taller card.
+            expect(rect.width, 144);
+            expect(rect.height, greaterThan(144));
+          }
+          expect(rect.top, cardRect.top);
+          if (direction == TextDirection.ltr) {
+            expect(rect.left, cardRect.left);
+          } else {
+            expect(rect.right, cardRect.right);
+          }
+          // Square art: the card's own clip draws the corners.
+          final image = find.descendant(
+            of: art,
+            matching: find.byType(CoverArtImage),
+          );
+          expect(tester.getRect(image), rect);
+          expect(
+            tester.widget<CoverArtImage>(image).borderRadius,
+            BorderRadius.zero,
+          );
+          expect(
+            tester.widget<CoverArtImage>(image).size,
+            kCoverArtStandardSize,
+          );
+          final material = tester.widget<Material>(find.byKey(card));
+          expect(material.borderRadius, NavisRadius.lgAll);
+          expect(material.clipBehavior, Clip.antiAlias);
+          expect(tester.takeException(), isNull);
+        });
       }
     }
 

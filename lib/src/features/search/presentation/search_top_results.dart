@@ -9,6 +9,7 @@ import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/artist_playback_action.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
+import 'package:navis/src/common_widgets/flush_art_row.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -130,8 +131,8 @@ class _TopView {
   final bool isRemote;
 
   /// The art, square and filling its slot: the card's own clip draws the
-  /// outer corners. The argument is the slot's size, for the image request.
-  final Widget Function(double extent) cover;
+  /// outer corners.
+  final Widget Function() cover;
 
   /// What a screen reader says: the indicator in the subtitle is not read.
   String semanticLabel(BuildContext context) => isRemote
@@ -163,9 +164,9 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
             : l10n.searchTopArtist,
         coverArtId: coverArt,
         isRemote: isRemote,
-        cover: (extent) => CoverArtImage(
+        cover: () => CoverArtImage(
           coverArtId: coverArt,
-          size: (extent * 2).round(),
+          size: kCoverArtStandardSize,
           borderRadius: BorderRadius.zero,
           placeholderIcon: Icons.person_outline,
           isExternalSource: isRemote,
@@ -200,9 +201,9 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
             : l10n.searchTopAlbum,
         coverArtId: coverArt,
         isRemote: isRemote,
-        cover: (extent) => CoverArtImage(
+        cover: () => CoverArtImage(
           coverArtId: coverArt,
-          size: (extent * 2).round(),
+          size: kCoverArtStandardSize,
           borderRadius: BorderRadius.zero,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
@@ -236,9 +237,9 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         },
         coverArtId: song.coverArt,
         isRemote: isRemote,
-        cover: (extent) => CoverArtImage(
+        cover: () => CoverArtImage(
           coverArtId: song.coverArt,
-          size: (extent * 2).round(),
+          size: kCoverArtStandardSize,
           borderRadius: BorderRadius.zero,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
@@ -281,22 +282,44 @@ Offset? _centerOf(BuildContext context) {
 }
 
 class _TopSubtitle extends StatelessWidget {
-  const new({required this.view});
+  const new({required this.view, this.wraps = false});
 
   final _TopView view;
+
+  /// A narrow tile moves the Remote label under the subtitle when the two do
+  /// not fit side by side.
+  final bool wraps;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return RemoteSourceMetadataLine(
-      metadata: Text(
-        view.subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+    final metadata = Text(
+      view.subtitle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
       ),
+    );
+    if (wraps && view.isRemote) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          metadata,
+          // Scales down rather than overflow a very narrow tile.
+          const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: RemoteSourceIndicator(
+              variant: RemoteSourceIndicatorVariant.inline,
+            ),
+          ),
+        ],
+      );
+    }
+    return RemoteSourceMetadataLine(
+      metadata: metadata,
       isRemote: view.isRemote,
       spacing: 8,
     );
@@ -308,7 +331,9 @@ class _TopHero extends ConsumerWidget {
 
   final SearchTopResult result;
 
-  static const double _artwork = 104;
+  /// The header is at least this tall; its art is square up to this wide.
+  static const double _minHeight = 104;
+  static const double _maxArtWidth = 120;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -320,7 +345,7 @@ class _TopHero extends ConsumerWidget {
     // for a cover without one, and for a remote cover. Keyed by cover, so a
     // new query never shows the previous hero's colour.
     final coverId = view.coverArtId?.trim() ?? '';
-    final request = (coverArtId: coverId, size: (_artwork * 2).round());
+    final request = (coverArtId: coverId, size: kCoverArtStandardSize);
     final seed = coverId.isEmpty || view.isRemote
         ? null
         : ref.watch(artworkSeedColorProvider(request)).value ??
@@ -385,47 +410,36 @@ class _TopHero extends ConsumerWidget {
                   label: view.semanticLabel(context),
                   onTap: view.open,
                   onLongPress: () => view.menu(null, cardContext),
-                  // The art fills the header's start edge; the text sets
-                  // the height.
-                  child: Stack(
-                    children: <Widget>[
-                      PositionedDirectional(
-                        key: const ValueKey<String>('search-top-art'),
-                        start: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: _artwork,
-                        child: view.cover(_artwork),
+                  child: FlushArtRow(
+                    artKey: const ValueKey<String>('search-top-art'),
+                    art: view.cover(),
+                    maxArtWidth: _maxArtWidth,
+                    minHeight: _minHeight,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        16,
+                        8,
+                        16,
+                        8,
                       ),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: _artwork),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            _artwork + 16,
-                            8,
-                            16,
-                            8,
-                          ),
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Text(
-                                  view.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleLarge,
-                                ),
-                                const SizedBox(height: 4),
-                                _TopSubtitle(view: view),
-                              ],
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              view.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleLarge,
                             ),
-                          ),
+                            const SizedBox(height: 4),
+                            _TopSubtitle(view: view),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
                 // A long press or right-click on a button is the button's own;
@@ -543,18 +557,15 @@ class _TopTile extends ConsumerWidget {
             ),
             onSecondaryTapDown: (details) =>
                 view.menu(details.globalPosition, cardContext),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                // Edge to edge along the top; the card's clip rounds it.
-                SizedBox(
-                  key: const ValueKey<String>('search-top-art'),
-                  height: _artwork,
-                  child: view.cover(_artwork),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
+            child: FlushArtRow(
+              artKey: const ValueKey<String>('search-top-art'),
+              art: view.cover(),
+              maxArtWidth: _artwork,
+              minHeight: _artwork,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -566,11 +577,11 @@ class _TopTile extends ConsumerWidget {
                         style: theme.textTheme.titleSmall,
                       ),
                       const SizedBox(height: 2),
-                      _TopSubtitle(view: view),
+                      _TopSubtitle(view: view, wraps: true),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),

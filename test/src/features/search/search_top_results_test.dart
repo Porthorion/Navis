@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart' show InsertMode, Value, driftRuntimeOptions;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -306,42 +308,52 @@ void main() {
       ('album', _album),
       ('song', _song),
     ]) {
-      for (final direction in TextDirection.values) {
-        testWidgets('the $name art is flush with the card ($direction)', (
-          tester,
-        ) async {
-          if (!sqliteAvailable) return;
-          await pump(
-            tester,
-            [top],
-            direction: direction,
-            overrides: [
-              coverArtShapeProvider.overrideWithValue('rounded'),
-              artistCardShapeProvider.overrideWithValue('circle'),
-            ],
+      for (final scale in <double>[1, 2]) {
+        for (final direction in TextDirection.values) {
+          testWidgets(
+            'the $name art is flush and square at scale $scale ($direction)',
+            (tester) async {
+              if (!sqliteAvailable) return;
+              await pump(
+                tester,
+                [top],
+                direction: direction,
+                textScale: scale,
+                overrides: [
+                  coverArtShapeProvider.overrideWithValue('rounded'),
+                  artistCardShapeProvider.overrideWithValue('circle'),
+                ],
+              );
+              final card = tester.getRect(key('search-top-result-0'));
+              final art = tester.getRect(key('search-top-art'));
+              if (direction == TextDirection.ltr) {
+                expect(art.left, card.left);
+              } else {
+                expect(art.right, card.right);
+              }
+              expect(art.top, card.top);
+              expect(art.bottom, lessThan(card.bottom));
+              if (scale == 1) {
+                // Square: as wide as the header is tall.
+                expect(art.width, art.height);
+                expect(art.width, greaterThanOrEqualTo(104));
+              } else {
+                // Capped, then a centre crop of the full header height.
+                expect(art.width, 120);
+                expect(art.height, greaterThan(120));
+              }
+              final image = find.descendant(
+                of: key('search-top-art'),
+                matching: find.byType(CoverArtImage),
+              );
+              expect(tester.getRect(image), art);
+              final cover = tester.widget<CoverArtImage>(image);
+              expect(cover.borderRadius, BorderRadius.zero);
+              expect(cover.shape, isNull);
+              expect(cover.size, kCoverArtStandardSize);
+            },
           );
-          final card = tester.getRect(key('search-top-result-0'));
-          final art = tester.getRect(key('search-top-art'));
-          if (direction == TextDirection.ltr) {
-            expect(art.left, card.left);
-          } else {
-            expect(art.right, card.right);
-          }
-          expect(art.top, card.top);
-          expect(art.width, 104);
-          expect(art.height, greaterThanOrEqualTo(104));
-          expect(art.bottom, lessThan(card.bottom));
-          final image = find.descendant(
-            of: key('search-top-art'),
-            matching: find.byType(CoverArtImage),
-          );
-          expect(tester.getRect(image), art);
-          expect(
-            tester.widget<CoverArtImage>(image).borderRadius,
-            BorderRadius.zero,
-          );
-          expect(tester.widget<CoverArtImage>(image).shape, isNull);
-        });
+        }
       }
     }
 
@@ -422,8 +434,10 @@ void main() {
         tester,
         [_artist],
         overrides: [
-          artworkSeedColorProvider((coverArtId: 'ar-art', size: 208))
-              .overrideWith((ref) async => 0xFFFF0000),
+          artworkSeedColorProvider((
+            coverArtId: 'ar-art',
+            size: kCoverArtStandardSize,
+          )).overrideWith((ref) async => 0xFFFF0000),
         ],
       );
       await tester.pump();
@@ -436,27 +450,43 @@ void main() {
   });
 
   group('layout', () {
-    for (final direction in TextDirection.values) {
-      testWidgets('the tile art spans the tile top edge to edge ($direction)', (
-        tester,
-      ) async {
-        if (!sqliteAvailable) return;
-        await pump(tester, [_artist, _album, _song], direction: direction);
-        for (final i in <int>[1, 2]) {
-          final tile = tester.getRect(key('search-top-result-$i'));
-          final art = tester.getRect(
-            find.descendant(
-              of: key('search-top-result-$i'),
-              matching: key('search-top-art'),
-            ),
-          );
-          expect(art.left, tile.left);
-          expect(art.right, tile.right);
-          expect(art.top, tile.top);
-          expect(art.height, 72);
-          expect(art.bottom, lessThan(tile.bottom));
-        }
-      });
+    for (final scale in <double>[1, 2]) {
+      for (final direction in TextDirection.values) {
+        testWidgets(
+          'the tile art is a flush start slot at scale $scale ($direction)',
+          (tester) async {
+            if (!sqliteAvailable) return;
+            await pump(
+              tester,
+              [_artist, _album, _song],
+              direction: direction,
+              textScale: scale,
+            );
+            for (final i in <int>[1, 2]) {
+              final tile = tester.getRect(key('search-top-result-$i'));
+              final art = tester.getRect(
+                find.descendant(
+                  of: key('search-top-result-$i'),
+                  matching: key('search-top-art'),
+                ),
+              );
+              if (direction == TextDirection.ltr) {
+                expect(art.left, tile.left);
+              } else {
+                expect(art.right, tile.right);
+              }
+              expect(art.top, tile.top);
+              expect(art.bottom, tile.bottom);
+              // Square up to the 72 cap, then centre-cropped to the taller tile.
+              expect(art.width, math.min(art.height, 72));
+              expect(art.height, greaterThanOrEqualTo(72));
+              if (scale == 2) expect(art.height, greaterThan(72));
+              // The title keeps the rest of the tile.
+              expect(tile.width - art.width, greaterThan(tile.width / 2));
+            }
+          },
+        );
+      }
     }
 
     testWidgets('one top is the hero alone', (tester) async {
@@ -989,7 +1019,7 @@ void main() {
         ],
       );
       await tester.pump();
-      expect(cache.sources, <String>['id:ar-art@208']);
+      expect(cache.sources, <String>['id:ar-art@$kCoverArtStandardSize']);
     });
 
     testWidgets('tile art is square under every shape setting', (tester) async {
