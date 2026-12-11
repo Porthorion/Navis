@@ -968,6 +968,7 @@ void main() {
         page: _Page.layout,
         writers: {'updateNowPlayingLayout'},
         columns: {'nowPlayingLayout'},
+        fields: {'nowPlayingLayout'},
         act: (t) => tap(t, inSelector('nowPlayingLayoutSelector', label)),
         effect: (c) => expect(
           c.read(appSettingsProvider).asData?.value.nowPlayingLayout,
@@ -981,6 +982,7 @@ void main() {
       page: _Page.layout,
       writers: {'updateNowPlayingTitleAlign'},
       columns: {'nowPlayingTitleAlign'},
+      fields: {'nowPlayingTitleAlign'},
       act: (t) => tap(
         t,
         inSelector(
@@ -1017,6 +1019,7 @@ void main() {
       desktop: true,
       writers: {'updateLyricsModeStyle'},
       columns: {'lyricsModeStyle'},
+      fields: {'lyricsModeStyle'},
       act: (t) => tap(
         t,
         inSelector(

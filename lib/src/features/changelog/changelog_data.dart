@@ -277,6 +277,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Looks now remember the Now Playing layout, title alignment and '
+        'lyrics style, and a fresh install no longer shows the Custom '
+        'Appearance bar before you change anything.',
+      ),
+      ChangelogEntry(
         'On small phones with large text, the Downloads tabs scroll instead '
         'of cutting their names short.',
         type: ChangelogEntryType.fix,

@@ -174,6 +174,15 @@ void main() {
     'miniPlayerProgress': const AppSettingsModel.defaults().copyWith(
       miniPlayerProgress: 'fill',
     ),
+    'nowPlayingLayout': const AppSettingsModel.defaults().copyWith(
+      nowPlayingLayout: 'coverFirst',
+    ),
+    'nowPlayingTitleAlign': const AppSettingsModel.defaults().copyWith(
+      nowPlayingTitleAlign: 'start',
+    ),
+    'lyricsModeStyle': const AppSettingsModel.defaults().copyWith(
+      lyricsModeStyle: 'immersive',
+    ),
   };
   final layoutJson = <String, Object?>{
     'coverArtShape': 'circle',
@@ -186,6 +195,9 @@ void main() {
     'albumGridDensity': 6,
     'miniPlayerStyle': 'compact',
     'miniPlayerProgress': 'fill',
+    'nowPlayingLayout': 'coverFirst',
+    'nowPlayingTitleAlign': 'start',
+    'lyricsModeStyle': 'immersive',
   };
   for (final entry in layoutEdits.entries) {
     test('${entry.key} is captured, round-trips and makes the Look Custom', () {
@@ -268,6 +280,26 @@ void main() {
       );
     },
   );
+
+  test('Now Playing keys decode leniently and stay optional', () {
+    for (final raw in <Object?>['Classic', 'compact', 1, null]) {
+      expect(
+        AppearanceSnapshot.fromJson({
+          'nowPlayingLayout': raw,
+          'nowPlayingTitleAlign': raw,
+          'lyricsModeStyle': raw,
+        }).toJson(),
+        isEmpty,
+        reason: '$raw',
+      );
+    }
+    for (final layout in AppSettingsModel.nowPlayingLayouts) {
+      expect(
+        AppearanceSnapshot.fromJson({'nowPlayingLayout': layout}).toJson(),
+        {'nowPlayingLayout': layout},
+      );
+    }
+  });
 
   test('version-1 Looks read layout keys again', () {
     final look = AppearanceLook.fromJson({

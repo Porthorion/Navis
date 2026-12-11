@@ -455,7 +455,7 @@ void main() {
       expect(await controller.update('partial'), isNull);
       final saved =
           (await repository.getSettings()).appearanceLooks.single.snapshot;
-      expect(saved.toJson(), hasLength(30));
+      expect(saved.toJson(), hasLength(33));
       await dao.updateDensity(NavisDensity.comfortable);
       final restarted = ProviderContainer(
         overrides: withTestDatabase(database),
@@ -533,12 +533,15 @@ void main() {
           'nowPlayingBackground': 'artwork',
           'miniPlayerStyle': 'compact',
           'miniPlayerProgress': 'fill',
+          'nowPlayingLayout': 'coverFirst',
+          'nowPlayingTitleAlign': 'start',
+          'lyricsModeStyle': 'immersive',
           // Legacy 1.5.2 dev keys are ignored (G4).
           'customizeQueueAndMenus': true,
           'queueBackground': 'plain',
           'menuBackground': 'artwork',
         });
-        expect(before.toJson(), hasLength(30));
+        expect(before.toJson(), hasLength(33));
         expect(before.toJson(), isNot(contains('queueBackground')));
         await database.appSettingsDao.applyAppearanceSnapshot(before);
         String? previousLookId;
@@ -713,6 +716,9 @@ void main() {
             gridArtworkSize: 'large',
             artistViewMode: 'list',
             albumGridDensity: 7,
+            nowPlayingLayout: 'upNext',
+            nowPlayingTitleAlign: 'start',
+            lyricsModeStyle: 'immersive',
           ),
         );
         final mine = (await t.controller.saveAsNew('Mine')).value!;
@@ -744,6 +750,8 @@ void main() {
           after.miniPlayerStyle == before.miniPlayerStyle,
           after.miniPlayerProgress == before.miniPlayerProgress,
           after.nowPlayingLayout == before.nowPlayingLayout,
+          after.nowPlayingTitleAlign == before.nowPlayingTitleAlign,
+          after.lyricsModeStyle == before.lyricsModeStyle,
           after.coverArtShape == before.coverArtShape,
           after.gridArtworkSize == before.gridArtworkSize,
           after.artistViewMode == before.artistViewMode,

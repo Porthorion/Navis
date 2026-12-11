@@ -82,7 +82,13 @@ class AppearanceLooksState {
               settings,
               prefer: activeAppearanceLookBaseline(settings)?.lookId,
             ),
-      originLookId = appearanceLookOriginId(settings);
+      originLookId = appearanceLookOriginId(settings),
+      atInstallDefaults =
+          AppearanceSnapshot.capture(settings) == _installDefaults;
+
+  static final _installDefaults = AppearanceSnapshot.capture(
+    const AppSettingsModel.defaults(),
+  );
 
   /// The user's saved Looks.
   final List<AppearanceLook> looks;
@@ -94,6 +100,10 @@ class AppearanceLooksState {
   /// The Look the appearance is on, else (Custom or modified) the one it was
   /// last on.
   final String? originLookId;
+
+  /// Whether every Look value is still what a fresh install starts with, which
+  /// matches no Look but is not something the user changed.
+  final bool atInstallDefaults;
 }
 
 class AppearanceLooksController extends Notifier<AppearanceLooksState> {

@@ -831,6 +831,15 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             miniPlayerProgress: snapshot.miniPlayerProgress == null
                 ? const Value.absent()
                 : Value(snapshot.miniPlayerProgress!),
+            nowPlayingLayout: snapshot.nowPlayingLayout == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingLayout!),
+            nowPlayingTitleAlign: snapshot.nowPlayingTitleAlign == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingTitleAlign!),
+            lyricsModeStyle: snapshot.lyricsModeStyle == null
+                ? const Value.absent()
+                : Value(snapshot.lyricsModeStyle!),
             updatedAt: Value(DateTime.now()),
           ),
         );

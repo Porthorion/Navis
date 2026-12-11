@@ -192,9 +192,11 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
 }
 
 /// Whether the values are on no Look: modified from one, or Custom.
-/// [AppearanceLookStatusBar] shows exactly then.
+/// [AppearanceLookStatusBar] shows exactly then, except while they are still
+/// the fresh-install defaults (the user has changed nothing to save).
 bool appearanceLookBarShown(AppearanceLooksState state) =>
-    state.selectedLookId == null;
+    state.selectedLookId == null &&
+    !(state.atInstallDefaults && state.originLookId == null);
 
 /// About the bar's height at normal text size: the section preview band is
 /// decided as if the page had this much more room, so a phone keeps its band

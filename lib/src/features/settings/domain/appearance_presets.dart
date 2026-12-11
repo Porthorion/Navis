@@ -40,6 +40,9 @@ class AppearanceSnapshot {
     this.nowPlayingBackground,
     this.miniPlayerStyle,
     this.miniPlayerProgress,
+    this.nowPlayingLayout,
+    this.nowPlayingTitleAlign,
+    this.lyricsModeStyle,
     this.clearColorSchemeSeed = false,
     this.clearAlbumGridDensity = false,
   });
@@ -75,6 +78,9 @@ class AppearanceSnapshot {
     nowPlayingBackground: s.nowPlayingBackground.storageKey,
     miniPlayerStyle: s.miniPlayerStyle,
     miniPlayerProgress: s.miniPlayerProgress,
+    nowPlayingLayout: s.nowPlayingLayout,
+    nowPlayingTitleAlign: s.nowPlayingTitleAlign,
+    lyricsModeStyle: s.lyricsModeStyle,
     clearColorSchemeSeed: s.colorSchemeSeed == null,
     clearAlbumGridDensity: s.albumGridDensity == null,
   );
@@ -166,6 +172,18 @@ class AppearanceSnapshot {
         raw['miniPlayerProgress'],
         AppSettingsModel.miniPlayerProgressStyles,
       ),
+      nowPlayingLayout: _choice(
+        raw['nowPlayingLayout'],
+        AppSettingsModel.nowPlayingLayouts,
+      ),
+      nowPlayingTitleAlign: _choice(
+        raw['nowPlayingTitleAlign'],
+        AppSettingsModel.nowPlayingTitleAligns,
+      ),
+      lyricsModeStyle: _choice(
+        raw['lyricsModeStyle'],
+        AppSettingsModel.lyricsModeStyles,
+      ),
       clearColorSchemeSeed:
           raw.containsKey('colorSchemeSeed') && raw['colorSchemeSeed'] == null,
       clearAlbumGridDensity:
@@ -204,6 +222,9 @@ class AppearanceSnapshot {
   final String? nowPlayingBackground;
   final String? miniPlayerStyle;
   final String? miniPlayerProgress;
+  final String? nowPlayingLayout;
+  final String? nowPlayingTitleAlign;
+  final String? lyricsModeStyle;
   final bool clearColorSchemeSeed;
   final bool clearAlbumGridDensity;
 
@@ -246,6 +267,10 @@ class AppearanceSnapshot {
       'nowPlayingBackground': nowPlayingBackground,
     if (miniPlayerStyle != null) 'miniPlayerStyle': miniPlayerStyle,
     if (miniPlayerProgress != null) 'miniPlayerProgress': miniPlayerProgress,
+    if (nowPlayingLayout != null) 'nowPlayingLayout': nowPlayingLayout,
+    if (nowPlayingTitleAlign != null)
+      'nowPlayingTitleAlign': nowPlayingTitleAlign,
+    if (lyricsModeStyle != null) 'lyricsModeStyle': lyricsModeStyle,
   };
 
   @override
