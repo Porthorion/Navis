@@ -516,6 +516,33 @@ AppearanceLookBaseline? activeAppearanceLookBaseline(
       : null;
 }
 
+/// Look keys added after baselines were first stored (NPL1): a baseline that
+/// predates them cannot see edits to these.
+const _nowPlayingLookKeys = <String>[
+  'nowPlayingLayout',
+  'nowPlayingTitleAlign',
+  'lyricsModeStyle',
+];
+
+/// The active baseline with the Now Playing keys it lacks filled in from the
+/// current values, or null when it has none to fill (or there is no baseline).
+AppearanceLookBaseline? completedAppearanceLookBaseline(
+  AppSettingsModel settings,
+) {
+  final baseline = activeAppearanceLookBaseline(settings);
+  if (baseline == null) return null;
+  final stored = baseline.snapshot.toJson();
+  if (_nowPlayingLookKeys.every(stored.containsKey)) return null;
+  final current = AppearanceSnapshot.capture(settings).toJson();
+  return AppearanceLookBaseline(
+    lookId: baseline.lookId,
+    snapshot: AppearanceSnapshot.fromJson({
+      for (final key in _nowPlayingLookKeys) key: current[key],
+      ...stored,
+    }),
+  );
+}
+
 /// Whether any value differs from the active baseline, whichever keys the
 /// Look carries. False without a baseline (older installs): those fall back
 /// to [matchingAppearanceLookId].

@@ -128,10 +128,14 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   }
 
   /// A Look applied before baselines existed has none: once its Look is
-  /// known, capture the current settings as its baseline, after the build.
+  /// known, capture the current settings as its baseline, after the build. A
+  /// baseline stored before the Now Playing keys became Look keys gets them
+  /// filled in from the current values.
   void _scheduleBaseline(AppSettingsModel settings) {
-    if (activeAppearanceLookBaseline(settings) != null ||
-        matchingAppearanceLookId(settings) == null) {
+    final hasBaseline = activeAppearanceLookBaseline(settings) != null;
+    if (hasBaseline
+        ? completedAppearanceLookBaseline(settings) == null
+        : matchingAppearanceLookId(settings) == null) {
       return;
     }
     unawaited(Future.microtask(_ensureBaseline));
@@ -141,6 +145,20 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<void> _ensureBaseline() => _writes.run(() async {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
+      final completed = completedAppearanceLookBaseline(settings);
+      if (completed != null) {
+        await ref
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateAppearanceLooks(
+              selectedLookId: storedAppearanceLookId(settings),
+              looksJson: encodeAppearanceLooks(
+                settings.appearanceLooks,
+                completed,
+              ),
+            );
+        return;
+      }
       final id = matchingAppearanceLookId(settings);
       if (activeAppearanceLookBaseline(settings) != null || id == null) return;
       await ref

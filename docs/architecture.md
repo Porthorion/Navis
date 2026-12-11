@@ -1615,9 +1615,12 @@ target-selection rules.
     background, and (NPL1) the Now Playing layout, Title Alignment and Lyrics
     Style (`nowPlayingLayout`, `nowPlayingTitleAlign`, `lyricsModeStyle`;
     starters leave them null, so applying a starter never changes them).
-    Looks saved before NPL1 lack the three keys and leave them untouched; an
-    old baseline lacks them too, so editing them reads Modified only after
-    the Look is next applied or saved. Editing any captured setting makes the picker read Custom;
+    Looks saved before NPL1 lack the three keys and leave them untouched. A
+    baseline stored before NPL1 lacks them too, so the controller fills them
+    in from the current values once (`completedAppearanceLookBaseline`);
+    edits made before that first run are not seen. A saved Look carrying the
+    keys applies them in Auto too (they are not Auto-owned): each light/dark
+    switch can change the layout. Editing any captured setting makes the picker read Custom;
     the persisted last-chosen Look remains the Update target. Excluded:
     Home section order/visibility,
     page visibility/order and Desktop Navbar (they organize content and
@@ -1909,7 +1912,8 @@ target-selection rules.
     Save as New Look. A starter is built in, so its "Save" is a named copy:
     the name dialog opens prefilled "Paper 2" (`nextAppearanceLookName`, the
     first free number) and saving selects the copy. With no Look to come
-    from (Custom, or the Look was deleted): "Custom Appearance" and Save as
+    from (Custom, or the Look was deleted, with values off the install defaults):
+    "Custom Appearance" and Save as
     New Look. Nothing shows when the values match a Look again, nor while
     the whole appearance is still the fresh-install defaults with no Look to
     come from (`AppearanceLooksState.atInstallDefaults`, which
