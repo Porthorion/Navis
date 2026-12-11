@@ -503,6 +503,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the paused card leaves the queue list the rest of the tab', (
+    tester,
+  ) async {
+    await pump(tester, queue: mixed.take(2).toList());
+    final listHeight = tester.getSize(find.byType(ListView).last).height;
+    await pump(tester, queue: mixed.take(2).toList(), paused: true);
+    final cardHeight = tester
+        .getSize(find.byKey(const ValueKey('downloadsPausedBanner')))
+        .height;
+    expect(
+      tester.getSize(find.byType(ListView).last).height,
+      moreOrLessEquals(listHeight - cardHeight, epsilon: 17),
+    );
+  });
+
   testWidgets('status cards sit on the 16 dp edge of the list and search', (
     tester,
   ) async {

@@ -722,11 +722,15 @@ class _QueueTab extends ConsumerWidget {
                   );
             return Column(
               children: <Widget>[
-                // At large text on a short phone the card shares the space
-                // with the list (at most half) and scrolls on its own.
+                // At large text on a short phone the card takes at most half
+                // the tab and scrolls on its own; the list keeps the rest.
                 if (paused)
-                  Flexible(
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight / 2,
+                    ),
                     child: SingleChildScrollView(
+                      primary: false,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: StatusCard(
