@@ -46,7 +46,7 @@ import 'package:navis/src/features/home/domain/new_releases.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart'
-    show homePlayedDay, homeTileGradient;
+    show HomeQuickPicksGrid, homePlayedDay, homeTileGradient;
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
 import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -241,6 +241,11 @@ class _LastFmIssueRadio extends PersonalRadioNotifier {
     issue: RecommendationIssue.none,
     lastFmIssue: lastFmIssue,
   );
+}
+
+class _BusyRadio extends PersonalRadioNotifier {
+  @override
+  PersonalRadioState build() => const PersonalRadioState(busy: true);
 }
 
 class _RematchProgress extends ListenBrainzPlaylistRematchProgress {
@@ -983,6 +988,8 @@ Future<void> _pumpHomeWithAppSettings(
   List<Override>? shelfOverrides,
   List<Override> overrides = const <Override>[],
   Override? homeLikedSongsOverride,
+  // False when a spinner runs for ever: pump a fixed span instead.
+  bool settle = true,
   TextScaler? textScaler,
   AppNoticeController? notices,
   Widget Function(BuildContext context, Widget home)? wrapHome,
@@ -1072,7 +1079,11 @@ Future<void> _pumpHomeWithAppSettings(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 500));
+  }
 }
 
 void _testWidgetsWithCleanup(
@@ -2373,10 +2384,16 @@ void main() {
       );
     });
 
-    testWidgets('phone header is one row with a quiet Instant Radio pill', (
+    Finder phoneRadio() => find.descendant(
+      of: find.byKey(const ValueKey<String>('homePhoneHeaderRow')),
+      matching: find.widgetWithIcon(IconButton, Icons.radio_rounded),
+    );
+
+    testWidgets('phone header is one row with an icon-only Instant Radio', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 844));
+      final semantics = tester.ensureSemantics();
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
         SongsTableCompanion.insert(id: 'radio-song', title: 'One'),
       ]);
@@ -2393,22 +2410,41 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.byType(OutlinedButton), findsNothing);
-        final pill = find.widgetWithText(FilledButton, 'Instant Radio');
-        expect(pill, findsOneWidget);
-        // One row: logo, pill and both toggles share a vertical band.
-        final row = find.byKey(const ValueKey<String>('homePhoneHeaderRow'));
-        expect(find.descendant(of: row, matching: pill), findsOneWidget);
         expect(
-          tester.getCenter(find.byIcon(Icons.favorite_border_rounded)).dy,
-          closeTo(tester.getCenter(pill).dy, 2),
+          find.widgetWithText(FilledButton, 'Instant Radio'),
+          findsNothing,
         );
-        expect(tester.widget<FilledButton>(pill).onPressed, isNotNull);
-        // Soft and borderless: no outline side on the pill.
-        expect(tester.widget<FilledButton>(pill).style?.side, isNull);
-        await tester.tap(pill);
+        final radio = phoneRadio();
+        expect(radio, findsOneWidget);
+        expect(tester.widget<IconButton>(radio).tooltip, 'Instant Radio');
+        expect(tester.widget<IconButton>(radio).onPressed, isNotNull);
+        final heart = find.widgetWithIcon(
+          IconButton,
+          Icons.favorite_border_rounded,
+        );
+        expect(tester.getSize(radio), tester.getSize(heart));
+        expect(
+          tester.getCenter(radio).dy,
+          closeTo(tester.getCenter(heart).dy, 1),
+        );
+        // Radio first, then the two filters, as the board draws them.
+        expect(
+          tester.getCenter(radio).dx,
+          lessThan(tester.getCenter(heart).dx),
+        );
+        expect(
+          tester.getSemantics(radio),
+          isSemantics(
+            tooltip: 'Instant Radio',
+            isButton: true,
+            isEnabled: true,
+          ),
+        );
+        await tester.tap(radio);
         await tester.pump();
         expect(tester.takeException(), isNull);
       } finally {
+        semantics.dispose();
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         await tester.runAsync(
@@ -2419,19 +2455,65 @@ void main() {
       }
     });
 
-    testWidgets('phone header fits at text scale 1.3', (tester) async {
+    testWidgets('phone Instant Radio is disabled with no radio candidate', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpHomeWithAppSettings(tester, database: database);
+
+      expect(tester.widget<IconButton>(phoneRadio()).onPressed, isNull);
+    });
+
+    testWidgets('phone Instant Radio shows a spinner while starting', (
+      tester,
+    ) async {
       setAdaptiveTestViewport(tester, const Size(390, 844));
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
-        textScaler: const TextScaler.linear(1.3),
+        settle: false,
+        overrides: <Override>[
+          personalRadioProvider.overrideWith(_BusyRadio.new),
+        ],
       );
-      expect(tester.takeException(), isNull);
+
+      final radio = find.descendant(
+        of: find.byKey(const ValueKey<String>('homePhoneHeaderRow')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is IconButton && widget.tooltip == 'Starting radio…',
+        ),
+      );
+      expect(radio, findsOneWidget);
+      expect(tester.widget<IconButton>(radio).onPressed, isNull);
       expect(
-        find.widgetWithText(FilledButton, 'Instant Radio'),
+        find.descendant(
+          of: radio,
+          matching: find.byType(CircularProgressIndicator),
+        ),
         findsOneWidget,
       );
     });
+
+    for (final scale in <double>[1.3, 2]) {
+      testWidgets('phone header fits at text scale $scale', (tester) async {
+        setAdaptiveTestViewport(
+          tester,
+          scale == 2 ? const Size(320, 844) : const Size(390, 844),
+        );
+        await _pumpHomeWithAppSettings(
+          tester,
+          database: database,
+          textScaler: TextScaler.linear(scale),
+        );
+        expect(tester.takeException(), isNull);
+        expect(phoneRadio(), findsOneWidget);
+        expect(
+          find.widgetWithText(FilledButton, 'Instant Radio'),
+          findsNothing,
+        );
+      });
+    }
   });
 
   testWidgets('home switches header treatment by adaptive mode', (
@@ -3103,9 +3185,9 @@ void main() {
       expect(find.text('Quick actions'), findsNothing);
       expect(find.byType(FilterChip), findsNothing);
       expect(find.byType(OutlinedButton), findsNothing);
-      expect(find.byType(FilledButton), findsOneWidget); // Instant Radio
+      expect(find.byType(FilledButton), findsNothing);
       // Plain toggles: unselected is onSurfaceVariant, never a tonal chip.
-      final scheme = Theme.of(tester.element(find.byType(FilledButton)))
+      final scheme = Theme.of(tester.element(find.byType(HomeScreen)))
           .colorScheme;
       final liked = tester.widget<IconButton>(
         find.widgetWithIcon(IconButton, Icons.favorite_border_rounded),
@@ -6587,6 +6669,79 @@ void main() {
         tester.getSize(pick('album', 'a2')).height,
         greaterThanOrEqualTo(56),
       );
+    });
+
+    // Test font is Ahem (every glyph 14 px wide): 'Blue Sky' is two lines in
+    // the 88 px title column, a longer word would break mid-word.
+    group('Quick Picks titles use two lines', () {
+      Future<void> pumpNamed(
+        WidgetTester tester,
+        String name, {
+        double scale = 1,
+      }) async {
+        await pump(
+          tester,
+          played: <AlbumsTableData>[
+            album('a1', name: name),
+            for (var i = 2; i <= 9; i++) album('a$i'),
+          ],
+          order: const <String>[qp],
+          size: const Size(320, 844),
+          textScaler: TextScaler.linear(scale),
+        );
+      }
+
+      Finder titleOf(String name) =>
+          find.descendant(of: pick('album', 'a1'), matching: find.text(name));
+
+      testWidgets('a two-word title wraps instead of ellipsizing', (
+        tester,
+      ) async {
+        await pumpNamed(tester, 'Blue Sky');
+
+        expect(tester.widget<Text>(titleOf('Blue Sky')).maxLines, 2);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(titleOf('Blue Sky'))
+              .didExceedMaxLines,
+          isFalse,
+        );
+        expect(tester.getSize(pick('album', 'a1')), const Size(164, 56));
+      });
+
+      for (final scale in <double>[1.3, 2]) {
+        testWidgets('the title stays inside the tile at scale $scale', (
+          tester,
+        ) async {
+          await pumpNamed(tester, 'Blue Sky', scale: scale);
+
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.getRect(titleOf('Blue Sky')).bottom,
+            lessThanOrEqualTo(tester.getRect(pick('album', 'a1')).bottom),
+          );
+          // The tile grows for two scaled lines and the grid follows it.
+          final tile = tester.getSize(pick('album', 'a1')).height;
+          expect(tile, greaterThan(56));
+          expect(
+            tester.getSize(find.byType(HomeQuickPicksGrid)).height,
+            moreOrLessEquals(tile * 2 + 8),
+          );
+        });
+      }
+
+      testWidgets('a 60-char single word ellipsizes after two lines at 2.0', (
+        tester,
+      ) async {
+        final long = 'W' * 60;
+        await pumpNamed(tester, long, scale: 2);
+
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.renderObject<RenderParagraph>(titleOf(long)).didExceedMaxLines,
+          isTrue,
+        );
+      });
     });
 
     test('tile gradients use six distinct hues and are stable per key', () {

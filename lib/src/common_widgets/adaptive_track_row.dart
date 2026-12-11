@@ -132,6 +132,10 @@ class _TrackMetadata extends StatelessWidget {
   );
 }
 
+/// Phone list gutter per side (8 px Home shelves) that still counts as edge to
+/// edge for the square selected highlight.
+const _edgeToEdgeSlack = 16.0;
+
 double _durationWidth(BuildContext context) {
   final painter = TextPainter(
     text: TextSpan(
@@ -328,6 +332,20 @@ class AdaptiveTrackRow extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final insets = padding.resolve(Directionality.of(context));
+        // A row within a phone list gutter (<= 8 per side) of the safe-area
+        // edges reads as edge to edge: square highlight. Inset rows (rail,
+        // side panel, columns, Downloads) keep the rounded one. The safe-area
+        // padding (landscape cutout, side nav bar) is not an inset; viewPadding
+        // survives a SafeArea above the list.
+        final edgeToEdge =
+            constraints.hasBoundedWidth &&
+            MediaQuery.sizeOf(context).width -
+                    MediaQuery.viewPaddingOf(context).horizontal -
+                    constraints.maxWidth <=
+                _edgeToEdgeSlack;
+        final highlightRadius = edgeToEdge
+            ? BorderRadius.zero
+            : NavisShapeData.of(context).mdAll;
         final width = (constraints.maxWidth - insets.horizontal).clamp(
           0.0,
           double.infinity,
@@ -569,13 +587,13 @@ class AdaptiveTrackRow extends StatelessWidget {
               color: selected
                   ? theme.colorScheme.primary.withValues(alpha: .08)
                   : Colors.transparent,
-              borderRadius: NavisShapeData.of(context).mdAll,
+              borderRadius: highlightRadius,
               child: InkWell(
                 onTap: onTap,
                 enableFeedback: false,
                 onLongPress: withLongPressHaptic(onLongPress),
                 onSecondaryTapDown: onSecondaryTapDown,
-                borderRadius: NavisShapeData.of(context).mdAll,
+                borderRadius: highlightRadius,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: rowMinHeight),
                   child: Padding(
