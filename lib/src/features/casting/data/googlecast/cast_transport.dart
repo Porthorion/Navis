@@ -418,10 +418,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       case CastTakenOver() || CastAppClosed():
         _emit(const RemoteExternalTakeover());
       case CastLost():
-        _emit(const RemoteFailed());
+        _fail('link lost');
       case CastRejoined():
         if (_session.transportId != _transportId) {
-          _emit(const RemoteFailed());
+          _fail('rejoined another transport');
           return;
         }
         _releaseWaiters(rejoined: true);
@@ -447,6 +447,12 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     }
   }
 
+  /// Emits [RemoteFailed] and says why (no URL, no receiver text).
+  void _fail(String why) {
+    AppLogger.warning('Cast transport failed: $why');
+    _emit(const RemoteFailed());
+  }
+
   void _armAck(_Ack ack) {
     _ackTimer?.cancel();
     _ackTimer = Timer(_ackTimeout, () => unawaited(_ackTimedOut(ack)));
@@ -464,7 +470,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       _completeAck();
       return;
     }
-    _emit(const RemoteFailed());
+    _fail(
+      'no LOAD ack in ${_ackTimeout.inSeconds} s '
+      '(sends ${ack.sends}, last state ${_state.name})',
+    );
   }
 
   /// The load is acknowledged (or no longer wanted): the waiting load returns.
@@ -590,9 +599,9 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     try {
       cur = await _hold(current);
       nxt = next == null || cur == null ? null : await _hold(next);
-    } on Object {
+    } on Object catch (e) {
       // The presenter refused the source.
-      _emit(const RemoteFailed());
+      _fail('presenter refused source (${e.runtimeType})');
       rethrow;
     }
     if (cur == null || (next != null && nxt == null) || gen != _gen) return;
@@ -634,6 +643,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     bool play,
   ) async {
     final ack = _ack = _open = _Ack();
+    final sentAt = Stopwatch()..start();
     final seconds = start > Duration.zero && !cur.media.live
         ? start.inMilliseconds / 1000
         : null;
@@ -685,7 +695,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         }
       }
       if (!_refused(reply) || gen != _gen) return false;
-      _emit(const RemoteFailed());
+      _fail('LOAD refused twice');
       return true;
     }
 
@@ -697,6 +707,11 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       Timer(CastReceiverSession.requestTimeout, () => _release(ack));
     })..ignore();
     await Future.any<void>([ack.done.future, sent]);
+    if (ack.done.isCompleted && sentAt.elapsed > const Duration(seconds: 3)) {
+      AppLogger.warning(
+        'Cast LOAD acknowledged after ${sentAt.elapsedMilliseconds} ms',
+      );
+    }
     if (ack.done.isCompleted) {
       await ack.done.future; // rethrows a failure
       return;

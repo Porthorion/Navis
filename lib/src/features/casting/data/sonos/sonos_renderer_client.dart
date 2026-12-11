@@ -43,6 +43,8 @@ RendererClient sonosSpeakerClient(
   return RendererClient(
     renderer,
     timeout: timeout,
+    // Sonos fetches asynchronously (queue / radio URIs): no long load cap.
+    loadTimeout: timeout,
     contentDirectory: root.devices
         .whereType<MediaServer>()
         .firstOrNull

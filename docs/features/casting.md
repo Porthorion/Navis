@@ -244,7 +244,8 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   SOAP lane. The `AdvanceReducer` (`data/upnp/advance_reducer.dart`) is the
   single place that decides "the renderer moved on", fed by GENA events and
   polls alike, so an advance is never counted twice. Gapless uses
-  `SetNextAVTransportURI` once the renderer plays the current track; a refusal
+  `SetNextAVTransportURI` once the renderer plays the current track (a load that a later load or stop overtook while
+  its SetAVTransportURI ran sends no Play and never fails the transport; after a dispose it sends one Stop); a refusal
   (401/602, an empty readback, or an end-ignore after a readback confirmed the
   next 10 s or more before the end) stores `supports_set_next = false`, and the
   track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load
@@ -277,7 +278,10 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
   `_stall` 10 s, `_stallAfterLoad` 15 s, `_maxRecoveries` 2,
   `_recoveryForgiven` 30 s, `_stopSettle` 1 s (`upnp_transport.dart`); the controller's stop cap
-  (1 s) and Wi-Fi lock refresh (5 min).
+  (1 s) and Wi-Fi lock refresh (5 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
+  get 20 s (`rendererLoadTimeout`: a TV fetches the proxied URL before it answers; Sonos keeps 3 s). The deck caps
+  control calls (play, pause, seek, setNext, stop) at 3 s and a load at 45 s (a backstop, logged), and a skip, stop or
+  retry stops waiting for a running load at once; a play, pause, seek or setNext queued before it is dropped.
 - **Device settings** (Playback settings > Cast Devices): gapless, volume step,
   stream mode and the compatibility flags `poll_only`, `stop_before_load`,
   `plain_protocol_info`, `always_transcode_mp3`, `no_volume`.
@@ -381,6 +385,7 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   s}`, metadata type 3, contentType pinned by the served extension). `load` returns on the first BUFFERING of the new
   items (usually before the reply); LOAD_FAILED fails it, and with no acknowledgement after 10 s one GET_STATUS decides
   between success and `RemoteFailed`. The first load asks GET_STATUS first so the old media's ids are stale.
+- **Deck:** a stop or skip reaches the transport at once, not after a slow load (see the UPnP tunables above).
 - **Latest wins:** `load` bumps a generation at call time; a lane op of an older generation sends nothing. A command
   failing with `CastConnectionLost` waits for the session's own rejoin (budget + 1 s, never a forced re-dial) and is sent
   once more if still current, never when the receiver already acknowledged the load.

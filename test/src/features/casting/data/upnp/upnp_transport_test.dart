@@ -1653,13 +1653,14 @@ void main() {
       expect(rig.persisted, isEmpty);
     });
 
-    rigTest('T5: a load disposed mid-SetURI makes no further call', (rig) {
+    rigTest('T5: a load disposed mid-SetURI sends no Play, only one '
+        'best-effort Stop', (rig) {
       rig.r.delays['setUri'] = const Duration(seconds: 2);
       rig.load(1, next: null);
       rig.seconds(1);
       unawaited(rig.t.dispose());
       rig.seconds(6);
-      expect(rig.cmds, ['setUri:${rig.u(1)}']);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'stop']);
     });
 
     rigTest('T5: a load disposed mid-registration starts no GENA', (rig) {

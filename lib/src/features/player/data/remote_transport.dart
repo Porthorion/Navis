@@ -170,7 +170,9 @@ abstract interface class RemoteRateControl {
 /// `RemoteNavisPlayer` calls it on one serial lane with a time cap per call;
 /// failures also surface as [RemoteFailed] events. A call that hit the cap is
 /// abandoned, not cancelled, so the next call can start while it is still in
-/// flight: implementations must tolerate overlapping calls.
+/// flight: implementations must tolerate overlapping calls. A superseding
+/// `load` or `stop` may be called while an earlier `load` is still running
+/// (the deck stops waiting for it): implementations must serialize them.
 abstract interface class RemoteTransport {
   /// A broadcast stream of what the renderer reports.
   Stream<RemoteTransportEvent> get events;

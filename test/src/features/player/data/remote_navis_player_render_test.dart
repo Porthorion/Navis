@@ -86,6 +86,7 @@ void main() {
       map,
       capabilities: capabilities,
       callTimeout: callTimeout,
+      loadTimeout: callTimeout,
       renderDeadline: renderDeadline,
       render: rendering ? cache : null,
       onPassthroughRetry: onRetry,
