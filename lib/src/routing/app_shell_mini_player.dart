@@ -79,17 +79,26 @@ Widget _miniPlayerTrackText(
   final l10n = AppLocalizations.of(context)!;
   final textTheme = Theme.of(context).textTheme;
   final cs = Theme.of(context).colorScheme;
+  final titleText = (title == null || title.trim().isEmpty)
+      ? l10n.miniPlayerUnknownTrack
+      : title;
+  final artistText = (artist == null || artist.trim().isEmpty)
+      ? l10n.miniPlayerUnknownArtist
+      : artist;
   final titleLine = MarqueeText(
-    (title == null || title.trim().isEmpty)
-        ? l10n.miniPlayerUnknownTrack
-        : title,
+    titleText,
     passes: 2,
     style: (large ? textTheme.bodyLarge : textTheme.bodyMedium)!.copyWith(
       fontWeight: FontWeight.w600,
     ),
   );
   if (titleOnly) {
-    return titleLine;
+    // The artist line is dropped visually at large text; screen readers keep it.
+    return Semantics(
+      label: '$titleText, $artistText',
+      excludeSemantics: true,
+      child: titleLine,
+    );
   }
   return Column(
     mainAxisAlignment: large
@@ -101,9 +110,7 @@ Widget _miniPlayerTrackText(
       titleLine,
       SizedBox(height: large ? 3 : 2),
       MarqueeText(
-        (artist == null || artist.trim().isEmpty)
-            ? l10n.miniPlayerUnknownArtist
-            : artist,
+        artistText,
         active: false,
         style: (large ? textTheme.bodyMedium : textTheme.bodySmall)!.copyWith(
           color: cs.onSurface.withValues(alpha: large ? 0.58 : 0.6),
