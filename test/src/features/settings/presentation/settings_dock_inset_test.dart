@@ -24,22 +24,32 @@ import 'package:navis/src/routing/app_routes.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/dock_inset_probe.dart';
+import '../../../../helpers/matching_look.dart';
 import '../../../../helpers/test_database.dart';
 
 /// S2d: Settings pages run under the floating dock. The shell reports the
 /// slot as bottom padding; each page must keep its viewport and add exactly
 /// that much scroll extent, and phone Settings keeps its pinned search field
 /// above the card.
-List<Override> _overrides(NavisDatabase database) => withTestDatabase(
-  database,
-  overrides: [
-    pendingUnavailableCountProvider.overrideWith((ref) => Stream.value(0)),
-    pendingSetupHighlightsProvider.overrideWithValue(const <SetupHighlight>{}),
-    appSettingsProvider.overrideWithValue(
-      const AsyncData(AppSettingsModel.defaults()),
-    ),
-  ],
-);
+/// [custom]: the default appearance, which is on no Look (the Look status
+/// bar shows); otherwise it is on a saved Look and no bar shows.
+List<Override> _overrides(NavisDatabase database, {bool custom = false}) =>
+    withTestDatabase(
+      database,
+      overrides: [
+        pendingUnavailableCountProvider.overrideWith((ref) => Stream.value(0)),
+        pendingSetupHighlightsProvider.overrideWithValue(
+          const <SetupHighlight>{},
+        ),
+        appSettingsProvider.overrideWithValue(
+          AsyncData(
+            custom
+                ? const AppSettingsModel.defaults()
+                : withMatchingAppearanceLook(const AppSettingsModel.defaults()),
+          ),
+        ),
+      ],
+    );
 
 void _padBottom(WidgetTester tester, double inset) {
   final padding = FakeViewPadding(bottom: inset);
@@ -110,6 +120,29 @@ void main() {
       });
     }
   }
+
+  testWidgets('the Look status bar sits above the floating dock', (
+    tester,
+  ) async {
+    // The default appearance is Custom, so the bar shows.
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    _padBottom(tester, 76);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _overrides(database, custom: true),
+        child: MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const AppearanceSettingsScreen(page: AppearancePage.layout),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bar = find.byKey(const ValueKey<String>('appearanceLookStatusBar'));
+    expect(bar, findsOneWidget);
+    expect(tester.getRect(bar).bottom, lessThanOrEqualTo(844 - 76));
+    await unmount(tester);
+  });
 
   testWidgets('tablet Settings list ends above the card', (tester) async {
     // A lazy list: its extent is an estimate, so measure the end gap.
