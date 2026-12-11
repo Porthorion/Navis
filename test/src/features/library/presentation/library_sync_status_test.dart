@@ -1,0 +1,400 @@
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/app_localizations_en.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/features/integrations/domain/integration_feature.dart';
+import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/test_theme.dart';
+
+// NT1 PR2 A1: the sync ring, its details sheet and the failed-sync card.
+
+class _FakeSync extends LibrarySyncController {
+  _FakeSync(this.initial);
+  final LibrarySyncState initial;
+  int cancels = 0;
+  int syncs = 0;
+
+  @override
+  LibrarySyncState build() => initial;
+
+  @override
+  void cancelSync() => cancels++;
+
+  @override
+  Future<LibrarySyncState> syncNow({bool allowMeteredBroadOverride = false}) {
+    syncs++;
+    state = _running();
+    return Future.value(state);
+  }
+
+  void set(LibrarySyncState next) => state = next;
+}
+
+LibrarySyncState _running({
+  LibrarySyncStage stage = LibrarySyncStage.fetchingArtists,
+  bool metadataReady = false,
+  bool fastPath = false,
+  int? processed,
+  int? total,
+}) => LibrarySyncState(
+  status: LibrarySyncStatus.running,
+  stage: stage,
+  metadataReady: metadataReady,
+  fastPathActive: fastPath,
+  processed: processed,
+  total: total,
+);
+
+LibrarySyncState _hydrating({bool fastPath = false}) => _running(
+  stage: LibrarySyncStage.fetchingSongs,
+  metadataReady: true,
+  fastPath: fastPath,
+  processed: 62,
+  total: 100,
+);
+
+LibrarySyncState _failed({
+  int attempt = 1,
+  String? category,
+  String? message = 'Metadata sync failed.',
+}) => LibrarySyncState(
+  status: LibrarySyncStatus.failed,
+  stage: LibrarySyncStage.completed,
+  runAttemptId: attempt,
+  completedAt: DateTime(2026, 1, 1, 12, attempt),
+  failureCategory: category,
+  errorMessage: message,
+);
+
+final _l10n = AppLocalizationsEn();
+late _FakeSync _fake;
+
+Future<void> _pump(
+  WidgetTester tester,
+  LibrarySyncState initial,
+  Widget body, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+  bool reduceMotion = false,
+  bool desktop = false,
+}) async {
+  setAdaptiveTestViewport(tester, size);
+  _fake = _FakeSync(initial);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        librarySyncControllerProvider.overrideWith(() => _fake),
+        // Retry also pulls an update check; keep it off the network.
+        integrationPolicyProvider.overrideWithValue(
+          const IntegrationPolicy.denyAll(),
+        ),
+      ],
+      child: MaterialApp(
+        theme: testTheme(),
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            disableAnimations: reduceMotion,
+          ),
+          child: AdaptiveContextScope(
+            adaptiveContext: resolveAdaptiveContext(
+              desktopRuntime: desktop,
+              viewportSize: size,
+              safePadding: EdgeInsets.zero,
+            ),
+            child: child!,
+          ),
+        ),
+        home: Scaffold(body: body),
+      ),
+    ),
+  );
+}
+
+Widget _ring() =>
+    const Align(alignment: Alignment.topLeft, child: LibrarySyncRing());
+
+Finder get _indicator => find.descendant(
+  of: find.byType(LibrarySyncRing),
+  matching: find.byType(CircularProgressIndicator),
+);
+
+Future<void> _openDetails(WidgetTester tester) async {
+  await tester.tap(find.byType(LibrarySyncRing));
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
+Future<void> _set(WidgetTester tester, LibrarySyncState next) async {
+  _fake.set(next);
+  await tester.pump();
+}
+
+void main() {
+  group('LibrarySyncRing', () {
+    for (final (name, state) in [
+      ('idle', const LibrarySyncState.idle()),
+      (
+        'cancelled',
+        const LibrarySyncState(
+          status: LibrarySyncStatus.cancelled,
+          stage: LibrarySyncStage.completed,
+        ),
+      ),
+      (
+        'succeeded',
+        const LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+        ),
+      ),
+      ('silent databaseBusy', _failed(category: 'databaseBusy')),
+    ]) {
+      testWidgets('is hidden for $name', (tester) async {
+        await _pump(tester, state, _ring());
+        expect(find.byType(IconButton), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+    }
+
+    testWidgets('a stage-running sync spins with no value', (tester) async {
+      await _pump(tester, _running(), _ring());
+      expect(
+        tester.widget<CircularProgressIndicator>(_indicator).value,
+        isNull,
+      );
+      expect(tester.getSize(find.byType(IconButton)), const Size(48, 48));
+    });
+
+    testWidgets('durable hydration shows its share', (tester) async {
+      await _pump(tester, _hydrating(), _ring());
+      expect(
+        tester.widget<CircularProgressIndicator>(_indicator).value,
+        closeTo(0.62, 0.001),
+      );
+    });
+
+    testWidgets('the fast path stays indeterminate', (tester) async {
+      await _pump(tester, _hydrating(fastPath: true), _ring());
+      expect(
+        tester.widget<CircularProgressIndicator>(_indicator).value,
+        isNull,
+      );
+    });
+
+    testWidgets('a failure shows the warning icon', (tester) async {
+      await _pump(tester, _failed(), _ring());
+      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+      expect(find.byTooltip(_l10n.syncSettingsStatusFailed), findsOneWidget);
+    });
+
+    testWidgets('reduce motion swaps the spinner for a static glyph', (
+      tester,
+    ) async {
+      await _pump(tester, _running(), _ring(), reduceMotion: true);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
+    });
+
+    testWidgets('the label is the running label, not a live region', (
+      tester,
+    ) async {
+      final state = _running();
+      await _pump(tester, state, _ring());
+      final label = librarySyncLabel(_l10n, state);
+      expect(find.byTooltip(label), findsOneWidget);
+      final semantics = tester.getSemantics(find.byType(IconButton));
+      expect(semantics.tooltip, label);
+      // ignore: deprecated_member_use, tests the old flag API until it is removed
+      expect(semantics.hasFlag(SemanticsFlag.isLiveRegion), isFalse);
+    });
+  });
+
+  group('LibrarySyncDetails', () {
+    testWidgets('running shows the label and Cancel cancels', (tester) async {
+      final state = _running();
+      await _pump(tester, state, _ring());
+      await _openDetails(tester);
+      expect(find.byType(LibrarySyncDetails), findsOneWidget);
+      expect(find.text(librarySyncLabel(_l10n, state)), findsWidgets);
+      await tester.tap(find.byKey(LibrarySyncDetails.cancelKey));
+      expect(_fake.cancels, 1);
+    });
+
+    testWidgets('a determinate run shows its percentage', (tester) async {
+      await _pump(tester, _hydrating(), _ring());
+      await _openDetails(tester);
+      expect(find.text('62%'), findsOneWidget);
+    });
+
+    testWidgets('failed shows the detail and Retry starts a sync', (
+      tester,
+    ) async {
+      await _pump(tester, _failed(message: 'Server unreachable.'), _ring());
+      await _openDetails(tester);
+      expect(find.text('Server unreachable.'), findsOneWidget);
+      await tester.tap(find.byKey(LibrarySyncDetails.retryKey));
+      await tester.pump();
+      expect(_fake.syncs, 1);
+    });
+
+    testWidgets('failed without a message shows the fallback', (tester) async {
+      await _pump(tester, _failed(message: null), _ring());
+      await _openDetails(tester);
+      expect(find.text(_l10n.librarySyncFailureFallback), findsOneWidget);
+    });
+
+    testWidgets('follows the live state and stays open', (tester) async {
+      await _pump(tester, _running(), _ring());
+      await _openDetails(tester);
+      expect(find.byKey(LibrarySyncDetails.cancelKey), findsOneWidget);
+
+      await _set(
+        tester,
+        const LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+        ),
+      );
+      expect(find.byType(LibrarySyncDetails), findsOneWidget);
+      expect(find.text(_l10n.syncSettingsStatusSucceeded), findsOneWidget);
+      expect(find.byKey(LibrarySyncDetails.cancelKey), findsNothing);
+
+      await _set(tester, _running());
+      expect(find.byKey(LibrarySyncDetails.cancelKey), findsOneWidget);
+    });
+
+    testWidgets('cancelling mid-run leaves a neutral status line', (
+      tester,
+    ) async {
+      await _pump(tester, _running(), _ring());
+      await _openDetails(tester);
+      await _set(
+        tester,
+        const LibrarySyncState(
+          status: LibrarySyncStatus.cancelled,
+          stage: LibrarySyncStage.completed,
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(LibrarySyncDetails),
+          matching: find.text(_l10n.syncSettingsStatusCancelled),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(_l10n.syncSettingsTitle), findsOneWidget);
+    });
+
+    testWidgets('a silent failure never says the last sync succeeded', (
+      tester,
+    ) async {
+      await _pump(tester, _running(), _ring());
+      await _openDetails(tester);
+      await _set(tester, _failed(category: 'databaseBusy'));
+      expect(find.byType(LibrarySyncDetails), findsOneWidget);
+      expect(find.text(_l10n.syncSettingsStatusSucceeded), findsNothing);
+      expect(find.text(_l10n.syncSettingsStatusFailed), findsNothing);
+      expect(find.text(_l10n.syncSettingsStatusDeferred), findsOneWidget);
+      expect(find.text(_l10n.syncSettingsTitle), findsOneWidget);
+    });
+
+    testWidgets('desktop opens a window-centred popover on the mini fill', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _failed(),
+        _ring(),
+        size: const Size(1280, 800),
+        desktop: true,
+      );
+      await tester.tap(find.byType(LibrarySyncRing));
+      await tester.pumpAndSettle();
+      final popover = find.byKey(
+        const ValueKey<String>('desktopAnchoredPopover'),
+      );
+      expect(tester.getCenter(popover).dx, closeTo(640, 1));
+      expect(
+        tester.widget<Material>(popover).color,
+        miniDockFill(tester.element(find.byType(LibrarySyncDetails))),
+      );
+    });
+
+    for (final state in [_running(), _failed(message: 'x' * 200)]) {
+      testWidgets('fits at text scale 2 on a phone (${state.status.name})', (
+        tester,
+      ) async {
+        await _pump(tester, state, _ring(), textScale: 2);
+        await _openDetails(tester);
+        expect(find.byType(LibrarySyncDetails), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  group('LibrarySyncFailedCard', () {
+    Widget cards() => const Column(
+      children: [LibrarySyncFailedCard(), LibrarySyncFailedCard()],
+    );
+
+    testWidgets('shows a failure with Retry', (tester) async {
+      await _pump(tester, _failed(), const LibrarySyncFailedCard());
+      expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsOneWidget);
+      expect(find.text(_l10n.syncSettingsStatusFailed), findsOneWidget);
+      expect(find.text('Metadata sync failed.'), findsOneWidget);
+      await tester.tap(find.byKey(LibrarySyncFailedCard.retryKey));
+      await tester.pump();
+      expect(_fake.syncs, 1);
+    });
+
+    testWidgets('dismiss hides every mounted card until a new failure', (
+      tester,
+    ) async {
+      await _pump(tester, _failed(), cards());
+      expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsNWidgets(2));
+      await tester.tap(find.byKey(LibrarySyncFailedCard.dismissKey).first);
+      await tester.pump();
+      expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsNothing);
+
+      await _set(tester, _failed(attempt: 2));
+      expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsNWidgets(2));
+    });
+
+    testWidgets('a silent failure shows nothing', (tester) async {
+      await _pump(
+        tester,
+        _failed(category: 'databaseBusy'),
+        const LibrarySyncFailedCard(),
+      );
+      expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsNothing);
+    });
+
+    testWidgets('a long failure fits at text scale 2 on a phone', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _failed(message: 'Could not reach the server. ' * 8),
+        const LibrarySyncFailedCard(),
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(find.byType(MiniDockCard));
+      expect(card.height, greaterThanOrEqualTo(56));
+      expect(card.left, 12);
+    });
+  });
+}

@@ -45,6 +45,7 @@ import 'package:navis/src/features/library/presentation/library_browse_models.da
 import 'package:navis/src/features/library/presentation/library_screen.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
@@ -506,9 +507,12 @@ final Finder _activePill = find.byKey(
   const ValueKey<String>('libraryPageDashActive'),
 );
 
-List<Object?> _pickerOverrides({int albumCount = 0}) => <Object?>[
+List<Object?> _pickerOverrides({
+  int albumCount = 0,
+  LibrarySyncState sync = const LibrarySyncState.idle(),
+}) => <Object?>[
   librarySyncControllerProvider.overrideWith(
-    () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+    () => _FakeLibrarySyncController(sync),
   ),
   artistsProvider.overrideWithValue(const AsyncData(<ArtistsTableData>[])),
   albumCountProvider.overrideWithValue(AsyncData(albumCount)),
@@ -533,6 +537,7 @@ Future<void> _pumpPicker(
   TextDirection? direction,
   TextScaler? textScaler,
   int albumCount = 0,
+  LibrarySyncState sync = const LibrarySyncState.idle(),
 }) async {
   setAdaptiveTestViewport(tester, viewport);
   await _pumpLibraryScreen(
@@ -543,7 +548,7 @@ Future<void> _pumpPicker(
     direction: direction,
     textScaler: textScaler,
     overrides: <Object?>[
-      ..._pickerOverrides(albumCount: albumCount),
+      ..._pickerOverrides(albumCount: albumCount, sync: sync),
       ...overrides,
     ],
   );
@@ -671,6 +676,40 @@ void _testWidgetsWithCleanup(
     }
   });
 }
+
+/// Opens the sync details from the ring; the running spinner never settles.
+Future<void> _openSyncDetails(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 1));
+  await tester.tap(find.byKey(LibrarySyncRing.buttonKey));
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
+/// The ring has no share: an indeterminate spinner, or the static glyph the
+/// tests' reduced motion shows instead.
+void expectSyncIndeterminate(WidgetTester tester) {
+  final ring = find.byType(LibrarySyncRing);
+  final spinner = find.descendant(
+    of: ring,
+    matching: find.byType(CircularProgressIndicator),
+  );
+  if (spinner.evaluate().isEmpty) {
+    expect(
+      find.descendant(of: ring, matching: find.byIcon(Icons.sync_rounded)),
+      findsOneWidget,
+    );
+  } else {
+    expect(tester.widget<CircularProgressIndicator>(spinner).value, isNull);
+  }
+}
+
+CircularProgressIndicator _syncSpinner(WidgetTester tester) =>
+    tester.widget<CircularProgressIndicator>(
+      find.descendant(
+        of: find.byType(LibrarySyncRing),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+    );
 
 Future<void> _pumpLibraryScreen(
   WidgetTester tester, {
@@ -1170,6 +1209,77 @@ void main() {
       await _pumpPicker(tester, textScaler: const TextScaler.linear(2));
 
       expect(_headerTitles(tester), <String>['Albums']);
+      expect(tester.takeException(), isNull);
+    });
+
+    const hydrating = LibrarySyncState(
+      status: LibrarySyncStatus.running,
+      stage: LibrarySyncStage.fetchingSongs,
+      metadataReady: true,
+      processed: 5,
+      total: 10,
+    );
+
+    _testWidgetsWithCleanup(
+      'T11 the ring shows in the phone header while syncing',
+      (tester) async {
+        await _pumpPicker(tester, sync: hydrating);
+
+        final ring = find.byKey(LibrarySyncRing.buttonKey);
+        expect(ring, findsOneWidget);
+        expect(_pickerButton, findsOneWidget);
+        expect(
+          tester.getTopLeft(ring).dx,
+          greaterThan(_centerX(tester, _pickerButton)),
+        );
+        expect(tester.getSize(ring), const Size(48, 48));
+      },
+    );
+
+    _testWidgetsWithCleanup('T11b the idle header carries no ring', (
+      tester,
+    ) async {
+      await _pumpPicker(tester);
+
+      expect(find.byKey(LibrarySyncRing.buttonKey), findsNothing);
+    });
+
+    _testWidgetsWithCleanup(
+      'T12 the ring sits at the end in RTL at 200 percent text',
+      (tester) async {
+        await _pumpPicker(
+          tester,
+          sync: hydrating,
+          direction: TextDirection.rtl,
+          textScaler: const TextScaler.linear(2),
+        );
+
+        final ring = find.byKey(LibrarySyncRing.buttonKey);
+        expect(ring, findsOneWidget);
+        expect(
+          _centerX(tester, ring),
+          lessThan(_centerX(tester, _pickerButton)),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    _testWidgetsWithCleanup('T13 the short-window tab row shows the ring', (
+      tester,
+    ) async {
+      await _pumpPicker(
+        tester,
+        viewport: const Size(844, 390),
+        sync: hydrating,
+      );
+
+      expect(find.byType(TabBar), findsOneWidget);
+      final ring = find.byKey(LibrarySyncRing.buttonKey);
+      expect(ring, findsOneWidget);
+      expect(
+        tester.getTopLeft(ring).dx,
+        greaterThanOrEqualTo(tester.getTopRight(find.byType(TabBar)).dx),
+      );
       expect(tester.takeException(), isNull);
     });
   });
@@ -2196,10 +2306,7 @@ void main() {
           await tester.pump(const Duration(seconds: 1));
           expect(_LongSyncController.pending, isNotNull);
           expect(find.byType(RefreshProgressIndicator), findsNothing);
-          expect(
-            find.byKey(const ValueKey<String>('library-sync-status-banner')),
-            findsOneWidget,
-          );
+          expect(find.byKey(LibrarySyncRing.buttonKey), findsOneWidget);
           _LongSyncController.pending!.complete(const LibrarySyncState.idle());
           await tester.pump();
         },
@@ -2207,7 +2314,7 @@ void main() {
     }
 
     _testWidgetsWithCleanup(
-      'sync banner shows a live song-index reference without a progress bar',
+      'sync details show a live song-index reference without a progress share',
       (tester) async {
         await _pumpLibraryScreen(
           tester,
@@ -2237,19 +2344,18 @@ void main() {
           ],
         );
 
+        await _openSyncDetails(tester);
         expect(
           find.text('Metadata ready. Scanning song index (50,000 songs found)'),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey<String>('library-sync-status-progress')),
-          findsNothing,
-        );
+        expectSyncIndeterminate(tester);
+        expect(find.textContaining('%'), findsNothing);
       },
     );
 
     _testWidgetsWithCleanup(
-      'sync banner shows metadata-ready hydration progress',
+      'sync details show metadata-ready hydration progress',
       (tester) async {
         await _pumpLibraryScreen(
           tester,
@@ -2277,70 +2383,111 @@ void main() {
           ],
         );
 
+        expect(find.byKey(LibrarySyncRing.buttonKey), findsOneWidget);
+        expect(_syncSpinner(tester).value, 0.5);
+        await _openSyncDetails(tester);
         expect(
           find.text(
             'Metadata ready. Fetching remaining album details (5/10, 5 remaining, 2.5 albums/s)',
           ),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey<String>('library-sync-status-banner')),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<LinearProgressIndicator>(
-                find.byKey(
-                  const ValueKey<String>('library-sync-status-progress'),
-                ),
-              )
-              .value,
-          0.5,
-        );
+        expect(find.text('50%'), findsOneWidget);
       },
     );
 
     for (final offline in <bool>[false, true]) {
-      _testWidgetsWithCleanup('idle hydration backlog shows no Library notice'
-          '${offline ? ' while offline' : ''}', (tester) async {
-        await _pumpLibraryScreen(
-          tester,
-          overrides: [
-            if (offline)
-              serverReachabilityControllerProvider.overrideWith(
-                _OfflineReachabilityController.new,
-              ),
-            librarySyncControllerProvider.overrideWith(
-              () => _FakeLibrarySyncController(
-                LibrarySyncState(
-                  status: LibrarySyncStatus.idle,
-                  stage: LibrarySyncStage.idle,
-                  lastSyncedAt: DateTime(2026, 9, 21, 8),
-                  pendingHydrationCount: 3,
+      _testWidgetsWithCleanup(
+        'idle hydration backlog shows no Library ring or card'
+        '${offline ? ' while offline' : ''}',
+        (tester) async {
+          await _pumpLibraryScreen(
+            tester,
+            overrides: [
+              if (offline)
+                serverReachabilityControllerProvider.overrideWith(
+                  _OfflineReachabilityController.new,
+                ),
+              librarySyncControllerProvider.overrideWith(
+                () => _FakeLibrarySyncController(
+                  LibrarySyncState(
+                    status: LibrarySyncStatus.idle,
+                    stage: LibrarySyncStage.idle,
+                    lastSyncedAt: DateTime(2026, 9, 21, 8),
+                    pendingHydrationCount: 3,
+                  ),
                 ),
               ),
-            ),
-            artistsProvider.overrideWithValue(
-              const AsyncData(<ArtistsTableData>[]),
-            ),
-            albumCountProvider.overrideWithValue(const AsyncData(0)),
-            pagedAlbumsProvider.overrideWith(
-              (ref, request) => Stream.value(const <AlbumsTableData>[]),
-            ),
-          ],
-        );
+              artistsProvider.overrideWithValue(
+                const AsyncData(<ArtistsTableData>[]),
+              ),
+              albumCountProvider.overrideWithValue(const AsyncData(0)),
+              pagedAlbumsProvider.overrideWith(
+                (ref, request) => Stream.value(const <AlbumsTableData>[]),
+              ),
+            ],
+          );
 
-        // The backlog is reported in Sync settings instead.
-        expect(
-          find.byKey(const ValueKey<String>('library-sync-status-banner')),
-          findsNothing,
-        );
-        expect(find.textContaining('loading details'), findsNothing);
-      });
+          // The backlog is reported in Sync settings instead.
+          expect(find.byKey(LibrarySyncRing.buttonKey), findsNothing);
+          expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsNothing);
+          expect(find.textContaining('loading details'), findsNothing);
+        },
+      );
+    }
+
+    for (final liked in <String>['albums', 'artists']) {
+      _testWidgetsWithCleanup(
+        'Liked $liked screen shows the sync ring and the failed card',
+        (tester) async {
+          setAdaptiveTestViewport(tester, const Size(390, 844));
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: withTestDatabase(
+                _testDatabase,
+                overrides: <Object?>[
+                  serverConfigStateProvider.overrideWithValue(
+                    const AsyncData<ServerConfigModel?>(null),
+                  ),
+                  subsonicApiProvider.overrideWithValue(null),
+                  librarySyncControllerProvider.overrideWith(
+                    () => _FakeLibrarySyncController(
+                      const LibrarySyncState(
+                        status: LibrarySyncStatus.failed,
+                        stage: LibrarySyncStage.completed,
+                        errorMessage: 'Connection lost',
+                      ),
+                    ),
+                  ),
+                  likedAlbumsProvider.overrideWithValue(
+                    const AsyncData(<AlbumsTableData>[]),
+                  ),
+                  likedArtistsProvider.overrideWithValue(
+                    const AsyncData(<ArtistsTableData>[]),
+                  ),
+                ].cast(),
+              ),
+              child: MaterialApp(
+                theme: testTheme(),
+                localizationsDelegates: navisLocalizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: liked == 'albums'
+                    ? const LikedAlbumsAllScreen()
+                    : const LikedArtistsAllScreen(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(LibrarySyncRing.buttonKey), findsOneWidget);
+          expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsOneWidget);
+          expect(find.text('Connection lost'), findsOneWidget);
+        },
+      );
     }
 
     _testWidgetsWithCleanup(
-      'sync banner keeps candidate discovery progress indeterminate',
+      'sync ring keeps candidate discovery progress indeterminate',
       (tester) async {
         await _pumpLibraryScreen(
           tester,
@@ -2367,21 +2514,13 @@ void main() {
           ],
           settle: false,
         );
+        await tester.pump(const Duration(seconds: 1));
 
-        expect(
-          tester
-              .widget<LinearProgressIndicator>(
-                find.byKey(
-                  const ValueKey<String>('library-sync-status-progress'),
-                ),
-              )
-              .value,
-          isNull,
-        );
+        expectSyncIndeterminate(tester);
       },
     );
 
-    _testWidgetsWithCleanup('running sync status strip exposes cancel action', (
+    _testWidgetsWithCleanup('running sync details expose the cancel action', (
       tester,
     ) async {
       var cancelCalls = 0;
@@ -2408,13 +2547,12 @@ void main() {
         settle: false,
       );
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library-sync-status-cancel')),
-      );
+      await _openSyncDetails(tester);
+      await tester.tap(find.byKey(LibrarySyncDetails.cancelKey));
       expect(cancelCalls, 1);
     });
 
-    _testWidgetsWithCleanup('failed sync status strip exposes retry action', (
+    _testWidgetsWithCleanup('failed sync card exposes retry and dismiss', (
       tester,
     ) async {
       var retryCalls = 0;
@@ -2443,20 +2581,15 @@ void main() {
 
       expect(find.text('Last sync failed'), findsOneWidget);
       expect(find.text('Connection lost'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library-sync-status-retry')),
-      );
+      await tester.tap(find.byKey(LibrarySyncFailedCard.retryKey));
       await tester.pump();
       expect(retryCalls, 1);
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('library-sync-status-dismiss')),
-      );
+      await tester.tap(find.byKey(LibrarySyncFailedCard.dismissKey));
       await tester.pump();
-      expect(
-        find.byKey(const ValueKey<String>('library-sync-status-banner')),
-        findsNothing,
-      );
+      expect(find.byKey(LibrarySyncFailedCard.bannerKey), findsNothing);
+      // The ring stays: the failure is still reachable from the header.
+      expect(find.byKey(LibrarySyncRing.buttonKey), findsOneWidget);
     });
 
     _testWidgetsWithCleanup(

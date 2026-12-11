@@ -310,10 +310,10 @@ final librarySyncHomeCheckCooldownProvider = Provider<Duration>(
 const Duration librarySyncPullStartTimeout = Duration(milliseconds: 800);
 
 /// Starts a library sync for a pull to refresh without waiting for it to
-/// finish, so the pull spinner retracts quickly while the sync banner shows
+/// finish, so the pull spinner retracts quickly while the sync ring shows
 /// the progress. Returns once the controller reports running or failed, or
 /// after [librarySyncPullStartTimeout]. A sync failure is logged here and
-/// shown by the banner, never thrown into the refresh indicator.
+/// shown by the failed card, never thrown into the refresh indicator.
 Future<void> triggerLibrarySyncFromPull(WidgetRef ref) async {
   checkForUpdatesFromPull(ref, showNotice: true);
   final started = Completer<void>();

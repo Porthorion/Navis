@@ -16,6 +16,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -241,7 +242,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            _statusLabel(l10n, syncState),
+                            librarySyncStatusLabel(l10n, syncState),
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                           ..._statusLineWidgets(context, leadingLines),
@@ -731,21 +732,6 @@ class SyncSettingsScreen extends ConsumerWidget {
       LibrarySyncPlanKind.deltaReconcile ||
       LibrarySyncPlanKind.compatibilityAudit => true,
       _ => false,
-    };
-  }
-
-  String _statusLabel(AppLocalizations l10n, LibrarySyncState state) {
-    // A silent lock timeout is waiting for its retry, not failed.
-    if (state.isSilentFailure) return l10n.syncSettingsStatusDeferred;
-    return switch (state.status) {
-      LibrarySyncStatus.running => l10n.librarySyncRunning,
-      LibrarySyncStatus.succeeded => l10n.syncSettingsStatusSucceeded,
-      LibrarySyncStatus.partial => l10n.syncSettingsStatusPartial,
-      LibrarySyncStatus.failed => l10n.syncSettingsStatusFailed,
-      LibrarySyncStatus.skipped => l10n.syncSettingsStatusIdle,
-      LibrarySyncStatus.deferred => l10n.syncSettingsStatusDeferred,
-      LibrarySyncStatus.cancelled => l10n.syncSettingsStatusCancelled,
-      LibrarySyncStatus.idle => l10n.syncSettingsStatusIdle,
     };
   }
 

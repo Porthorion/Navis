@@ -13,11 +13,17 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// it. Clicking outside, including on the anchor itself, or pressing Escape
 /// dismisses it; the barrier swallows that click so an anchor button behaves
 /// like a toggle.
+///
+/// [centred] centres the card horizontally on the whole window and drops the
+/// tail. [fill] replaces the card colour; with an OLED palette the card has no
+/// shadow and keeps its hairline.
 Future<T?> showDesktopAnchoredPopover<T>({
   required BuildContext anchorContext,
   required WidgetBuilder builder,
   double width = 400,
   double maxHeight = 640,
+  bool centred = false,
+  Color? fill,
 }) {
   final navigator = Navigator.of(anchorContext, rootNavigator: true);
   final overlayBox = navigator.overlay?.context.findRenderObject();
@@ -60,7 +66,7 @@ Future<T?> showDesktopAnchoredPopover<T>({
       final colors = Theme.of(context).colorScheme;
       final radius = NavisShapeData.of(context).xl;
       final border = colors.outlineVariant.withValues(alpha: 0.4);
-      final fill = colors.surfaceContainerHigh;
+      final surface = fill ?? colors.surfaceContainerHigh;
       return _DismissOnResize(
         anchorContext: anchorContext,
         child: CustomMultiChildLayout(
@@ -69,6 +75,7 @@ Future<T?> showDesktopAnchoredPopover<T>({
             width: width,
             maxHeight: maxHeight,
             cornerRadius: radius,
+            centred: centred,
             tailPointsDown: tailPointsDown,
             // The keyboard already covers the bottom gesture bar.
             insets: EdgeInsets.fromLTRB(
@@ -83,10 +90,12 @@ Future<T?> showDesktopAnchoredPopover<T>({
               id: _PopoverSlot.card,
               child: Material(
                 key: const ValueKey<String>('desktopAnchoredPopover'),
-                color: fill,
+                color: surface,
                 elevation: 12,
-                // Flat drops the hand-set black shadow.
-                shadowColor: NavisColorStyleData.of(context).flatSurfaces
+                // Flat and OLED drop the hand-set black shadow.
+                shadowColor:
+                    NavisColorStyleData.of(context).flatSurfaces ||
+                        NavisColorStyleData.of(context).oled
                     ? Colors.transparent
                     : Colors.black.withValues(alpha: 0.5),
                 shape: RoundedRectangleBorder(
@@ -116,7 +125,7 @@ Future<T?> showDesktopAnchoredPopover<T>({
               child: CustomPaint(
                 size: _tailSize,
                 painter: _TailPainter(
-                  fill: fill,
+                  fill: surface,
                   edge: border,
                   pointsDown: tailPointsDown,
                 ),
@@ -224,6 +233,7 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
     required this.width,
     required this.maxHeight,
     required this.cornerRadius,
+    required this.centred,
     required this.tailPointsDown,
     required this.insets,
   });
@@ -236,6 +246,7 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
   final double width;
   final double maxHeight;
   final double cornerRadius;
+  final bool centred;
   final ValueNotifier<bool> tailPointsDown;
 
   /// System padding per side (status bar, gesture bar, keyboard), on top of
@@ -268,7 +279,9 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
       ),
     );
     final maxX = math.max(left, size.width - card.width - right);
-    final x = (anchor.center.dx - card.width / 2).clamp(left, maxX);
+    final x = centred
+        ? (size.width - card.width) / 2
+        : (anchor.center.dx - card.width / 2).clamp(left, maxX);
     final fitsAbove = card.height <= spaceAbove;
     final fitsBelow = card.height <= spaceBelow;
     final above = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
@@ -284,7 +297,7 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
         : (y - (anchor.bottom + _gap)).abs() < 0.5;
     final minTailX = x + cornerRadius;
     final maxTailX = x + card.width - cornerRadius - _tailSize.width;
-    if (anchor.isEmpty || !adjacent || maxTailX < minTailX) {
+    if (centred || anchor.isEmpty || !adjacent || maxTailX < minTailX) {
       positionChild(_PopoverSlot.tail, const Offset(-1000, -1000));
       return;
     }
@@ -307,6 +320,7 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
       width != oldDelegate.width ||
       maxHeight != oldDelegate.maxHeight ||
       cornerRadius != oldDelegate.cornerRadius ||
+      centred != oldDelegate.centred ||
       insets != oldDelegate.insets;
 }
 

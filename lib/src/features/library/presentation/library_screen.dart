@@ -35,13 +35,13 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
-import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
 import 'package:navis/src/features/library/presentation/radio_screen.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
@@ -762,17 +762,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       children: <Widget>[
         Column(
           children: <Widget>[
-            // Only the banner follows sync progress, so progress updates do not
-            // rebuild the active tab.
-            Consumer(
-              builder: (context, ref, _) => LibrarySyncStatusBanner(
-                syncState: ref.watch(librarySyncControllerProvider),
-                onRetry: _refreshLibrary,
-                onCancel: () {
-                  ref.read(librarySyncControllerProvider.notifier).cancelSync();
-                },
-              ),
-            ),
+            const LibrarySyncFailedCard(),
             ?typeFilterBadge(),
             Expanded(
               child: TabBarView(
@@ -893,14 +883,31 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     // Short window (landscape phone): no room for the header, tab bar alone.
     return LayoutBuilder(
-      builder: (context, constraints) => Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 0,
-          automaticallyImplyLeading: false,
-          bottom: tabBarFor(constraints.maxWidth),
-        ),
-        body: bodyContent,
-      ),
+      builder: (context, constraints) {
+        // Only for the height; the tabs below size to the Expanded slot, which
+        // the sync ring narrows by 48 dp while it shows.
+        final tabs = tabBarFor(constraints.maxWidth);
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 0,
+            automaticallyImplyLeading: false,
+            bottom: PreferredSize(
+              preferredSize: tabs.preferredSize,
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, slot) => tabBarFor(slot.maxWidth),
+                    ),
+                  ),
+                  const LibrarySyncRing(),
+                ],
+              ),
+            ),
+          ),
+          body: bodyContent,
+        );
+      },
     );
   }
 

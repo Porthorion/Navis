@@ -75,6 +75,8 @@ import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_sidebar_row.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
@@ -130,6 +132,14 @@ import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
 import '../../helpers/reachability_fakes.dart';
+
+class _SeededLibrarySyncController extends _StaticLibrarySyncController {
+  _SeededLibrarySyncController(this.seed);
+  final LibrarySyncState seed;
+
+  @override
+  LibrarySyncState build() => seed;
+}
 
 class _StaticLibrarySyncController extends LibrarySyncController {
   static int forceFullSyncCalls = 0;
@@ -379,6 +389,7 @@ List<Override> _authenticatedShellOverrides({
   ValueNotifier<PlaybackSnapshot>? playing,
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
+  LibrarySyncState sync = const LibrarySyncState.idle(),
   bool instrumental = false,
   LyricsList lyrics = const LyricsList(),
   List<ListenBrainzDiscoverPlaylist> weeklyMixes =
@@ -413,7 +424,7 @@ List<Override> _authenticatedShellOverrides({
       ),
     ),
     librarySyncControllerProvider.overrideWith(
-      _StaticLibrarySyncController.new,
+      () => _SeededLibrarySyncController(sync),
     ),
     homeRecentlyPlayedProvider.overrideWithValue(
       const AsyncData(<SongsTableData>[]),
@@ -17214,6 +17225,169 @@ void main() {
       container.read(playerOverlayStackProvider.notifier).collapse();
       await tester.pumpAndSettle();
       expect(FocusManager.instance.primaryFocus, isNot(same(opener)));
+    });
+  });
+
+  // NT1 PR2 B: the desktop sidebar's sync status row.
+  group('sidebar sync status row (NT1)', () {
+    const hydrating = LibrarySyncState(
+      status: LibrarySyncStatus.running,
+      stage: LibrarySyncStage.fetchingSongs,
+      metadataReady: true,
+      processed: 62,
+      total: 100,
+    );
+    const failed = LibrarySyncState(
+      status: LibrarySyncStatus.failed,
+      stage: LibrarySyncStage.completed,
+      errorMessage: 'Metadata sync failed.',
+    );
+    final en = AppLocalizationsEn();
+    final rowFinder = find.byKey(LibrarySyncSidebarRow.rowKey);
+
+    Future<void> pumpSidebar(
+      WidgetTester tester,
+      LibrarySyncState sync, {
+      String style = 'compact',
+      bool desktop = true,
+      Size size = const Size(1280, 800),
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: desktop, sync: sync),
+          if (style != 'compact')
+            appSettingsProvider.overrideWithValue(
+              AsyncData(
+                const AppSettingsModel.defaults().copyWith(
+                  desktopNavbarStyle: style,
+                ),
+              ),
+            ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final (name, idle) in <(String, LibrarySyncState)>[
+      ('idle', const LibrarySyncState.idle()),
+      (
+        'succeeded',
+        const LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+        ),
+      ),
+      (
+        'cancelled',
+        const LibrarySyncState(
+          status: LibrarySyncStatus.cancelled,
+          stage: LibrarySyncStage.completed,
+        ),
+      ),
+      (
+        'silently failed',
+        const LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          failureCategory: 'databaseBusy',
+        ),
+      ),
+    ]) {
+      testWidgets('hidden when $name', (tester) async {
+        await pumpSidebar(tester, idle);
+        expect(rowFinder, findsNothing);
+      });
+    }
+
+    testWidgets('running: a 48 dp row with the label and a tabular percent', (
+      tester,
+    ) async {
+      await pumpSidebar(tester, hydrating);
+      expect(tester.getSize(rowFinder), const Size(216, 48));
+      expect(find.text(librarySyncLabel(en, hydrating)), findsOneWidget);
+      expect(find.text('62%'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: rowFinder,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('failed: the failed label with a warning glyph', (
+      tester,
+    ) async {
+      await pumpSidebar(tester, failed);
+      expect(
+        find.descendant(
+          of: rowFinder,
+          matching: find.text(en.syncSettingsStatusFailed),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: rowFinder,
+          matching: find.byIcon(Icons.error_outline_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('%'), findsNothing);
+    });
+
+    testWidgets('a click opens the details popover centred on the window', (
+      tester,
+    ) async {
+      await pumpSidebar(tester, hydrating);
+      await tester.tap(rowFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(LibrarySyncDetails), findsOneWidget);
+      final popover = find.byKey(
+        const ValueKey<String>('desktopAnchoredPopover'),
+      );
+      expect(tester.getCenter(popover).dx, closeTo(640, 1));
+    });
+
+    testWidgets('icons-only: the ring alone, with a tooltip', (tester) async {
+      await pumpSidebar(tester, hydrating, style: 'icons');
+      expect(tester.getSize(rowFinder).height, 48);
+      expect(find.text('62%'), findsNothing);
+      expect(find.text(librarySyncLabel(en, hydrating)), findsNothing);
+      expect(
+        find.ancestor(
+          of: rowFinder,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is NavisTooltip &&
+                w.message == librarySyncLabel(en, hydrating),
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a short window keeps every nav tile and the row', (
+      tester,
+    ) async {
+      await pumpSidebar(tester, hydrating, size: const Size(1280, 480));
+      expect(rowFinder, findsOneWidget);
+      expect(find.byKey(const ValueKey('railNavTile-0')), findsOneWidget);
+    });
+
+    testWidgets('the tablet rail has no row', (tester) async {
+      await pumpSidebar(tester, hydrating, desktop: false);
+      expect(rowFinder, findsNothing);
     });
   });
 }

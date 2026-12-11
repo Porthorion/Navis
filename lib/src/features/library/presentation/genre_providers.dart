@@ -5,7 +5,7 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/providers/app_providers.dart';
 
 /// Changes whenever a library sync publishes or finishes, the same signal the
-/// sync status banner follows. Genre queries are one-shot reads (the genre
+/// sync ring and failed card follow. Genre queries are one-shot reads (the genre
 /// index is rebuilt at the end of a sync), so they re-read on this instead of
 /// watching `songs`, which every star and play-count write touches.
 final genreDataEpochProvider = Provider.autoDispose<Object?>(
