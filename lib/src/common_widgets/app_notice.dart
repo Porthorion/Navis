@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,6 +65,7 @@ class AppNoticeController extends ChangeNotifier {
   int _nextId = 0;
   Duration _remaining = Duration.zero;
   bool _paused = false;
+  bool _disposed = false;
 
   // The remaining time is spent in short steps so a pause keeps it without a
   // wall clock (which the widget tests cannot fake); it loses at most a step.
@@ -78,7 +80,7 @@ class AppNoticeController extends ChangeNotifier {
     String? actionLabel,
     VoidCallback? onAction,
   }) {
-    if (message.trim().isEmpty) {
+    if (_disposed || message.trim().isEmpty) {
       return;
     }
     final activeNotice = _notice;
@@ -93,6 +95,7 @@ class AppNoticeController extends ChangeNotifier {
       return;
     }
     _dismissTimer?.cancel();
+    _dismissTimer = null;
     _paused = false;
     _remaining =
         duration ??
@@ -122,7 +125,7 @@ class AppNoticeController extends ChangeNotifier {
   /// Holds the countdown while a person is reading or reaching the notice.
   /// No-op for errors (no timer) and when nothing shows.
   void pause() {
-    if (_paused || _dismissTimer == null) {
+    if (_disposed || _paused || _dismissTimer == null) {
       return;
     }
     _paused = true;
@@ -130,7 +133,7 @@ class AppNoticeController extends ChangeNotifier {
   }
 
   void resume() {
-    if (!_paused) {
+    if (_disposed || !_paused) {
       return;
     }
     _paused = false;
@@ -138,6 +141,9 @@ class AppNoticeController extends ChangeNotifier {
   }
 
   void dismiss() {
+    if (_disposed) {
+      return;
+    }
     _dismissTimer?.cancel();
     _dismissTimer = null;
     _paused = false;
@@ -150,6 +156,7 @@ class AppNoticeController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _dismissTimer?.cancel();
     super.dispose();
   }
@@ -393,15 +400,17 @@ class _NoticePill extends StatefulWidget {
 class _NoticePillState extends State<_NoticePill> {
   bool _hover = false;
   bool _focus = false;
-  bool _reader = false;
+  // Screen-reader focus sits on the pill, the action or the close button; the
+  // hold lasts while any of them has it.
+  int _reader = 0;
   bool _held = false;
 
   /// One source letting go (hover exit) must not release another (focus).
-  void _hold({bool? hover, bool? focus, bool? reader}) {
+  void _hold({bool? hover, bool? focus, int readerDelta = 0}) {
     _hover = hover ?? _hover;
     _focus = focus ?? _focus;
-    _reader = reader ?? _reader;
-    final held = _hover || _focus || _reader;
+    _reader = math.max(0, _reader + readerDelta);
+    final held = _hover || _focus || _reader > 0;
     if (held != _held) {
       _held = held;
       widget.onHold(held);
@@ -448,8 +457,8 @@ class _NoticePillState extends State<_NoticePill> {
           button: !isError,
           label: notice.message,
           onTap: isError ? null : onDismissed,
-          onDidGainAccessibilityFocus: () => _hold(reader: true),
-          onDidLoseAccessibilityFocus: () => _hold(reader: false),
+          onDidGainAccessibilityFocus: () => _hold(readerDelta: 1),
+          onDidLoseAccessibilityFocus: () => _hold(readerDelta: -1),
           child: Dismissible(
             key: ValueKey<(String, int)>(('h', notice.id)),
             direction: DismissDirection.horizontal,
@@ -505,14 +514,20 @@ class _NoticePillState extends State<_NoticePill> {
                               },
                               // Capped so a long label at large text scale
                               // shortens instead of overflowing the row.
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 160,
-                                ),
-                                child: Text(
-                                  notice.actionLabel!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                              child: Semantics(
+                                onDidGainAccessibilityFocus: () =>
+                                    _hold(readerDelta: 1),
+                                onDidLoseAccessibilityFocus: () =>
+                                    _hold(readerDelta: -1),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 160,
+                                  ),
+                                  child: Text(
+                                    notice.actionLabel!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),

@@ -863,6 +863,70 @@ void main() {
       expect(pill, findsNothing);
     });
 
+    testWidgets(
+      'an error that replaces a timed notice survives pause and resume',
+      (tester) async {
+        final controller = await pumpSimple(tester);
+        controller.show(message: 'Saved');
+        await tester.pump(sec);
+        controller.show(message: 'Failed', level: AppNoticeLevel.error);
+        await tester.pump();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(1, 500));
+        await mouse.moveTo(tester.getCenter(pill));
+        await tester.pump();
+        await mouse.moveTo(const Offset(1, 500));
+        await tester.pump();
+        controller
+          ..pause()
+          ..resume();
+        for (var i = 0; i < 100; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(pill, findsOneWidget);
+        expect(find.text('Failed'), findsOneWidget);
+        controller.dismiss();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets('screen reader focus moving to the action keeps the pause', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final controller = await pumpSimple(tester);
+      controller.show(message: 'Saved', actionLabel: 'Undo', onAction: () {});
+      await tester.pump();
+      await tester.pump(sec);
+      void act(String label, SemanticsAction action) =>
+          tester.semantics.performAction(find.semantics.byLabel(label), action);
+      act('Saved', SemanticsAction.didGainAccessibilityFocus);
+      act('Undo', SemanticsAction.didGainAccessibilityFocus);
+      act('Saved', SemanticsAction.didLoseAccessibilityFocus);
+      await tester.pump(sec * 20);
+      expect(pill, findsOneWidget);
+      act('Undo', SemanticsAction.didLoseAccessibilityFocus);
+      await tester.pump();
+      await expectGoneIn(tester, sec * 5);
+      handle.dispose();
+    });
+
+    testWidgets('a disposed controller ignores show, pause and resume', (
+      tester,
+    ) async {
+      final controller = AppNoticeController()..show(message: 'Saved');
+      controller.dispose();
+      expect(() {
+        controller
+          ..show(message: 'Again')
+          ..pause()
+          ..resume()
+          ..dismiss();
+      }, returnsNormally);
+      // Pending timers would fail the test.
+      await tester.pump(sec * 10);
+    });
+
     testWidgets('an error has no timer to pause', (tester) async {
       final controller = await pumpSimple(tester);
       controller.show(message: 'Failed', level: AppNoticeLevel.error);
