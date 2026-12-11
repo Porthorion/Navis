@@ -57,6 +57,8 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
     setState(() => _open = true);
     await showNavisModalSheet<void>(
       context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
       builder: (sheetContext) => _LibraryPagePickerList(
         popover: false,
         onSelect: (section) {
@@ -330,8 +332,16 @@ class _LibraryPageDashes extends StatelessWidget {
     );
     return ExcludeSemantics(
       child: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Center(
+        padding: EdgeInsetsDirectional.only(
+          top: 4,
+          start: tablet ? 0 : 20 - (pitch - pill) / 2,
+        ),
+        // Phone: the first pill starts under the title text (header gutter 12
+        // + button padding 8); tablet keeps the strip centred.
+        child: Align(
+          alignment: tablet
+              ? Alignment.center
+              : AlignmentDirectional.centerStart,
           child: SizedBox(
             key: const ValueKey<String>('libraryPageDashes'),
             width: count * pitch,

@@ -1141,8 +1141,9 @@ void main() {
       final plus = tester.getRect(
         find.byKey(const ValueKey<String>('libraryPlaylistsAdd')),
       );
-      // The toolbar pads its trailing edge by the page inset less the icon button's own 12.
-      expect(plus.right, 844 - 47 - 12);
+      // The toolbar pads its trailing edge by the 16 list inset less the icon
+      // button's own 12.
+      expect(plus.right, 844 - 47 - 4);
     });
 
     _testApp('phone without a right inset: the plus sits on the page edge', (
@@ -1154,7 +1155,8 @@ void main() {
       final plus = tester.getRect(
         find.byKey(const ValueKey<String>('libraryPlaylistsAdd')),
       );
-      expect(plus.right, 393);
+      // 16 list inset less the icon button's own 12.
+      expect(plus.right, 389);
     });
   });
 

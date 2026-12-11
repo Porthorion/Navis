@@ -37,12 +37,12 @@ String librarySectionLabel(AppLocalizations l10n, LibrarySection section) =>
 
 /// The page's icon in the picker and the Settings preview.
 IconData librarySectionIcon(LibrarySection section) => switch (section) {
-  LibrarySection.albums => Icons.album_rounded,
-  LibrarySection.liked => Icons.favorite_rounded,
-  LibrarySection.artists => Icons.person_rounded,
-  LibrarySection.genres => Icons.sell_rounded,
-  LibrarySection.playlists => Icons.queue_music_rounded,
-  LibrarySection.radio => Icons.radio_rounded,
+  LibrarySection.albums => Icons.album_outlined,
+  LibrarySection.liked => Icons.favorite_border_rounded,
+  LibrarySection.artists => Icons.person_outline_rounded,
+  LibrarySection.genres => Icons.sell_outlined,
+  LibrarySection.playlists => Icons.queue_music_outlined,
+  LibrarySection.radio => Icons.radio_outlined,
 };
 
 const List<LibrarySection> defaultLibraryPageOrder = <LibrarySection>[

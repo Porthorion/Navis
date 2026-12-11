@@ -266,6 +266,10 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
     return Column(
       children: <Widget>[
         LibraryToolbar(
+          // The rows are ListTiles on the fixed 16 inset.
+          inset: resolveAdaptiveContextFor(context).isPhoneFormFactor
+              ? 16
+              : null,
           count: libraryCountLabel(l10n.libraryCountGenres, genreCount),
           controller: genreCount == 0 ? null : search,
           hint: l10n.genresSearchHint,

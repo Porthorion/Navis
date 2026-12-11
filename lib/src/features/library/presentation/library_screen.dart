@@ -2538,6 +2538,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     return Column(
       children: <Widget>[
         LibraryToolbar(
+          // The rows are ListTiles on the fixed 16 inset.
+          inset: resolveAdaptiveContextFor(context).isPhoneFormFactor
+              ? 16
+              : null,
           count: libraryCountLabel(
             l10n.libraryCountLikedSongs,
             ref.watch(librarySectionCountProvider(LibrarySection.liked)),
