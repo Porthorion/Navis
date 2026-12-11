@@ -418,12 +418,6 @@ abstract class AppLocalizations {
   /// **'Navis couldn\'t save your password securely on this device. Try again.'**
   String get loginErrorCredentialSave;
 
-  /// No description provided for @loginTestConnectionSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Connection successful (API {apiVersion}).'**
-  String loginTestConnectionSuccess(Object apiVersion);
-
   /// No description provided for @loginReplaceServerTitle.
   ///
   /// In en, this message translates to:
@@ -2208,12 +2202,6 @@ abstract class AppLocalizations {
   /// **'Could not save playback settings. Try again.'**
   String get playbackSettingsSaveFailure;
 
-  /// No description provided for @playbackSettingsResetSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Playback settings reset to defaults.'**
-  String get playbackSettingsResetSuccess;
-
   /// No description provided for @playbackSettingsResetFailure.
   ///
   /// In en, this message translates to:
@@ -2655,12 +2643,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Match'**
   String get weeklyPlaylistMatchAction;
-
-  /// No description provided for @weeklyPlaylistMatchSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Matched {matched} of {total, plural, =1{1 track} other{{total} tracks}}'**
-  String weeklyPlaylistMatchSuccess(int matched, int total);
 
   /// No description provided for @weeklyPlaylistMatchError.
   ///
@@ -3213,12 +3195,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Last.fm API key saved.'**
   String get configurationLastFmApiKeySaved;
-
-  /// No description provided for @configurationLastFmApiKeyCleared.
-  ///
-  /// In en, this message translates to:
-  /// **'Last.fm API key removed.'**
-  String get configurationLastFmApiKeyCleared;
 
   /// No description provided for @configurationLastFmApiKeyInvalid.
   ///
@@ -5259,12 +5235,6 @@ abstract class AppLocalizations {
   /// **'Instant Mix'**
   String get nowPlayingInstantMixLabel;
 
-  /// No description provided for @nowPlayingInstantMixStarted.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =0{No similar tracks found.} =1{Instant Mix started — 1 similar track queued.} other{Instant Mix started — {count} similar tracks queued.}}'**
-  String nowPlayingInstantMixStarted(int count);
-
   /// No description provided for @nowPlayingInstantMixUnsupported.
   ///
   /// In en, this message translates to:
@@ -5283,12 +5253,6 @@ abstract class AppLocalizations {
   /// **'Same Vibes'**
   String get nowPlayingSameVibesLabel;
 
-  /// No description provided for @nowPlayingSameVibesStarted.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =0{No similar tracks found.} =1{Same Vibes started — 1 similar track queued.} other{Same Vibes started — {count} similar tracks queued.}}'**
-  String nowPlayingSameVibesStarted(int count);
-
   /// No description provided for @nowPlayingSameVibesUnsupported.
   ///
   /// In en, this message translates to:
@@ -5300,12 +5264,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t start Same Vibes.'**
   String get nowPlayingSameVibesError;
-
-  /// No description provided for @nowPlayingSameVibesStopped.
-  ///
-  /// In en, this message translates to:
-  /// **'Same Vibes stopped.'**
-  String get nowPlayingSameVibesStopped;
 
   /// No description provided for @nowPlayingMore.
   ///
@@ -6051,12 +6009,6 @@ abstract class AppLocalizations {
   /// **'Remove from Playlist'**
   String get playlistDetailRemoveTrack;
 
-  /// No description provided for @playlistDetailTrackRemoved.
-  ///
-  /// In en, this message translates to:
-  /// **'Track removed'**
-  String get playlistDetailTrackRemoved;
-
   /// No description provided for @playlistDetailTrackRemoveFailed.
   ///
   /// In en, this message translates to:
@@ -6207,12 +6159,6 @@ abstract class AppLocalizations {
   /// **'Clear all cached cover art images?'**
   String get cacheSettingsClearCoverArtConfirm;
 
-  /// No description provided for @cacheSettingsClearSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Cache cleared.'**
-  String get cacheSettingsClearSuccess;
-
   /// No description provided for @cacheSettingsClearing.
   ///
   /// In en, this message translates to:
@@ -6224,12 +6170,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Removing downloads…'**
   String get downloadsRemoving;
-
-  /// No description provided for @cacheSettingsBudgetSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Cache budget updated.'**
-  String get cacheSettingsBudgetSaved;
 
   /// No description provided for @cacheSettingsBudgetGb.
   ///
@@ -6447,12 +6387,6 @@ abstract class AppLocalizations {
   /// **'Could not open the downloaded folder.'**
   String get downloadsOpenFolderError;
 
-  /// No description provided for @downloadsRedownloadQueued.
-  ///
-  /// In en, this message translates to:
-  /// **'Queued for re-download'**
-  String get downloadsRedownloadQueued;
-
   /// No description provided for @downloadsChangeQuality.
   ///
   /// In en, this message translates to:
@@ -6578,18 +6512,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Choose Folder'**
   String get downloadsCustomFolderChooseAction;
-
-  /// No description provided for @downloadsCustomFolderSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Download folder updated.'**
-  String get downloadsCustomFolderSaved;
-
-  /// No description provided for @downloadsCustomFolderDisabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Custom download folder disabled.'**
-  String get downloadsCustomFolderDisabled;
 
   /// No description provided for @downloadsCustomFolderDisableTitle.
   ///
@@ -6758,12 +6680,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =0{No existing downloads imported.} =1{1 existing download imported.} other{{count} existing downloads imported.}}'**
   String downloadsRescanImported(int count);
-
-  /// No description provided for @downloadsManualImported.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =0{No matched downloads imported.} =1{1 matched download imported.} other{{count} matched downloads imported.}}'**
-  String downloadsManualImported(int count);
 
   /// No description provided for @downloadsCustomFolderError.
   ///
@@ -7431,18 +7347,6 @@ abstract class AppLocalizations {
   /// **'Apply'**
   String get appearanceColorPickerApply;
 
-  /// No description provided for @appearanceColorPresetSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Custom preset saved'**
-  String get appearanceColorPresetSaved;
-
-  /// No description provided for @appearanceColorPresetDeleted.
-  ///
-  /// In en, this message translates to:
-  /// **'Custom preset deleted'**
-  String get appearanceColorPresetDeleted;
-
   /// No description provided for @appearanceColorDeletePreset.
   ///
   /// In en, this message translates to:
@@ -7797,12 +7701,6 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 image} other{{count} images}}'**
   String cacheSettingsCoverArtMaxValue(int count);
 
-  /// No description provided for @cacheSettingsCoverArtMaxSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Cover art cache limit updated.'**
-  String get cacheSettingsCoverArtMaxSaved;
-
   /// No description provided for @cacheSettingsCoverArtRestart.
   ///
   /// In en, this message translates to:
@@ -8150,12 +8048,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reset'**
   String get aboutDataUsageResetConfirmAction;
-
-  /// No description provided for @aboutDataUsageResetComplete.
-  ///
-  /// In en, this message translates to:
-  /// **'Usage stats reset.'**
-  String get aboutDataUsageResetComplete;
 
   /// No description provided for @aboutDataUsageResetFailed.
   ///
@@ -9219,12 +9111,6 @@ abstract class AppLocalizations {
   /// **'Caching {done} of {total}...'**
   String cacheSettingsPrecachingProgress(int done, int total);
 
-  /// No description provided for @cacheSettingsPrecacheSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Done — cached {total, plural, =1{1 album art image} other{{total} album art images}}.'**
-  String cacheSettingsPrecacheSuccess(int total);
-
   /// No description provided for @serverSettingsSignOutConfirmTitle.
   ///
   /// In en, this message translates to:
@@ -9524,12 +9410,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unresolved Song {songId}'**
   String matchFlowUnresolvedSong(String songId);
-
-  /// No description provided for @matchFlowSongAdded.
-  ///
-  /// In en, this message translates to:
-  /// **'Added {title}.'**
-  String matchFlowSongAdded(String title);
 
   /// No description provided for @desktopViewTitle.
   ///
@@ -11970,6 +11850,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use App Storage'**
   String get downloadsFolderHoldUseAppStorage;
+
+  /// No description provided for @downloadsFolderHoldOpenAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Downloads'**
+  String get downloadsFolderHoldOpenAction;
 
   /// No description provided for @downloadsFailureNotFound.
   ///

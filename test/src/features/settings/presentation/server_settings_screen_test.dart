@@ -298,7 +298,9 @@ void main() {
     expect(find.textContaining('Voyage'), findsNothing);
   });
 
-  testWidgets('test connection action shows a Reachable chip, no toast', (tester) async {
+  testWidgets('test connection action shows a Reachable chip, no toast', (
+    tester,
+  ) async {
     final fakeConnection = _FakeServerConnectionService();
     final fakeSignOut = _FakeSignOutService();
 

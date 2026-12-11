@@ -189,11 +189,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Navis couldn\'t save your password securely on this device. Try again.';
 
   @override
-  String loginTestConnectionSuccess(Object apiVersion) {
-    return 'Connection successful (API $apiVersion).';
-  }
-
-  @override
   String get loginReplaceServerTitle => 'Replace Local Server Data?';
 
   @override
@@ -1462,10 +1457,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not save playback settings. Try again.';
 
   @override
-  String get playbackSettingsResetSuccess =>
-      'Playback settings reset to defaults.';
-
-  @override
   String get playbackSettingsResetFailure =>
       'Could not reset playback settings. Try again.';
 
@@ -1732,24 +1723,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get weeklyPlaylistMatchAction => 'Match';
-
-  @override
-  String weeklyPlaylistMatchSuccess(int matched, int total) {
-    final intl.NumberFormat matchedNumberFormat =
-        intl.NumberFormat.decimalPattern(localeName);
-    final String matchedString = matchedNumberFormat.format(matched);
-    final intl.NumberFormat totalNumberFormat =
-        intl.NumberFormat.decimalPattern(localeName);
-    final String totalString = totalNumberFormat.format(total);
-
-    String _temp0 = intl.Intl.pluralLogic(
-      total,
-      locale: localeName,
-      other: '$totalString tracks',
-      one: '1 track',
-    );
-    return 'Matched $matchedString of $_temp0';
-  }
 
   @override
   String get weeklyPlaylistMatchError =>
@@ -2076,9 +2049,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get configurationLastFmApiKeySaved => 'Last.fm API key saved.';
-
-  @override
-  String get configurationLastFmApiKeyCleared => 'Last.fm API key removed.';
 
   @override
   String get configurationLastFmApiKeyInvalid => 'Invalid Last.fm API key.';
@@ -3351,18 +3321,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingInstantMixLabel => 'Instant Mix';
 
   @override
-  String nowPlayingInstantMixStarted(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Instant Mix started — $count similar tracks queued.',
-      one: 'Instant Mix started — 1 similar track queued.',
-      zero: 'No similar tracks found.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get nowPlayingInstantMixUnsupported =>
       'Your server doesn\'t support Instant Mix.';
 
@@ -3373,26 +3331,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingSameVibesLabel => 'Same Vibes';
 
   @override
-  String nowPlayingSameVibesStarted(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Same Vibes started — $count similar tracks queued.',
-      one: 'Same Vibes started — 1 similar track queued.',
-      zero: 'No similar tracks found.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get nowPlayingSameVibesUnsupported =>
       'Your server doesn\'t support similar-track lookups.';
 
   @override
   String get nowPlayingSameVibesError => 'Couldn\'t start Same Vibes.';
-
-  @override
-  String get nowPlayingSameVibesStopped => 'Same Vibes stopped.';
 
   @override
   String get nowPlayingMore => 'More Options';
@@ -3861,9 +3804,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playlistDetailRemoveTrack => 'Remove from Playlist';
 
   @override
-  String get playlistDetailTrackRemoved => 'Track removed';
-
-  @override
   String get playlistDetailTrackRemoveFailed => 'Failed to remove track';
 
   @override
@@ -3983,16 +3923,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Clear all cached cover art images?';
 
   @override
-  String get cacheSettingsClearSuccess => 'Cache cleared.';
-
-  @override
   String get cacheSettingsClearing => 'Clearing cache…';
 
   @override
   String get downloadsRemoving => 'Removing downloads…';
-
-  @override
-  String get cacheSettingsBudgetSaved => 'Cache budget updated.';
 
   @override
   String cacheSettingsBudgetGb(String gb) {
@@ -4145,9 +4079,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not open the downloaded folder.';
 
   @override
-  String get downloadsRedownloadQueued => 'Queued for re-download';
-
-  @override
   String get downloadsChangeQuality => 'Change Download Quality';
 
   @override
@@ -4215,13 +4146,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadsCustomFolderChooseAction => 'Choose Folder';
-
-  @override
-  String get downloadsCustomFolderSaved => 'Download folder updated.';
-
-  @override
-  String get downloadsCustomFolderDisabled =>
-      'Custom download folder disabled.';
 
   @override
   String get downloadsCustomFolderDisableTitle => 'Turn Off Custom Folder?';
@@ -4346,18 +4270,6 @@ class AppLocalizationsEn extends AppLocalizations {
       other: '$count existing downloads imported.',
       one: '1 existing download imported.',
       zero: 'No existing downloads imported.',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String downloadsManualImported(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count matched downloads imported.',
-      one: '1 matched download imported.',
-      zero: 'No matched downloads imported.',
     );
     return '$_temp0';
   }
@@ -4765,12 +4677,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceColorPickerApply => 'Apply';
 
   @override
-  String get appearanceColorPresetSaved => 'Custom preset saved';
-
-  @override
-  String get appearanceColorPresetDeleted => 'Custom preset deleted';
-
-  @override
   String get appearanceColorDeletePreset => 'Delete Preset';
 
   @override
@@ -4999,9 +4905,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get cacheSettingsCoverArtMaxSaved => 'Cover art cache limit updated.';
-
-  @override
   String get cacheSettingsCoverArtRestart =>
       'Changes take effect after restarting the app.';
 
@@ -5228,9 +5131,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutDataUsageResetConfirmAction => 'Reset';
-
-  @override
-  String get aboutDataUsageResetComplete => 'Usage stats reset.';
 
   @override
   String get aboutDataUsageResetFailed => 'Could not reset usage stats.';
@@ -5863,21 +5763,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String cacheSettingsPrecacheSuccess(int total) {
-    final intl.NumberFormat totalNumberFormat =
-        intl.NumberFormat.decimalPattern(localeName);
-    final String totalString = totalNumberFormat.format(total);
-
-    String _temp0 = intl.Intl.pluralLogic(
-      total,
-      locale: localeName,
-      other: '$totalString album art images',
-      one: '1 album art image',
-    );
-    return 'Done — cached $_temp0.';
-  }
-
-  @override
   String get serverSettingsSignOutConfirmTitle => 'Sign Out';
 
   @override
@@ -6045,11 +5930,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String matchFlowUnresolvedSong(String songId) {
     return 'Unresolved Song $songId';
-  }
-
-  @override
-  String matchFlowSongAdded(String title) {
-    return 'Added $title.';
   }
 
   @override
@@ -7554,6 +7434,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadsFolderHoldUseAppStorage => 'Use App Storage';
+
+  @override
+  String get downloadsFolderHoldOpenAction => 'Open Downloads';
 
   @override
   String get downloadsFailureNotFound =>

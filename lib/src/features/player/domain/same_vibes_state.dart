@@ -23,15 +23,13 @@ class SameVibesState {
     this.seedSongId,
     this.refilling = false,
     this.error,
-    this.pendingSnackbar,
   });
 
   const new inactive()
     : active = false,
       seedSongId = null,
       refilling = false,
-      error = null,
-      pendingSnackbar = null;
+      error = null;
 
   /// Whether Same Vibes is currently active.
   final bool active;
@@ -45,26 +43,18 @@ class SameVibesState {
   /// One-shot error surfaced to the shell listener.
   final SameVibesError? error;
 
-  /// One-shot count string surfaced to the shell listener.
-  final String? pendingSnackbar;
-
   SameVibesState copyWith({
     bool? active,
     String? seedSongId,
     bool? refilling,
     SameVibesError? error,
     Object? clearError = _sentinel,
-    String? pendingSnackbar,
-    Object? clearSnackbar = _sentinel,
   }) {
     return SameVibesState(
       active: active ?? this.active,
       seedSongId: seedSongId ?? this.seedSongId,
       refilling: refilling ?? this.refilling,
       error: clearError == _sentinel ? (error ?? this.error) : null,
-      pendingSnackbar: clearSnackbar == _sentinel
-          ? (pendingSnackbar ?? this.pendingSnackbar)
-          : null,
     );
   }
 
@@ -76,12 +66,10 @@ class SameVibesState {
           active == other.active &&
           seedSongId == other.seedSongId &&
           refilling == other.refilling &&
-          error == other.error &&
-          pendingSnackbar == other.pendingSnackbar;
+          error == other.error;
 
   @override
-  int get hashCode =>
-      Object.hash(active, seedSongId, refilling, error, pendingSnackbar);
+  int get hashCode => Object.hash(active, seedSongId, refilling, error);
 }
 
 const Object _sentinel = Object();

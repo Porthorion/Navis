@@ -2511,6 +2511,12 @@ void main() {
             notices.notice?.level,
             entry.value == null ? null : AppNoticeLevel.error,
           );
+          // Only a rejected key has a place to act on it.
+          expect(
+            notices.notice?.actionLabel,
+            entry.value == null ? null : 'Open Integrations',
+          );
+          expect(notices.notice?.onAction != null, entry.value != null);
         } finally {
           notices.dispose();
           await tester.pumpWidget(const SizedBox.shrink());

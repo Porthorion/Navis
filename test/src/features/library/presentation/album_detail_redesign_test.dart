@@ -4,6 +4,8 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/library/presentation/library_browse_models.dart';
+import 'package:navis/src/common_widgets/album_download_badge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -123,6 +125,7 @@ void main() {
     double textScale = 1,
     double railInset = 0,
     Set<String> downloaded = const <String>{},
+    AlbumTileDownloadState? albumDownload,
   }) async {
     setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
@@ -144,6 +147,9 @@ void main() {
           albumProvider('album-1').overrideWithValue(AsyncData(_album())),
           albumInfoProvider.overrideWith((ref, id) async => info),
           downloadedSongIdsProvider.overrideWithValue(AsyncData(downloaded)),
+          if (albumDownload != null)
+            albumTileDownloadStateProvider('album-1')
+                .overrideWithValue(albumDownload),
         ],
         child: MaterialApp(
           theme: testTheme(null),
@@ -391,6 +397,27 @@ void main() {
       expect(badge(), '1');
       await toggleFilter(tester, 'b', 'l');
       expect(badge(), isNull);
+    });
+
+    testWidgets('album: a queued download shows the header badge', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(390, 1600),
+        context: _phone,
+        albumDownload: const AlbumTileDownloadState(
+          fullyDownloaded: false,
+          downloadedTrackCount: 0,
+          totalTrackCount: 3,
+          queued: true,
+          progress: 0,
+        ),
+      );
+      // The header carries the state; there is no "queued" toast to wait for.
+      expect(find.byType(AlbumDownloadBadge), findsOneWidget);
+      expect(find.text('Queued'), findsOneWidget);
+      await dispose(tester);
     });
 
     testWidgets('album: zero matches explain themselves; Show All restores', (

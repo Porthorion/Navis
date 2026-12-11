@@ -924,9 +924,7 @@ void main() {
     await _pumpNowPlaying(tester, container, notices: notices);
     await tester.pumpAndSettle();
 
-    final mixButton = find.byKey(
-      const ValueKey<String>('nowPlayingMixButton'),
-    );
+    final mixButton = find.byKey(const ValueKey<String>('nowPlayingMixButton'));
     // Stays enabled and focusable (TalkBack), explained by its tooltip.
     final button = tester.widget<IconButton>(mixButton);
     expect(button.onPressed, isNotNull);

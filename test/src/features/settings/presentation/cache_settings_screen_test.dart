@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
@@ -101,6 +102,8 @@ void main() {
     tester,
   ) async {
     final database = createTestDatabase();
+    final notices = AppNoticeController();
+    addTearDown(notices.dispose);
     final gate = Completer<void>();
     final container = ProviderContainer(
       overrides: withTestDatabase(
@@ -122,6 +125,8 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          builder: (_, child) =>
+              AppNoticeScope(notifier: notices, child: child!),
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const CacheSettingsScreen(),
@@ -143,6 +148,9 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     expect(find.text('Clearing cache…'), findsNothing);
+    // The cleared state is visible on the screen: no success toast.
+    await tester.pump(const Duration(seconds: 8));
+    expect(notices.notice, isNull);
   });
 
   testWidgets('shows an active write before completed cache totals update', (

@@ -885,6 +885,13 @@ class _AppShellState extends ConsumerState<AppShell> {
               problem,
             ),
             level: AppNoticeLevel.error,
+            // The hold banner with the way out lives on Settings > Downloads.
+            actionLabel: AppLocalizations.of(context)!
+                .downloadsFolderHoldOpenAction,
+            onAction: () {
+              if (!mounted) return;
+              NavService.openSettingsPage(context, ref, SettingsPage.downloads);
+            },
           );
         }
       });
@@ -988,7 +995,23 @@ class _AppShellState extends ConsumerState<AppShell> {
           SameVibesError.rateLimited => l10n.sameVibesRateLimited,
           SameVibesError.networkError => l10n.nowPlayingSameVibesError,
         };
-        _appNoticeController.show(message: msg, level: AppNoticeLevel.error);
+        final rejectedKey = next.error == SameVibesError.invalidKey;
+        _appNoticeController.show(
+          message: msg,
+          level: AppNoticeLevel.error,
+          // A rejected Last.fm key can only be fixed in Integrations.
+          actionLabel: rejectedKey ? l10n.privacyOpenIntegrations : null,
+          onAction: rejectedKey
+              ? () {
+                  if (!mounted) return;
+                  NavService.openSettingsPage(
+                    context,
+                    ref,
+                    SettingsPage.integrations,
+                  );
+                }
+              : null,
+        );
         ref.read(sameVibesProvider.notifier).clearError();
       }
     });

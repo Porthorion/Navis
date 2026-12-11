@@ -76,7 +76,9 @@ Future<void> _pump(
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) =>
             AppNoticeScope(notifier: notices, child: child!),
-        home: Scaffold(body: Center(child: _Launcher(songIds: songIds))),
+        home: Scaffold(
+          body: Center(child: _Launcher(songIds: songIds)),
+        ),
       ),
     ),
   );

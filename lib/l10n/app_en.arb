@@ -59,12 +59,6 @@
   "loginErrorInsecureLegacyAuth": "This server requires legacy authentication. Use HTTPS to protect your password.",
   "loginErrorUnknown": "Unexpected error while connecting.",
   "loginErrorCredentialSave": "Navis couldn't save your password securely on this device. Try again.",
-  "loginTestConnectionSuccess": "Connection successful (API {apiVersion}).",
-  "@loginTestConnectionSuccess": {
-    "placeholders": {
-      "apiVersion": {}
-    }
-  },
   "loginReplaceServerTitle": "Replace Local Server Data?",
   "loginReplaceServerMessage": "This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account.",
   "loginReplaceServerAction": "Replace Local Data",
@@ -576,7 +570,6 @@
   },
   "playbackSettingsFormatOriginal": "Server Default",
   "playbackSettingsSaveFailure": "Could not save playback settings. Try again.",
-  "playbackSettingsResetSuccess": "Playback settings reset to defaults.",
   "playbackSettingsResetFailure": "Could not reset playback settings. Try again.",
   "playbackSettingsCrossfadeEnableTitle": "Enable Cross-Fade",
   "playbackSettingsCrossfadeEnableSubtitle": "Smoothly blend the end of one track into the start of the next.",
@@ -667,19 +660,6 @@
   "weeklyPlaylistUnavailableTitle": "No Weekly Playlist Available",
   "weeklyPlaylistUnavailableSubtitle": "Refresh to check for a new playlist.",
   "weeklyPlaylistMatchAction": "Match",
-  "weeklyPlaylistMatchSuccess": "Matched {matched} of {total, plural, =1{1 track} other{{total} tracks}}",
-  "@weeklyPlaylistMatchSuccess": {
-    "placeholders": {
-      "matched": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "total": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
   "weeklyPlaylistMatchError": "Could not match this playlist. Try again.",
   "weeklyPlaylistTrackCount": "{count, plural, =0{No tracks} =1{1 track} other{{count} tracks}}",
   "@weeklyPlaylistTrackCount": {
@@ -825,7 +805,6 @@
   "configurationLastFmApiKeyHint": "Paste your Last.fm API key here",
   "configurationLastFmGetApiKey": "Get API Key",
   "configurationLastFmApiKeySaved": "Last.fm API key saved.",
-  "configurationLastFmApiKeyCleared": "Last.fm API key removed.",
   "configurationLastFmApiKeyInvalid": "Invalid Last.fm API key.",
   "configurationLastFmApiKeyRateLimited": "Last.fm is rate limiting validation. Try again later.",
   "configurationLastFmApiKeyValidationFailed": "Could not validate this Last.fm API key.",
@@ -1454,26 +1433,11 @@
   },
   "nowPlayingInstantMix": "Start Instant Mix",
   "nowPlayingInstantMixLabel": "Instant Mix",
-  "nowPlayingInstantMixStarted": "{count, plural, =0{No similar tracks found.} =1{Instant Mix started — 1 similar track queued.} other{Instant Mix started — {count} similar tracks queued.}}",
-  "@nowPlayingInstantMixStarted": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
-  },
   "nowPlayingInstantMixUnsupported": "Your server doesn\u0027t support Instant Mix.",
   "nowPlayingInstantMixError": "Couldn\u0027t start Instant Mix.",
   "nowPlayingSameVibesLabel": "Same Vibes",
-  "nowPlayingSameVibesStarted": "{count, plural, =0{No similar tracks found.} =1{Same Vibes started — 1 similar track queued.} other{Same Vibes started — {count} similar tracks queued.}}",
-  "@nowPlayingSameVibesStarted": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "nowPlayingSameVibesUnsupported": "Your server doesn\u0027t support similar-track lookups.",
   "nowPlayingSameVibesError": "Couldn\u0027t start Same Vibes.",
-  "nowPlayingSameVibesStopped": "Same Vibes stopped.",
   "nowPlayingMore": "More Options",
   "nowPlayingGoToAlbum": "Go to Album",
   "nowPlayingGoToArtist": "Go to Artist",
@@ -1759,7 +1723,6 @@
   "playlistDetailEmptyTitle": "No Tracks",
   "playlistDetailEmptySubtitle": "Add songs from the library.",
   "playlistDetailRemoveTrack": "Remove from Playlist",
-  "playlistDetailTrackRemoved": "Track removed",
   "playlistDetailTrackRemoveFailed": "Failed to remove track",
   "playlistDetailReorderFailed": "Failed to reorder tracks",
 
@@ -1835,10 +1798,8 @@
   "cacheSettingsClearPermanentConfirm": "Remove all downloaded tracks? This cannot be undone.",
   "cacheSettingsClearCoverArt": "Clear Cover Art Cache",
   "cacheSettingsClearCoverArtConfirm": "Clear all cached cover art images?",
-  "cacheSettingsClearSuccess": "Cache cleared.",
   "cacheSettingsClearing": "Clearing cache…",
   "downloadsRemoving": "Removing downloads…",
-  "cacheSettingsBudgetSaved": "Cache budget updated.",
   "cacheSettingsBudgetGb": "{gb} GB",
   "@cacheSettingsBudgetGb": {
     "placeholders": {
@@ -1917,7 +1878,6 @@
   "downloadsRemoveAction": "Remove Download",
   "downloadsOpenFolderAction": "Open Downloaded Folder",
   "downloadsOpenFolderError": "Could not open the downloaded folder.",
-  "downloadsRedownloadQueued": "Queued for re-download",
   "downloadsChangeQuality": "Change Download Quality",
   "downloadsChangeQualityCurrent": "Current: {quality}",
   "@downloadsChangeQualityCurrent": {
@@ -1952,8 +1912,6 @@
   "downloadsFilesAppTitle": "Downloads in Files",
   "downloadsFilesAppSubtitle": "Downloads appear in the Files app under On My iPhone › Navis.",
   "downloadsCustomFolderChooseAction": "Choose Folder",
-  "downloadsCustomFolderSaved": "Download folder updated.",
-  "downloadsCustomFolderDisabled": "Custom download folder disabled.",
   "downloadsCustomFolderDisableTitle": "Turn Off Custom Folder?",
   "downloadsCustomFolderDisableConfirm": "Files in this folder stay where they are, and Navis stops listing them as downloads. Turn the folder back on to pick them up again. New downloads are stored by Navis.",
   "downloadsCustomFolderDisableAction": "Turn Off",
@@ -2015,12 +1973,6 @@
   "downloadsCustomFolderSelected": "Selected Folder",
   "downloadsRescanImported": "{count, plural, =0{No existing downloads imported.} =1{1 existing download imported.} other{{count} existing downloads imported.}}",
   "@downloadsRescanImported": {
-    "placeholders": {
-      "count": {"type": "int"}
-    }
-  },
-  "downloadsManualImported": "{count, plural, =0{No matched downloads imported.} =1{1 matched download imported.} other{{count} matched downloads imported.}}",
-  "@downloadsManualImported": {
     "placeholders": {
       "count": {"type": "int"}
     }
@@ -2239,8 +2191,6 @@
   "appearanceColorPickerHexLabel": "Hex",
   "appearanceColorPickerSave": "Save as Preset",
   "appearanceColorPickerApply": "Apply",
-  "appearanceColorPresetSaved": "Custom preset saved",
-  "appearanceColorPresetDeleted": "Custom preset deleted",
   "appearanceColorDeletePreset": "Delete Preset",
   "appearanceColorDeletePresetConfirm": "Delete this custom color preset?",
   "appearanceLongPressHint": "{label} (long-press to delete)",
@@ -2352,7 +2302,6 @@
       }
     }
   },
-  "cacheSettingsCoverArtMaxSaved": "Cover art cache limit updated.",
   "cacheSettingsCoverArtRestart": "Changes take effect after restarting the app.",
   "cacheSettingsCoverArtUnlimitedLabel": "No Limit",
   "cacheSettingsCoverArtUnlimitedSubtitle": "Store all cover art on disk without restriction.",
@@ -2497,7 +2446,6 @@
   "aboutDataUsageResetConfirmMessage": "This clears local network usage totals on this device.",
   "aboutDataUsageResetCancel": "Cancel",
   "aboutDataUsageResetConfirmAction": "Reset",
-  "aboutDataUsageResetComplete": "Usage stats reset.",
   "aboutDataUsageResetFailed": "Could not reset usage stats.",
   "aboutDataUsageNetworkWifi": "Wi-Fi",
   "aboutDataUsageNetworkMobile": "Mobile",
@@ -2782,15 +2730,6 @@
       "total": { "type": "int" }
     }
   },
-  "cacheSettingsPrecacheSuccess": "Done — cached {total, plural, =1{1 album art image} other{{total} album art images}}.",
-  "@cacheSettingsPrecacheSuccess": {
-    "placeholders": {
-      "total": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
 
   "serverSettingsSignOutConfirmTitle": "Sign Out",
   "serverSettingsSignOutConfirmMessage": "How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.",
@@ -2857,12 +2796,6 @@
   "@matchFlowUnresolvedSong": {
     "placeholders": {
       "songId": { "type": "String" }
-    }
-  },
-  "matchFlowSongAdded": "Added {title}.",
-  "@matchFlowSongAdded": {
-    "placeholders": {
-      "title": { "type": "String" }
     }
   },
   "desktopViewTitle": "Desktop View",
@@ -3598,6 +3531,7 @@
   "downloadsFolderHoldInaccessible": "Downloads are queued because Navis cannot write to the download folder. Choose an accessible folder or use app storage.",
   "downloadsFolderHoldChoose": "Choose folder",
   "downloadsFolderHoldUseAppStorage": "Use App Storage",
+  "downloadsFolderHoldOpenAction": "Open Downloads",
   "downloadsFailureNotFound": "This song is no longer available on the server.",
   "downloadsFailureServerError": "The server could not send this song. Try again later.",
   "downloadsFailureNetwork": "The connection was lost. Check your network and try again.",

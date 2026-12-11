@@ -77,6 +77,7 @@ import 'package:navis/src/features/settings/presentation/update_pull_check.dart'
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/theme/eased_fade.dart';
@@ -5343,6 +5344,15 @@ class _HomeActionRow extends ConsumerWidget {
             context,
             message: l10n.sameVibesInvalidKey,
             level: AppNoticeLevel.error,
+            actionLabel: l10n.privacyOpenIntegrations,
+            onAction: () {
+              if (!context.mounted) return;
+              NavService.openSettingsPage(
+                context,
+                ref,
+                SettingsPage.integrations,
+              );
+            },
           );
         }
       } else {

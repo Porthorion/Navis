@@ -374,10 +374,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       }
       _transientFailures = 0;
       _retryTimer?.cancel();
-      state = state.copyWith(
-        refilling: false,
-        pendingSnackbar: isInitial ? '$queuedCount' : null,
-      );
+      state = state.copyWith(refilling: false);
       coordinator.report(session, stage: 'active', insertedCount: queuedCount);
     } on SubsonicNotFoundException {
       if (!ref.mounted || !_isCurrent(session) || epoch != _refillEpoch) {

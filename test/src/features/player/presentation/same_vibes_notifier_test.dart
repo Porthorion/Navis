@@ -654,7 +654,6 @@ void main() {
         'ArtistJ-SongJ',
       ]);
       expect(state.active, isTrue);
-      expect(state.pendingSnackbar, '10');
       verify(
         () => lastFm.getSimilarTracksResult(
           artist: any(named: 'artist'),
@@ -799,7 +798,6 @@ void main() {
     expect(queued.appendedSongBatches.single.length, greaterThan(1));
     expect(state.active, isTrue);
     expect(state.error, isNull);
-    expect(state.pendingSnackbar, '1');
     final session = container.read(recommendationSessionProvider);
     expect(session.stage, 'active');
     expect(session.insertedCount, 1);
@@ -4762,7 +4760,6 @@ void main() {
         expect(rig.queue.appendedSongBatches, hasLength(2));
         expect(rig.queue.queuedSongs, hasLength(10));
         expect(rig.queue.retainedSongIds, ['seed']);
-        expect(rig.state.pendingSnackbar, '10');
         expect(rig.state.refilling, isFalse);
         expect(rig.state.active, isTrue);
         expect(rig.lastFmCalls, 1);
@@ -4784,7 +4781,6 @@ void main() {
       expect(rig.state.active, isTrue);
       expect(rig.state.error, isNull);
       expect(rig.state.refilling, isFalse);
-      expect(rig.state.pendingSnackbar, '5');
       expect(rig.notifier.lastRefill!.chunks, 1);
     });
 
@@ -4954,7 +4950,6 @@ void main() {
           expect(rig.state.active, isTrue);
           expect(rig.state.error, isNull);
           expect(rig.state.refilling, isFalse);
-          expect(rig.state.pendingSnackbar, '8');
           final record = rig.notifier.lastRefill!;
           expect(record.inserted, 8);
           expect(record.chunks, 2);

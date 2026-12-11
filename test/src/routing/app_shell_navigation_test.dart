@@ -81,6 +81,12 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/integrations/presentation/integrations_settings_screen.dart';
+import 'package:navis/src/features/integrations/domain/integration_feature.dart';
+import 'package:navis/src/features/player/domain/instant_mix_state.dart';
+import 'package:navis/src/features/player/domain/same_vibes_state.dart';
+import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
+import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart'
@@ -315,6 +321,20 @@ ProviderContainer _createContainerWithDatabase({
 /// final steps of a spring settle that a real device renders.
 // The stage title marquee repeats for as long as it shows (#569), so a long
 // title never lets pumpAndSettle finish; a bounded pump covers the motion.
+class _ScriptedSameVibes extends SameVibesNotifier {
+  @override
+  SameVibesState build() => const SameVibesState.inactive();
+
+  void emit(SameVibesState next) => state = next;
+}
+
+class _ScriptedInstantMix extends InstantMixNotifier {
+  @override
+  InstantMixState build() => const InstantMixState.inactive();
+
+  void emit(InstantMixState next) => state = next;
+}
+
 Future<void> pumpBounded(WidgetTester tester) async {
   for (var i = 0; i < 30; i++) {
     await tester.pump(const Duration(milliseconds: 50));
@@ -548,6 +568,9 @@ void main() {
       overrides: [
         ..._authenticatedShellOverrides(),
         downloadFolderNoticeProvider.overrideWith((ref) => notices.stream),
+        downloadFolderProblemProvider.overrideWith(
+          (ref) => Stream.value(DownloadFolderProblem.unset),
+        ),
       ],
     );
     await tester.pumpWidget(
@@ -562,6 +585,83 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The hold banner is not on screen until the action opens Settings ->
+    // Downloads, where it lives.
+    expect(
+      find.byKey(const ValueKey<String>('downloadsFolderHoldBanner')),
+      findsNothing,
+    );
+    await tester.tap(find.text('Open Downloads'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('downloadsFolderHoldBanner')),
+      findsOneWidget,
+    );
+  });
+
+  group('Same Vibes and Instant Mix notices', () {
+    Future<(_ScriptedSameVibes, _ScriptedInstantMix)> pumpShell(
+      WidgetTester tester,
+    ) async {
+      final vibes = _ScriptedSameVibes();
+      final mix = _ScriptedInstantMix();
+      final container = _createContainerWithDatabase(
+        overrides: [
+          ..._authenticatedShellOverrides(),
+          preferredMixModeProvider.overrideWithValue(
+            PreferredMixMode.sameVibesLastFm,
+          ),
+          sameVibesProvider.overrideWith(() => vibes),
+          instantMixProvider.overrideWith(() => mix),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return (vibes, mix);
+    }
+
+    testWidgets('a rejected Last.fm key offers Open Integrations', (
+      tester,
+    ) async {
+      final (vibes, _) = await pumpShell(tester);
+      vibes.emit(const SameVibesState(error: SameVibesError.invalidKey));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('Last.fm rejected the API key'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Open Integrations'));
+      await tester.pumpAndSettle();
+      expect(find.byType(IntegrationsSettingsScreen), findsOneWidget);
+    });
+
+    testWidgets('other Same Vibes errors carry no action', (tester) async {
+      final (vibes, _) = await pumpShell(tester);
+      vibes.emit(const SameVibesState(error: SameVibesError.rateLimited));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('Last.fm is limiting requests'),
+        findsOneWidget,
+      );
+      expect(find.text('Open Integrations'), findsNothing);
+    });
+
+    testWidgets('starting and stopping a mix raise no notice', (tester) async {
+      final (vibes, mix) = await pumpShell(tester);
+      vibes.emit(const SameVibesState(active: true, seedSongId: 's1'));
+      mix.emit(const InstantMixState(active: true, seedSongId: 's1'));
+      await tester.pump(const Duration(seconds: 1));
+      vibes.emit(const SameVibesState.inactive());
+      mix.emit(const InstantMixState.inactive());
+      await tester.pump(const Duration(seconds: 8));
+      expect(find.textContaining('Same Vibes'), findsNothing);
+      expect(find.textContaining('Instant Mix started'), findsNothing);
+      expect(find.textContaining('similar track'), findsNothing);
+    });
   });
 
   testWidgets(

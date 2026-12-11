@@ -18,15 +18,13 @@ class InstantMixState {
     this.seedSongId,
     this.refilling = false,
     this.error,
-    this.pendingSnackbar,
   });
 
   const new inactive()
     : active = false,
       seedSongId = null,
       refilling = false,
-      error = null,
-      pendingSnackbar = null;
+      error = null;
 
   /// Whether the Instant Mix auto-refill mode is currently active.
   final bool active;
@@ -42,26 +40,18 @@ class InstantMixState {
   /// Non-null when an error should be surfaced to the UI (one-shot).
   final InstantMixError? error;
 
-  /// A one-shot message to show in a snackbar — consumed and cleared by the UI.
-  final String? pendingSnackbar;
-
   InstantMixState copyWith({
     bool? active,
     String? seedSongId,
     bool? refilling,
     InstantMixError? error,
     Object? clearError = _sentinel,
-    String? pendingSnackbar,
-    Object? clearSnackbar = _sentinel,
   }) {
     return InstantMixState(
       active: active ?? this.active,
       seedSongId: seedSongId ?? this.seedSongId,
       refilling: refilling ?? this.refilling,
       error: clearError == _sentinel ? (error ?? this.error) : null,
-      pendingSnackbar: clearSnackbar == _sentinel
-          ? (pendingSnackbar ?? this.pendingSnackbar)
-          : null,
     );
   }
 
@@ -73,12 +63,10 @@ class InstantMixState {
           active == other.active &&
           seedSongId == other.seedSongId &&
           refilling == other.refilling &&
-          error == other.error &&
-          pendingSnackbar == other.pendingSnackbar;
+          error == other.error;
 
   @override
-  int get hashCode =>
-      Object.hash(active, seedSongId, refilling, error, pendingSnackbar);
+  int get hashCode => Object.hash(active, seedSongId, refilling, error);
 }
 
 /// Sentinel used to distinguish "don't change this field" from "clear it".
