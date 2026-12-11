@@ -594,11 +594,17 @@ class _TopTile extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Text(
-                          view.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
+                        // One line keeps the art square; the tooltip
+                        // shows the full title on hover.
+                        Tooltip(
+                          message: view.title,
+                          excludeFromSemantics: true,
+                          child: Text(
+                            view.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         _TopSubtitle(view: view, wraps: true),
