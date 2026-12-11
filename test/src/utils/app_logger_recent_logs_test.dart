@@ -11,6 +11,18 @@ class _DropAll extends LogFilter {
 String _logs({String? host}) =>
     AppLogger.redactedRecentLogs(host: host, header: const ['header']);
 
+// Every entry is written as '<UTC ISO-8601 timestamp> [LEVEL] <text>'
+// (see AppLogger.redactedRecentLogs). The timestamp's microseconds can
+// contain a checked-for secret such as '4533' or '8080', so leak checks drop
+// the timestamp before scanning the text.
+String _withoutLogTimestamps(String text) => text.replaceAll(
+  RegExp(
+    r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z \[(?:INFO|WARNING|ERROR)\] ',
+    multiLine: true,
+  ),
+  '',
+);
+
 void main() {
   setUp(AppLogger.debugResetRecentLogs);
 
@@ -126,11 +138,35 @@ void main() {
   group('redaction gaps', () {
     void leaks(String input, List<String> secrets) {
       AppLogger.warning(input);
-      final text = _logs();
+      final text = _withoutLogTimestamps(_logs());
       for (final secret in secrets) {
         expect(text, isNot(contains(secret)), reason: '$secret in $text');
       }
     }
+
+    test('log timestamps are ignored but body leaks are still caught', () {
+      // A synthetic entry in the exact format the logger writes: the
+      // microseconds alone must not trip a leak check.
+      final synthetic = _withoutLogTimestamps(
+        '2026-12-11T06:12:57.524533Z [WARNING] connect 10.0.0.5:8080',
+      );
+      expect(synthetic, isNot(contains('524533')));
+      expect(synthetic, contains('connect 10.0.0.5:8080'));
+
+      AppLogger.warning('kept-body-9f3a');
+      final text = _withoutLogTimestamps(_logs());
+      expect(
+        RegExp(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}').hasMatch(text),
+        isFalse,
+      );
+      expect(text, contains('kept-body-9f3a'));
+
+      // The message body is still scanned: an unredactable word fails leaks.
+      expect(
+        () => leaks('plain body plainsecret', ['plainsecret']),
+        throwsA(isA<TestFailure>()),
+      );
+    });
 
     test('JSON, header and JWT credentials', () {
       leaks('body {"password":"hunter2","token":"abc123"}', [
