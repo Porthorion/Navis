@@ -290,6 +290,8 @@ void main() {
         .first,
     matching: find.text(option),
   );
+  Finder artworkSegment(String label) =>
+      inSelector('artworkSizeSelector', label);
   Finder themeMode(String label) => find.descendant(
     of: find.byType(ThemeModeSelector),
     matching: find.text(label),
@@ -861,7 +863,7 @@ void main() {
         writers: {'updateGridArtworkSize'},
         columns: {'gridArtworkSize'},
         fields: {'gridArtworkSize'},
-        act: (t) => tap(t, find.widgetWithText(ChoiceChip, label)),
+        act: (t) => tap(t, artworkSegment(label)),
         effect: (c) => expect(c.read(gridArtworkSizeProvider).name, name),
       ),
     _Control(
@@ -872,10 +874,7 @@ void main() {
       columns: {'gridArtworkSize'},
       fields: {'gridArtworkSize'},
       seed: (db) => db.appSettingsDao.updateGridArtworkSize('large'),
-      act: (t) => tap(
-        t,
-        find.widgetWithText(ChoiceChip, l10n.appearanceGridDensityAuto),
-      ),
+      act: (t) => tap(t, artworkSegment(l10n.appearanceGridDensityAuto)),
       effect: (c) => expect(c.read(gridArtworkSizeProvider).name, 'auto'),
     ),
     _Control(

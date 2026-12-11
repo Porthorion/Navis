@@ -31,6 +31,9 @@ import 'package:navis/src/theme/navis_theme.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
+/// The drawn sample covers (a private widget, so found by its key).
+Finder sampleCover() => find.byKey(const ValueKey<String>('sampleCover'));
+
 class _Shape extends Notifier<String> {
   @override
   String build() => 'rounded';
@@ -91,26 +94,108 @@ void main() {
     await tester.pump();
   }
 
+  const stages = <Widget>[
+    ShapesPreviewStage(),
+    ArtGridPreviewStage(),
+    NowPlayingArtPreviewStage(),
+    FlatPreviewStage(),
+    MiniPlayerPreviewStage(),
+    DensityRowsPreviewStage(),
+    GridPreviewStage(),
+    NowPlayingLayoutPreviewStage(),
+    MiniScreenPreviewStage(),
+    AlbumArtShadePreviewStage(),
+    SongTitlesPreviewStage(),
+    HomeSectionsPreviewStage(),
+  ];
+
   testWidgets('every stage builds in a frame-sized box without overflow', (
     tester,
   ) async {
-    for (final stage in <Widget>[
-      const ShapesPreviewStage(),
-      const ArtGridPreviewStage(),
-      const NowPlayingArtPreviewStage(),
-      const FlatPreviewStage(),
-      const MiniPlayerPreviewStage(),
-      const DensityRowsPreviewStage(),
-      const GridPreviewStage(),
-      const NowPlayingLayoutPreviewStage(),
-      const MiniScreenPreviewStage(),
-      const AlbumArtShadePreviewStage(),
-      const SongTitlesPreviewStage(),
-      const HomeSectionsPreviewStage(),
-    ]) {
+    for (final stage in stages) {
       await pumpStage(tester, stage);
       expect(tester.takeException(), isNull, reason: '${stage.runtimeType}');
     }
+  });
+
+  testWidgets('no stage shows a CoverArtImage placeholder', (tester) async {
+    for (final stage in stages) {
+      await pumpStage(tester, stage);
+      expect(
+        find.byType(CoverArtImage),
+        findsNothing,
+        reason: '${stage.runtimeType} draws a grey placeholder',
+      );
+    }
+  });
+
+  testWidgets('no stage draws an outlined tray', (tester) async {
+    for (final stage in stages) {
+      await pumpStage(tester, stage);
+      // A tray is outlined on all four sides; the docked mini player's top
+      // hairline is a divider, not a tray.
+      final outlined = find.byWidgetPredicate((w) {
+        if (w is! DecoratedBox) return false;
+        final decoration = w.decoration;
+        return decoration is BoxDecoration &&
+            decoration.border is Border &&
+            (decoration.border! as Border).isUniform;
+      });
+      expect(outlined, findsNothing, reason: '${stage.runtimeType}');
+    }
+  });
+
+  testWidgets('circle setting clips the sample cover to an oval', (
+    tester,
+  ) async {
+    BoxDecoration decoration(int i) =>
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .descendant(
+                        of: sampleCover().at(i),
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
+    await pumpStage(tester, const GridPreviewStage());
+    final count = sampleCover().evaluate().length;
+    expect(count, greaterThan(1));
+    for (var i = 0; i < count; i++) {
+      expect(decoration(i).shape, BoxShape.rectangle);
+      expect(decoration(i).borderRadius, isNotNull);
+    }
+    ProviderScope.containerOf(tester.element(find.byType(GridPreviewStage)))
+        .read(_shape.notifier)
+        .set('circle');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    for (var i = 0; i < count; i++) {
+      expect(decoration(i).shape, BoxShape.circle, reason: 'cover $i');
+    }
+  });
+
+  testWidgets('sample covers are filled and neighbouring tiles differ', (
+    tester,
+  ) async {
+    await pumpStage(tester, const GridPreviewStage());
+    Gradient? gradient(int i) =>
+        (tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: sampleCover().at(i),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .gradient;
+    expect(gradient(0), isNotNull);
+    expect(gradient(0)!.colors.first, isNot(gradient(1)!.colors.first));
   });
 
   // Measured with the bundled Inter: flutter_test's Ahem is far too wide.
@@ -141,7 +226,7 @@ void main() {
     final cards = find.byType(AlbumCardContent);
     final avatars = find.descendant(
       of: find.byType(ArtistCard),
-      matching: find.byType(CoverArtImage),
+      matching: sampleCover(),
     );
     expect(cards, findsNWidgets(2));
     expect(avatars, findsNWidgets(2));
@@ -372,7 +457,7 @@ void main() {
       final play = tester.getCenter(find.byIcon(Icons.play_arrow));
       expect(tester.getCenter(painter<MiniProgressRingPainter>()), play);
       await pumpMini(tester, progress: 'coverRing');
-      final cover = tester.getCenter(find.byType(CoverArtImage));
+      final cover = tester.getCenter(sampleCover());
       expect(tester.getCenter(painter<MiniProgressRingPainter>()), cover);
     });
 
@@ -451,7 +536,7 @@ void main() {
 
     testWidgets('layouts differ: Cover First fills the width, Just the Music '
         'has no seek bar, What\'s Next adds rows', (tester) async {
-      Size cover() => tester.getSize(find.byType(CoverArtImage).first);
+      Size cover() => tester.getSize(sampleCover().first);
       Size phone(String layout) => tester.getSize(schematic(layout));
       await pumpLayout(tester, layout: 'classic');
       final classicCover = cover().width;
@@ -459,9 +544,9 @@ void main() {
       expect(cover().width, phone('coverFirst').width - 2);
       expect(cover().width, greaterThan(classicCover));
       await pumpLayout(tester, layout: 'upNext');
-      expect(find.byType(CoverArtImage), findsNWidgets(3));
+      expect(sampleCover(), findsNWidgets(3));
       await pumpLayout(tester, layout: 'justTheMusic');
-      expect(find.byType(CoverArtImage), findsOneWidget);
+      expect(sampleCover(), findsOneWidget);
     });
 
     testWidgets('an unknown stored layout draws Classic', (tester) async {
@@ -523,16 +608,36 @@ void main() {
     ) async {
       await pumpDensity(tester, NavisDensity.comfortable);
       final roomy = tester.getSize(row).height;
-      final roomyCover = tester.getSize(find.byType(CoverArtImage).first);
+      final roomyCover = tester.getSize(sampleCover().first);
       await pumpDensity(tester, NavisDensity.compact);
       // The rows ease to their new height.
       await tester.pump(const Duration(milliseconds: 300));
       final tight = tester.getSize(row).height;
-      final tightCover = tester.getSize(find.byType(CoverArtImage).first);
+      final tightCover = tester.getSize(sampleCover().first);
       // Same drawing scale: the rows keep the real 64 : 52 and 48 : 40.
       expect(tight / roomy, closeTo(52 / 64, 0.001));
       expect(tightCover.width / roomyCover.width, closeTo(40 / 48, 0.001));
-      expect(find.byType(CoverArtImage), findsNWidgets(4));
+      expect(sampleCover(), findsNWidgets(4));
+    });
+
+    testWidgets('each row has its own cover colours', (tester) async {
+      await pumpDensity(tester, NavisDensity.comfortable);
+      final gradients = <Gradient?>{
+        for (final cover in sampleCover().evaluate())
+          ((find
+                              .descendant(
+                                of: find.byWidget(cover.widget),
+                                matching: find.byType(DecoratedBox),
+                              )
+                              .evaluate()
+                              .first
+                              .widget
+                          as DecoratedBox)
+                      .decoration
+                  as BoxDecoration)
+              .gradient,
+      };
+      expect(gradients, hasLength(sampleCover().evaluate().length));
     });
 
     testWidgets('rows resize at once when Reduce Motion is on', (tester) async {
@@ -1040,6 +1145,14 @@ void main() {
             'libraryStageRow-'.length,
           ),
       ];
+
+      testWidgets('the phone tray is not outlined', (tester) async {
+        await pumpLibrary(tester, (_) async {});
+        final tray = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey<String>('libraryStagePhone')),
+        );
+        expect((tray.decoration as BoxDecoration).border, isNull);
+      });
 
       testWidgets('all six pages on: six rows, six dashes, Albums first', (
         tester,

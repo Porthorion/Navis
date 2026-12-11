@@ -4748,6 +4748,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceColorCustom => 'Custom';
 
   @override
+  String appearanceColorSelected(Object name) {
+    return 'Selected: $name';
+  }
+
+  @override
   String appearanceColorCustomSemantics(Object label) {
     return '$label, custom color';
   }

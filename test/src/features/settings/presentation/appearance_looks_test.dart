@@ -770,11 +770,11 @@ void main() {
   });
 
   group('on the Appearance screen', () {
-    testWidgets('sits at the top, above the Mode section', (tester) async {
+    testWidgets('sits at the top, above Theme Mode', (tester) async {
       await pump(tester, screen: true);
       // The band's tab strip repeats each label: the row's text is the last.
       double top(String text) => tester.getTopLeft(find.text(text).last).dy;
-      expect(top('Looks'), lessThan(top('Mode')));
+      expect(top('Looks'), lessThan(top('Theme Mode')));
       expect(find.byType(AppearanceLooksOption), findsOneWidget);
     });
 

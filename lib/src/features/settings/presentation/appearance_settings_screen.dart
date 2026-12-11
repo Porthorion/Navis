@@ -163,7 +163,6 @@ class _MiniPlayerStyleOption extends StatelessWidget {
       'compact' => l10n.appearanceMiniPlayerStyleCompactSub,
       _ => l10n.appearanceMiniPlayerStyleFloatingSub,
     };
-    // One line: icons drop when the three labels are tight (360 dp phones).
     return AppearanceChoiceSection(
       title: l10n.appearanceMiniPlayerStyleLabel,
       description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
@@ -171,22 +170,10 @@ class _MiniPlayerStyleOption extends StatelessWidget {
       selector: FullWidthSegments(
         selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
         value: value,
-        segments: <(String, String, Widget)>[
-          (
-            'floating',
-            l10n.appearanceMiniPlayerStyleFloating,
-            Icon(Icons.web_asset_outlined),
-          ),
-          (
-            'docked',
-            l10n.appearanceMiniPlayerStyleDocked,
-            Icon(Icons.call_to_action_outlined),
-          ),
-          (
-            'compact',
-            l10n.appearanceMiniPlayerStyleCompact,
-            Icon(Icons.horizontal_rule),
-          ),
+        segments: <(String, String, Widget?)>[
+          ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
+          ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
+          ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
         ],
         onChanged: onChanged,
       ),
@@ -476,18 +463,13 @@ class _AppearancePageBody extends ConsumerWidget {
         stage: stage,
         children: <Widget>[
           const AppearanceLooksOption(),
-          const Divider(height: 32),
+          const SizedBox(height: NavisSpace.xl),
         ],
       ),
       PreviewSection(
         label: l10n.appearanceThemeModeLabel,
         stage: stage,
         children: <Widget>[
-          AppearanceHeading(
-            title: l10n.appearanceSectionTheme,
-            level: AppearanceHeadingLevel.section,
-            topPadding: NavisSpace.xs,
-          ),
           SettingsSearchTarget(
             item: SettingsSearchItem.themeMode,
             child: AppearanceHeading(title: l10n.appearanceThemeModeLabel),
@@ -539,18 +521,13 @@ class _AppearancePageBody extends ConsumerWidget {
               await db.appSettingsDao.updateAutoLooks(darkLookId: id ?? '');
             },
           ),
-          const Divider(height: 32),
+          const SizedBox(height: NavisSpace.xl),
         ],
       ),
       PreviewSection(
         label: l10n.appearanceColorStyleLabel,
         stage: stage,
         children: <Widget>[
-          AppearanceHeading(
-            title: l10n.appearanceSectionColor,
-            level: AppearanceHeadingLevel.section,
-            topPadding: 0,
-          ),
           ColorStyleOption(
             currentStyle: currentStyle,
             seed: previewSeed,
@@ -581,7 +558,7 @@ class _AppearancePageBody extends ConsumerWidget {
             ),
             child: Text(
               l10n.appearanceColorSchemeSub,
-              style: theme.textTheme.bodySmall,
+              style: appearanceDescriptionStyle(context),
             ),
           ),
           ColorSchemeGrid(
@@ -703,11 +680,6 @@ class _AppearancePageBody extends ConsumerWidget {
         stage: const NowPlayingLayoutPreviewStage(),
         children: <Widget>[
           const AppearanceLookStatusBar(inset: true),
-          AppearanceHeading(
-            title: l10n.appearanceSectionNowPlaying,
-            level: AppearanceHeadingLevel.section,
-            topPadding: NavisSpace.md,
-          ),
           SettingsSearchTarget(
             item: SettingsSearchItem.nowPlayingLayout,
             child: _NowPlayingLayoutOption(
@@ -819,7 +791,7 @@ class _AppearancePageBody extends ConsumerWidget {
             ),
             child: Text(
               l10n.appearanceArtworkSizeSub,
-              style: theme.textTheme.bodySmall,
+              style: appearanceDescriptionStyle(context),
             ),
           ),
           _ArtworkSizeSelector(
@@ -835,17 +807,9 @@ class _AppearancePageBody extends ConsumerWidget {
           ),
           FullWidthSegments(
             value: ref.watch(artistViewModeProvider),
-            segments: <(String, String, Widget)>[
-              (
-                'list',
-                l10n.appearanceArtistViewModeList,
-                Icon(Icons.view_list),
-              ),
-              (
-                'grid',
-                l10n.appearanceArtistViewModeGrid,
-                Icon(Icons.grid_view),
-              ),
+            segments: <(String, String, Widget?)>[
+              ('list', l10n.appearanceArtistViewModeList, null),
+              ('grid', l10n.appearanceArtistViewModeGrid, null),
             ],
             onChanged: dao.updateArtistViewMode,
           ),
@@ -870,7 +834,7 @@ class _AppearancePageBody extends ConsumerWidget {
       padding: EdgeInsets.symmetric(
         horizontal: AppearanceLayout.gutterOf(context),
       ),
-      child: Text(sub, style: Theme.of(context).textTheme.bodySmall),
+      child: Text(sub, style: appearanceDescriptionStyle(context)),
     ),
     _ShapeSelector(
       value: value,
@@ -1178,11 +1142,11 @@ class ThemeModeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final entries = <(String key, String label, IconData icon)>[
-      ('light', l10n.appearanceThemeLight, Icons.light_mode_outlined),
-      ('dark', l10n.appearanceThemeDark, Icons.dark_mode_outlined),
-      ('oled', l10n.appearanceThemeOled, Icons.contrast),
-      ('system', l10n.appearanceThemeSystem, Icons.settings_brightness),
+    final entries = <(String key, String label)>[
+      ('light', l10n.appearanceThemeLight),
+      ('dark', l10n.appearanceThemeDark),
+      ('oled', l10n.appearanceThemeOled),
+      ('system', l10n.appearanceThemeSystem),
     ];
 
     return LayoutBuilder(
@@ -1190,12 +1154,11 @@ class ThemeModeSelector extends StatelessWidget {
         final compact = constraints.maxWidth < 440;
         final gutter = AppearanceLayout.gutterOf(context);
         final style = DefaultTextStyle.of(context).style
-            .merge(Theme.of(context).textTheme.labelLarge)
-            .copyWith(fontSize: compact ? 11 : null);
+            .merge(Theme.of(context).textTheme.labelLarge);
         final scaler = MediaQuery.textScalerOf(context);
-        // Compact layouts drop the icons. When a label still cannot sit on one
-        // line in its quarter of the row (segment padding ~ 24 dp), each option
-        // gets the full width as a radio row instead of being cut or broken.
+        // When a label cannot sit on one line in its quarter of the row
+        // (segment padding ~ 24 dp), each option gets the full width as a radio
+        // row instead of being cut or broken.
         final segmentWidth = (constraints.maxWidth - 2 * gutter) / 4 - 24;
         final fits =
             !compact ||
@@ -1240,9 +1203,7 @@ class ThemeModeSelector extends StatelessWidget {
                       e.$2,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: compact ? 11 : null),
                     ),
-                    icon: compact ? null : Icon(e.$3),
                   ),
                 )
                 .toList(),
@@ -1298,6 +1259,16 @@ class ColorSchemeGrid extends StatelessWidget {
       customLabel: l10n.appearanceColorCustom,
     );
 
+    final seed = _normalizeColorSchemeSeed(currentSeed);
+    final matched = seed == null
+        ? null
+        : swatches.where((e) => e.colorValue == seed).firstOrNull;
+    final selectedName = seed == null
+        ? l10n.appearanceColorDefault
+        : matched?.label ??
+              '${l10n.appearanceColorCustom}, '
+                  '#${(seed & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1322,8 +1293,8 @@ class ColorSchemeGrid extends StatelessWidget {
             vertical: 8,
           ),
           child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
+            spacing: 8,
+            runSpacing: 8,
             children: <Widget>[
               _ColorChip(
                 color: styledSwatchColor(
@@ -1360,6 +1331,7 @@ class ColorSchemeGrid extends StatelessWidget {
               _RainbowChip(
                 theme: theme,
                 label: l10n.appearanceColorCustom,
+                isSelected: seed != null && matched == null,
                 onTap: () async {
                   // Pre-seed with the active color so the user continues from
                   // their current theme rather than always starting at red.
@@ -1376,6 +1348,18 @@ class ColorSchemeGrid extends StatelessWidget {
                 },
               ),
             ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            AppearanceLayout.gutterOf(context),
+            0,
+            AppearanceLayout.gutterOf(context),
+            NavisSpace.xs,
+          ),
+          child: Text(
+            l10n.appearanceColorSelected(selectedName),
+            style: appearanceDescriptionStyle(context),
           ),
         ),
       ],
@@ -1515,7 +1499,7 @@ class _ColorChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 52.0;
+    const size = 44.0;
     final l10n = AppLocalizations.of(context)!;
     final colorBrightness = ThemeData.estimateBrightnessForColor(color);
     final checkColor = colorBrightness == Brightness.dark
@@ -1571,8 +1555,8 @@ class _ColorChip extends StatelessWidget {
               children: <Widget>[
                 if (isSelected)
                   Container(
-                    width: 27,
-                    height: 27,
+                    width: 24,
+                    height: 24,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: colorBrightness == Brightness.light
@@ -1582,10 +1566,10 @@ class _ColorChip extends StatelessWidget {
                     child: Icon(
                       Icons.check_rounded,
                       color: checkColor,
-                      size: 20,
+                      size: 18,
                     ),
                   ),
-                if (seedColor != null)
+                if (seedColor != null && seedColor != color)
                   Positioned(
                     key: valueKey == null
                         ? null
@@ -1601,7 +1585,7 @@ class _ColorChip extends StatelessWidget {
                           width: 1.5,
                         ),
                       ),
-                      child: const SizedBox(width: 14, height: 14),
+                      child: const SizedBox(width: 12, height: 12),
                     ),
                   ),
                 if (isCustom)
@@ -1643,28 +1627,41 @@ class _ColorChip extends StatelessWidget {
 }
 
 class _RainbowChip extends StatelessWidget {
-  const new({required this.theme, required this.label, required this.onTap});
+  const new({
+    required this.theme,
+    required this.label,
+    required this.onTap,
+    this.isSelected = false,
+  });
 
   final ThemeData theme;
   final String label;
   final VoidCallback onTap;
 
+  /// The current seed is a colour no swatch holds, so it is this chip's.
+  final bool isSelected;
+
   @override
   Widget build(BuildContext context) {
-    const size = 52.0;
+    const size = 44.0;
     final child = Semantics(
       button: true,
+      selected: isSelected,
       label: label,
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
+          key: const ValueKey<String>('colorChip-rainbow'),
           width: size,
           height: size,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: SweepGradient(
+            border: isSelected
+                ? Border.all(color: theme.colorScheme.primary, width: 3)
+                : null,
+            gradient: const SweepGradient(
               colors: <Color>[
                 Colors.red,
                 Colors.orange,
@@ -1677,7 +1674,11 @@ class _RainbowChip extends StatelessWidget {
               ],
             ),
           ),
-          child: const Icon(Icons.add, color: Colors.white, size: 24),
+          child: Icon(
+            isSelected ? Icons.check_rounded : Icons.add,
+            color: Colors.white,
+            size: 24,
+          ),
         ),
       ),
     );
@@ -1951,12 +1952,16 @@ class _ArtworkSizeSelector extends StatelessWidget {
       (GridArtworkSize.large, l10n.appearanceArtworkSizeLarge),
     ];
 
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppearanceLayout.gutterOf(context),
-        vertical: 8,
-      ),
-      child: Wrap(
+    // One segmented row; chips take over when a label would not fit (320 dp
+    // phones, large text).
+    return FullWidthSegments<GridArtworkSize>(
+      selectorKey: const ValueKey<String>('artworkSizeSelector'),
+      value: current,
+      onChanged: onChanged,
+      segments: <(GridArtworkSize, String, Widget?)>[
+        for (final preset in presets) (preset.$1, preset.$2, null),
+      ],
+      fallback: Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
@@ -1998,11 +2003,10 @@ class _ShapeSelector extends ConsumerWidget {
     return FullWidthSegments(
       value: selectedValue,
       onChanged: onChanged,
-      segments: <(String, String, Widget)>[
-        ('square', l10n.shapeSquare, Icon(Icons.crop_square)),
-        ('rounded', l10n.shapeRounded, Icon(Icons.rounded_corner)),
-        if (includeCircle)
-          ('circle', l10n.shapeCircle, Icon(Icons.circle_outlined)),
+      segments: <(String, String, Widget?)>[
+        ('square', l10n.shapeSquare, null),
+        ('rounded', l10n.shapeRounded, null),
+        if (includeCircle) ('circle', l10n.shapeCircle, null),
       ],
     );
   }

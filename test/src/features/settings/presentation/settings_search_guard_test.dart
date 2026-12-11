@@ -79,16 +79,23 @@ final _unindexed = <String, Map<String, String>>{
     'Delete All Presets',
     'Reset Caches & Rebuild Library',
   ]),
-  'colors': _because(
-    'colour option reached through the Appearance category or Theme Mode '
-    'keywords (G2 follow-up if it needs its own entry)',
-    [
-      'Dynamic Album Color',
-      'Fine-Tune Colors',
-      'Night Schedule',
-      'Album Art Shade',
-    ],
-  ),
+  'colors': {
+    ..._because(
+      'colour option reached through the Appearance category or Theme Mode '
+      'keywords (G2 follow-up if it needs its own entry)',
+      [
+        'Dynamic Album Color',
+        'Fine-Tune Colors',
+        'Night Schedule',
+        'Album Art Shade',
+      ],
+    ),
+    ..._because(
+      'Theme Mode choices; the test font (Ahem) is too wide for the segments, '
+      'so the radio fallback shows them',
+      ['Light', 'Dark', 'OLED', 'Auto'],
+    ),
+  },
   'interface': _because(
     'Home & Library option listed under the indexed Pages section',
     [

@@ -6,11 +6,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
-import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_section_label.dart';
+import 'package:navis/src/features/home/presentation/home_shelves.dart'
+    show homeTileGradient;
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
@@ -113,9 +114,43 @@ class _ShapeSwitcher extends StatelessWidget {
   );
 }
 
-/// A placeholder cover (no id, so no server request).
-Widget _cover(double side, ArtworkShapeRole shape) =>
-    CoverArtImage(coverArtId: null, width: side, height: side, shape: shape);
+/// A drawn sample cover (no id, so no server request); [index] picks a
+/// different hue for each tile of a row.
+Widget _cover(double side, ArtworkShapeRole shape, {int index = 0}) =>
+    _SampleCover(side, shape, index: index);
+
+/// A cover filled from [homeTileGradient] in the corners of [role]: rounded
+/// by [artworkBorderRadius], an oval for a circle. A null [role] draws square
+/// edge to edge art; a null [side] fills its parent, which clips it.
+class _SampleCover extends ConsumerWidget {
+  const new(this.side, this.role, {this.index = 0});
+
+  final double? side;
+  final ArtworkShapeRole? role;
+  final int index;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shape = role == null
+        ? 'square'
+        : ref.watch(artworkShapeProvider(role!));
+    final circle = shape == 'circle' && side != null;
+    return SizedBox(
+      key: const ValueKey<String>('sampleCover'),
+      width: side,
+      height: side,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: homeTileGradient('$index'),
+          shape: circle ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: circle || side == null
+              ? null
+              : artworkBorderRadius(shape, extent: side!),
+        ),
+      ),
+    );
+  }
+}
 
 /// Captions that never scroll: the stage is decorative, and a title that
 /// scrolls would keep animating in the pinned frame.
@@ -210,8 +245,12 @@ class ArtGridPreviewStage extends ConsumerWidget {
           child: Row(
             spacing: NavisSpace.sm,
             children: <Widget>[
-              for (final name in const <String>[_sampleAlbum, 'Sundial'])
+              for (final (i, name) in const <String>[
+                _sampleAlbum,
+                'Sundial',
+              ].indexed)
                 AlbumCardContent(
+                  artwork: _SampleCover(null, null, index: i),
                   name: name,
                   artist: _sampleAlbumArtist,
                   extent: _gridTile,
@@ -230,7 +269,10 @@ class ArtGridPreviewStage extends ConsumerWidget {
                 SizedBox(
                   width: _gridTile,
                   height: _gridTile + _artistNameHeight,
-                  child: ArtistCard.grid(artist: _artist),
+                  child: ArtistCard.grid(
+                    artist: _artist,
+                    artwork: _SampleCover(null, null, index: i),
+                  ),
                 ),
             ],
           ),
@@ -535,7 +577,11 @@ class DensityRowsPreviewStage extends ConsumerWidget {
                       child: Row(
                         spacing: NavisSpace.sm,
                         children: <Widget>[
-                          _cover(density.listCover, ArtworkShapeRole.cover),
+                          _cover(
+                            density.listCover,
+                            ArtworkShapeRole.cover,
+                            index: i,
+                          ),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             spacing: NavisSpace.xxs,
@@ -592,7 +638,8 @@ class GridPreviewStage extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: gap,
             children: <Widget>[
-              for (var c = 0; c < geometry.columns; c++) _cover(side, role),
+              for (var c = 0; c < geometry.columns; c++)
+                _cover(side, role, index: r * geometry.columns + c),
             ],
           ),
       ],
@@ -654,7 +701,7 @@ class GridPreviewStage extends ConsumerWidget {
                             Row(
                               spacing: NavisSpace.sm,
                               children: <Widget>[
-                                _cover(32, ArtworkShapeRole.artist),
+                                _cover(32, ArtworkShapeRole.artist, index: i),
                                 _bar(scheme, 96),
                               ],
                             ),
@@ -716,7 +763,11 @@ class FlatPreviewStage extends StatelessWidget {
         ),
         _Captioned(
           caption: l10n.appearanceFlatAreaArtworkTextLabel,
-          child: const AlbumCardContent(name: 'Slow Bloom', extent: 96),
+          child: const AlbumCardContent(
+            artwork: _SampleCover(null, null),
+            name: 'Slow Bloom',
+            extent: 96,
+          ),
         ),
       ],
     );
@@ -809,7 +860,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
     final body = switch (layout) {
       'coverFirst' => <Widget>[
         // Edge to edge, with no corner shape.
-        const CoverArtImage(coverArtId: null, width: _inner, height: _inner),
+        const _SampleCover(_inner, null),
         text(),
         seek(),
         transport(10, 18),
@@ -841,10 +892,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
       key: ValueKey<String>('nowPlayingLayoutSchematic-$layout'),
       width: _width,
       height: _height,
-      decoration: BoxDecoration(
-        borderRadius: NavisRadius.mdAll,
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+      decoration: BoxDecoration(borderRadius: NavisRadius.mdAll),
       clipBehavior: Clip.antiAlias,
       child: NowPlayingBackdrop(
         hasActivePlayback: false,
@@ -929,7 +977,6 @@ class MiniScreenPreviewStage extends ConsumerWidget {
           decoration: BoxDecoration(
             color: theme.scaffoldBackgroundColor,
             borderRadius: NavisRadius.mdAll,
-            border: Border.all(color: scheme.outlineVariant),
           ),
           child: Padding(
             padding: const EdgeInsets.all(_inset),
@@ -1003,10 +1050,10 @@ class MiniScreenPreviewStage extends ConsumerWidget {
                             Row(
                               spacing: NavisSpace.xs,
                               children: <Widget>[
-                                for (final name in const <String>[
+                                for (final (i, name) in const <String>[
                                   'Orchard',
                                   'Sundial',
-                                ])
+                                ].indexed)
                                   // The caption sits at the bottom, so the top
                                   // of the square tile is what gets cropped.
                                   SizedBox(
@@ -1018,6 +1065,11 @@ class MiniScreenPreviewStage extends ConsumerWidget {
                                         minHeight: 0,
                                         maxHeight: double.infinity,
                                         child: AlbumCardContent(
+                                          artwork: _SampleCover(
+                                            null,
+                                            null,
+                                            index: i,
+                                          ),
                                           name: name,
                                           artist: _sampleAlbumArtist,
                                           extent: _gridTile,
@@ -1074,12 +1126,13 @@ class AlbumArtShadePreviewStage extends ConsumerWidget {
             Row(
               spacing: NavisSpace.sm,
               children: <Widget>[
-                for (final name in const <String>[
+                for (final (i, name) in const <String>[
                   _sampleAlbum,
                   'Orchard',
                   'Sundial',
-                ])
+                ].indexed)
                   AlbumCardContent(
+                    artwork: _SampleCover(null, null, index: i),
                     name: name,
                     artist: _sampleAlbumArtist,
                     extent: 96,
@@ -1206,7 +1259,7 @@ class HomeSectionsPreviewStage extends ConsumerWidget {
                           spacing: NavisSpace.sm,
                           children: <Widget>[
                             for (var i = 0; i < _tiles; i++)
-                              _cover(_tile, ArtworkShapeRole.cover),
+                              _cover(_tile, ArtworkShapeRole.cover, index: i),
                           ],
                         ),
                         _bar(scheme, _tile),
@@ -1266,7 +1319,6 @@ class LibraryPagesPreviewStage extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: theme.scaffoldBackgroundColor,
                   borderRadius: NavisRadius.mdAll,
-                  border: Border.all(color: scheme.outlineVariant),
                 ),
                 child: SizedBox(
                   width: _phoneWidth,
@@ -1325,7 +1377,7 @@ class LibraryPagesPreviewStage extends ConsumerWidget {
                           spacing: NavisSpace.xs,
                           children: <Widget>[
                             for (var i = 0; i < 2; i++)
-                              _cover(32, ArtworkShapeRole.cover),
+                              _cover(32, ArtworkShapeRole.cover, index: i),
                           ],
                         ),
                         const Spacer(),

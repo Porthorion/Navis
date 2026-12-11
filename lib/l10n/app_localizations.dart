@@ -7401,6 +7401,12 @@ abstract class AppLocalizations {
   /// **'Custom'**
   String get appearanceColorCustom;
 
+  /// No description provided for @appearanceColorSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected: {name}'**
+  String appearanceColorSelected(Object name);
+
   /// No description provided for @appearanceColorCustomSemantics.
   ///
   /// In en, this message translates to:

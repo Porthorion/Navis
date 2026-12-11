@@ -20,7 +20,7 @@ class AppearanceLayout extends InheritedWidget {
   /// Horizontal inset of every shared control from the surrounding edge.
   final double gutter;
 
-  /// Style of option labels; null keeps the Settings look (primary small).
+  /// Style of option labels; null keeps the Settings look (titleLarge).
   final TextStyle? optionTitleStyle;
 
   static AppearanceLayout? maybeOf(BuildContext context) =>
@@ -42,12 +42,15 @@ class AppearanceLayout extends InheritedWidget {
 
 /// Which kind of heading an [AppearanceHeading] is.
 enum AppearanceHeadingLevel {
-  /// A group of related options such as "Theme" or "Shape & Layout".
+  /// A group of related options such as "Shape & Layout".
   section,
 
   /// The label of a single option such as "Color Style".
   option,
 }
+
+/// Space above an [AppearanceHeading] unless it overrides it.
+const double kAppearanceHeadingTop = NavisSpace.lg;
 
 /// The one heading used across Themes settings and setup, with an
 /// optional [adornment] such as a "New" tag.
@@ -65,7 +68,7 @@ class AppearanceHeading extends StatelessWidget {
   final AppearanceHeadingLevel level;
   final Widget? adornment;
 
-  /// Space above; defaults to a larger gap for sections than for options.
+  /// Space above; both levels default to [kAppearanceHeadingTop].
   final double? topPadding;
   final double bottomPadding;
 
@@ -74,19 +77,18 @@ class AppearanceHeading extends StatelessWidget {
     final theme = Theme.of(context);
     final layout = AppearanceLayout.maybeOf(context);
     final isSection = level == AppearanceHeadingLevel.section;
-    final style = isSection
-        ? theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)
-        : layout?.optionTitleStyle ??
-              theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.primary,
-              );
+    final board = theme.textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: theme.colorScheme.onSurface,
+    );
+    final style = isSection ? board : layout?.optionTitleStyle ?? board;
     final gutter = AppearanceLayout.gutterOf(context);
     return Semantics(
       header: isSection,
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(
           gutter,
-          topPadding ?? (isSection ? NavisSpace.lg : NavisSpace.xs),
+          topPadding ?? kAppearanceHeadingTop,
           gutter,
           bottomPadding,
         ),
@@ -109,3 +111,11 @@ EdgeInsetsDirectional appearanceSwitchPadding(BuildContext context) =>
     EdgeInsetsDirectional.symmetric(
       horizontal: AppearanceLayout.gutterOf(context),
     );
+
+/// Style of the one-line description under an Appearance heading.
+TextStyle? appearanceDescriptionStyle(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.textTheme.bodyMedium?.copyWith(
+    color: theme.colorScheme.onSurfaceVariant,
+  );
+}
