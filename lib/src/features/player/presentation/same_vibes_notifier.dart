@@ -298,12 +298,6 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     }
   }
 
-  void clearSnackbar() {
-    if (state.pendingSnackbar != null) {
-      state = state.copyWith(clearSnackbar: true);
-    }
-  }
-
   void _resetPlayedThrough() {
     _playedThrough.clear();
     _mixArtists.clear();
@@ -998,10 +992,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         _nextRefillAllowedAt = _now().add(_kMinimumRefillInterval);
       }
 
-      state = state.copyWith(
-        refilling: false,
-        pendingSnackbar: isInitial ? '$totalQueued' : null,
-      );
+      state = state.copyWith(refilling: false);
       // Where the songs came from, by the source this refill asked.
       final mixSource = mappedSongs.isEmpty ? 'server' : _recommendationSource;
       _lastRefill = SameVibesRefillRecord(

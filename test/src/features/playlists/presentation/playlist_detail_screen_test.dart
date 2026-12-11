@@ -906,7 +906,8 @@ void main() {
           copies: 1,
         ),
       ).called(1);
-      expect(notices.notice?.message, 'Track removed');
+      // The row disappearing is the confirmation: no toast.
+      expect(notices.notice, isNull);
 
       when(
         () => actions.removeAt(

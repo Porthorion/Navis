@@ -574,5 +574,5 @@ class _RankedTopTrackRow extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String songId,
-  ) => downloadSongWithQualityPrompt(context, ref, songId);
+  ) => downloadSongWithQualityPrompt(context, ref, songId, confirm: false);
 }

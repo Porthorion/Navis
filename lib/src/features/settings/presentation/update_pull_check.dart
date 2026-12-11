@@ -50,8 +50,9 @@ final _userCheckInFlight = Expando<bool>();
 
 /// The one user-triggered update check: forces a fresh check, then shows
 /// "up to date", the failure notice, or the update dialog. Shared by About and
-/// the pre-sign-in / first-run screens.
-void checkForUpdatesNow(WidgetRef ref) {
+/// the pre-sign-in / first-run screens. [announceUpToDate] false is for About,
+/// whose update card already shows "up to date". The failure notice stays.
+void checkForUpdatesNow(WidgetRef ref, {bool announceUpToDate = true}) {
   if (_userCheckInFlight[ref] ?? false) return;
   _userCheckInFlight[ref] = true;
   ref.read(updateForceCheckProvider.notifier).requestForceCheck();
@@ -72,6 +73,7 @@ void checkForUpdatesNow(WidgetRef ref) {
         level: AppNoticeLevel.error,
       );
     } else if (info == null) {
+      if (!announceUpToDate) return;
       showAppNotice(
         context,
         message: l10n.updateUpToDate,

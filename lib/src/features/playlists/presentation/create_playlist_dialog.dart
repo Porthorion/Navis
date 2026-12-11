@@ -10,7 +10,9 @@ import 'package:navis/src/features/playlists/presentation/playlist_providers.dar
 import 'package:navis/src/utils/app_logger.dart';
 
 /// Asks for a name and where to keep the playlist, then creates it with
-/// [songIds]. The outcome is shown as a notice on [context].
+/// [songIds]. A failure is a notice on [context]. Success is one only when
+/// [songIds] is non-empty: a new empty playlist shows up in the Playlists tab
+/// or the sidebar, but queue and add-to-playlist callers cannot see it.
 Future<void> showCreatePlaylistDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -25,7 +27,7 @@ Future<void> showCreatePlaylistDialog(
   if (choice == null) return;
   try {
     await actions.create(choice.name, songIds, onServer: choice.onServer);
-    if (!context.mounted) return;
+    if (!context.mounted || songIds.isEmpty) return;
     showAppNotice(
       context,
       message: l10n.playlistsCreateSuccess,

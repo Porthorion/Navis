@@ -77,6 +77,7 @@ import 'package:navis/src/features/settings/presentation/update_pull_check.dart'
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/theme/eased_fade.dart';
@@ -816,17 +817,9 @@ class _ListenBrainzWeeklyDetailContentState
 
   Future<void> _rematchPlaylist() async {
     try {
-      final matched = await ref
+      await ref
           .read(listenBrainzPlaylistRematchControllerProvider.notifier)
           .rematch(playlist);
-      if (!mounted) return;
-      showAppNotice(
-        context,
-        message: AppLocalizations.of(
-          context,
-        )!.weeklyPlaylistMatchSuccess(matched.matchedCount, matched.totalCount),
-        level: AppNoticeLevel.success,
-      );
     } on Object {
       if (!mounted) return;
       showAppNotice(
@@ -863,6 +856,7 @@ class _ListenBrainzWeeklyDetailContentState
         ref,
         song.id,
         albumId: song.albumId,
+        confirm: false,
       );
 
   void _enqueuePendingDownloads(List<SongsTableData> serverSongs) {
@@ -5350,6 +5344,11 @@ class _HomeActionRow extends ConsumerWidget {
             context,
             message: l10n.sameVibesInvalidKey,
             level: AppNoticeLevel.error,
+            actionLabel: l10n.privacyOpenIntegrations,
+            onAction: NavService.settingsPageAction(
+              context,
+              SettingsPage.integrations,
+            ),
           );
         }
       } else {

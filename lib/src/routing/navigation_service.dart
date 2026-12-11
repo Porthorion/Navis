@@ -92,6 +92,20 @@ abstract final class NavService {
     };
   }
 
+  /// An action that opens the Settings [page] (not the Equalizer), for notices
+  /// that can outlive [context] (see [libraryPagesSettingsAction]).
+  static VoidCallback settingsPageAction(
+    BuildContext context,
+    SettingsPage page,
+  ) {
+    final router = GoRouter.maybeOf(context);
+    final container = ProviderScope.containerOf(context);
+    return () {
+      container.read(playerOverlayStackProvider.notifier).clear();
+      if (router != null) unawaited(router.push<void>(page.location));
+    };
+  }
+
   /// Open an artist's virtual top-tracks playlist from the current context.
   static void openArtistTopTracksPlaylist(
     BuildContext context,

@@ -311,7 +311,6 @@ void main() {
     expect(queue.appendedSongBatches, hasLength(1));
     expect(queue.appendedSongBatches.single, hasLength(50));
     expect(queue.appendedSongBatches.single.first.id, 'rec-0');
-    expect(container.read(instantMixProvider).pendingSnackbar, '50');
     verify(
       () => api.getSimilarSongs2(
         'seed',
@@ -382,7 +381,6 @@ void main() {
     expect(queue.appendedSongBatches, hasLength(1));
     expect(state.active, isTrue);
     expect(state.error, isNull);
-    expect(state.pendingSnackbar, '1');
   });
 
   test(

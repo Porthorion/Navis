@@ -588,14 +588,6 @@ class _AppearancePageBody extends ConsumerWidget {
               await db.appSettingsDao.updateCustomColorPresets(
                 jsonEncode(updated),
               );
-              if (context.mounted) {
-                AppNoticeMessenger.of(context).clearSnackBars();
-                showAppNotice(
-                  context,
-                  message: l10n.appearanceColorPresetSaved,
-                  level: AppNoticeLevel.success,
-                );
-              }
             },
             onDeletePreset: (colorValue) async {
               final confirmed = await showConfirmDialog(
@@ -612,14 +604,6 @@ class _AppearancePageBody extends ConsumerWidget {
               );
               if (currentSeed == colorValue) {
                 await db.appSettingsDao.updateColorSchemeSeed(null);
-              }
-              if (context.mounted) {
-                AppNoticeMessenger.of(context).clearSnackBars();
-                showAppNotice(
-                  context,
-                  message: l10n.appearanceColorPresetDeleted,
-                  level: AppNoticeLevel.success,
-                );
               }
             },
           ),

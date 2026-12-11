@@ -815,12 +815,6 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             occurrence: at.occurrence,
             copies: at.copies,
           );
-      if (!mounted) return;
-      showAppNotice(
-        context,
-        message: l10n.playlistDetailTrackRemoved,
-        level: AppNoticeLevel.success,
-      );
     } on Object {
       if (!mounted) return;
       showAppNotice(
@@ -1258,5 +1252,5 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       confirmAndDeleteDownload(context, ref, song.id);
 
   Future<void> _downloadSong(SongsTableData song) =>
-      downloadSongWithQualityPrompt(context, ref, song.id);
+      downloadSongWithQualityPrompt(context, ref, song.id, confirm: false);
 }

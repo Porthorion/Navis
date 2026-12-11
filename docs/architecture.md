@@ -5513,13 +5513,26 @@ The countdown pauses, keeping its remaining time, while the pointer hovers
 the toast, keyboard focus is on it, or a screen reader has focus on it; it
 resumes when the last of those lets go. The toast rises 12 dp while fading;
 under Reduce Motion it only fades (120 ms, no travel). A swipe dismisses it:
-sideways, down from the bottom, up from the top. Inline (T4) placement is a
-follow-up. The offline banner and its
+sideways, down from the bottom, up from the top. The offline banner and its
 compact strip use `NavisTokens.quietWarningContainer` /
 `onQuietWarningContainer`; the sync-failed card is a `StatusCard`
 (`common_widgets/status_card.dart`) on the mini-player surface
 (`miniDockFill`), with the warning accent only on its glyph. `EmptyState` shows a 64 px tonal disc over its
 title and a secondary-coloured subtitle.
+
+**Notices are inline first (T4).** A success toast appears only when the
+result is not visible where the user is looking; if the tapped control or the
+screen already shows it (a download glyph or the album header's
+`AlbumDownloadBadge`, a saved setting, a removed row, the Instant Mix and Same
+Vibes buttons, the Reachable chip, the About update card), no toast is raised.
+A failure the user must act on carries an action: the download-folder hold
+opens Settings > Downloads and a rejected Last.fm key opens Settings >
+Integrations (`NavService.openSettingsPage`). A transient, retryable failure
+stays a plain error toast. Kept as toasts: failures and errors, queue and Undo
+notices, the "queued" confirmations from the album and playlist context menus,
+virtual-album and playlist downloads (they have no state on screen), the
+playlist-created confirmation for an add-to-playlist or queue flow, rescan
+results, radio, cast and folder notices, and the About update-check failure.
 
 **Trending page** (`AppRoutes.trending`, `/library/trending`,
 `NavService.openTrending`). `TrendingDetailScreen` shows

@@ -1,4 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/features/downloads/data/download_service.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -8,6 +12,8 @@ import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
 
 import '../../../../helpers/test_database.dart';
+
+class _MockDownloadService extends Mock implements DownloadService {}
 
 void main() {
   testWidgets('desktop uses a bounded download-quality dialog', (tester) async {
@@ -200,6 +206,93 @@ void main() {
         () => database.appSettingsDao.getDownloadQualityPreference(),
       );
       expect(preference!.prompted, isFalse);
+    });
+  });
+
+  group('downloadSongWithQualityPrompt', () {
+    late NavisDatabase database;
+    late _MockDownloadService service;
+    late AppNoticeController notices;
+
+    setUp(() {
+      database = createTestDatabase();
+      service = _MockDownloadService();
+      notices = AppNoticeController();
+      when(
+        () => service.enqueueSong(
+          any(),
+          albumId: any(named: 'albumId'),
+          quality: any(named: 'quality'),
+          format: any(named: 'format'),
+        ),
+      ).thenAnswer((_) async {});
+    });
+    tearDown(() async {
+      notices.dispose();
+      await database.close();
+    });
+
+    Future<void> run(WidgetTester tester, {required bool confirm}) async {
+      // A saved "original" preference skips the picker.
+      await tester.runAsync(
+        () => database.appSettingsDao.updateDownloadQuality(
+          mode: DownloadQualityMode.original,
+          bitRate: null,
+          format: null,
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: withTestDatabase(
+            database,
+            overrides: [downloadServiceProvider.overrideWithValue(service)],
+          ),
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) =>
+                AppNoticeScope(notifier: notices, child: child!),
+            home: Consumer(
+              builder: (context, ref, _) => FilledButton(
+                onPressed: () => downloadSongWithQualityPrompt(
+                  context,
+                  ref,
+                  'song-1',
+                  confirm: confirm,
+                ),
+                child: const Text('Download'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Download'));
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
+    }
+
+    testWidgets('confirm: false queues without a notice', (tester) async {
+      await run(tester, confirm: false);
+      await tester.pump(const Duration(seconds: 7));
+      verify(
+        () => service.enqueueSong(
+          'song-1',
+          albumId: any(named: 'albumId'),
+          quality: any(named: 'quality'),
+          format: any(named: 'format'),
+        ),
+      ).called(1);
+      expect(notices.notice, isNull);
+    });
+
+    testWidgets('confirm: true (default) shows the queued notice', (
+      tester,
+    ) async {
+      await run(tester, confirm: true);
+      expect(notices.notice?.message, startsWith('Download queued'));
+      notices.dismiss();
     });
   });
 

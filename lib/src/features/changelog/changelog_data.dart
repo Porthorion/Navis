@@ -238,6 +238,14 @@ const List<ChangelogVersion> changelogs = [
         'its source on the title row.',
       ),
       ChangelogEntry(
+        'Fewer pop-up messages: Navis no longer announces what the screen '
+        'already shows, such as a saved setting, a download started on an '
+        'album page, a song removed from a playlist, or Instant Mix and Same '
+        'Vibes starting and stopping. Problems you can fix now offer a button: a paused download '
+        'folder opens Downloads and a rejected Last.fm key opens Integrations.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Cover art is rounded by default on new installs; existing installs '
         'keep their setting.',
       ),

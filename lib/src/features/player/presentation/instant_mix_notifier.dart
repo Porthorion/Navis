@@ -147,12 +147,6 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
     }
   }
 
-  void clearSnackbar() {
-    if (state.pendingSnackbar != null) {
-      state = state.copyWith(clearSnackbar: true);
-    }
-  }
-
   void _onSnapshotChanged(PlaybackSnapshot? prev, PlaybackSnapshot next) {
     if (!state.active) return;
     if (_activationInProgress) return;
@@ -380,10 +374,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       }
       _transientFailures = 0;
       _retryTimer?.cancel();
-      state = state.copyWith(
-        refilling: false,
-        pendingSnackbar: isInitial ? '$queuedCount' : null,
-      );
+      state = state.copyWith(refilling: false);
       coordinator.report(session, stage: 'active', insertedCount: queuedCount);
     } on SubsonicNotFoundException {
       if (!ref.mounted || !_isCurrent(session) || epoch != _refillEpoch) {

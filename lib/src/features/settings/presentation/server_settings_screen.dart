@@ -194,6 +194,15 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                       _ServerInfoRow(
                                         label: l10n.serverSettingsUrlLabel,
                                         value: config.url,
+                                        // The test result shows here, not
+                                        // as a toast.
+                                        badges: <Widget>[
+                                          if (_addressStatus[primaryRole(
+                                                config,
+                                              )]
+                                              case final status?)
+                                            _addressResultChip(l10n, status),
+                                        ],
                                       )
                                     else
                                       for (final role in const [
@@ -216,32 +225,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                               ),
                                             if (_addressStatus[role]
                                                 case final status?)
-                                              _AddressStatusChip(
-                                                label: switch (status) {
-                                                  AddressProbeStatus.ok =>
-                                                    l10n.serverSettingsAddressReachable,
-                                                  AddressProbeStatus
-                                                      .authFailed =>
-                                                    l10n.serverSettingsAddressSignInFailed,
-                                                  AddressProbeStatus
-                                                      .differentServer =>
-                                                    l10n.serverSettingsAddressDifferentServer,
-                                                  AddressProbeStatus
-                                                      .unverified =>
-                                                    l10n.serverSettingsAddressUnverified,
-                                                  _ =>
-                                                    l10n.serverSettingsAddressNotReachable,
-                                                },
-                                                icon:
-                                                    status ==
-                                                        AddressProbeStatus.ok
-                                                    ? Icons.check_circle_outline
-                                                    : Icons.error_outline,
-                                                isError:
-                                                    status ==
-                                                    AddressProbeStatus
-                                                        .authFailed,
-                                              ),
+                                              _addressResultChip(l10n, status),
                                           ],
                                         ),
                                     _ServerInfoRow(
@@ -348,9 +332,29 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
     );
   }
 
+  Widget _addressResultChip(AppLocalizations l10n, AddressProbeStatus status) =>
+      _AddressStatusChip(
+        label: switch (status) {
+          AddressProbeStatus.ok => l10n.serverSettingsAddressReachable,
+          AddressProbeStatus.authFailed =>
+            l10n.serverSettingsAddressSignInFailed,
+          AddressProbeStatus.differentServer =>
+            l10n.serverSettingsAddressDifferentServer,
+          AddressProbeStatus.unverified => l10n.serverSettingsAddressUnverified,
+          _ => l10n.serverSettingsAddressNotReachable,
+        },
+        icon: status == AddressProbeStatus.ok
+            ? Icons.check_circle_outline
+            : Icons.error_outline,
+        isError: status == AddressProbeStatus.authFailed,
+      );
+
   Future<void> _testConnection(ServerConfigModel config) async {
     final l10n = AppLocalizations.of(context)!;
-    setState(() => _isTestingConnection = true);
+    setState(() {
+      _isTestingConnection = true;
+      _addressStatus = const {};
+    });
     try {
       if (config.alternateUrl case final second?) {
         final checked = await _checkAddresses(
@@ -372,7 +376,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
         );
         return;
       }
-      final result = await ref
+      await ref
           .read(serverConnectionServiceProvider)
           .probe(
             url: config.url,
@@ -380,10 +384,8 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
             password: config.password,
           );
       if (!mounted) return;
-      showAppNotice(
-        context,
-        message: l10n.loginTestConnectionSuccess(result.apiVersion),
-        level: AppNoticeLevel.success,
+      setState(
+        () => _addressStatus = {primaryRole(config): AddressProbeStatus.ok},
       );
     } on Object catch (error) {
       if (!mounted) return;

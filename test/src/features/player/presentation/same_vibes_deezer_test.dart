@@ -1814,7 +1814,6 @@ void main() {
       await run;
       expect(rig.queue.appendedSongBatches, hasLength(2));
       expect(_ids(rig.queue.queuedSongs), hasLength(10));
-      expect(rig.state.pendingSnackbar, '10');
       expect(rig.state.active, isTrue);
     },
   );

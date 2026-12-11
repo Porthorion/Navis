@@ -39,7 +39,7 @@ void main() {
       l10n.librarySyncScanningSongIndex(1),
       'Metadata ready. Scanning song index (1 song found)',
     );
-    expect(l10n.weeklyPlaylistMatchSuccess(1, 1), 'Matched 1 of 1 track');
+    expect(l10n.libraryAlbumsPagingProgress(1, 1), 'Loaded 1 of 1 album');
     expect(l10n.cacheSettingsCoverArtMaxValue(1), '1 image');
   });
 
@@ -52,10 +52,6 @@ void main() {
     expect(
       l10n.librarySyncScanningSongIndex(57364),
       'Metadata ready. Scanning song index (57,364 songs found)',
-    );
-    expect(
-      l10n.weeklyPlaylistMatchSuccess(1500, 2000),
-      'Matched 1,500 of 2,000 tracks',
     );
     expect(l10n.cacheSettingsCoverArtMaxValue(10000), '10,000 images');
     expect(
@@ -72,7 +68,6 @@ void main() {
       l10n.syncSettingsUsage(3, '1 KB'),
       l10n.syncSettingsRepairDeletionConfirmationBody(3),
       l10n.syncSettingsStarredReconciliationRemovalSummary(1, 2, 3),
-      l10n.cacheSettingsPrecacheSuccess(3),
     ], everyElement(isNot(contains('(s)'))));
   });
 }

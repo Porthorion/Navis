@@ -183,7 +183,7 @@ class DesktopSongActions extends ConsumerWidget {
   }
 
   Future<void> _download(BuildContext context, WidgetRef ref) =>
-      downloadSongWithQualityPrompt(context, ref, songId);
+      downloadSongWithQualityPrompt(context, ref, songId, confirm: false);
 }
 
 /// Tracks keyboard focus inside the actions so a focused control is never

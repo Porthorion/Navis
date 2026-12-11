@@ -8,6 +8,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/utils/network_usage_meter.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,13 @@ import '../../../../helpers/fake_url_launcher.dart';
 import '../../../../helpers/reachability_fakes.dart';
 
 class _MockSettingsRepository extends Mock implements SettingsRepository;
+
+class _ClearingMeter extends Fake implements NetworkUsageMeter {
+  int clears = 0;
+
+  @override
+  Future<void> clearAll() async => clears++;
+}
 
 class _CopyRecovery extends Fake implements PlaybackRecoveryService {
   int copies = 0;
@@ -561,6 +569,44 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+
+    testWidgets('an up-to-date Check now raises no notice', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      try {
+        await pumpAbout(tester, updateInfo: null, notices: notices);
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        await tester.tap(find.widgetWithText(ListTile, l10n.updateCheckTitle));
+        await tester.pump(const Duration(seconds: 8));
+        // The result is the row's own subtitle, not a notice.
+        expect(notices.notice, isNull);
+        expect(find.text(l10n.updateUpToDate), findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('resetting usage stats raises no notice', (tester) async {
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      final meter = _ClearingMeter();
+      await pumpAbout(
+        tester,
+        updateInfo: null,
+        notices: notices,
+        extraOverrides: [networkUsageMeterProvider.overrideWithValue(meter)],
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      final reset = find.text(l10n.aboutDataUsageReset);
+      await tester.scrollUntilVisible(reset, 200);
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.aboutDataUsageResetConfirmAction));
+      await tester.pump(const Duration(seconds: 8));
+      expect(meter.clears, 1);
+      expect(notices.notice, isNull);
     });
 
     testWidgets('an automatic update check failure shows no notice', (

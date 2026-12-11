@@ -885,6 +885,13 @@ class _AppShellState extends ConsumerState<AppShell> {
               problem,
             ),
             level: AppNoticeLevel.error,
+            // The hold banner with the way out lives on Settings > Downloads.
+            actionLabel: AppLocalizations.of(context)!
+                .downloadsFolderHoldOpenAction,
+            onAction: () {
+              if (!mounted) return;
+              NavService.openSettingsPage(context, ref, SettingsPage.downloads);
+            },
           );
         }
       });
@@ -933,18 +940,10 @@ class _AppShellState extends ConsumerState<AppShell> {
       (prev, next) => registerPreferredMixCallback(next),
     );
 
-    // Global Instant Mix snackbar / error notifications (shown on any screen).
+    // Global Instant Mix error notifications (shown on any screen). Starting
+    // is silent: the queue and the mix button show it.
     ref.listen<InstantMixState>(instantMixProvider, (prev, next) {
       if (!mounted) return;
-      if (next.pendingSnackbar != null &&
-          next.pendingSnackbar != prev?.pendingSnackbar) {
-        final count = int.tryParse(next.pendingSnackbar ?? '') ?? 0;
-        _appNoticeController.show(
-          message: l10n.nowPlayingInstantMixStarted(count),
-          level: AppNoticeLevel.success,
-        );
-        ref.read(instantMixProvider.notifier).clearSnackbar();
-      }
       if (next.error != null && next.error != prev?.error) {
         final msg = next.error == InstantMixError.unsupported
             ? l10n.nowPlayingInstantMixUnsupported
@@ -982,25 +981,12 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
     });
 
-    // Global Same Vibes snackbar / error notifications.
+    // Global Same Vibes error notifications. Starting and stopping are silent:
+    // the mix button shows the state.
     ref.listen<SameVibesState>(sameVibesProvider, (prev, next) {
       if (!mounted) return;
       if (!ref.read(preferredMixModeProvider).isSameVibes) {
         return;
-      }
-      if (!(prev?.active ?? false) && next.active && next.refilling) {
-        _appNoticeController.show(
-          message: '${l10n.nowPlayingSameVibesLabel}...',
-        );
-      }
-      if (next.pendingSnackbar != null &&
-          next.pendingSnackbar != prev?.pendingSnackbar) {
-        final count = int.tryParse(next.pendingSnackbar ?? '') ?? 0;
-        _appNoticeController.show(
-          message: l10n.nowPlayingSameVibesStarted(count),
-          level: AppNoticeLevel.success,
-        );
-        ref.read(sameVibesProvider.notifier).clearSnackbar();
       }
       if (next.error != null && next.error != prev?.error) {
         final msg = switch (next.error!) {
@@ -1009,11 +995,24 @@ class _AppShellState extends ConsumerState<AppShell> {
           SameVibesError.rateLimited => l10n.sameVibesRateLimited,
           SameVibesError.networkError => l10n.nowPlayingSameVibesError,
         };
-        _appNoticeController.show(message: msg, level: AppNoticeLevel.error);
+        final rejectedKey = next.error == SameVibesError.invalidKey;
+        _appNoticeController.show(
+          message: msg,
+          level: AppNoticeLevel.error,
+          // A rejected Last.fm key can only be fixed in Integrations.
+          actionLabel: rejectedKey ? l10n.privacyOpenIntegrations : null,
+          onAction: rejectedKey
+              ? () {
+                  if (!mounted) return;
+                  NavService.openSettingsPage(
+                    context,
+                    ref,
+                    SettingsPage.integrations,
+                  );
+                }
+              : null,
+        );
         ref.read(sameVibesProvider.notifier).clearError();
-      }
-      if ((prev?.active ?? false) && !next.active && next.error == null) {
-        _appNoticeController.show(message: l10n.nowPlayingSameVibesStopped);
       }
     });
     // Global Radio stream error snackbar.
