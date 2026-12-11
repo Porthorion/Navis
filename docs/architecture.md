@@ -8692,6 +8692,10 @@ collaborators does not read locale settings or open the database for localizatio
    `LibrarySyncFailedCard` above the Library tabs and the Liked pages; the
    dismissal (`librarySyncDismissedFailureProvider`, keyed by run attempt and
    completion time) is shared by every card, and a later failure shows again.
+   The desktop sidebar (240 and 72 px forms) shows `LibrarySyncSidebarRow` under
+   the destinations while a sync runs or after a non-silent failure; a click opens
+   the window-centred sync details popover. The tablet rail keeps the header
+   `LibrarySyncRing`.
    A silent failure (`isSilentFailure`, database busy) shows neither ring nor
    card, and the sheet then offers only Sync settings, never "Last sync
    succeeded". Home and these

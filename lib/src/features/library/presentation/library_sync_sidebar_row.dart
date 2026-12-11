@@ -5,7 +5,6 @@ import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_status.dart';
-import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
@@ -31,30 +30,17 @@ class LibrarySyncSidebarRow extends ConsumerWidget {
     if (!sync.isRunning && !failed) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final primary = theme.colorScheme.primary;
     final progress = failed ? null : librarySyncProgress(sync);
     final label = failed
         ? l10n.syncSettingsStatusFailed
         : librarySyncLabel(l10n, sync);
-    // ponytail: a 10-line ring copy; `_SyncSpinner` in library_sync_status.dart
-    // is private, make it public and reuse it once that file is free.
     final ring = failed
         ? Icon(
             Icons.error_outline_rounded,
             size: 18,
             color: NavisTokens.of(context).quietWarningAccent,
           )
-        : progress == null && MotionPolicy.of(context).reduceMotion
-        ? Icon(Icons.sync_rounded, size: 18, color: primary)
-        : SizedBox.square(
-            dimension: 18,
-            child: CircularProgressIndicator(
-              value: progress,
-              strokeWidth: 2,
-              color: primary,
-              backgroundColor: primary.withValues(alpha: 0.16),
-            ),
-          );
+        : LibrarySyncSpinner(size: 18, stroke: 2, value: progress);
     final radius = NavisShapeData.of(context).controlAll;
     final ink = theme.colorScheme.onSurfaceVariant;
     final Widget content = iconsOnly

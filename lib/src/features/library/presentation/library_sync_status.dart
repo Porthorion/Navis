@@ -86,8 +86,8 @@ final librarySyncDismissedFailureProvider =
     );
 
 /// A spinner (or a static glyph under Reduce Motion) of [size] dp.
-class _SyncSpinner extends StatelessWidget {
-  const new({required this.size, required this.stroke, this.value});
+class LibrarySyncSpinner extends StatelessWidget {
+  const new({required this.size, required this.stroke, this.value, super.key});
 
   final double size;
   final double stroke;
@@ -157,7 +157,7 @@ class LibrarySyncRing extends ConsumerWidget {
               size: 24,
               color: NavisTokens.of(context).quietWarningAccent,
             )
-          : _SyncSpinner(
+          : LibrarySyncSpinner(
               size: 26,
               stroke: 2.5,
               value: librarySyncProgress(sync),
@@ -200,7 +200,7 @@ class LibrarySyncDetails extends ConsumerWidget {
           children: <Widget>[
             SizedBox.square(
               dimension: 64,
-              child: _SyncSpinner(size: 64, stroke: 4, value: progress),
+              child: LibrarySyncSpinner(size: 64, stroke: 4, value: progress),
             ),
             if (progress != null)
               Text(
