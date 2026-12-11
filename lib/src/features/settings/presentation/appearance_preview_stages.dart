@@ -136,6 +136,7 @@ class _SampleCover extends ConsumerWidget {
         : ref.watch(artworkShapeProvider(role!));
     final circle = shape == 'circle' && side != null;
     return SizedBox(
+      key: const ValueKey<String>('sampleCover'),
       width: side,
       height: side,
       child: DecoratedBox(
@@ -268,7 +269,10 @@ class ArtGridPreviewStage extends ConsumerWidget {
                 SizedBox(
                   width: _gridTile,
                   height: _gridTile + _artistNameHeight,
-                  child: ArtistCard.grid(artist: _artist),
+                  child: ArtistCard.grid(
+                    artist: _artist,
+                    artwork: _SampleCover(null, null, index: i),
+                  ),
                 ),
             ],
           ),
@@ -573,7 +577,11 @@ class DensityRowsPreviewStage extends ConsumerWidget {
                       child: Row(
                         spacing: NavisSpace.sm,
                         children: <Widget>[
-                          _cover(density.listCover, ArtworkShapeRole.cover),
+                          _cover(
+                            density.listCover,
+                            ArtworkShapeRole.cover,
+                            index: i,
+                          ),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             spacing: NavisSpace.xxs,
@@ -693,7 +701,7 @@ class GridPreviewStage extends ConsumerWidget {
                             Row(
                               spacing: NavisSpace.sm,
                               children: <Widget>[
-                                _cover(32, ArtworkShapeRole.artist),
+                                _cover(32, ArtworkShapeRole.artist, index: i),
                                 _bar(scheme, 96),
                               ],
                             ),
@@ -755,7 +763,11 @@ class FlatPreviewStage extends StatelessWidget {
         ),
         _Captioned(
           caption: l10n.appearanceFlatAreaArtworkTextLabel,
-          child: const AlbumCardContent(name: 'Slow Bloom', extent: 96),
+          child: const AlbumCardContent(
+            artwork: _SampleCover(null, null),
+            name: 'Slow Bloom',
+            extent: 96,
+          ),
         ),
       ],
     );
@@ -1038,10 +1050,10 @@ class MiniScreenPreviewStage extends ConsumerWidget {
                             Row(
                               spacing: NavisSpace.xs,
                               children: <Widget>[
-                                for (final name in const <String>[
+                                for (final (i, name) in const <String>[
                                   'Orchard',
                                   'Sundial',
-                                ])
+                                ].indexed)
                                   // The caption sits at the bottom, so the top
                                   // of the square tile is what gets cropped.
                                   SizedBox(
@@ -1053,6 +1065,11 @@ class MiniScreenPreviewStage extends ConsumerWidget {
                                         minHeight: 0,
                                         maxHeight: double.infinity,
                                         child: AlbumCardContent(
+                                          artwork: _SampleCover(
+                                            null,
+                                            null,
+                                            index: i,
+                                          ),
                                           name: name,
                                           artist: _sampleAlbumArtist,
                                           extent: _gridTile,
@@ -1109,12 +1126,13 @@ class AlbumArtShadePreviewStage extends ConsumerWidget {
             Row(
               spacing: NavisSpace.sm,
               children: <Widget>[
-                for (final name in const <String>[
+                for (final (i, name) in const <String>[
                   _sampleAlbum,
                   'Orchard',
                   'Sundial',
-                ])
+                ].indexed)
                   AlbumCardContent(
+                    artwork: _SampleCover(null, null, index: i),
                     name: name,
                     artist: _sampleAlbumArtist,
                     extent: 96,

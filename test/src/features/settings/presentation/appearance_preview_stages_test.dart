@@ -31,9 +31,8 @@ import 'package:navis/src/theme/navis_theme.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
-/// The drawn sample covers (a private widget, so found by type name).
-Finder sampleCover() =>
-    find.byWidgetPredicate((w) => w.runtimeType.toString() == '_SampleCover');
+/// The drawn sample covers (a private widget, so found by its key).
+Finder sampleCover() => find.byKey(const ValueKey<String>('sampleCover'));
 
 class _Shape extends Notifier<String> {
   @override
@@ -116,6 +115,17 @@ void main() {
     for (final stage in stages) {
       await pumpStage(tester, stage);
       expect(tester.takeException(), isNull, reason: '${stage.runtimeType}');
+    }
+  });
+
+  testWidgets('no stage shows a CoverArtImage placeholder', (tester) async {
+    for (final stage in stages) {
+      await pumpStage(tester, stage);
+      expect(
+        find.byType(CoverArtImage),
+        findsNothing,
+        reason: '${stage.runtimeType} draws a grey placeholder',
+      );
     }
   });
 
@@ -216,7 +226,7 @@ void main() {
     final cards = find.byType(AlbumCardContent);
     final avatars = find.descendant(
       of: find.byType(ArtistCard),
-      matching: find.byType(CoverArtImage),
+      matching: sampleCover(),
     );
     expect(cards, findsNWidgets(2));
     expect(avatars, findsNWidgets(2));
@@ -608,6 +618,26 @@ void main() {
       expect(tight / roomy, closeTo(52 / 64, 0.001));
       expect(tightCover.width / roomyCover.width, closeTo(40 / 48, 0.001));
       expect(sampleCover(), findsNWidgets(4));
+    });
+
+    testWidgets('each row has its own cover colours', (tester) async {
+      await pumpDensity(tester, NavisDensity.comfortable);
+      final gradients = <Gradient?>{
+        for (final cover in sampleCover().evaluate())
+          ((find
+                              .descendant(
+                                of: find.byWidget(cover.widget),
+                                matching: find.byType(DecoratedBox),
+                              )
+                              .evaluate()
+                              .first
+                              .widget
+                          as DecoratedBox)
+                      .decoration
+                  as BoxDecoration)
+              .gradient,
+      };
+      expect(gradients, hasLength(sampleCover().evaluate().length));
     });
 
     testWidgets('rows resize at once when Reduce Motion is on', (tester) async {

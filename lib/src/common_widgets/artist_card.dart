@@ -21,7 +21,8 @@ class ArtistCard extends StatelessWidget {
     this.onMorePressed,
     this.onSecondaryTapDown,
     this.onStarToggled,
-  }) : grid = false;
+  }) : grid = false,
+       artwork = null;
 
   /// Grid variant: avatar with the artist name centered below, for a
   /// `SliverGrid`. Has no "more" or star actions.
@@ -31,11 +32,16 @@ class ArtistCard extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.onSecondaryTapDown,
+    this.artwork,
   }) : grid = true,
        onMorePressed = null,
        onStarToggled = null;
 
   final bool grid;
+
+  /// Replaces the avatar image in the grid variant (clipped to the shape);
+  /// the Appearance preview draws a sample cover instead of a placeholder.
+  final Widget? artwork;
 
   final ArtistsTableData artist;
   final VoidCallback? onTap;
@@ -52,6 +58,7 @@ class ArtistCard extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         onSecondaryTapDown: onSecondaryTapDown,
+        artwork: artwork,
       );
     }
     final l10n = AppLocalizations.of(context)!;
@@ -136,12 +143,14 @@ class _ArtistGridTile extends ConsumerWidget {
     this.onTap,
     this.onLongPress,
     this.onSecondaryTapDown,
+    this.artwork,
   });
 
   final ArtistsTableData artist;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final GestureTapDownCallback? onSecondaryTapDown;
+  final Widget? artwork;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -170,16 +179,18 @@ class _ArtistGridTile extends ConsumerWidget {
                   child: SizedBox(
                     width: side,
                     height: side,
-                    child: CoverArtImage(
-                      coverArtId: artist.coverArt,
-                      revision: artist.coverArtRevision ?? 0,
-                      size: kCoverArtStandardSize,
-                      width: side,
-                      height: side,
-                      borderRadius: borderRadius,
-                      placeholderIcon: Icons.person_outline,
-                      isExternalSource: artist.isExternal,
-                    ),
+                    child: artwork != null
+                        ? ClipRRect(borderRadius: borderRadius, child: artwork)
+                        : CoverArtImage(
+                            coverArtId: artist.coverArt,
+                            revision: artist.coverArtRevision ?? 0,
+                            size: kCoverArtStandardSize,
+                            width: side,
+                            height: side,
+                            borderRadius: borderRadius,
+                            placeholderIcon: Icons.person_outline,
+                            isExternalSource: artist.isExternal,
+                          ),
                   ),
                 );
               },
