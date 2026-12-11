@@ -142,7 +142,11 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
               settings.appearanceLooks,
               AppearanceLookBaseline(
                 lookId: id,
-                snapshot: AppearanceSnapshot.capture(settings),
+                // Like an Auto apply: Auto-owned fields stay out.
+                snapshot:
+                    settings.autoLooksEnabled && settings.themeMode == 'system'
+                    ? autoLookSnapshot(AppearanceSnapshot.capture(settings))
+                    : AppearanceSnapshot.capture(settings),
               ),
             ),
           );
