@@ -1222,6 +1222,22 @@ void main() {
         });
       }
 
+      testWidgets('the bar does not cost a short phone its preview band', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(360, 660),
+        );
+        expect(bar, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sectionIndicator0')),
+          findsOneWidget,
+        );
+      });
+
       testWidgets('Custom bar goes when the values match a Look again', (
         tester,
       ) async {

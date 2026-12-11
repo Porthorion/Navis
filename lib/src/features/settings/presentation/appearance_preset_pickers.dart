@@ -193,7 +193,13 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
 
 /// Whether the values are on no Look: modified from one, or Custom.
 /// [AppearanceLookStatusBar] shows exactly then.
-bool _lookBarShown(AppearanceLooksState state) => state.selectedLookId == null;
+bool appearanceLookBarShown(AppearanceLooksState state) =>
+    state.selectedLookId == null;
+
+/// About the bar's height at normal text size: the section preview band is
+/// decided as if the page had this much more room, so a phone keeps its band
+/// when the bar appears.
+const double kAppearanceLookBarReserve = 100;
 
 /// What to do about values that are on no Look: "`Look`* Modified" with Save
 /// to Look (saved Looks), Save (a starter: a named copy), Save as New Look and
@@ -210,7 +216,7 @@ class AppearanceLookStatusBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(appearanceLooksControllerProvider);
-    if (!_lookBarShown(state)) return const SizedBox.shrink();
+    if (!appearanceLookBarShown(state)) return const SizedBox.shrink();
     final look = [
       ...state.starters,
       ...state.looks,
@@ -223,6 +229,7 @@ class AppearanceLookStatusBar extends ConsumerWidget {
     final controller = ref.read(appearanceLooksControllerProvider.notifier);
     return Semantics(
       container: true,
+      liveRegion: true,
       child: DecoratedBox(
         key: const ValueKey<String>('appearanceLookStatusBar'),
         decoration: BoxDecoration(
@@ -312,7 +319,7 @@ class AppearanceLookBarHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shown = ref.watch(
-      appearanceLooksControllerProvider.select(_lookBarShown),
+      appearanceLooksControllerProvider.select(appearanceLookBarShown),
     );
     final media = MediaQuery.of(context);
     final gutter = AppearanceLayout.gutterOf(context);
@@ -411,7 +418,7 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
     final actions = _looksActions(context, ref);
     // The bar under the page carries Save as New Look while the values are
     // on no Look.
-    final barShown = _lookBarShown(state);
+    final barShown = appearanceLookBarShown(state);
     // Starters are built in: only saved Looks can be renamed or deleted.
     final manage = isStarterAppearanceLookId(shown) || !names.containsKey(shown)
         ? null

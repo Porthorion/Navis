@@ -429,6 +429,14 @@ class _AppearancePageBody extends ConsumerWidget {
           child: SectionPreviewScrollView(
             sections: sections,
             // A search result opens at its row: build every section to find it.
+            extraBodyHeight:
+                ref.watch(
+                  appearanceLooksControllerProvider.select(
+                    appearanceLookBarShown,
+                  ),
+                )
+                ? kAppearanceLookBarReserve
+                : 0,
             scrollCacheExtent: focus != null
                 ? const ScrollCacheExtent.pixels(20000)
                 : null,
