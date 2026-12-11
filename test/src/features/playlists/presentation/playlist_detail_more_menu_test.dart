@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
@@ -37,15 +38,23 @@ const _theirs = PlaylistsTableData(
   owner: 'Someone Else',
 );
 
+late GoRouter _router;
+AppNoticeController? _notices;
+
 Future<_MockPlaylistActions> _pump(
   WidgetTester tester,
-  PlaylistsTableData playlist,
-) async {
-  setAdaptiveTestViewport(tester, const Size(390, 844));
+  PlaylistsTableData playlist, {
+  Future<void> Function()? onDelete,
+  bool missing = false,
+  Size size = const Size(390, 844),
+  bool desktop = false,
+}) async {
+  setAdaptiveTestViewport(tester, size);
   final database = createTestDatabase();
   addTearDown(database.close);
   final actions = _MockPlaylistActions();
-  when(() => actions.delete(playlist)).thenAnswer((_) async {});
+  when(() => actions.delete(playlist))
+      .thenAnswer((_) => (onDelete ?? () async {})());
   final router = GoRouter(
     initialLocation: AppRoutes.library,
     routes: [
@@ -54,11 +63,15 @@ Future<_MockPlaylistActions> _pump(
         builder: (_, _) => const Scaffold(body: Text('Library page')),
         routes: [
           GoRoute(
+            path: 'other',
+            builder: (_, _) => const Scaffold(body: Text('Other page')),
+          ),
+          GoRoute(
             path: 'playlists/:id',
             builder: (_, state) => AdaptiveContextScope(
               adaptiveContext: resolveAdaptiveContext(
-                desktopRuntime: false,
-                viewportSize: const Size(390, 844),
+                desktopRuntime: desktop,
+                viewportSize: size,
                 safePadding: EdgeInsets.zero,
               ),
               child: PlaylistDetailScreen(
@@ -70,6 +83,7 @@ Future<_MockPlaylistActions> _pump(
       ),
     ],
   );
+  _router = router;
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
@@ -78,9 +92,11 @@ Future<_MockPlaylistActions> _pump(
         overrides: [
           playlistViewerProvider.overrideWithValue('Navis'),
           playlistActionsProvider.overrideWithValue(actions),
-          playlistByIdProvider(
-            playlist.id,
-          ).overrideWith((ref) => Stream<PlaylistsTableData?>.value(playlist)),
+          playlistByIdProvider(playlist.id).overrideWith(
+            (ref) => missing
+                ? Stream<PlaylistsTableData?>.fromIterable([playlist, null])
+                : Stream<PlaylistsTableData?>.value(playlist),
+          ),
           playlistSongsProvider(playlist.id)
               .overrideWith((ref) => Stream.value(const <SongsTableData>[])),
           playlistDetailSyncProvider(playlist.id).overrideWith((ref) async {}),
@@ -96,6 +112,9 @@ Future<_MockPlaylistActions> _pump(
         theme: testTheme(),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => _notices == null
+            ? child!
+            : AppNoticeScope(notifier: _notices, child: child!),
         routerConfig: router,
       ),
     ),
@@ -140,5 +159,61 @@ void main() {
     await _pump(tester, _theirs);
     expect(find.byType(PlaylistDetailScreen), findsOneWidget);
     expect(_more, findsNothing);
+  });
+
+  Future<void> confirmDelete(WidgetTester tester) async {
+    await tester.tap(_more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete Playlist?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete Playlist?'));
+    await tester.pump();
+  }
+
+  testWidgets('leaving while the delete runs does not pop the next page', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    await _pump(tester, _mine, onDelete: () => gate.future);
+    await confirmDelete(tester);
+    _router.pop();
+    await tester.pumpAndSettle();
+    unawaited(_router.push('${AppRoutes.library}/other'));
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Other page'), findsOneWidget);
+  });
+
+  testWidgets('a failed delete shows the error and stays on the page', (
+    tester,
+  ) async {
+    final notices = _notices = AppNoticeController();
+    addTearDown(() {
+      _notices = null;
+      notices.dispose();
+    });
+    await _pump(tester, _mine, onDelete: () async => throw StateError('no'));
+    await confirmDelete(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistDetailScreen), findsOneWidget);
+    expect(find.text('Library page'), findsNothing);
+    expect(notices.notice?.message, 'Failed to delete playlist');
+    expect(notices.notice?.level, AppNoticeLevel.error);
+  });
+
+  testWidgets('the not-found state shows no "…"', (tester) async {
+    await _pump(tester, _mine, missing: true);
+    expect(find.byType(PlaylistDetailScreen), findsOneWidget);
+    expect(_more, findsNothing);
+  });
+
+  testWidgets('desktop: "…" opens the desktop menu', (tester) async {
+    await _pump(tester, _mine, size: const Size(1400, 900), desktop: true);
+    await tester.tap(_more);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Playlist'), findsOneWidget);
+    expect(find.text('Delete Playlist?'), findsOneWidget);
   });
 }

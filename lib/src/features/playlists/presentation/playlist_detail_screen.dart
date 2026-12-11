@@ -181,6 +181,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final playlistBody = playlistAsync.when(
       data: (playlist) {
         if (playlist == null) {
+          _editable = null;
           return EmptyState(
             title: l10n.playlistDetailNotFound,
             subtitle: l10n.playlistDetailNotFoundSubtitle,

@@ -13,7 +13,8 @@ import 'package:navis/src/features/playlists/presentation/playlist_providers.dar
 import 'package:navis/src/utils/app_logger.dart';
 
 /// The playlist Edit / Delete actions: a bottom sheet, or a context menu at
-/// [anchor] on desktop. [onDeleted] runs after a successful delete.
+/// [anchor] on desktop. [onDeleted] runs after a successful delete, and only
+/// while the caller is still mounted.
 void showPlaylistActions(
   BuildContext context,
   WidgetRef ref,
@@ -292,7 +293,7 @@ Future<void> _deletePlaylist(
     () => ref.read(playlistActionsProvider).delete(playlist),
     AppLocalizations.of(context)!.playlistsDeleteFailed,
   );
-  if (deleted && onDeleted != null) onDeleted();
+  if (deleted && context.mounted) onDeleted?.call();
 }
 
 enum PlaylistContextAction { edit, delete }
