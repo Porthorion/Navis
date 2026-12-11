@@ -119,14 +119,17 @@ void main() {
       home: screen
           ? AppearanceSettingsScreen(page: page)
           : Scaffold(
-              body: Align(
-                alignment: Alignment.topCenter,
-                child: RepaintBoundary(
-                  key: const ValueKey<String>('looksShot'),
-                  child: Builder(
-                    builder: (context) => ColoredBox(
-                      color: Theme.of(context).colorScheme.surface,
-                      child: const AppearanceLooksOption(),
+              // The page host pins the status bar, as on the Appearance pages.
+              body: AppearanceLookBarHost(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: RepaintBoundary(
+                    key: const ValueKey<String>('looksShot'),
+                    child: Builder(
+                      builder: (context) => ColoredBox(
+                        color: Theme.of(context).colorScheme.surface,
+                        child: const AppearanceLooksOption(),
+                      ),
                     ),
                   ),
                 ),
@@ -232,9 +235,16 @@ void main() {
 
   /// The option's own height, so the golden holds the option and little else.
   Future<void> shrinkToOption(WidgetTester tester) async {
+    final statusBar = find.byKey(
+      const ValueKey<String>('appearanceLookStatusBar'),
+    );
     tester.view.physicalSize = Size(
       390,
-      tester.getSize(find.byType(AppearanceChoiceSection)).height,
+      tester.getSize(find.byType(AppearanceChoiceSection)).height +
+          // The pinned status bar and its padding sit under the option.
+          (statusBar.evaluate().isEmpty
+              ? 0
+              : tester.getSize(statusBar).height + 40),
     );
     await tester.pumpAndSettle();
   }
@@ -287,7 +297,12 @@ void main() {
 
   Future<String?> submitName(WidgetTester tester, String name) async {
     await tester.enterText(input, name);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.widgetWithText(FilledButton, 'Save'),
+      ),
+    );
     await tester.pump();
     await settleWrites(tester);
     await tester.pumpAndSettle();
@@ -329,7 +344,9 @@ void main() {
         find.text('Save and switch your whole appearance.'),
         findsOneWidget,
       );
-      expect(find.text('Save Current as New Look'), findsOneWidget);
+      // The Custom bar under the page carries the first save.
+      expect(find.text('Custom Appearance'), findsOneWidget);
+      expect(find.text('Save as New Look'), findsOneWidget);
       // Nothing saved and no starter chosen: the menu has nothing to act on.
       expect(actionsButton, findsNothing);
     });
@@ -886,7 +903,9 @@ void main() {
         'dp shows the bar and Save to Look writes it',
         (tester) async {
           await pump(tester, screen: true, page: page, size: size);
-          expect(bar, findsNothing);
+          // Custom: its own bar, Save as New Look only.
+          expect(bar, findsOneWidget);
+          expect(saveToLook, findsNothing);
           await saveLook(tester, 'Night Out');
           expect(bar, findsNothing);
           await change(tester, [
@@ -996,30 +1015,37 @@ void main() {
       expect(bar, findsNothing);
     });
 
-    testWidgets('a deleted Look leaves no bar', (tester) async {
-      await pump(
-        tester,
-        screen: true,
-        page: AppearancePage.layout,
-        size: const Size(390, 1500),
-      );
-      await saveLook(tester, 'Night Out');
-      await change(tester, [
-        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
-      ]);
-      expect(bar, findsOneWidget);
-      var done = false;
-      final deleting = container
-          .read(appearanceLooksControllerProvider.notifier)
-          .delete(looks().looks.single.id)
-          .whenComplete(() => done = true);
-      for (var i = 0; i < 20 && !done; i++) {
-        await settleWrites(tester);
-      }
-      await deleting;
-      await tester.pumpAndSettle();
-      expect(bar, findsNothing);
-    });
+    testWidgets(
+      'a deleted Look leaves the Custom bar, with nothing to save to',
+      (tester) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 1500),
+        );
+        await saveLook(tester, 'Night Out');
+        await change(tester, [
+          () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+        ]);
+        expect(bar, findsOneWidget);
+        var done = false;
+        final deleting = container
+            .read(appearanceLooksControllerProvider.notifier)
+            .delete(looks().looks.single.id)
+            .whenComplete(() => done = true);
+        for (var i = 0; i < 20 && !done; i++) {
+          await settleWrites(tester);
+        }
+        await deleting;
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: bar, matching: find.text('Custom Appearance')),
+          findsOne,
+        );
+        expect(saveToLook, findsNothing);
+      },
+    );
 
     testWidgets('Revert restores the Look after confirming', (tester) async {
       await pump(
@@ -1068,6 +1094,230 @@ void main() {
       expect(bar, findsOneWidget);
       expect(looks().originLookId, 'starter.paper');
       expect(looks().selectedLookId, isNull);
+    });
+
+    group('Save from any state', () {
+      final customStatus = find.text('Custom Appearance');
+      final nameField = find.byKey(
+        const ValueKey<String>('appearanceLookNameInput'),
+      );
+
+      Future<void> confirmDialog(WidgetTester tester) async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.widgetWithText(FilledButton, 'Save'),
+          ),
+        );
+        await tester.pump();
+        await settleWrites(tester);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> seedLookNamed(WidgetTester tester, String name) async {
+        await saveLook(tester, name);
+        await applyLook(tester, 'starter.navis');
+      }
+
+      testWidgets('an edited starter offers Save: a prefilled name saves a '
+          'copy, selects it and drops the bar', (tester) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 844),
+        );
+        await applyLook(tester, 'starter.paper');
+        await change(tester, [
+          () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+        ]);
+        expect(
+          find.descendant(of: bar, matching: find.text('Paper* Modified')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: bar, matching: find.text('Save')),
+          findsOneWidget,
+        );
+        expect(saveToLook, findsNothing);
+        expect(revert, findsOneWidget);
+
+        await tester.tap(saveAsNew);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(nameField).controller!.text, 'Paper 2');
+        await confirmDialog(tester);
+
+        final saved = looks().looks.single;
+        expect(saved.name, 'Paper 2');
+        expect(saved.snapshot.density, 'compact');
+        expect(looks().selectedLookId, saved.id);
+        expect(bar, findsNothing);
+
+        await restart(tester, screen: true, page: AppearancePage.layout);
+        expect(looks().selectedLookId, saved.id);
+        expect(bar, findsNothing);
+      });
+
+      testWidgets('the suggested name skips names already taken', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 844),
+        );
+        await seedLookNamed(tester, 'paper 2');
+        await applyLook(tester, 'starter.paper');
+        await change(tester, [
+          () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+        ]);
+        await tester.tap(saveAsNew);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(nameField).controller!.text, 'Paper 3');
+        // A starter's own name stays reserved.
+        await tester.enterText(nameField, 'Paper');
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.widgetWithText(FilledButton, 'Save'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('That name is reserved. Choose another name.'),
+          findsOneWidget,
+        );
+        expect(looks().looks, hasLength(1));
+      });
+
+      for (final page in AppearancePage.values) {
+        testWidgets('Custom shows the bar on ${page.name}; Save as New Look '
+            'saves and selects it', (tester) async {
+          await pump(
+            tester,
+            screen: true,
+            page: page,
+            size: const Size(390, 844),
+          );
+          await change(tester, [
+            () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+          ]);
+          expect(looks().originLookId, isNull);
+          expect(bar, findsOneWidget);
+          expect(find.descendant(of: bar, matching: customStatus), findsOne);
+          expect(saveToLook, findsNothing);
+          expect(revert, findsNothing);
+          // The one Save as New Look on the page is the bar's.
+          expect(saveAsNew, findsOneWidget);
+          expect(find.descendant(of: bar, matching: saveAsNew), findsOne);
+
+          await tester.tap(saveAsNew);
+          await tester.pumpAndSettle();
+          expect(await submitName(tester, 'Mine'), isNull);
+          expect(looks().looks.single.name, 'Mine');
+          expect(looks().looks.single.snapshot.density, 'compact');
+          expect(looks().selectedLookId, looks().looks.single.id);
+          expect(bar, findsNothing);
+        });
+      }
+
+      testWidgets('the bar does not cost a short phone its preview band', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(360, 660),
+        );
+        expect(bar, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sectionIndicator0')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('Custom bar goes when the values match a Look again', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 844),
+        );
+        expect(bar, findsOneWidget);
+        await applyLook(tester, 'starter.navis');
+        expect(bar, findsNothing);
+      });
+
+      testWidgets('an Auto-owned field alone never raises the bar', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: const Size(390, 844),
+        );
+        await saveLook(tester, 'Night Out');
+        await change(tester, [
+          () => database.appSettingsDao.updateAutoLooks(enabled: true),
+          () => database.appSettingsDao.updateThemeMode('system'),
+        ]);
+        expect(looks().selectedLookId, looks().looks.single.id);
+        expect(bar, findsNothing);
+      });
+
+      testWidgets('Undo after applying a Look brings the Custom bar back', (
+        tester,
+      ) async {
+        await pump(tester, screen: true, size: const Size(390, 844));
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is ChoiceChip && chipLabel(w) == 'Paper',
+          ),
+        );
+        await tester.pump();
+        await settleWrites(tester);
+        await tester.pumpAndSettle();
+        expect(bar, findsNothing);
+        await tester.tap(find.text('Undo'));
+        await tester.pump();
+        await settleWrites(tester);
+        await tester.pumpAndSettle();
+        expect(find.descendant(of: bar, matching: customStatus), findsOne);
+      });
+
+      for (final (page, size) in <(AppearancePage, Size)>[
+        for (final page in AppearancePage.values) ...<(AppearancePage, Size)>[
+          (page, const Size(390, 844)),
+          (page, const Size(1280, 800)),
+        ],
+      ]) {
+        testWidgets('the bar stays on screen after scrolling to the last '
+            'option: ${page.name} at ${size.width.toInt()} dp', (tester) async {
+          await pump(tester, screen: true, page: page, size: size);
+          await saveLook(tester, 'Night Out');
+          await change(tester, [
+            () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+          ]);
+          expect(bar, findsOneWidget);
+          final scrollable = find.byType(CustomScrollView).first;
+          await tester.drag(scrollable, const Offset(0, -20000));
+          await tester.pumpAndSettle();
+          final rect = tester.getRect(bar);
+          expect(rect.top, greaterThanOrEqualTo(0));
+          expect(rect.bottom, lessThanOrEqualTo(size.height));
+          // Under the scrolling options, never over them.
+          expect(
+            tester.getRect(scrollable).bottom,
+            lessThanOrEqualTo(rect.top + 1),
+          );
+          expect(tester.takeException(), isNull);
+        });
+      }
     });
 
     testWidgets('on Colors the bar replaces the Save button beside the chips', (

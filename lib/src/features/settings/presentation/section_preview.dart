@@ -96,9 +96,18 @@ class PreviewSection {
 /// ([kSettingsPreviewColumnHeight]), and the scroll view has no band to
 /// reserve.
 class SectionPreviewScrollView extends StatefulWidget {
-  const new({required this.sections, this.scrollCacheExtent, super.key});
+  const new({
+    required this.sections,
+    this.scrollCacheExtent,
+    this.extraBodyHeight = 0,
+    super.key,
+  });
 
   final List<PreviewSection> sections;
+
+  /// Height a bar under the page takes: the band is decided as if the body
+  /// had it back, so the bar does not drop the preview on a short phone.
+  final double extraBodyHeight;
 
   /// How far past the viewport sections are built. A page a search result
   /// opens at one of its rows sets it wide, so that row is built to scroll to.
@@ -289,7 +298,9 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     }
     return LayoutBuilder(
       builder: (context, constraints) => _scrollView(
-        banded: constraints.maxHeight >= kSectionPreviewMinBodyHeight,
+        banded:
+            constraints.maxHeight + widget.extraBodyHeight >=
+            kSectionPreviewMinBodyHeight,
       ),
     );
   }

@@ -34,6 +34,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/matching_look.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
@@ -113,6 +114,7 @@ void main() {
     int? autoDarkStartMinutes,
     int? autoDarkEndMinutes,
     List<AppearanceLook> looks = const <AppearanceLook>[],
+    bool noSavedLooks = false,
     bool autoLooksEnabled = false,
     String? autoLightLookId,
     String? autoDarkLookId,
@@ -143,7 +145,7 @@ void main() {
     }
     final database = createTestDatabase();
     await tester.runAsync(database.appSettingsDao.getSettings);
-    final settings = const AppSettingsModel.defaults().copyWith(
+    final base = const AppSettingsModel.defaults().copyWith(
       colorSchemeSeed: colorSeed,
       dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
       themeMode: themeMode,
@@ -167,6 +169,10 @@ void main() {
       autoLightLookId: autoLightLookId,
       autoDarkLookId: autoDarkLookId,
     );
+    // No Look status bar under the page unless the test saved Looks itself.
+    final settings = looks.isEmpty && !noSavedLooks
+        ? withMatchingAppearanceLook(base)
+        : base;
     final container = ProviderContainer(
       overrides: withTestDatabase(
         database,
@@ -1716,7 +1722,7 @@ void main() {
       });
 
       testWidgets('is disabled until a preset is saved', (tester) async {
-        await pumpAppearance(tester, themeMode: 'system');
+        await pumpAppearance(tester, themeMode: 'system', noSavedLooks: true);
         expect(find.text(l10n.appearanceAutoLooksLabel), findsOneWidget);
         expect(find.text(l10n.appearanceAutoLooksSaveFirst), findsOneWidget);
         expect(tester.widget<SwitchListTile>(switchTile).onChanged, isNull);

@@ -112,13 +112,18 @@ class PresetActions {
 
   ValueKey<String> key(String suffix) => ValueKey<String>('$keyPrefix$suffix');
 
-  /// The name dialog: save the current values as new, or [rename] a preset.
-  Future<void> nameDialog(BuildContext context, {PresetPickerEntry? rename}) {
+  /// The name dialog: save the current values as new (named [initialName]
+  /// to start with), or [rename] a preset.
+  Future<void> nameDialog(
+    BuildContext context, {
+    PresetPickerEntry? rename,
+    String initialName = '',
+  }) {
     return showDialog<String>(
       context: context,
       builder: (context) => TextEntryDialog(
         title: rename == null ? labels.saveNew : labels.renameTitle,
-        initialText: rename?.label ?? '',
+        initialText: rename?.label ?? initialName,
         fieldKey: key('NameInput'),
         fieldLabel: labels.nameField,
         confirmLabel: labels.save,

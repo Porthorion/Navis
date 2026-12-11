@@ -2110,6 +2110,8 @@
       "name": {"type": "String"}
     }
   },
+  "appearanceLooksCustomStatus": "Custom Appearance",
+  "appearanceLooksSave": "Save",
   "appearanceLooksSaveToLook": "Save to Look",
   "appearanceLooksSaveAsNew": "Save as New Look",
   "appearanceLooksRevert": "Revert",

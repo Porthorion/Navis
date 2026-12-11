@@ -271,6 +271,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Saving your appearance works from every state: the bar stays in view '
+        'while you edit Appearance, a starter Look offers Save as a named '
+        'copy, and a custom appearance offers Save as New Look.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'On small phones with large text, the Downloads tabs scroll instead '
         'of cutting their names short.',
         type: ChangelogEntryType.fix,

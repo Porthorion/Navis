@@ -425,12 +425,22 @@ class _AppearancePageBody extends ConsumerWidget {
       child: SettingsPageWidth(
         // The preview column takes the whole page column.
         fill: true,
-        child: SectionPreviewScrollView(
-          sections: sections,
-          // A search result opens at its row: build every section to find it.
-          scrollCacheExtent: focus != null
-              ? const ScrollCacheExtent.pixels(20000)
-              : null,
+        child: AppearanceLookBarHost(
+          child: SectionPreviewScrollView(
+            sections: sections,
+            // A search result opens at its row: build every section to find it.
+            extraBodyHeight:
+                ref.watch(
+                  appearanceLooksControllerProvider.select(
+                    appearanceLookBarShown,
+                  ),
+                )
+                ? kAppearanceLookBarReserve
+                : 0,
+            scrollCacheExtent: focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
+          ),
         ),
       ),
     );
@@ -663,7 +673,6 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceSectionNowPlaying,
         stage: const NowPlayingLayoutPreviewStage(),
         children: <Widget>[
-          const AppearanceLookStatusBar(inset: true),
           SettingsSearchTarget(
             item: SettingsSearchItem.nowPlayingLayout,
             child: _NowPlayingLayoutOption(
@@ -860,7 +869,6 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceCornerStyleLabel,
         stage: const ShapesPreviewStage(),
         children: <Widget>[
-          const AppearanceLookStatusBar(inset: true),
           ...options.buildAll(const <AppearanceOptionKind>[
             AppearanceOptionKind.cornerStyle,
           ]),

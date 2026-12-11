@@ -456,6 +456,16 @@ List<AppearanceLook> allAppearanceLooks(AppSettingsModel settings) => [
   ...settings.appearanceLooks,
 ];
 
+/// A name for a copy of [base] that no saved Look has: "Paper 2", "Paper 3"…
+String nextAppearanceLookName(String base, Iterable<String> taken) {
+  final used = {for (final name in taken) name.trim().toLowerCase()};
+  var n = 2;
+  while (used.contains('$base $n'.toLowerCase())) {
+    n++;
+  }
+  return '$base $n';
+}
+
 bool isStarterAppearanceLookId(String? id) =>
     starterAppearanceLooks.any((look) => look.id == id);
 

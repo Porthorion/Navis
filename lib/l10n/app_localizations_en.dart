@@ -4533,6 +4533,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get appearanceLooksCustomStatus => 'Custom Appearance';
+
+  @override
+  String get appearanceLooksSave => 'Save';
+
+  @override
   String get appearanceLooksSaveToLook => 'Save to Look';
 
   @override

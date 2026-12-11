@@ -1890,17 +1890,24 @@ target-selection rules.
     then the key-carrying `matchingAppearanceLookId` rules decide. Update, Rename, Apply, Save, Delete and Undo keep the baseline in
     step (Undo restores the one it replaced); Delete of the baseline's Look
     drops it, so no bar shows for a deleted Look.
-  - `AppearanceLookStatusBar` shows while modified, at the top of the Colors
-    row (under the chips, standing in for the row's Save button, so the page
-    never has two) and as the first child of Appearance › Layout and Shape:
-    one l10n string, "{name}* Modified" (`appearanceLooksModifiedStatus`), Save
-    to Look (saved Looks only; starters are built in), Save as New Look and
+  - `AppearanceLookStatusBar` shows whenever the values are on no Look
+    (`selectedLookId` null), pinned under the page by `AppearanceLookBarHost`
+    on Colors, Layout and Shape, so it stays on screen however far the
+    options scroll (the host also takes the mini-player dock slot while the
+    bar shows). It stands in for the Colors row's Save button, so the page
+    never has two. Modified from a Look: "{name}* Modified"
+    (`appearanceLooksModifiedStatus`), Save to Look (saved Looks only),
     Revert (the existing confirmed Discard, wired to
     `AppearanceLooksController.revert`: it re-applies the stored baseline
     snapshot, so keys the Look does not carry come back too, and keeps that
-    baseline; without a baseline for that Look it falls back to `apply`). Nothing shows when the values
-    match again, no Look is active or its Look was deleted. NP Layout, Title
-    Align and Lyrics Style are not Look keys and never mark a Look modified.
+    baseline; without a baseline for that Look it falls back to `apply`) and
+    Save as New Look. A starter is built in, so its "Save" is a named copy:
+    the name dialog opens prefilled "Paper 2" (`nextAppearanceLookName`, the
+    first free number) and saving selects the copy. With no Look to come
+    from (Custom, or the Look was deleted): "Custom Appearance" and Save as
+    New Look. Nothing shows when the values match a Look again. NP Layout,
+    Title Align and Lyrics Style are not Look keys and never mark a Look
+    modified.
     Setup does not show Looks (they write settings directly).
   - Decision record:
     [decisions/2026-10-07-colour-styles.md](decisions/2026-10-07-colour-styles.md).

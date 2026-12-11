@@ -12,6 +12,7 @@ import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
@@ -190,36 +191,45 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
   );
 }
 
-/// The Look the appearance was changed from, with what to do about it: "`Look`*
-/// Modified" and Save to Look (saved Looks only; starters are built in), Save
-/// as New Look and Revert.
+/// Whether the values are on no Look: modified from one, or Custom.
+/// [AppearanceLookStatusBar] shows exactly then.
+bool appearanceLookBarShown(AppearanceLooksState state) =>
+    state.selectedLookId == null;
+
+/// About the bar's height at normal text size: the section preview band is
+/// decided as if the page had this much more room, so a phone keeps its band
+/// when the bar appears.
+const double kAppearanceLookBarReserve = 100;
+
+/// What to do about values that are on no Look: "`Look`* Modified" with Save
+/// to Look (saved Looks), Save (a starter: a named copy), Save as New Look and
+/// Revert, or, with no Look to come from, "Custom Appearance" with Save as
+/// New Look.
 ///
 /// It reads the Looks controller, so every Appearance page shows the same bar
 /// while the values differ from the Look's baseline (see
-/// [AppearanceLookBaseline]) and nothing while they match it, no Look is
-/// active or the Look was deleted. [inset] adds the page gutter and a top gap
-/// for use as a page's first child; the Looks row embeds it without.
+/// [AppearanceLookBaseline]) or match no Look, and nothing while they match
+/// one. [AppearanceLookBarHost] keeps it on screen under the page.
 class AppearanceLookStatusBar extends ConsumerWidget {
-  const new({this.inset = false, super.key});
-
-  final bool inset;
+  const new({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(appearanceLooksControllerProvider);
-    final id = state.selectedLookId == null ? state.originLookId : null;
+    if (!appearanceLookBarShown(state)) return const SizedBox.shrink();
     final look = [
       ...state.starters,
       ...state.looks,
-    ].where((look) => look.id == id).firstOrNull;
-    if (look == null) return const SizedBox.shrink();
+    ].where((look) => look.id == state.originLookId).firstOrNull;
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final name = _lookName(l10n, look);
+    final name = look == null ? null : _lookName(l10n, look);
+    final starter = look != null && isStarterAppearanceLookId(look.id);
     final actions = _looksActions(context, ref);
     final controller = ref.read(appearanceLooksControllerProvider.notifier);
-    final bar = Semantics(
+    return Semantics(
       container: true,
+      liveRegion: true,
       child: DecoratedBox(
         key: const ValueKey<String>('appearanceLookStatusBar'),
         decoration: BoxDecoration(
@@ -233,7 +243,9 @@ class AppearanceLookStatusBar extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Text(
-                l10n.appearanceLooksModifiedStatus(name),
+                name == null
+                    ? l10n.appearanceLooksCustomStatus
+                    : l10n.appearanceLooksModifiedStatus(name),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall,
@@ -244,7 +256,7 @@ class AppearanceLookStatusBar extends ConsumerWidget {
                 runSpacing: NavisSpace.xxs,
                 children: <Widget>[
                   // Starters are built in: only a saved Look can be updated.
-                  if (!isStarterAppearanceLookId(look.id))
+                  if (look != null && !starter)
                     FilledButton.tonal(
                       key: actions.key('Update'),
                       onPressed: () async {
@@ -253,21 +265,38 @@ class AppearanceLookStatusBar extends ConsumerWidget {
                       },
                       child: Text(l10n.appearanceLooksSaveToLook),
                     ),
-                  TextButton(
-                    key: const ValueKey<String>('appearanceLookSaveNew'),
-                    onPressed: () => unawaited(actions.nameDialog(context)),
-                    child: Text(l10n.appearanceLooksSaveAsNew),
-                  ),
-                  TextButton(
-                    key: actions.key('Discard'),
-                    onPressed: () => unawaited(
-                      actions.confirmDiscard(
-                        context,
-                        PresetPickerEntry(id: look.id, label: name),
+                  // A starter's Save is a named copy, "Paper 2" to start with.
+                  if (starter)
+                    FilledButton.tonal(
+                      key: const ValueKey<String>('appearanceLookSaveNew'),
+                      onPressed: () => unawaited(
+                        actions.nameDialog(
+                          context,
+                          initialName: nextAppearanceLookName(
+                            name!,
+                            state.looks.map((look) => look.name),
+                          ),
+                        ),
                       ),
+                      child: Text(l10n.appearanceLooksSave),
+                    )
+                  else
+                    TextButton(
+                      key: const ValueKey<String>('appearanceLookSaveNew'),
+                      onPressed: () => unawaited(actions.nameDialog(context)),
+                      child: Text(l10n.appearanceLooksSaveAsNew),
                     ),
-                    child: Text(l10n.appearanceLooksRevert),
-                  ),
+                  if (look != null)
+                    TextButton(
+                      key: actions.key('Discard'),
+                      onPressed: () => unawaited(
+                        actions.confirmDiscard(
+                          context,
+                          PresetPickerEntry(id: look.id, label: name!),
+                        ),
+                      ),
+                      child: Text(l10n.appearanceLooksRevert),
+                    ),
                 ],
               ),
             ],
@@ -275,17 +304,57 @@ class AppearanceLookStatusBar extends ConsumerWidget {
         ),
       ),
     );
-    return inset
-        ? Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppearanceLayout.gutterOf(context),
-              NavisSpace.md,
-              AppearanceLayout.gutterOf(context),
-              0,
+  }
+}
+
+/// An Appearance page with [AppearanceLookStatusBar] pinned under it, so the
+/// way to save stays in reach however far the options scroll. Without the bar
+/// the page keeps the bottom padding itself (the mini-player dock slot); with
+/// it the bar takes that slot, and the page above it ends at the bar.
+class AppearanceLookBarHost extends ConsumerWidget {
+  const new({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shown = ref.watch(
+      appearanceLooksControllerProvider.select(appearanceLookBarShown),
+    );
+    final media = MediaQuery.of(context);
+    final gutter = AppearanceLayout.gutterOf(context);
+    return Column(
+      children: <Widget>[
+        Expanded(
+          child: MediaQuery(
+            data: shown
+                ? media.copyWith(padding: media.padding.copyWith(bottom: 0))
+                : media,
+            child: child,
+          ),
+        ),
+        if (shown)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: settingsInPane(context)
+                    ? kSettingsPageMeasure
+                    : double.infinity,
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  NavisSpace.xs,
+                  gutter,
+                  NavisSpace.xs + media.padding.bottom,
+                ),
+                child: const AppearanceLookStatusBar(),
+              ),
             ),
-            child: bar,
-          )
-        : bar;
+          ),
+      ],
+    );
   }
 }
 
@@ -297,8 +366,9 @@ class AppearanceLookStatusBar extends ConsumerWidget {
 /// "Save Current as New Look" at the start and, at the end, a ⋮ menu with
 /// Rename and Delete for the shown saved Look (no menu for a starter or with
 /// nothing shown). A changed appearance reads "`Look`*" on the Look it came
-/// from and shows [AppearanceLookStatusBar] under the chips, whose Save as New
-/// Look then stands in for the row's button; Save to Look writes that Look,
+/// from. [AppearanceLookStatusBar], pinned under the page by
+/// [AppearanceLookBarHost], then stands in for the row's Save button; Save to
+/// Look writes that Look,
 /// which is the stored selection, so it survives leaving the page and restarts,
 /// and Revert re-applies it.
 class AppearanceLooksOption extends ConsumerStatefulWidget {
@@ -346,8 +416,9 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
     final looks = [...state.starters, ...state.looks];
     final names = {for (final look in looks) look.id: _lookName(l10n, look)};
     final actions = _looksActions(context, ref);
-    // The bar carries Save as New Look while the values are modified.
-    final barShown = edited != null && names.containsKey(edited);
+    // The bar under the page carries Save as New Look while the values are
+    // on no Look.
+    final barShown = appearanceLookBarShown(state);
     // Starters are built in: only saved Looks can be renamed or deleted.
     final manage = isStarterAppearanceLookId(shown) || !names.containsKey(shown)
         ? null
@@ -382,10 +453,6 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
                     )),
                 ],
               ),
-              if (barShown) ...<Widget>[
-                const SizedBox(height: NavisSpace.xs),
-                const AppearanceLookStatusBar(),
-              ],
               if (!barShown || manage != null)
                 Row(
                   key: const ValueKey<String>('appearanceLookActionRow'),
