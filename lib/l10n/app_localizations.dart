@@ -7101,6 +7101,18 @@ abstract class AppLocalizations {
   /// **'{name}* Modified'**
   String appearanceLooksModifiedStatus(String name);
 
+  /// No description provided for @appearanceLooksCustomStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Appearance'**
+  String get appearanceLooksCustomStatus;
+
+  /// No description provided for @appearanceLooksSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get appearanceLooksSave;
+
   /// No description provided for @appearanceLooksSaveToLook.
   ///
   /// In en, this message translates to:
