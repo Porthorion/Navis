@@ -7,6 +7,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -1951,6 +1952,142 @@ final homeAlbumLastPlayedAtProvider = StreamProvider.autoDispose
           .watchAlbumLastPlayedAt(albumId),
     );
 
+/// When anything was last played, for Jump Back In's welcome-back gap.
+final homeLastPlayedAtProvider = StreamProvider.autoDispose<DateTime?>(
+  (ref) => ref.watch(navisDatabaseProvider).historyDao.watchLastPlayedAt(),
+);
+
+/// The saved queue's state (current index) and songs: what the player holds
+/// after a restart, before the audio handler has restored its own queue.
+final homePersistedQueueStateProvider =
+    StreamProvider.autoDispose<PlayQueueTableData?>(
+      (ref) => ref.watch(navisDatabaseProvider).playQueueDao.watchQueueState(),
+    );
+
+final homePersistedQueueItemsProvider =
+    StreamProvider.autoDispose<List<SongsTableData>>(
+      (ref) => ref.watch(navisDatabaseProvider).playQueueDao.watchQueueItems(),
+    );
+
+/// The album the player holds right now: the handler's current song once its
+/// queue is loaded, else the saved queue's current entry. Loading until known,
+/// so Jump Back In never flashes the album the mini player is about to show.
+final homeLoadedAlbumIdProvider = Provider.autoDispose<AsyncValue<String?>>((
+  ref,
+) {
+  final snapshot = ref.watch(playbackSnapshotProvider).asData?.value;
+  if (snapshot == null) return const AsyncLoading();
+  if (snapshot.queueSongIds.isNotEmpty) {
+    final songId = snapshot.currentSongId;
+    if (songId == null) return const AsyncLoading();
+    return ref
+        .watch(songByIdProvider(songId))
+        .whenData((song) => song?.albumId);
+  }
+  final state = ref.watch(homePersistedQueueStateProvider);
+  final items = ref.watch(homePersistedQueueItemsProvider);
+  if (!state.hasValue || !items.hasValue) return const AsyncLoading();
+  final index = state.requireValue?.currentIndex;
+  final songs = items.requireValue;
+  return AsyncData(
+    index != null && index >= 0 && index < songs.length
+        ? songs[index].albumId
+        : null,
+  );
+});
+
+/// The Home filters that Jump Back In and Recently Played follow.
+typedef HomePlayedFilters = ({bool likedOnly, bool downloadedOnly});
+
+/// The recently played albums as the Home filters show them. Jump Back In and
+/// Recently Played both read this, so they agree on the order.
+final homePlayedAlbumsProvider = Provider.autoDispose
+    .family<AsyncValue<List<AlbumsTableData>>, HomePlayedFilters>((
+      ref,
+      filters,
+    ) {
+      // The downloaded variant emits [] until the ids load; show the shimmer
+      // instead of hiding the section, or the error if they failed to load.
+      if (filters.downloadedOnly) {
+        final ids = ref.watch(downloadedContentIdsProvider);
+        if (ids.hasError && !ids.hasValue) {
+          return AsyncError(ids.error!, ids.stackTrace!);
+        }
+        if (!ids.hasValue) return const AsyncLoading();
+      }
+      return ref
+          .watch(
+            filters.downloadedOnly
+                ? homeDownloadedRecentlyPlayedAlbumsProvider
+                : homeRecentlyPlayedAlbumsProvider,
+          )
+          .whenData(
+            (albums) => filters.likedOnly
+                ? albums.where((album) => album.starred != null).toList()
+                : albums,
+          );
+    });
+
+/// How long the user must have been away (no play, no dismissal) before Jump
+/// Back In offers an album again.
+// ponytail: one fixed hour; make it a setting only if the owner asks.
+const Duration kJumpBackInReturnGap = Duration(hours: 1);
+
+/// When the user last dismissed the Jump Back In card. In memory only, so a
+/// cold start forgets it. ponytail: persist in settings if the owner wants it.
+class HomeJumpBackInDismissedAtNotifier extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void dismiss() => state = ref.read(nowProvider)();
+}
+
+final homeJumpBackInDismissedAtProvider =
+    NotifierProvider<HomeJumpBackInDismissedAtNotifier, DateTime?>(
+      HomeJumpBackInDismissedAtNotifier.new,
+    );
+
+/// The album of the Jump Back In welcome-back card, or null while it is
+/// hidden. Shown only when nothing is playing and the last activity (newest
+/// play, or dismissal) is at least [kJumpBackInReturnGap] old; never offers the
+/// album already loaded in the player, but the next most recent one. Every
+/// Home shelf that de-dups against the card excludes this one id.
+// ponytail: no timer, so the gap is re-checked on resume and on any change
+// of its inputs, not while the app sits open and idle.
+final homeJumpBackInAlbumProvider = Provider.autoDispose
+    .family<AsyncValue<AlbumsTableData?>, HomePlayedFilters>((ref, filters) {
+      final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+      ref.onDispose(lifecycle.dispose);
+      const hidden = AsyncData<AlbumsTableData?>(null);
+      final snapshot = ref.watch(playbackSnapshotProvider).asData?.value;
+      final loaded = ref.watch(homeLoadedAlbumIdProvider).asData;
+      final lastPlayed = ref.watch(homeLastPlayedAtProvider).asData?.value;
+      final dismissed = ref.watch(homeJumpBackInDismissedAtProvider);
+      if (snapshot == null ||
+          snapshot.playing ||
+          loaded == null ||
+          lastPlayed == null) {
+        return hidden;
+      }
+      final lastActivity = dismissed != null && dismissed.isAfter(lastPlayed)
+          ? dismissed
+          : lastPlayed;
+      if (ref.read(nowProvider)().difference(lastActivity) <
+          kJumpBackInReturnGap) {
+        return hidden;
+      }
+      final played = ref.watch(homePlayedAlbumsProvider(filters));
+      if (played.hasError && !played.hasValue) {
+        return AsyncError(played.error!, played.stackTrace!);
+      }
+      if (!played.hasValue) return const AsyncLoading();
+      return AsyncData(
+        played.requireValue
+            .where((album) => album.id != loaded.value)
+            .firstOrNull,
+      );
+    });
+
 /// One By Decade chip: `decade` is the first year (2010 for "2010s").
 typedef HomeDecade = ({int decade, int count});
 
@@ -2082,11 +2219,11 @@ const int kHomeQuickPicksMax = 8;
 const int kHomeQuickPicksMin = 4;
 
 /// Quick Picks tiles: Liked Songs, up to three of the user's playlists, then
-/// recently played albums (without the Jump Back In one when it is shown), to
-/// [kHomeQuickPicksMax]. Loading until every source of a shown page has a
-/// value; an error if one failed.
+/// recently played albums (without [excludedAlbumId], the Jump Back In card's
+/// album), to [kHomeQuickPicksMax]. Loading until every source of a shown page
+/// has a value; an error if one failed.
 final homeQuickPicksProvider = Provider.autoDispose
-    .family<AsyncValue<List<HomeQuickPick>>, bool>((ref, jumpBackInShown) {
+    .family<AsyncValue<List<HomeQuickPick>>, String?>((ref, excludedAlbumId) {
       final played = ref.watch(homeRecentlyPlayedAlbumsProvider);
       final liked = ref.watch(showLikedPageProvider)
           ? ref.watch(homeLikedSongsProvider)
@@ -2103,7 +2240,9 @@ final homeQuickPicksProvider = Provider.autoDispose
       if (sources.any((source) => !source.hasValue)) {
         return const AsyncLoading();
       }
-      final albums = played.requireValue.skip(jumpBackInShown ? 1 : 0);
+      final albums = played.requireValue.where(
+        (album) => album.id != excludedAlbumId,
+      );
       final yours = playlists == null
           ? const <PlaylistsTableData>[]
           : splitPlaylistsByOwnership(

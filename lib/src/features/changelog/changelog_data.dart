@@ -545,6 +545,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'Jump Back In is now a welcome-back card: it appears when you return '
+        'after an hour away, offers the album you played last (never the one '
+        'already loaded in the player), and you can dismiss it with the close '
+        'button or a swipe.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Library: tap the page title to switch pages, or swipe between them.',
         type: ChangelogEntryType.improvement,
       ),

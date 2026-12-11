@@ -5096,10 +5096,11 @@ upgraders get each one next to its default neighbour.
   is greyed with a Turn On button, and turning the page back on restores the
   section where it was.
 - **De-dup.** Jump Back In and Recently Played read one list
-  (`_homePlayedAlbums`), so the first album fills Jump Back In and Recently
-  Played leaves it out while Jump Back In is shown (a lone played album hides
-  Recently Played). Quick Picks skips that album too, and shows only unfiltered:
-  Liked and Downloaded hide it. Under the Downloaded filter a failed
+  (`homePlayedAlbumsProvider`). `homeJumpBackInAlbumProvider` decides the card's
+  album (null while hidden), and Recently Played, the wide pair and Quick Picks
+  (`homeQuickPicksProvider`, keyed by that album id) each exclude exactly that
+  id; with the card hidden they get the first album back. Quick Picks shows only
+  unfiltered: Liked and Downloaded hide it. Under the Downloaded filter a failed
   downloaded-ids load is an error with Retry, not a shimmer.
 - **Look.** Every section title is one style (`titleLarge`); list rows keep
   duration and a More button on touch; Quick Picks tiles are 164 x 56 with
@@ -5110,10 +5111,21 @@ upgraders get each one next to its default neighbour.
   playlists, then recently played albums, at most 8 tiles. It stays loading until
   every source of a page that is on has a value, errors if one failed, and hides
   under 4 tiles.
-- **Jump Back In** shows when the album was last played from
-  `HistoryDao.watchAlbumLastPlayedAt`.
+- **Jump Back In** is a dismissable welcome-back card. It shows only when its
+  section is on, nothing is playing, and now minus the last activity is at
+  least `kJumpBackInReturnGap` (1 h); the last activity is the newer of the
+  newest play (`HistoryDao.watchLastPlayedAt`) and the in-memory dismissal
+  (`homeJumpBackInDismissedAtProvider`, forgotten on a cold start). The gap is
+  re-checked when the app resumes (an `AppLifecycleListener` in the provider)
+  and when any input changes, with no timer. The card offers the newest played
+  album under the Home filters that is not the album loaded in the player
+  (`homeLoadedAlbumIdProvider`: the handler's current song once its queue is
+  loaded, else the saved queue's current entry; hidden while that is loading,
+  so a restored queue never flashes its own album); none left hides the card.
+  Play history is written when a track starts, so starting playback hides the
+  card until the next gap. The close button and a swipe both dismiss it.
 - **Wide pair.** On wide touch panes and desktop, when Jump Back In and Recently
-  Played both show and Recently Played still has albums after the de-dup,
+  Played both show and the card shows and Recently Played still has albums after the de-dup,
   `_buildHome` draws one row at Jump Back In's slot: Recently Played (the next
   three albums with the day each was played) beside the Jump Back In card
   (24 px apart on desktop and touch), and skips Recently Played's own slot. The decision is made once before the section

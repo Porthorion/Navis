@@ -2702,6 +2702,7 @@
   "homeSectionBrowseByGenre": "Browse by Genre",
   "homeSectionNeedsGenresPage": "Needs the Genres page.",
   "homeSectionNeedsArtistsPage": "Needs the Artists page.",
+  "homeJumpBackInDismiss": "Dismiss",
   "homeJumpBackInPlayedJustNow": "Played just now",
   "homeJumpBackInPlayedMinutes": "Played {count, plural, =1{1 minute} other{{count} minutes}} ago",
   "@homeJumpBackInPlayedMinutes": {

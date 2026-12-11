@@ -5751,6 +5751,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSectionNeedsArtistsPage => 'Needs the Artists page.';
 
   @override
+  String get homeJumpBackInDismiss => 'Dismiss';
+
+  @override
   String get homeJumpBackInPlayedJustNow => 'Played just now';
 
   @override
