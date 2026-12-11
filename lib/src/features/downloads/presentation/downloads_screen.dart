@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/downloads/presentation/custom_download_folder_controller.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/common_widgets/async_body.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
@@ -24,6 +25,7 @@ import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/common_widgets/tab_labels_fit.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -438,37 +440,36 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
+    // The extra 4 dp on each side brings StatusCard's 12 dp inset to the
+    // 16 dp edge of the search field and the list.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Card.filled(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: StatusCard(
         key: const ValueKey<String>('downloadsFolderHoldBanner'),
-        margin: EdgeInsets.zero,
-        child: Column(
+        glyph: Icon(
+          Icons.folder_off_outlined,
+          size: 24,
+          color: NavisTokens.of(context).quietWarningAccent,
+        ),
+        title: downloadFolderProblemMessage(l10n, problem),
+        footer: Wrap(
+          spacing: 8,
           children: [
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: Text(downloadFolderProblemMessage(l10n, problem)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => _pickCustomDownloadFolder(context, ref),
-                    child: Text(l10n.downloadsFolderHoldChoose),
-                  ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () =>
-                              _toggleCustomDownloadFolder(context, ref, false),
-                    child: Text(l10n.downloadsFolderHoldUseAppStorage),
-                  ),
-                ],
+            TextButton(
+              // No start padding, so the label lines up with the title.
+              style: TextButton.styleFrom(
+                padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8),
               ),
+              onPressed: busy
+                  ? null
+                  : () => _pickCustomDownloadFolder(context, ref),
+              child: Text(l10n.downloadsFolderHoldChoose),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => _toggleCustomDownloadFolder(context, ref, false),
+              child: Text(l10n.downloadsFolderHoldUseAppStorage),
             ),
           ],
         ),
@@ -721,15 +722,35 @@ class _QueueTab extends ConsumerWidget {
                   );
             return Column(
               children: <Widget>[
+                // At large text on a short phone the card takes at most half
+                // the tab and scrolls on its own; the list keeps the rest.
                 if (paused)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Card.filled(
-                      key: const ValueKey<String>('downloadsPausedBanner'),
-                      margin: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: const Icon(Icons.pause_circle_outline),
-                        title: Text(l10n.downloadsPausedBanner),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight / 2,
+                    ),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: StatusCard(
+                          key: const ValueKey<String>('downloadsPausedBanner'),
+                          glyph: Icon(
+                            Icons.pause_circle_outline,
+                            size: 24,
+                            color: NavisTokens.of(context).quietWarningAccent,
+                          ),
+                          title: l10n.downloadsPausedBanner,
+                          actionLabel: l10n.downloadsResumeAll,
+                          actionKey: const ValueKey<String>(
+                            'downloadsPausedResume',
+                          ),
+                          onAction: () => unawaited(
+                            ref
+                                .read(downloadServiceProvider)
+                                .setPaused(paused: false),
+                          ),
+                        ),
                       ),
                     ),
                   ),

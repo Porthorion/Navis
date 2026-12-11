@@ -2271,7 +2271,12 @@ void main() {
       find.byKey(const ValueKey<String>('downloadsPausedBanner')),
       findsOneWidget,
     );
-    expect(find.text('Resume'), findsOneWidget);
+    // The paused card offers Resume next to the toolbar toggle.
+    await tester.tap(
+      find.byKey(const ValueKey<String>('downloadsPausedResume')),
+    );
+    await tester.pump();
+    verify(() => service.setPaused(paused: false)).called(1);
     await tester.tap(
       find.byKey(const ValueKey<String>('downloadsPauseToggle')),
     );
@@ -2333,7 +2338,11 @@ void main() {
         'Retry',
         'Clear',
       ]) {
-        expect(find.text(label), findsOneWidget);
+        // The paused card repeats Resume beside the toolbar toggle.
+        expect(
+          find.text(label),
+          findsNWidgets(paused && label == 'Resume' ? 2 : 1),
+        );
       }
       expect(find.byTooltip('Retry All Failed Downloads'), findsOneWidget);
       expect(find.byTooltip('Clear Queue'), findsOneWidget);

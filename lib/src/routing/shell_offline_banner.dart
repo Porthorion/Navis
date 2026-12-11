@@ -1,13 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
-import 'package:navis/src/common_widgets/notice_icon_disc.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
-import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
 /// Whether the offline banner is shrunk into its compact strip.
@@ -178,9 +175,6 @@ class _ShellOfflineBannerInherited extends InheritedWidget {
 /// Rebuilds with the banner's current content height, from 0 when hidden to
 /// [ShellOfflineBanner.contentHeight] when shown (or
 /// [ShellOfflineBanner.compactHeight] as the strip), following its animations.
-///
-/// The extent assumes a one-line banner; a message wrapped by a very large
-/// text scale makes the banner taller than this.
 class ShellOfflineBannerExtentBuilder extends StatelessWidget {
   const new({super.key, required this.builder});
 
@@ -301,9 +295,15 @@ class ShellOfflineBanner extends ConsumerStatefulWidget {
   /// Morphs the banner into the compact strip, from 0 (full) to 1 (strip).
   final Animation<double>? compact;
 
-  /// Height of the banner below the status bar: one row with a full-size
-  /// Retry target. App notices are placed below it while it is visible.
-  static const double contentHeight = 48;
+  /// Height of the banner below the status bar: a one-line [StatusCard] (its
+  /// 56 dp row plus 8 dp above and below). App notices are placed below it
+  /// while it is visible. It holds at every text scale because the banner's
+  /// text scale is capped at [maxTextScale] and its title is one line.
+  static const double contentHeight = 72;
+
+  /// The largest text scale the banner follows; a one-line row still fits
+  /// [contentHeight] up to here.
+  static const double maxTextScale = 2;
 
   /// Height of the compact strip below the status bar.
   static const double compactHeight = 24;
@@ -338,108 +338,31 @@ class _ShellOfflineBannerState extends ConsumerState<ShellOfflineBanner> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final tokens = NavisTokens.of(context);
-    final radius = NavisShapeData.of(context).lgAll;
-    final flat = NavisColorStyleData.of(context).flatSurfaces;
-    // A tile-like strip: the banner row is inset and rounded, and its height
-    // (tile plus vertical inset) is [ShellOfflineBanner.contentHeight].
-    final content = ConstrainedBox(
-      constraints: const BoxConstraints(
-        minHeight: ShellOfflineBanner.contentHeight,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: NavisSpace.md,
-          vertical: NavisSpace.xxs,
+    // Text beyond 2x would make the row taller than the fixed extent the shell
+    // lays notices out by; the full message stays in the semantics label.
+    final content = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: ShellOfflineBanner.maxTextScale,
+      child: StatusCard(
+        glyph: Icon(
+          Icons.cloud_off_outlined,
+          size: 24,
+          color: NavisTokens.of(context).quietWarningAccent,
         ),
-        child: Material(
-          color: flat ? Colors.transparent : colors.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: flat
-                ? BorderSide(color: colors.outlineVariant)
-                : BorderSide.none,
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: NavisSpace.xs,
-              end: NavisSpace.xxs,
-            ),
-            child: Row(
-              children: <Widget>[
-                NoticeIconDisc(
-                  icon: Icons.cloud_off_outlined,
-                  size: 32,
-                  iconSize: 18,
-                  fill: tokens.quietWarningContainer,
-                  ink: tokens.onQuietWarningContainer,
-                ),
-                const SizedBox(width: NavisSpace.sm),
-                Expanded(
-                  child: Semantics(
-                    liveRegion: true,
-                    // A message wider than the banner scrolls instead of
-                    // ending in an ellipsis.
-                    child: MarqueeText(
-                      widget.message,
-                      // A few passes, then still: the banner stays up for as
-                      // long as the server is unreachable.
-                      passes: 3,
-                      style:
-                          theme.textTheme.labelLarge?.copyWith(
-                            color: colors.onSurface,
-                          ) ??
-                          TextStyle(color: colors.onSurface),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: NavisSpace.xs),
-                FilledButton(
-                  key: ShellOfflineBanner.retryKey,
-                  onPressed: _retrying ? null : _retry,
-                  style: NavisColorStyleData.tonalStyleOf(context).copyWith(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const WidgetStatePropertyAll<Size>(
-                      Size(0, 32),
-                    ),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: _retrying
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(l10n.commonRetry),
-                ),
-                IconButton(
-                  key: ShellOfflineBanner.dismissKey,
-                  tooltip: l10n.updateDismiss,
-                  onPressed: () => ref
-                      .read(shellOfflineBannerDismissedProvider.notifier)
-                      .dismiss(),
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  style: IconButton.styleFrom(
-                    foregroundColor: colors.onSurfaceVariant,
-                    fixedSize: const Size.square(32),
-                    minimumSize: const Size.square(32),
-                    padding: EdgeInsets.zero,
-                    // Compact: the banner row is a fixed 48 px.
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        title: widget.message,
+        titleMaxLines: 1,
+        actionLabel: l10n.commonRetry,
+        actionKey: ShellOfflineBanner.retryKey,
+        actionBusy: _retrying,
+        onAction: _retry,
+        dismissKey: ShellOfflineBanner.dismissKey,
+        onDismiss: () =>
+            ref.read(shellOfflineBannerDismissedProvider.notifier).dismiss(),
       ),
     );
     final reveal = widget.reveal;
     final compact = widget.compact;
-    // The full row alone while it is full size, so a wrapped message can
-    // still grow it; otherwise the row and the strip cross-fade in a box
-    // that shrinks between their heights.
+    // The full row alone while it is full size; otherwise the row and the
+    // strip cross-fade in a box that shrinks between their heights.
     final body = compact == null
         ? content
         : AnimatedBuilder(

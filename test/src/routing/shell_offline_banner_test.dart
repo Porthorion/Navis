@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
-import 'package:navis/src/common_widgets/marquee_text.dart';
-import 'package:navis/src/common_widgets/notice_icon_disc.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/routing/shell_offline_banner.dart';
@@ -69,6 +68,7 @@ void main() {
     bool disableAnimations = false,
     String message = 'Offline mode',
     double width = 400,
+    double textScale = 1,
     String? fontFamily,
   }) {
     return tester.pumpWidget(
@@ -85,6 +85,7 @@ void main() {
               padding: const EdgeInsets.only(top: _statusBar),
               viewPadding: const EdgeInsets.only(top: _statusBar),
               disableAnimations: disableAnimations,
+              textScaler: TextScaler.linear(textScale),
             ),
             child: ShellOfflineBannerScope(
               visible: visible,
@@ -113,7 +114,7 @@ void main() {
     );
   }
 
-  testWidgets('the real offline copy fits a 360dp phone without scrolling', (
+  testWidgets('the real offline copy fits a 360dp phone on one line', (
     tester,
   ) async {
     final message = lookupAppLocalizations(const Locale('en'))
@@ -135,45 +136,28 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final marquee = find.byType(MarqueeText);
-    final text = tester.widget<Text>(
-      find.descendant(of: marquee, matching: find.byType(Text)),
-    );
+    final title = find.text(message);
+    final text = tester.widget<Text>(title);
     final painter = TextPainter(
       text: TextSpan(text: message, style: text.style),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
-    final slot = find.ancestor(of: marquee, matching: find.byType(Expanded));
+    final slot = find.ancestor(of: title, matching: find.byType(Expanded));
     expect(painter.width, lessThanOrEqualTo(tester.getSize(slot.first).width));
     painter.dispose();
   });
 
-  testWidgets(
-    'a message wider than the banner scrolls instead of ending in an ellipsis',
-    (tester) async {
-      const long =
-          'Server unreachable. Playing from downloads and the streaming cache '
-          'until it is back.';
-      await pump(tester, visible: true, message: long);
-      // The marquee never settles; let the banner finish arriving.
-      await tester.pump(const Duration(seconds: 1));
-      // It rests at its start first, then travels.
-      await tester.pump(kMarqueeStartPause + const Duration(seconds: 1));
+  testWidgets('the message is announced as a live region', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester, visible: true, message: 'Offline mode');
+    await tester.pumpAndSettle();
 
-      expect(find.byType(MarqueeText), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Text &&
-              widget.data == long &&
-              widget.overflow == TextOverflow.ellipsis,
-        ),
-        findsNothing,
-      );
-      expect(find.bySemanticsLabel(long), findsOneWidget);
-    },
-  );
+    final node = tester.getSemantics(find.byType(StatusCard));
+    expect(node.label, contains('Offline mode'));
+    expect(node.flagsCollection.isLiveRegion, isTrue);
+    handle.dispose();
+  });
 
   double pageTopPadding(WidgetTester tester) =>
       MediaQuery.paddingOf(tester.element(find.byType(_Page))).top;
@@ -192,6 +176,30 @@ void main() {
     );
   }
 
+  for (final scale in [1.0, 1.5, 2.0, 3.0]) {
+    testWidgets('the reported extent matches the card at text scale $scale', (
+      tester,
+    ) async {
+      // The test font is fixed-width boxes; use the app's real line height.
+      await (FontLoader(
+        navisFontFamily,
+      )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
+      await pump(
+        tester,
+        visible: true,
+        message: 'Offline. Retrying\u2026',
+        textScale: scale,
+        fontFamily: navisFontFamily,
+      );
+      await tester.pumpAndSettle();
+      final height = tester.getSize(find.byType(StatusCard)).height;
+      final extent =
+          tester.getTopLeft(find.byKey(_noticeKey)).dy - 12 - _statusBar;
+      expect(extent, greaterThanOrEqualTo(height - 0.01));
+      expectNoticeFollowsBanner(tester);
+    });
+  }
+
   testWidgets('hands the top inset back only once the banner has gone', (
     tester,
   ) async {
@@ -199,7 +207,10 @@ void main() {
     final pageState = tester.state(find.byType(_Page));
     expect(banner, findsOneWidget);
     expect(pageTopPadding(tester), 0);
-    expect(tester.getTopLeft(find.byType(_Page)).dy, _statusBar + 48);
+    expect(
+      tester.getTopLeft(find.byType(_Page)).dy,
+      _statusBar + ShellOfflineBanner.contentHeight,
+    );
 
     await pump(tester, visible: false);
     await tester.pump(const Duration(milliseconds: 90));
@@ -208,7 +219,7 @@ void main() {
     expect(pageTopPadding(tester), 0);
     final midTop = tester.getTopLeft(find.byType(_Page)).dy;
     expect(midTop, greaterThan(_statusBar));
-    expect(midTop, lessThan(_statusBar + 48));
+    expect(midTop, lessThan(_statusBar + ShellOfflineBanner.contentHeight));
 
     await tester.pumpAndSettle();
     expect(banner, findsNothing);
@@ -243,7 +254,10 @@ void main() {
       expectNoticeFollowsBanner(tester);
     }
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.byKey(_noticeKey)).dy, _statusBar + 48 + 12);
+    expect(
+      tester.getTopLeft(find.byKey(_noticeKey)).dy,
+      _statusBar + ShellOfflineBanner.contentHeight + 12,
+    );
   });
 
   testWidgets('notices follow a banner toggle reversed halfway', (
@@ -281,35 +295,28 @@ void main() {
     expectNoticeFollowsBanner(tester);
   });
 
-  testWidgets('the banner is a tile strip with a warning disc', (tester) async {
+  testWidgets('the full banner is a StatusCard with a warning glyph', (
+    tester,
+  ) async {
     await pump(tester, visible: true);
     await tester.pumpAndSettle();
 
     final context = tester.element(banner);
-    final tokens = NavisTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final disc = tester.widget<NoticeIconDisc>(find.byType(NoticeIconDisc));
-    expect(disc.size, 32);
-    expect(disc.fill, tokens.quietWarningContainer);
-    expect(disc.ink, tokens.onQuietWarningContainer);
-    final tile = tester.widget<Material>(
-      find.descendant(of: banner, matching: find.byType(Material)).first,
-    );
-    expect(tile.color, scheme.surfaceContainerHigh);
+    final glyph = tester.widget<Icon>(find.byIcon(Icons.cloud_off_outlined));
+    expect(glyph.color, NavisTokens.of(context).quietWarningAccent);
     expect(
-      (tile.shape! as RoundedRectangleBorder).borderRadius,
-      NavisRadius.lgAll,
-    );
-    final retry = tester.widget<FilledButton>(
-      find.byKey(ShellOfflineBanner.retryKey),
-    );
-    expect(
-      retry.style?.backgroundColor?.resolve(<WidgetState>{}),
-      scheme.secondaryContainer,
+      find.descendant(
+        of: find.byKey(ShellOfflineBanner.retryKey),
+        matching: find.text('Retry'),
+      ),
+      findsOneWidget,
     );
     expect(find.byKey(ShellOfflineBanner.dismissKey), findsOneWidget);
     // Banner plus its vertical inset keeps the documented extent.
-    expect(tester.getSize(banner).height, _statusBar + 48);
+    expect(
+      tester.getSize(banner).height,
+      _statusBar + ShellOfflineBanner.contentHeight,
+    );
   });
 
   final strip = find.byKey(ShellOfflineBanner.stripKey);
@@ -325,7 +332,7 @@ void main() {
     expect(strip, findsOneWidget);
     expect(find.byKey(ShellOfflineBanner.retryKey), findsNothing);
     expect(find.byKey(ShellOfflineBanner.dismissKey), findsNothing);
-    expect(find.byType(MarqueeText), findsNothing);
+    expect(find.byType(StatusCard), findsNothing);
     expect(
       find.descendant(of: strip, matching: find.text('Offline')),
       findsOneWidget,
@@ -401,7 +408,10 @@ void main() {
   ) async {
     await pump(tester, visible: true);
     await tester.pumpAndSettle();
-    expect(tester.getSize(banner).height, _statusBar + 48);
+    expect(
+      tester.getSize(banner).height,
+      _statusBar + ShellOfflineBanner.contentHeight,
+    );
     expect(strip, findsNothing);
 
     await pump(tester, visible: true, compact: true);
@@ -426,12 +436,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
       final height = tester.getSize(banner).height;
       expect(height, greaterThanOrEqualTo(previous - 0.001));
-      expect(height, lessThanOrEqualTo(_statusBar + 48));
+      expect(
+        height,
+        lessThanOrEqualTo(_statusBar + ShellOfflineBanner.contentHeight),
+      );
       previous = height;
       expectNoticeFollowsBanner(tester);
     }
     await tester.pumpAndSettle();
-    expect(tester.getSize(banner).height, _statusBar + 48);
+    expect(
+      tester.getSize(banner).height,
+      _statusBar + ShellOfflineBanner.contentHeight,
+    );
     expect(strip, findsNothing);
     expect(find.byKey(ShellOfflineBanner.retryKey), findsOneWidget);
   });
