@@ -2538,8 +2538,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     return Column(
       children: <Widget>[
         LibraryToolbar(
-          // Narrow panes show ListTile rows on the fixed 16 inset.
-          listRowsWhenNarrow: true,
+          // Liked rows sit on a fixed 16 inset at every width.
+          inset: 16,
           count: libraryCountLabel(
             l10n.libraryCountLikedSongs,
             ref.watch(librarySectionCountProvider(LibrarySection.liked)),
