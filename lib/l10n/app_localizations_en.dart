@@ -4600,7 +4600,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceColorTuningControlsHint =>
-      'White fills Play, sliders and selected controls instead of the accent color.';
+      'White fills Play and sliders instead of the accent color. In Light, selected controls use the page ink.';
 
   @override
   String appearanceColorTuningSummaryTint(String value) {

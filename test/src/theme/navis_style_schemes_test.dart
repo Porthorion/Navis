@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_color_utilities/material_color_utilities.dart'
     show Hct;
@@ -109,7 +111,15 @@ void main() {
             // Brightness alone never changes the accents.
             for (final d in const [-5, 5]) {
               final shifted = at(ColorAdjustment(depth: d));
-              expect(shifted.primary, base.primary, reason: 'd=$d');
+              // Depth may lift a dark primary that would drop under 3:1.
+              if (shifted.primary != base.primary) {
+                expect(dark, isTrue, reason: 'd=$d');
+                expect(
+                  _contrast(shifted.primary, shifted.surfaceContainerHighest),
+                  greaterThanOrEqualTo(3),
+                  reason: 'd=$d',
+                );
+              }
               expect(shifted.secondary, base.secondary, reason: 'd=$d');
               expect(shifted.tertiary, base.tertiary, reason: 'd=$d');
             }
@@ -753,6 +763,73 @@ void main() {
     });
   });
 
+  group('neutral dark picked accent', () {
+    const coral = Color(0xFFFFA08C);
+    double contrast(Color a, Color b) {
+      final l1 = a.computeLuminance();
+      final l2 = b.computeLuminance();
+      return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+    }
+
+    for (final mode in [_Mode.dark, _Mode.oled]) {
+      test('coral is primary in $mode with readable onPrimary', () {
+        final scheme = _scheme(coral, mode, NavisColorStyle.neutral);
+        expect(scheme.primary, coral);
+        expect(scheme.surfaceTint, coral);
+        expect(
+          contrast(scheme.onPrimary, scheme.primary),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
+      test('dark navy falls back to fidelity in $mode', () {
+        const navy = Color(0xFF0A1F5C);
+        final scheme = _scheme(navy, mode, NavisColorStyle.neutral);
+        expect(scheme.primary, isNot(navy));
+        expect(
+          contrast(scheme.primary, scheme.surface),
+          greaterThanOrEqualTo(3),
+        );
+      });
+      test('white seed gives white primary with dark ink in $mode', () {
+        final scheme = _scheme(Colors.white, mode, NavisColorStyle.neutral);
+        expect(scheme.primary.computeLuminance(), greaterThan(0.6));
+        expect(scheme.onPrimary.computeLuminance(), lessThan(0.1));
+      });
+      test('bright saturated seeds keep onPrimary readable in $mode', () {
+        for (final c in const [
+          Color(0xFFFF0000),
+          Color(0xFFFFEB3B),
+          Color(0xFF2196F3),
+        ]) {
+          final scheme = _scheme(c, mode, NavisColorStyle.neutral);
+          expect(
+            contrast(scheme.onPrimary, scheme.primary),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+      });
+    }
+
+    test('light keeps the tonal primary', () {
+      final scheme = _scheme(coral, _Mode.light, NavisColorStyle.neutral);
+      expect(scheme.primary, isNot(coral));
+    });
+
+    test('vividness still changes the dark primary', () {
+      const blue = Color(0xFF2196F3);
+      final base = buildStyledColorScheme(
+        seed: blue,
+        brightness: Brightness.dark,
+      );
+      final vivid = buildStyledColorScheme(
+        seed: blue,
+        brightness: Brightness.dark,
+        adjustment: const ColorAdjustment(vividness: 1),
+      );
+      expect(vivid.primary, isNot(base.primary));
+    });
+  });
+
   group('neutral style', () {
     const seed = Color(0xFF2196F3);
 
@@ -785,10 +862,14 @@ void main() {
           primaryContainer: dark.primaryContainer,
           secondaryContainer: dark.secondaryContainer,
           tertiaryContainer: dark.tertiaryContainer,
+          primary: saturated,
+          surfaceTint: saturated,
+          onPrimary: dark.onPrimary,
         ),
       );
       expect(dark.errorContainer, base.errorContainer);
-      expect(dark.primary, base.primary);
+      // Dark primary is the picked accent, not Material's tone 80.
+      expect(dark.primary, saturated);
       // Fidelity puts the secondary container at tone 30, chroma 40.
       expect(dark.secondaryContainer, isNot(base.secondaryContainer));
       expect(_hct(dark.secondaryContainer).chroma, lessThanOrEqualTo(20.5));

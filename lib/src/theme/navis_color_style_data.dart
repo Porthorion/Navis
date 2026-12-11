@@ -198,6 +198,20 @@ class NavisColorStyleData extends ThemeExtension<NavisColorStyleData> {
       ? _controlInk(scheme)
       : scheme.onPrimary;
 
+  /// Fill of a selected segment or chip. It is the solid action, except on
+  /// Light White Controls, where near-white barely differs from the unselected
+  /// fill (1.3:1): there the selection inverts to page ink.
+  Color selectionFill(ColorScheme scheme) =>
+      controls == NavisControlColor.white && !dark
+      ? scheme.onSurface
+      : playButtonFill(scheme);
+
+  /// Glyph on [selectionFill].
+  Color onSelectionFill(ColorScheme scheme) =>
+      controls == NavisControlColor.white && !dark
+      ? scheme.surface
+      : onPlayButtonFill(scheme);
+
   /// Secondary fill: 50% white on Light keeps more of the page tint;
   /// Dark uses 80% so deep accent glyphs retain 4.5:1 even on black OLED.
   Color tonalControlFill(ColorScheme scheme) =>

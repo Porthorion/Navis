@@ -102,13 +102,13 @@ void main() {
                 );
                 expect(
                   theme.navigationBarTheme.indicatorColor,
-                  data.tonalControlFill(scheme),
+                  Colors.transparent,
                 );
                 expect(
                   theme.navigationBarTheme.iconTheme!.resolve({
                     WidgetState.selected,
                   })!.color,
-                  data.onTonalControlFill(scheme),
+                  scheme.primary,
                 );
                 expect(
                   theme.navigationBarTheme.iconTheme!.resolve({})!.color,
@@ -118,24 +118,24 @@ void main() {
                   theme.segmentedButtonTheme.style!.backgroundColor!.resolve({
                     WidgetState.selected,
                   }),
-                  data.tonalControlFill(scheme),
+                  data.selectionFill(scheme),
                 );
                 expect(
                   theme.segmentedButtonTheme.style!.foregroundColor!.resolve({
                     WidgetState.selected,
                   }),
-                  data.onTonalControlFill(scheme),
+                  data.onSelectionFill(scheme),
                 );
                 expect(
                   theme.chipTheme.selectedColor,
-                  data.tonalControlFill(scheme),
+                  data.selectionFill(scheme),
                 );
                 expect(
                   WidgetStateProperty.resolveAs<Color?>(
                     theme.chipTheme.labelStyle!.color,
                     {WidgetState.selected},
                   ),
-                  data.onTonalControlFill(scheme),
+                  data.onSelectionFill(scheme),
                 );
                 expect(
                   theme.floatingActionButtonTheme.backgroundColor,

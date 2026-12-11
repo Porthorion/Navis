@@ -176,7 +176,18 @@ ColorScheme adjustColorScheme(
     outlineVariant: adjusted(scheme.outlineVariant, surface: true),
   );
   if (adj.tint > 0) result = _tintSurfaces(result, adj, dark: dark, oled: oled);
-  return _distinctAccentContainers(result, dark: dark);
+  result = _distinctAccentContainers(result, dark: dark);
+  if (!dark) return result;
+  // Lighter Depth surfaces can dim the picked accent below 3:1; lift it.
+  final lifted = _readableInk(
+    result.primary,
+    [result.surface, result.surfaceContainerHighest],
+    3,
+    dark: true,
+  );
+  return lifted == result.primary
+      ? result
+      : result.copyWith(primary: lifted, surfaceTint: lifted);
 }
 
 /// Keeps tonal actions separate from chrome, including after surface tuning.
@@ -404,9 +415,31 @@ ColorScheme _neutralScheme(
     secondaryContainer: _deMud(fidelityScheme.secondaryContainer),
     tertiaryContainer: _deMud(fidelityScheme.tertiaryContainer),
   );
-  if (!oled) {
-    return baseScheme;
+  return _pickedAccent(seed, oled ? _oledSurfaces(baseScheme) : baseScheme);
+}
+
+/// Neutral Dark/OLED uses the picked accent as primary when it reads on the
+/// surface (3:1, the same guard as `NavisAccentColors`); otherwise Material's
+/// fidelity tone stays. onPrimary is a near-black ink tinted by the seed.
+ColorScheme _pickedAccent(Color seed, ColorScheme scheme) {
+  final source = Hct.fromInt(seed.toARGB32());
+  // Achromatic seeds (the white default) already match fidelity's primary.
+  if (source.chroma < achromaticSeedChroma ||
+      _contrast(seed, scheme.surface) < 3 ||
+      _contrast(seed, scheme.surfaceContainerHighest) < 3) {
+    return scheme;
   }
+  final ink = _readableInk(
+    hct(source.hue, math.min(source.chroma, 8), 6),
+    [seed],
+    4.5,
+    dark: false,
+  );
+  if (_contrast(ink, seed) < 4.5) return scheme;
+  return scheme.copyWith(primary: seed, surfaceTint: seed, onPrimary: ink);
+}
+
+ColorScheme _oledSurfaces(ColorScheme baseScheme) {
   return baseScheme.copyWith(
     surface: Colors.black,
     surfaceDim: Colors.black,

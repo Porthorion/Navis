@@ -1689,7 +1689,11 @@ target-selection rules.
     and tertiary containers in a warm hue (`isWarmHue`, reds through olive)
     in the muddy band are replaced by the same hue at chroma 20; cool hues
     and `errorContainer` retain their Material colours except for the
-    primary/secondary tonal distinctness post-pass. The other styles use
+    primary/secondary tonal distinctness post-pass. Dark and OLED primary is
+    the picked accent itself (not Material's pale tone 80) when it has 3:1
+    on the surface and highest container and a readable near-black `onPrimary`
+    exists; otherwise fidelity's primary stays. Depth surfaces that would drop
+    it under 3:1 lift it. The white default is unchanged. The other styles use
     hand-built role tables over HCT instead of Material's fixed tone table.
   - Rules every styled scheme keeps, enforced by
     `test/src/theme/navis_style_schemes_test.dart`: containers and surfaces

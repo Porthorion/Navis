@@ -7158,7 +7158,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceColorTuningControlsHint.
   ///
   /// In en, this message translates to:
-  /// **'White fills Play, sliders and selected controls instead of the accent color.'**
+  /// **'White fills Play and sliders instead of the accent color. In Light, selected controls use the page ink.'**
   String get appearanceColorTuningControlsHint;
 
   /// No description provided for @appearanceColorTuningSummaryTint.
