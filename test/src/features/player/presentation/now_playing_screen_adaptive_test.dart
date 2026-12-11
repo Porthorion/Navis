@@ -3397,11 +3397,10 @@ void main() {
       final row = find.byType(NowPlayingActionRow);
       final cast = find.descendant(of: row, matching: find.byType(CastButton));
       expect(cast, findsOneWidget);
-      // Queue, Like, Lyrics, Cast, Settings.
+      // Cast, Queue, Like, Lyrics, Settings.
       final xs = <double>[
-        for (final k in actionKeys.take(3)) tester.getCenter(byKey(k)).dx,
         tester.getCenter(cast).dx,
-        tester.getCenter(byKey(actionKeys.last)).dx,
+        for (final k in actionKeys) tester.getCenter(byKey(k)).dx,
       ];
       for (var i = 1; i < xs.length; i++) {
         expect(xs[i], greaterThan(xs[i - 1]));
@@ -3454,23 +3453,35 @@ void main() {
           closeTo(rtl ? 960 : 320, 1),
         );
         double cx(Finder f) => tester.getCenter(f).dx;
-        expect(
-          cx(byKey('nowPlayingQueueAction')),
-          closeTo(cx(byKey('nowPlayingEqualizerButton')), 1),
+        final castX = cx(
+          find.descendant(
+            of: find.byType(NowPlayingActionRow),
+            matching: find.byType(CastButton),
+          ),
         );
-        // Cast on slot 4 (under Next), Settings on slot 7 (under Speed).
+        expect(castX, closeTo(cx(byKey('nowPlayingEqualizerButton')), 1));
+        // Visual order, mirrored under RTL.
+        final order = <double>[
+          castX,
+          for (final k in const [
+            'nowPlayingQueueAction',
+            'nowPlayingLikeAction',
+            'nowPlayingLyricsAction',
+          ])
+            cx(byKey(k)),
+        ];
+        for (var i = 1; i < order.length; i++) {
+          expect(
+            rtl ? order[i] < order[i - 1] : order[i] > order[i - 1],
+            isTrue,
+            reason: 'step $i',
+          );
+        }
+        // Cast first on slot 1 (under Equalizer), Settings on slot 7 (under
+        // Speed), Queue, Like, Lyrics between (owner 2026-12-11).
         expect(
           cx(byKey('nowPlayingSettingsAction')),
           closeTo(cx(byKey('nowPlayingSpeedButton')), 1),
-        );
-        expect(
-          cx(
-            find.descendant(
-              of: find.byType(NowPlayingActionRow),
-              matching: find.byType(CastButton),
-            ),
-          ),
-          closeTo(cx(find.byTooltip('Next')), 1),
         );
       }, skip: !sqliteAvailable);
     }
@@ -4926,14 +4937,11 @@ void main() {
         await pump(tester, const Size(390, 844));
         expect(castAction, findsNothing);
         expect(rowCast, findsOneWidget);
-        // Queue, Like, Lyrics, Cast, Settings: Cast is slot 4.
+        // Cast, Queue, Like, Lyrics, Settings: Cast is slot 1 (owner
+        // 2026-12-11 overrides NP-o1 slot order).
         expect(
           tester.getCenter(rowCast).dx,
-          lessThan(tester.getCenter(byKey('nowPlayingSettingsAction')).dx),
-        );
-        expect(
-          tester.getCenter(rowCast).dx,
-          greaterThan(tester.getCenter(byKey('nowPlayingLyricsAction')).dx),
+          lessThan(tester.getCenter(byKey('nowPlayingQueueAction')).dx),
         );
       }, skip: !sqliteAvailable);
 
@@ -4960,6 +4968,11 @@ void main() {
           expectOnlyPlayStop(tester);
           expect(rowEq, findsOneWidget);
           expect(rowCast, findsOneWidget);
+          // Cast first, then the Equalizer.
+          expect(
+            tester.getCenter(rowCast).dx,
+            lessThan(tester.getCenter(rowEq).dx),
+          );
           expect(byKey('nowPlayingLikeAction'), findsNothing);
           expect(byKey('nowPlayingSeekSlider'), findsNothing);
           expect(byKey('nowPlayingSettingsAction'), findsNothing);
@@ -4968,14 +4981,12 @@ void main() {
         }, skip: !sqliteAvailable);
       }
 
-      testWidgets('(c) radio, cast off: the Equalizer alone, on slot 5', (
-        tester,
-      ) async {
+      testWidgets('(c) radio, cast off: the Equalizer alone collapses to the '
+          'centre', (tester) async {
         await pump(tester, const Size(390, 844), playback: radio, cast: false);
         expect(tester.takeException(), isNull);
         expect(rowEq, findsOneWidget);
-        // The grid keeps its slots: five 73.5 dp steps of the 390 dp body.
-        expect(tester.getCenter(rowEq).dx, closeTo(195 + 2 * 73.5, 1));
+        expect(tester.getCenter(rowEq).dx, closeTo(195, 1));
       }, skip: !sqliteAvailable);
 
       testWidgets('(c) radio casting: "Living Room" under the row Cast', (
@@ -5000,7 +5011,7 @@ void main() {
         ('EQ unsupported', false, false),
         ('Cast blocks EQ', true, true),
       ]) {
-        testWidgets('(c) radio, $name: the row holds Cast only, on slot 4', (
+        testWidgets('(c) radio, $name: the row holds Cast only, centred', (
           tester,
         ) async {
           await pump(
@@ -5016,7 +5027,7 @@ void main() {
           );
           expect(rowEq, findsNothing);
           expect(rowCast, findsOneWidget);
-          expect(tester.getCenter(rowCast).dx, closeTo(195 + 73.5, 1));
+          expect(tester.getCenter(rowCast).dx, closeTo(195, 1));
         }, skip: !sqliteAvailable);
       }
 

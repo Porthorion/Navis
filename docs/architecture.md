@@ -2889,11 +2889,12 @@ phone the band is capped by the page height (not its width) so the art fills
 down to the title, cropped at the sides.
 
 **Phone action row (NP-o1).** On the portrait phone the four layouts share one
-row of five equal slots over the full body width, in order Queue, Like, Lyrics,
-Cast, Settings (`NowPlayingActionRow.phoneGrid`; slot 4 stays empty when casting
-is off; radio in Just the Music keeps Cast and Equalizer on slots 4 and 5; Classic,
-Cover First and Up Next radio have no row). The grid is centred on the body's
-axis, so Lyrics sits under Play, and its outer slots sit under the transport's
+row of five equal slots over the full body width, in order Cast, Queue, Like,
+Lyrics, Settings (owner 2026-12-11; `NowPlayingActionRow.phoneGrid`). With casting
+off the row collapses to four buttons spread evenly over the same span, Queue
+first, never an empty slot; radio in Just the Music shows Cast then Equalizer
+(a lone one is centred); Classic, Cover First and Up Next radio have no row. The
+grid is centred on the body's axis, so Like sits under Play, and its outer slots sit under the transport's
 outer buttons: the transport row measures the distance after layout
 (`NowPlayingTransport.outerHalfSpan`, published like `quickActionsShown`) and
 the row reads it (Just the Music's quiet transport has no outer buttons and
@@ -6774,7 +6775,7 @@ Repeat, Speed. Shuffle reorders the queue, so it lives in the queue header
 While shuffle is on, `QueueShuffleBadge` marks the phone and desktop Queue
 buttons, and their accessible labels read "Queue, shuffle on". The compact
 Mini Player keeps Shuffle in its More menu. The phone Now Playing action row
-is Queue, Like, Lyrics and Settings.
+is Cast (when casting is on), Queue, Like, Lyrics and Settings.
 Configurable desktop shortcuts (default Ctrl/Cmd+`.`, `,` and `0`; Cmd+`-` for slower on macOS) step speed by
 0.10 or reset it through `nudgePlaybackSpeed`, preserving pitch settings, and
 confirm with an app notice.

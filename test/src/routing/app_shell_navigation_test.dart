@@ -12032,7 +12032,12 @@ void main() {
           expect(volume.left, greaterThan(settings.right));
           expect(volume.width, greaterThanOrEqualTo(120));
         } else {
-          expect(queue.left, closeTo(seek.left, 1));
+          // Cast is first (owner 2026-12-11), so it takes the left end.
+          final cast = tester.getRect(
+            find.byTooltip('Casting to Living Room TV'),
+          );
+          expect(cast.left, closeTo(seek.left, 1));
+          expect(cast.right, lessThan(queue.left));
           expect(settings.right, closeTo(seek.right, 1));
           expect(volume.top, greaterThanOrEqualTo(like.bottom));
           expect(volume.left, closeTo(seek.left, 1));

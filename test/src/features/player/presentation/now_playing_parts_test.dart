@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -349,7 +350,8 @@ void main() {
     }, skip: !sqliteAvailable);
 
     // N2b: on the 360 px slot grid, 4 buttons sit on slots 0/2/4/6 (Classic,
-    // pinned) and 5 on 0/2/3/4/6. Slot centres: 24 72 120 180 240 288 336.
+    // pinned) and 5 on 0/2/3/4/6 (Cast first). Slot centres: 24 72 120 180
+    // 240 288 336.
     Future<List<double>> centres(
       WidgetTester tester,
       NowPlayingViewModel vm,
@@ -358,10 +360,10 @@ void main() {
       final left = tester.getTopLeft(find.byType(NowPlayingActionRow)).dx;
       return <double>[
         for (final f in <Finder>[
+          if (vm.showCastButton) find.byType(CastButton),
           find.byKey(const ValueKey('nowPlayingQueueAction')),
           find.byKey(const ValueKey('nowPlayingLikeAction')),
           find.byKey(const ValueKey('nowPlayingLyricsAction')),
-          if (vm.showCastButton) find.byType(CastButton),
           find.byKey(const ValueKey('nowPlayingSettingsAction')),
         ])
           tester.getCenter(f).dx - left,
@@ -384,6 +386,173 @@ void main() {
       for (final (i, want) in [24.0, 120.0, 180.0, 240.0, 336.0].indexed) {
         expect(xs[i], closeTo(want, 1));
       }
+    }, skip: !sqliteAvailable);
+
+    // G6 P3 (owner 2026-12-11): Cast, Queue, Like, Lyrics, Settings in every
+    // form of the row; visual, focus and screen-reader order agree.
+    const orderKeys = <String>[
+      'nowPlayingQueueAction',
+      'nowPlayingLikeAction',
+      'nowPlayingLyricsAction',
+      'nowPlayingSettingsAction',
+    ];
+    List<double> orderXs(WidgetTester tester) => <double>[
+      tester.getCenter(find.byType(CastButton)).dx,
+      for (final k in orderKeys)
+        tester.getCenter(find.byKey(ValueKey<String>(k))).dx,
+    ];
+
+    for (final (name, grid, width, trailingBox)
+        in <(String, bool, double, bool)>[
+          ('plain row', false, 400.0, false),
+          ('slot grid', true, 360.0, false),
+          ('with trailing (side by side)', false, 600.0, true),
+          ('with trailing (stacked)', false, 300.0, true),
+        ]) {
+      testWidgets('order $name: Cast < Queue < Like < Lyrics < Settings', (
+        tester,
+      ) async {
+        await pumpRow(
+          tester,
+          _vm(showCastButton: true),
+          onSlotGrid: grid,
+          width: width,
+          trailing: trailingBox
+              ? const SizedBox(key: ValueKey('testTrailing'), height: 40)
+              : null,
+        );
+        final xs = orderXs(tester);
+        for (var i = 1; i < xs.length; i++) {
+          expect(xs[i], greaterThan(xs[i - 1]), reason: '$name step $i');
+        }
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('focus traversal follows the visual order, Cast first', (
+      tester,
+    ) async {
+      await pumpRow(tester, _vm(showCastButton: true));
+      final seen = <String>[];
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        seen.add(
+          FocusManager.instance.primaryFocus!.context!
+                  .findAncestorWidgetOfExactType<IconButton>()
+                  ?.tooltip ??
+              '?',
+        );
+      }
+      expect(seen, ['Cast to Device', 'Queue', 'Like', 'Lyrics', 'Settings']);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('screen-reader order follows the visual order, Cast first', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpRow(tester, _vm(showCastButton: true));
+      final labels = <String>[];
+      void walk(SemanticsNode n) {
+        final name = n.label.isNotEmpty ? n.label : n.tooltip;
+        if (const {
+          'Cast to Device',
+          'Queue',
+          'Like',
+          'Lyrics',
+          'Settings',
+        }.contains(name)) {
+          labels.add(name);
+        }
+        n.visitChildren((c) {
+          walk(c);
+          return true;
+        });
+      }
+
+      walk(tester.getSemantics(find.byType(NowPlayingActionRow)));
+      expect(labels, ['Cast to Device', 'Queue', 'Like', 'Lyrics', 'Settings']);
+      handle.dispose();
+    }, skip: !sqliteAvailable);
+
+    // Casting UX condition 1: no cast, no empty slot; the row collapses and
+    // spreads evenly, at a narrow and a wide width, on the plain row and the
+    // slot grid (no empty slot 0 on the 7-slot grid: Queue is slot 0).
+    for (final (width, grid) in <(double, bool)>[
+      (320, false),
+      (1280, false),
+      (360, true),
+      (1280, true),
+    ]) {
+      {
+        testWidgets(
+          'cast unavailable at $width (slotGrid=$grid): the row collapses, '
+          'Queue first, no empty slot',
+          (tester) async {
+            tester.view.physicalSize = const Size(1300, 600);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.resetPhysicalSize);
+            addTearDown(tester.view.resetDevicePixelRatio);
+            await pumpRow(tester, _vm(), onSlotGrid: grid, width: width);
+            expect(find.byType(CastButton), findsNothing);
+            final left = tester.getTopLeft(find.byType(NowPlayingActionRow)).dx;
+            final xs = <double>[
+              for (final k in orderKeys)
+                tester.getCenter(find.byKey(ValueKey<String>(k))).dx - left,
+            ];
+            if (grid) {
+              // 4 on slots 0/2/4/6: Queue sits on slot 0 (centre 24).
+              expect(xs.first, closeTo(24, 1));
+              expect(xs.last, closeTo(width - 24, 1));
+              final gap = xs[1] - xs[0];
+              for (var i = 1; i < xs.length; i++) {
+                // 0/2/4/6 are equally spaced except for the 72 px slot 3.
+                expect(xs[i] - xs[i - 1], closeTo(gap, gap * 0.25));
+              }
+            } else {
+              // spaceEvenly: equal gaps between buttons and the row's ends.
+              final gaps = <double>[
+                xs.first - 24,
+                for (var i = 1; i < xs.length; i++) xs[i] - xs[i - 1] - 48,
+                width - 24 - xs.last,
+              ];
+              for (final g in gaps) {
+                expect(g, closeTo(gaps.first, 1));
+              }
+            }
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+    }
+
+    // UX-22 anchor: the cast button's long-press label (and the casting
+    // caption) sit on screen, not clipped, with Cast on the first slot.
+    testWidgets('Cast on the first slot: its tooltip and caption stay on '
+        'screen at 360', (tester) async {
+      await pumpRow(
+        tester,
+        _vm(showCastButton: true, castDeviceName: 'Living Room'),
+        onSlotGrid: true,
+        castCaption: true,
+        width: 360,
+      );
+      final row = tester.getRect(find.byType(NowPlayingActionRow));
+      expect(
+        tester.getRect(find.text('Living Room')).left,
+        greaterThanOrEqualTo(row.left),
+        reason: 'caption not clipped at the left edge',
+      );
+      await tester.longPress(find.byType(CastButton));
+      await tester.pump(const Duration(milliseconds: 600));
+      final tip = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(Overlay),
+              matching: find.text('Cast to Device'),
+            )
+            .last,
+      );
+      expect(tip.left, greaterThanOrEqualTo(0));
     }, skip: !sqliteAvailable);
 
     // N5a pin (green today): at the stage column of 440 the slot grid spreads
@@ -1263,8 +1432,8 @@ void main() {
     for (final width in <double>[390, 320]) {
       for (final cast in <bool>[false, true]) {
         testWidgets(
-          '(c) quiet row at $width, cast=$cast: no Like, Queue < Lyrics < '
-          'Cast < Settings, centred',
+          '(c) quiet row at $width, cast=$cast: no Like, Cast < Queue < Lyrics < '
+          'Settings, centred',
           (tester) async {
             await pumpRow(
               tester,
@@ -1275,19 +1444,21 @@ void main() {
             expect(tester.takeException(), isNull);
             expect(byKey('nowPlayingLikeAction'), findsNothing);
             final xs = <double>[
+              if (cast) tester.getCenter(find.byType(CastButton)).dx,
               for (final k in const [
                 'nowPlayingQueueAction',
                 'nowPlayingLyricsAction',
               ])
                 tester.getCenter(byKey(k)).dx,
-              if (cast) tester.getCenter(find.byType(CastButton)).dx,
               tester.getCenter(byKey('nowPlayingSettingsAction')).dx,
             ];
             for (var i = 1; i < xs.length; i++) {
               expect(xs[i], greaterThan(xs[i - 1]));
             }
             final row = tester.getRect(find.byType(NowPlayingActionRow));
-            final first = tester.getRect(byKey('nowPlayingQueueAction'));
+            final first = tester.getRect(
+              cast ? find.byType(CastButton) : byKey('nowPlayingQueueAction'),
+            );
             final last = tester.getRect(byKey('nowPlayingSettingsAction'));
             expect(
               first.left - row.left,
@@ -1326,7 +1497,7 @@ void main() {
 
     testWidgets(
       '(d) Classic row (not quiet) still captions the cast button, which '
-      'is at index 4',
+      'is first',
       (tester) async {
         await pumpRow(
           tester,

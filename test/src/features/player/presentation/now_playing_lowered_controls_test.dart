@@ -232,13 +232,13 @@ void main() {
               expect(settings.bottom, closeTo(size.height - inset, 1));
             }
 
-            // Queue, Like, Lyrics, Cast, Settings, equal steps.
+            // Cast, Queue, Like, Lyrics, Settings, equal steps.
             final xs = <double>[
               for (final f in <Finder>[
+                _castButton,
                 _button('nowPlayingQueueAction'),
                 _button('nowPlayingLikeAction'),
                 _button('nowPlayingLyricsAction'),
-                _castButton,
                 _button('nowPlayingSettingsAction'),
               ])
                 tester.getCenter(f).dx,
@@ -247,7 +247,7 @@ void main() {
             for (var i = 1; i < xs.length; i++) {
               expect(xs[i] - xs[i - 1], closeTo(step, 1), reason: 'step $i');
             }
-            expect(xs[2], closeTo(size.width / 2, 1), reason: 'Lyrics axis');
+            expect(xs[2], closeTo(size.width / 2, 1), reason: 'Like axis');
             expect(
               tester.getCenter(_play).dx,
               closeTo(size.width / 2, 1),
@@ -256,7 +256,7 @@ void main() {
             // Quiet transport (Just the Music) has its own outer buttons.
             if (layout != 'justTheMusic') {
               final (left, right) = _transportOuter(tester);
-              expect(xs.first, closeTo(left, 1), reason: 'Queue on outer-left');
+              expect(xs.first, closeTo(left, 1), reason: 'Cast on outer-left');
               expect(
                 xs.last,
                 closeTo(right, 1),
@@ -423,15 +423,49 @@ void main() {
       }
     }
 
-    testWidgets('casting off: slot 4 stays empty, the grid keeps its steps', (
-      tester,
-    ) async {
-      await _pump(tester, const Size(390, 844), cast: false);
-      expect(find.byType(CastButton), findsNothing);
-      final queue = tester.getCenter(_button('nowPlayingQueueAction')).dx;
-      final like = tester.getCenter(_button('nowPlayingLikeAction')).dx;
-      final settings = tester.getCenter(_button('nowPlayingSettingsAction')).dx;
-      expect(settings - queue, closeTo(4 * (like - queue), 1));
+    // G6 P3 (casting UX condition 1): no cast, no empty slot. Queue takes the
+    // first slot and the four buttons spread evenly over the same span.
+    for (final size in const <Size>[Size(390, 844), Size(320, 568)]) {
+      testWidgets('casting off ${size.width.toInt()}: the row collapses, Queue '
+          'first, four evenly spread, no empty slot', (tester) async {
+        await _pump(tester, size, cast: false);
+        expect(find.byType(CastButton), findsNothing);
+        final xs = <double>[
+          for (final k in const [
+            'nowPlayingQueueAction',
+            'nowPlayingLikeAction',
+            'nowPlayingLyricsAction',
+            'nowPlayingSettingsAction',
+          ])
+            tester.getCenter(_button(k)).dx,
+        ];
+        final gap = xs[1] - xs[0];
+        for (var i = 1; i < xs.length; i++) {
+          expect(xs[i] - xs[i - 1], closeTo(gap, 1), reason: 'gap $i');
+        }
+        expect(xs[0] + xs[3], closeTo(size.width, 1), reason: 'symmetric');
+        // The collapsed ends sit where the full row's outer slots do.
+        final (left, right) = _transportOuter(tester);
+        expect(xs[0], closeTo(left, 1));
+        expect(xs[3], closeTo(right, 1));
+      });
+    }
+
+    testWidgets('casting on: Cast is first, left of Queue', (tester) async {
+      await _pump(tester, const Size(390, 844));
+      expect(
+        tester.getCenter(_castButton).dx,
+        lessThan(tester.getCenter(_button('nowPlayingQueueAction')).dx),
+      );
+    });
+
+    testWidgets('390 casting: the device caption is not clipped at the left '
+        'edge', (tester) async {
+      await _pump(tester, const Size(390, 844), casting: true);
+      expect(
+        tester.getRect(find.text('Living Room')).left,
+        greaterThanOrEqualTo(0),
+      );
     });
   });
 
@@ -444,11 +478,11 @@ void main() {
       expect(_key('nowPlayingCastAction'), findsOneWidget);
     });
 
-    testWidgets('Just the Music radio: cast and EQ on slots 4 and 5', (
+    testWidgets('Just the Music radio: Cast first on slot 1, EQ on slot 5', (
       tester,
     ) async {
       await _pump(tester, const Size(390, 844), layout: 'justTheMusic');
-      final slot4 = tester.getCenter(_castButton).dx;
+      final slot1 = tester.getCenter(_castButton).dx;
       final slot5 = tester.getCenter(_button('nowPlayingSettingsAction')).dx;
       await _pump(
         tester,
@@ -456,7 +490,7 @@ void main() {
         layout: 'justTheMusic',
         radio: true,
       );
-      expect(tester.getCenter(_castButton).dx, closeTo(slot4, 1));
+      expect(tester.getCenter(_castButton).dx, closeTo(slot1, 1));
       expect(
         tester.getCenter(_key('nowPlayingEqualizerButton')).dx,
         closeTo(slot5, 1),
@@ -480,7 +514,7 @@ void main() {
       });
     }
 
-    testWidgets('traversal order: Queue, Like, Lyrics, Cast, Settings', (
+    testWidgets('traversal order: Cast, Queue, Like, Lyrics, Settings', (
       tester,
     ) async {
       await _pump(tester, const Size(390, 844));
@@ -490,10 +524,10 @@ void main() {
       bool Function(Widget) keyed(String k) =>
           (w) => w.key == ValueKey<String>(k);
       final order = <int>[
+        at((w) => w is CastButton),
         at(keyed('nowPlayingQueueAction')),
         at(keyed('nowPlayingLikeAction')),
         at(keyed('nowPlayingLyricsAction')),
-        at((w) => w is CastButton),
         at(keyed('nowPlayingSettingsAction')),
       ];
       expect(order.every((i) => i >= 0), isTrue);
