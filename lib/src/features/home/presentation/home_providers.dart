@@ -347,6 +347,13 @@ class ListenBrainzDiscoverPlaylist {
   int get totalCount => recommendations.length;
   int get matchedCount => playableSongs.length;
 
+  /// Cover ids of the matched songs in playlist order (repeats kept: the
+  /// cover widgets dedupe), for the mix cover mosaics.
+  List<String> get coverArtIds => [
+    for (final recommendation in recommendations)
+      ?(recommendation.song?.coverArt ?? recommendation.tableSong?.coverArt),
+  ];
+
   /// Every matched song, on the server or remote only, in playlist order.
   /// Play and Shuffle queue these; a remote song makes the server fetch it.
   List<Song> get playableSongs => recommendations

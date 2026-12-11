@@ -5168,8 +5168,16 @@ upgraders get each one next to its default neighbour.
   (24 px apart on desktop and touch), and skips Recently Played's own slot. The decision is made once before the section
   loop; phones and any other case keep the two separate sections.
 - **Made for You** is `playlistLibraryItemsProvider` filtered to its Made for
-  You section (ListenBrainz weekly mixes, Trending), shown as album-size cards
-  that open the same pages as the Library rows. Any filter hides it.
+  You section (ListenBrainz weekly mixes, Trending), shown by `HomeMixShelf` as
+  wide 1.6:1 `HomeMixCard`s (`home_mix_card.dart`) that open the same pages as
+  the Library rows. The cover is a strip of up to `kMixCoverMaxSlices` distinct
+  song covers (`PlaylistCoverMosaic` with `maxSlices`, never ListenBrainz's
+  square image) under an accent-tinted scrim, with the title and credit at the
+  bottom-start and a round Play button at the bottom-end while any song is
+  playable; Play queues the mix through `queueVirtualMix`. Card width is
+  `ContentLayout.mixCardWidth` (section width less 84, at most 340, on phones so
+  the next card peeks; 296 from 600). Under Flat text over artwork the texts sit
+  below the art like an album card's. Any filter hides it.
 - **By Decade** reads `LibraryDao.watchAlbumDecades` (known years from 1900,
   oldest first) and `watchAlbumsInDecade` (most played first, 20). The chip
   defaults to the decade with the most albums (a tie goes to the newest) and

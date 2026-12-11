@@ -313,10 +313,15 @@ class AlbumCardCaptionLayout extends StatelessWidget {
     required this.card,
     required this.title,
     required this.subtitle,
+    this.aspectRatio = 1,
     super.key,
   });
 
   final double? width;
+
+  /// Width over height of the card (1 for the square album card, 1.6 for a
+  /// Made for You mix card).
+  final double aspectRatio;
   final Widget card;
   final String title;
   final String subtitle;
@@ -326,7 +331,7 @@ class AlbumCardCaptionLayout extends StatelessWidget {
     if (!NavisColorStyleData.of(context).flatArtworkText) {
       return SizedBox(
         width: width,
-        child: AspectRatio(aspectRatio: 1, child: card),
+        child: AspectRatio(aspectRatio: aspectRatio, child: card),
       );
     }
     final colors = Theme.of(context).colorScheme;
@@ -336,7 +341,7 @@ class AlbumCardCaptionLayout extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          AspectRatio(aspectRatio: 1, child: card),
+          AspectRatio(aspectRatio: aspectRatio, child: card),
           SizedBox(
             key: const ValueKey<String>('albumCardCaptionBelow'),
             height: albumCardCaptionHeight(context),

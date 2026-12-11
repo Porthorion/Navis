@@ -23,6 +23,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:navis/src/features/home/presentation/home_mix_card.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/common_widgets/home_notice_card.dart';
@@ -792,21 +793,8 @@ class _ListenBrainzWeeklyDetailContentState
     return renderObject.localToGlobal(renderObject.size.center(Offset.zero));
   }
 
-  void _queueSongs(List<Song> songs, {required bool shuffle}) {
-    final queueSongs = List<Song>.of(songs);
-    if (shuffle) {
-      queueSongs.shuffle(math.Random());
-    }
-    // Saves remote matches as provisional rows before queueing them.
-    ref
-        .read(queueProvider.notifier)
-        .replaceWithSongs(
-          queueSongs,
-          expandMatchFlows: false,
-          originalOrder: shuffle ? songs.map((song) => song.id).toList() : null,
-        )
-        .ignore();
-  }
+  void _queueSongs(List<Song> songs, {required bool shuffle}) =>
+      queueVirtualMix(ref, songs, shuffle: shuffle);
 
   void _playRecommendation(int index) {
     _playWeeklyRecommendation(ref, playlist.recommendations, index);
@@ -1982,13 +1970,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         item,
                   ]),
             isEmpty: (items) => items.isEmpty,
-            builder: (context, items) => _PlaylistCarousel(
+            builder: (context, items) => HomeMixShelf(
               items: items,
-              density: sectionDensity,
-              desktopMode: desktopMode,
-              tabletMode:
+              padded:
                   !desktopMode &&
-                  adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
+                  adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact,
             ),
           ),
         ];
@@ -2995,71 +2981,6 @@ class _LocalAlbumCarousel extends ConsumerWidget {
             album.id,
             anchor: details.globalPosition,
           ),
-        );
-      },
-    );
-  }
-}
-
-/// Made for You: one card per weekly mix or Trending, at the album size.
-class _PlaylistCarousel extends ConsumerWidget {
-  const new({
-    required this.items,
-    required this.desktopMode,
-    required this.tabletMode,
-    this.density = _HomeSectionDensity.comfortable,
-  });
-
-  final List<PlaylistLibraryItem> items;
-  final bool desktopMode;
-  final bool tabletMode;
-  final _HomeSectionDensity density;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    return _AlbumShelf(
-      padded: !(desktopMode || tabletMode),
-      density: density,
-      itemCount: (_, _) => items.length,
-      itemBuilder: (context, index, cardSize) {
-        final item = items[index];
-        final virtual = item.virtualPlaylist;
-        final tracks = item.trendingTracks;
-        return AlbumCardContent(
-          key: ValueKey<String>('homeMadeForYou-${item.id}'),
-          name: virtual?.localizedTitle(l10n) ?? l10n.homeTrendingTitle,
-          artist: virtual != null
-              ? <String>[
-                  l10n.weeklyPlaylistServiceName,
-                  l10n.playlistsSongCount(virtual.totalCount),
-                ].join(' • ')
-              : l10n.trendingPlaylistMeta(tracks!.length),
-          size: AlbumCardSize.compact,
-          extent: cardSize,
-          artwork: LayoutBuilder(
-            builder: (context, box) => virtual != null
-                ? ListenBrainzPlaylistArtwork(
-                    playlist: virtual,
-                    size: box.maxWidth,
-                  )
-                : PlaylistCoverMosaic(
-                    coverArtIds: <String>[
-                      ...?tracks
-                          ?.map((track) => track.resolvedSong?.coverArt)
-                          .nonNulls,
-                    ],
-                    size: box.maxWidth,
-                    fallbackIcon: Icons.trending_up_rounded,
-                  ),
-          ),
-          onTap: () => virtual != null
-              ? NavService.openListenBrainzWeeklyDetail(
-                  context,
-                  ref,
-                  virtual.playlist.sourcePatch ?? '',
-                )
-              : NavService.openPlaylistDetail(context, ref, item.id),
         );
       },
     );

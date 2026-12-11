@@ -11,6 +11,7 @@ class ArtworkScrim extends StatelessWidget {
   const new({
     required this.alphas,
     this.stops,
+    this.color,
     this.begin = Alignment.topCenter,
     this.end = Alignment.bottomCenter,
     super.key,
@@ -18,12 +19,15 @@ class ArtworkScrim extends StatelessWidget {
 
   final List<int> alphas;
   final List<double>? stops;
+
+  /// Replaces the style's [NavisColorStyleData.artworkScrim].
+  final Color? color;
   final AlignmentGeometry begin;
   final AlignmentGeometry end;
 
   @override
   Widget build(BuildContext context) {
-    final scrim = NavisColorStyleData.of(context).artworkScrim;
+    final scrim = color ?? NavisColorStyleData.of(context).artworkScrim;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

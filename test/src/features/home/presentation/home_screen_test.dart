@@ -7247,6 +7247,9 @@ void main() {
         AppRoutes.listenBrainzWeekly('weekly-jams'),
       ]);
 
+      // The wide cards leave Trending peeking at the phone's edge.
+      await tester.ensureVisible(find.text('Trending Now'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Trending Now'));
       await tester.pumpAndSettle();
       expect(router.pushed.last, AppRoutes.trending);
