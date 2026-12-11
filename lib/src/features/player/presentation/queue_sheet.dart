@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart'
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart'
+    show castActiveDeviceNameProvider;
 import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -89,7 +91,14 @@ class QueueSheet extends ConsumerWidget {
           actionsDisabled: actionsDisabled,
           isRadio: isRadio,
           showCloseButton: showCloseButton,
-          showActions: !phoneBar,
+          phoneBar: phoneBar,
+          positionText:
+              phoneBar &&
+                  !isRadio &&
+                  playingIndex != null &&
+                  playingIndex < queueIds.length
+              ? l10n.nowPlayingQueuePosition(playingIndex + 1, queueIds.length)
+              : null,
           onClose: close,
           // The _CompactWideOverlaySheet already draws a drag pill at the
           // top of the panel, so suppress the header's own pill in embedded
@@ -210,7 +219,8 @@ class _QueueSheetHeader extends ConsumerWidget {
     required this.actionsDisabled,
     required this.isRadio,
     required this.showCloseButton,
-    required this.showActions,
+    required this.phoneBar,
+    required this.positionText,
     required this.onClose,
     this.showDragPill = true,
   });
@@ -220,14 +230,29 @@ class _QueueSheetHeader extends ConsumerWidget {
   final bool isRadio;
   final bool showCloseButton;
 
-  /// False when the phone bottom bar carries Shuffle, Save and Clear.
-  final bool showActions;
+  /// The portrait phone sheet: Shuffle, Save and Clear live in the bottom
+  /// bar, the close button sits at the end and there is no divider.
+  final bool phoneBar;
+
+  /// "Playing N of M" under the title (phone only); a cast line replaces it
+  /// while casting so the header keeps one secondary line.
+  final String? positionText;
   final VoidCallback onClose;
   final bool showDragPill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final closeButton = IconButton(
+      tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+      icon: const Icon(Icons.close),
+      onPressed: () {
+        NavService.dismissKeyboard(context);
+        onClose();
+      },
+    );
+    final casting = ref.watch(castActiveDeviceNameProvider) != null;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -250,27 +275,43 @@ class _QueueSheetHeader extends ConsumerWidget {
             ),
           ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: EdgeInsetsDirectional.only(
+            start: phoneBar ? 16 : 8,
+            end: 8,
+            top: 4,
+            bottom: 4,
+          ),
           child: Row(
             children: <Widget>[
-              if (showCloseButton) ...<Widget>[
-                IconButton(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    NavService.dismissKeyboard(context);
-                    onClose();
-                  },
-                ),
+              if (showCloseButton && !phoneBar) ...<Widget>[
+                closeButton,
                 const SizedBox(width: 4),
               ],
               Expanded(
-                child: CastTitleWithStatus(
-                  title: l10n.queueTitle,
-                  titleStyle: Theme.of(context).textTheme.titleMedium,
+                child: Column(
+                  key: const ValueKey<String>('queueHeaderTitleBlock'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    CastTitleWithStatus(
+                      title: l10n.queueTitle,
+                      titleStyle: phoneBar
+                          ? theme.textTheme.titleLarge
+                          : theme.textTheme.titleMedium,
+                    ),
+                    if (positionText != null && !casting)
+                      Text(
+                        positionText!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (showActions) ...<Widget>[
+              if (!phoneBar) ...<Widget>[
                 if (queueIds.isNotEmpty && !isRadio) const QueueShuffleToggle(),
                 IconButton(
                   icon: const Icon(Icons.playlist_add),
@@ -289,10 +330,11 @@ class _QueueSheetHeader extends ConsumerWidget {
                   ),
                 ),
               ],
+              if (showCloseButton && phoneBar) closeButton,
             ],
           ),
         ),
-        const Divider(height: 1),
+        if (!phoneBar) const Divider(height: 1),
       ],
     );
   }

@@ -8,6 +8,9 @@ import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -92,8 +95,16 @@ Future<_QueueSpyController> _pumpQueueSheet(
   Set<String> failedSongIds = const <String>{},
   TextScaler? textScaler,
   bool showCloseButton = true,
+  FakeCastController? cast,
+  bool desktop = false,
 }) async {
   final queueSpy = _QueueSpyController(snapshot.queueSongIds);
+  final sheet = Scaffold(
+    body: QueueSheet(
+      scrollController: ScrollController(),
+      showCloseButton: showCloseButton,
+    ),
+  );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -102,6 +113,10 @@ Future<_QueueSpyController> _pumpQueueSheet(
           const AsyncData(AppSettingsModel.defaults()),
         ),
         queueProvider.overrideWith(() => queueSpy),
+        if (cast != null) ...[
+          castingEnabledProvider.overrideWithValue(true),
+          castControllerProvider.overrideWithValue(cast),
+        ],
         songByIdProvider.overrideWith(
           (ref, songId) => failedSongIds.contains(songId)
               ? Stream<SongsTableData?>.error(
@@ -127,12 +142,16 @@ Future<_QueueSpyController> _pumpQueueSheet(
                 data: MediaQuery.of(context).copyWith(textScaler: textScaler),
                 child: child!,
               ),
-        home: Scaffold(
-          body: QueueSheet(
-            scrollController: ScrollController(),
-            showCloseButton: showCloseButton,
-          ),
-        ),
+        home: desktop
+            ? AdaptiveContextScope(
+                adaptiveContext: resolveAdaptiveContext(
+                  desktopRuntime: true,
+                  viewportSize: const Size(1280, 800),
+                  safePadding: EdgeInsets.zero,
+                ),
+                child: sheet,
+              )
+            : sheet,
       ),
     ),
   );
@@ -400,6 +419,206 @@ void main() {
       find.byType(QueueSheet),
       matchesGoldenFile('goldens/queue_sheet_text_scale_200.png'),
     );
+  });
+
+  group('header (G5 P3)', () {
+    final ready = _pendingSnapshot.copyWith(
+      queueSongIds: List<String>.generate(10, (i) => 'song-${i + 1}'),
+      currentSongId: 'song-3',
+      currentIndex: 2,
+      isLoading: false,
+      hasPendingLogicalQueue: false,
+      processingState: AudioProcessingState.ready,
+    );
+    final titleBlock = find.byKey(const ValueKey('queueHeaderTitleBlock'));
+    final headerRow = find.ancestor(
+      of: find.text('Queue'),
+      matching: find.byType(Row),
+    );
+
+    // The header Column only: the phone bottom bar has its own divider.
+    final headerDivider = find.descendant(
+      of: find
+          .ancestor(of: headerRow.first, matching: find.byType(Column))
+          .first,
+      matching: find.byType(Divider),
+    );
+
+    void phone(WidgetTester tester, [Size size = const Size(390, 844)]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+    }
+
+    CastSessionState casting(String name) => CastSessionState(
+      status: CastStatus.casting,
+      device: CastDevice(
+        id: 'tv',
+        name: name,
+        kind: CastDeviceKind.upnp,
+        lastSeen: DateTime(2026),
+      ),
+      capabilities: const CastCapabilities(seek: true, volume: true),
+      volume: 0.4,
+      volumeStep: 5,
+      streamMode: CastStreamMode.proxy,
+      queueOnReceiver: false,
+    );
+
+    testWidgets('phone: close at the end, titleLarge, position line, no '
+        'divider', (tester) async {
+      phone(tester);
+      await _pumpQueueSheet(tester, snapshot: ready);
+
+      final row = tester.widget<Row>(headerRow.first);
+      final last = row.children.last as IconButton;
+      expect((last.icon as Icon).icon, Icons.close);
+      expect(
+        tester.getCenter(find.byIcon(Icons.close)).dx,
+        greaterThan(tester.getCenter(find.text('Queue')).dx),
+      );
+      final theme = Theme.of(tester.element(find.text('Queue')));
+      expect(
+        tester.widget<Text>(find.text('Queue')).style,
+        theme.textTheme.titleLarge,
+      );
+      final line = find.text('Playing 3 of 10');
+      expect(line, findsOneWidget);
+      final style = tester.widget<Text>(line).style!;
+      expect(style.color, theme.colorScheme.onSurfaceVariant);
+      expect(style.fontSize, theme.textTheme.bodySmall!.fontSize);
+      expect(headerDivider, findsNothing);
+    });
+
+    testWidgets('one item reads Playing 1 of 1', (tester) async {
+      phone(tester);
+      await _pumpQueueSheet(
+        tester,
+        snapshot: ready.copyWith(
+          queueSongIds: <String>['song-1'],
+          currentSongId: 'song-1',
+          currentIndex: 0,
+        ),
+      );
+      expect(find.text('Playing 1 of 1'), findsOneWidget);
+    });
+
+    testWidgets('an empty queue shows the header without the line', (
+      tester,
+    ) async {
+      phone(tester);
+      await _pumpQueueSheet(tester, snapshot: const PlaybackSnapshot.idle());
+      expect(find.text('Queue'), findsOneWidget);
+      expect(find.textContaining('Playing'), findsNothing);
+    });
+
+    testWidgets('desktop keeps start close, actions and divider', (
+      tester,
+    ) async {
+      await _pumpQueueSheet(tester, snapshot: ready, desktop: true);
+      final row = tester.widget<Row>(headerRow.first);
+      expect(row.children.first, isA<IconButton>());
+      expect(find.byIcon(Icons.close), findsOneWidget);
+      expect(find.byIcon(Icons.playlist_add), findsOneWidget);
+      expect(headerDivider, findsOneWidget);
+      expect(find.textContaining('Playing 3'), findsNothing);
+      final theme = Theme.of(tester.element(find.text('Queue')));
+      expect(
+        tester.widget<Text>(find.text('Queue')).style,
+        theme.textTheme.titleMedium,
+      );
+    });
+
+    testWidgets('compact wide landscape keeps the old header', (tester) async {
+      phone(tester, const Size(844, 390));
+      await _pumpQueueSheet(tester, snapshot: ready);
+      final row = tester.widget<Row>(headerRow.first);
+      expect(row.children.first, isA<IconButton>());
+      expect(find.byIcon(Icons.playlist_add), findsOneWidget);
+      expect(headerDivider, findsOneWidget);
+      expect(find.textContaining('Playing 3'), findsNothing);
+    });
+
+    testWidgets('320 wide at 200 percent text scale does not overflow', (
+      tester,
+    ) async {
+      phone(tester, const Size(320, 568));
+      await _pumpQueueSheet(
+        tester,
+        snapshot: ready,
+        textScaler: const TextScaler.linear(2),
+      );
+      expect(find.text('Playing 3 of 10'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    group('while casting', () {
+      testWidgets('the cast line replaces the position line', (tester) async {
+        phone(tester);
+        final cast = FakeCastController();
+        addTearDown(cast.dispose);
+        cast.forceSession(casting('Living Room TV'));
+        await _pumpQueueSheet(tester, snapshot: ready, cast: cast);
+
+        final line = find.byKey(const ValueKey('castStatusLine'));
+        expect(line, findsOneWidget);
+        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+        expect(find.text('Playing 3 of 10'), findsNothing);
+        final text = tester.widget<Text>(line);
+        expect(text.maxLines, 1);
+        expect(text.overflow, TextOverflow.ellipsis);
+      });
+
+      testWidgets('cast start and stop swap the lines at one header height', (
+        tester,
+      ) async {
+        phone(tester);
+        final cast = FakeCastController();
+        addTearDown(cast.dispose);
+        await _pumpQueueSheet(tester, snapshot: ready, cast: cast);
+        final local = tester.getSize(titleBlock);
+        expect(find.text('Playing 3 of 10'), findsOneWidget);
+
+        cast.forceSession(casting('Living Room TV'));
+        await tester.pump();
+        expect(find.text('Playing 3 of 10'), findsNothing);
+        expect(find.byKey(const ValueKey('castStatusLine')), findsOneWidget);
+        expect(tester.getSize(titleBlock), local);
+
+        cast.forceSession(const CastSessionState.idle());
+        await tester.pump();
+        expect(find.text('Playing 3 of 10'), findsOneWidget);
+        expect(find.byKey(const ValueKey('castStatusLine')), findsNothing);
+        expect(tester.getSize(titleBlock), local);
+      });
+
+      testWidgets('at 200 percent the end close never overlaps the cast line', (
+        tester,
+      ) async {
+        phone(tester, const Size(320, 568));
+        final cast = FakeCastController();
+        addTearDown(cast.dispose);
+        cast.forceSession(casting('A Very Long Living Room Speaker Name'));
+        await _pumpQueueSheet(
+          tester,
+          snapshot: ready,
+          cast: cast,
+          textScaler: const TextScaler.linear(2),
+        );
+        final close = tester.getRect(find.byIcon(Icons.close));
+        final line = tester.getRect(
+          find.byKey(const ValueKey('castStatusLine')),
+        );
+        final title = tester.getRect(find.text('Queue'));
+        expect(line.overlaps(close), isFalse);
+        expect(title.overlaps(close), isFalse);
+        expect(line.right, lessThanOrEqualTo(close.left));
+        expect(tester.takeException(), isNull);
+      });
+    });
   });
 
   group('row layout', () {
