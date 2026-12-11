@@ -1154,7 +1154,9 @@ void main() {
       final plus = tester.getRect(
         find.byKey(const ValueKey<String>('libraryPlaylistsAdd')),
       );
-      expect(plus.right, 393);
+      // 393 dp is narrow, so the list rows' 16 inset applies: the toolbar pads
+      // its trailing edge by 16 less the icon button's own 12.
+      expect(plus.right, 393 - 4);
     });
   });
 

@@ -36,6 +36,7 @@ class LibraryToolbar extends StatefulWidget {
     this.actions = const <Widget>[],
     this.filters = const <LibraryActiveFilter>[],
     this.inset,
+    this.listRowsWhenNarrow = false,
   });
 
   /// The count line ("412 albums"); null hides it.
@@ -44,6 +45,12 @@ class LibraryToolbar extends StatefulWidget {
   /// The start inset; null follows [ContentLayout.padding], like a grid. Pass
   /// 16 above rows that sit on the fixed list inset (the artists list).
   final double? inset;
+
+  /// The page shows list rows on the fixed 16 inset below
+  /// [kAdaptiveMediumWidth] (and a grid or wide layout above it): the toolbar
+  /// then starts at 16 only while the pane is narrow. Same width test as the
+  /// page's list/grid switch, so the form factor never decides it.
+  final bool listRowsWhenNarrow;
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onChanged;
@@ -91,7 +98,11 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final inset =
-            widget.inset ?? ContentLayout.padding(constraints.maxWidth);
+            widget.inset ??
+            (widget.listRowsWhenNarrow &&
+                    constraints.maxWidth < kAdaptiveMediumWidth
+                ? 16.0
+                : ContentLayout.padding(constraints.maxWidth));
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

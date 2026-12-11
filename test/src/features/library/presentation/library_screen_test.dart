@@ -42,8 +42,10 @@ import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwo
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/library/presentation/library_screen.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
@@ -1282,6 +1284,181 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    // -- FP1 G5 P1: sheet reachability, handle, icons, dashes, toolbar inset --
+
+    void dockInset(WidgetTester tester, double bottom) {
+      final padding = FakeViewPadding(bottom: bottom);
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+    }
+
+    final editPages = find.byKey(
+      const ValueKey<String>('libraryPagePickerEditPages'),
+    );
+
+    for (final dock in <(String, double)>[
+      ('Floating', 76),
+      ('Docked', 56),
+      ('Compact', 40),
+    ]) {
+      _testWidgetsWithCleanup(
+        'P1-1 ${dock.$1} dock: Edit Pages sits whole above the dock at 390x844',
+        (tester) async {
+          await _pumpPicker(tester);
+          dockInset(tester, dock.$2);
+          await tester.pump();
+          await _openPicker(tester);
+
+          expect(editPages, findsOneWidget);
+          final rect = tester.getRect(editPages);
+          expect(rect.bottom, lessThanOrEqualTo(844 - dock.$2 + 0.5));
+          expect(rect.height, greaterThanOrEqualTo(56));
+          expect(editPages.hitTestable(), findsOneWidget);
+        },
+      );
+    }
+
+    _testWidgetsWithCleanup(
+      'P1-2 320x640 at text scale 2.0: Edit Pages is reachable above the dock',
+      (tester) async {
+        await _pumpPicker(
+          tester,
+          // 320x568 is a short window: the Library drops the picker for tabs.
+          viewport: const Size(320, 640),
+          textScaler: const TextScaler.linear(2),
+        );
+        dockInset(tester, 76);
+        await tester.pump();
+        await _openPicker(tester);
+
+        await tester.scrollUntilVisible(
+          editPages,
+          80,
+          scrollable: find
+              .descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getRect(editPages).bottom, lessThanOrEqualTo(640 - 76));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    _testWidgetsWithCleanup('P1-3 the phone picker sheet shows a drag handle', (
+      tester,
+    ) async {
+      await _pumpPicker(tester);
+      await _openPicker(tester);
+      expect(
+        tester.widget<BottomSheet>(find.byType(BottomSheet)).showDragHandle,
+        isTrue,
+      );
+    });
+
+    test('P1-4 librarySectionIcon is the outlined glyph set', () {
+      expect(
+        <LibrarySection, IconData>{
+          for (final s in LibrarySection.values) s: librarySectionIcon(s),
+        },
+        <LibrarySection, IconData>{
+          LibrarySection.albums: Icons.album_outlined,
+          LibrarySection.liked: Icons.favorite_border_rounded,
+          LibrarySection.artists: Icons.person_outline_rounded,
+          LibrarySection.genres: Icons.sell_outlined,
+          LibrarySection.playlists: Icons.queue_music_outlined,
+          LibrarySection.radio: Icons.radio_outlined,
+        },
+      );
+    });
+
+    for (final dir in TextDirection.values) {
+      _testWidgetsWithCleanup(
+        'P1-5 phone ${dir.name}: the active dash starts with the title text',
+        (tester) async {
+          await _pumpPicker(tester, direction: dir);
+          final title = find.descendant(
+            of: _pickerButton,
+            matching: find.text('Albums'),
+          );
+          final pill = tester.getRect(_activePill);
+          final text = tester.getRect(title);
+          final edge = dir == TextDirection.ltr
+              ? (pill.left - text.left)
+              : (pill.right - text.right);
+          expect(edge.abs(), lessThanOrEqualTo(1));
+        },
+      );
+    }
+
+    _testWidgetsWithCleanup('P1-5 tablet dashes stay centred', (tester) async {
+      await _pumpPicker(tester, viewport: const Size(1024, 1366));
+      final box = tester.getRect(
+        find.byKey(const ValueKey<String>('libraryPageDashes')),
+      );
+      expect(box.center.dx, closeTo(1024 / 2, 40));
+    });
+
+    // The toolbar inset follows the pane width that picks list vs grid, never
+    // the form factor. P1-6 at 1024 is only a regression guard: it also holds
+    // with the inset left null.
+    for (final (width, height, inset) in <(double, double, double)>[
+      (390, 1366, 16),
+      (560, 1366, 16),
+      (844, 390, 24),
+      (1024, 1366, 24),
+    ]) {
+      _testWidgetsWithCleanup(
+        'P1-6 Playlists toolbar count starts ${inset.toInt()} in at '
+        '${width.toInt()}x${height.toInt()}',
+        (tester) async {
+          await _pumpPlaylistsTab(
+            tester,
+            viewport: Size(width, height),
+            items: const <PlaylistLibraryItem>[
+              PlaylistLibraryItem.normal(_roadTrip),
+            ],
+          );
+          final count = tester.getTopLeft(find.text('1 playlist')).dx;
+          expect(count, closeTo(inset, 1));
+          if (width < kAdaptiveMediumWidth) {
+            final lead = find.byType(PlaylistCoverThumb).first;
+            expect(count, closeTo(tester.getTopLeft(lead).dx, 1));
+          } else {
+            expect(find.byType(ListTile), findsNothing);
+          }
+        },
+      );
+    }
+
+    _testWidgetsWithCleanup(
+      'P1-6 a narrow pane under a tablet-sized window still gets the 16 inset',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(1024, 1366));
+        await tester.pumpWidget(
+          const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 500,
+                child: LibraryToolbar(
+                  count: '3 items',
+                  listRowsWhenNarrow: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.getTopLeft(find.text('3 items')).dx, closeTo(16, 0.5));
+      },
+    );
   });
 
   tearDownAll(() async {

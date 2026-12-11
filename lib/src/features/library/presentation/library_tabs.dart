@@ -281,6 +281,8 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
           Column(
             children: <Widget>[
               LibraryToolbar(
+                // Narrow panes show ListTile rows on the fixed 16 inset.
+                listRowsWhenNarrow: true,
                 count: libraryCountLabel(
                   l10n.libraryCountPlaylists,
                   ref.watch(
