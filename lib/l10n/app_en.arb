@@ -680,10 +680,6 @@
       "total": {"type": "int"}
     }
   },
-  "weeklyPlaylistFetching": "Fetching ListenBrainz playlist...",
-  "weeklyPlaylistLoading": "Loading playlist...",
-  "weeklyPlaylistNoTracksYet": "No Tracks Yet",
-  "weeklyPlaylistReady": "Ready",
   "weeklyPlaylistMatching": "Matching",
   "weeklyPlaylistMatchingProgress": "Matching {done} of {total}",
   "@weeklyPlaylistMatchingProgress": {
@@ -697,7 +693,6 @@
   "weeklyPlaylistTrackUnavailable": "Not available on your server",
   "weeklyPlaylistTrackUnavailableShort": "Not on Server",
   "weeklyPlaylistAmbiguousMatchShort": "Unclear Match",
-  "homeShowcaseReasonTrending": "Popular on Deezer",
   "homeTrendingTitle": "Trending Now",
   "trendingPlaylistMeta": "Deezer chart • {count, plural, =1{1 song} other{{count} songs}}",
   "@trendingPlaylistMeta": {
@@ -890,7 +885,7 @@
   "integrationsFeatureDeezerNewReleasesTitle": "New Releases",
   "integrationsFeatureDeezerNewReleasesSubtitle": "New releases from your artists on Home.",
   "integrationsFeatureDeezerTrendingTitle": "Trending",
-  "integrationsFeatureDeezerTrendingSubtitle": "Deezer's chart in You Might Like and your playlists.",
+  "integrationsFeatureDeezerTrendingSubtitle": "Deezer's chart in Made for You and your playlists.",
   "integrationsFeatureDeezerSearchRankingTitle": "Rank search results by popularity",
   "integrationsFeatureDeezerSearchRankingSubtitle": "Puts the most popular matches first and shows Top Results. Sends what you type in Search to Deezer.",
   "integrationsFeatureDeezerSameVibesTitle": "Same Vibes through Deezer",
@@ -1498,7 +1493,6 @@
     }
   },
   "instantRadioAction": "Instant Radio",
-  "homeShowcaseReasonListenBrainz": "ListenBrainz",
   "homeMoreShelvesFooter": "More shelves appear as you listen.",
   "instantRadioLoading": "Starting radio…",
   "instantRadioStop": "Stop Radio",

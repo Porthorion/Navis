@@ -289,9 +289,6 @@ Override _noListenBrainzTokenOverride() =>
 
 extension _HomeRandomShowcaseItemTestX on HomeRandomShowcaseItem {
   HomeRandomShowcaseAlbum get album => this as HomeRandomShowcaseAlbum;
-
-  HomeRandomShowcaseListenBrainz get listenBrainz =>
-      this as HomeRandomShowcaseListenBrainz;
 }
 
 List<Override> withHomeShowcaseTestOverrides(
@@ -502,8 +499,6 @@ void main() {
   setUp(debugResetListenBrainzDiscoverSessionCacheForTests);
 
   group('weekly playlists integration gate', () {
-    const filters = (downloadedOnly: false, likedOnly: false);
-
     Future<
       ({ProviderContainer container, _FakeListenBrainzApiClient listenBrainz})
     >
@@ -659,14 +654,6 @@ void main() {
             await pumpEventQueue();
             return !emissions.any((e) => e.isNotEmpty);
           });
-          // Home's hero shows the weekly cards while the gate is open.
-          expect(
-            (await readHomeRandomShowcase(
-              container,
-              filters,
-            )).whereType<HomeRandomShowcaseListenBrainz>(),
-            isNotEmpty,
-          );
           List<PlaylistLibraryItem> virtualItems() =>
               (container.read(playlistLibraryItemsProvider).asData?.value ??
                       const <PlaylistLibraryItem>[])
@@ -682,13 +669,6 @@ void main() {
           });
 
           expect(emissions.last, isEmpty);
-          expect(
-            (await readHomeRandomShowcase(
-              container,
-              filters,
-            )).whereType<HomeRandomShowcaseListenBrainz>(),
-            isEmpty,
-          );
           expect(virtualItems(), isEmpty);
         },
       );
@@ -2464,138 +2444,6 @@ void main() {
   });
 
   test(
-    'online unfiltered prepends weekly ListenBrainz playlists in fixed order',
-    () async {
-      final database = createTestDatabase();
-      final fakeApi = _FakeDiscoveryApiClient(
-        {},
-        searchSongs: const <Song>[
-          Song(id: 'song-exploration', title: 'Explore Song', artist: 'Artist'),
-          Song(id: 'song-jams', title: 'Jam Song', artist: 'Artist'),
-        ],
-      );
-      final fakeListenBrainz = _FakeListenBrainzApiClient(
-        playlists: const <ListenBrainzPlaylist>[],
-        createdForPlaylists: const <ListenBrainzPlaylist>[
-          ListenBrainzPlaylist(
-            identifier: 'created-jams',
-            title: 'Weekly Jams',
-            tracks: <ListenBrainzPlaylistTrack>[],
-          ),
-        ],
-        userPlaylists: const <ListenBrainzPlaylist>[
-          ListenBrainzPlaylist(
-            identifier: 'owned-exploration',
-            title: 'Weekly Exploration',
-            tracks: <ListenBrainzPlaylistTrack>[],
-          ),
-        ],
-        recommendationPlaylists: const <ListenBrainzPlaylist>[
-          ListenBrainzPlaylist(
-            identifier: 'daily-1',
-            title: 'Daily Mix 1',
-            sourcePatch: 'daily-jams',
-            tracks: <ListenBrainzPlaylistTrack>[],
-          ),
-          ListenBrainzPlaylist(
-            identifier: 'jams',
-            title: 'Weekly Jams for alice, week of 2026-06-15',
-            sourcePatch: 'weekly-jams',
-            tracks: <ListenBrainzPlaylistTrack>[],
-          ),
-          ListenBrainzPlaylist(
-            identifier: 'monthly',
-            title: 'Monthly Jams',
-            sourcePatch: 'monthly-jams',
-            tracks: <ListenBrainzPlaylistTrack>[],
-          ),
-          ListenBrainzPlaylist(
-            identifier: 'exploration',
-            title: 'Weekly Exploration for alice, week of 2026-06-15',
-            sourcePatch: 'weekly-exploration',
-            tracks: <ListenBrainzPlaylistTrack>[],
-          ),
-        ],
-        detailsById: const <String, ListenBrainzPlaylist>{
-          'jams': ListenBrainzPlaylist(
-            identifier: 'jams',
-            title: 'Weekly Jams for alice, week of 2026-06-15',
-            tracks: <ListenBrainzPlaylistTrack>[
-              ListenBrainzPlaylistTrack(title: 'Jam Song', creator: 'Artist'),
-            ],
-          ),
-          'exploration': ListenBrainzPlaylist(
-            identifier: 'exploration',
-            title: 'Weekly Exploration for alice, week of 2026-06-15',
-            tracks: <ListenBrainzPlaylistTrack>[
-              ListenBrainzPlaylistTrack(
-                title: 'Explore Song',
-                creator: 'Artist',
-              ),
-            ],
-          ),
-        },
-      );
-      final container = ProviderContainer(
-        overrides: withHomeShowcaseTestOverrides(
-          database,
-          overrides: <Override>[
-            networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
-            appSettingsProvider.overrideWithValue(
-              AsyncData(
-                const AppSettingsModel.defaults().copyWith(
-                  listenBrainzScrobblingEnabled: true,
-                  listenBrainzTokenValid: true,
-                  listenBrainzUserName: 'alice',
-                ),
-              ),
-            ),
-            externalScrobbleCredentialStoreProvider.overrideWithValue(
-              const _FakeExternalScrobbleCredentialStore('token'),
-            ),
-            listenBrainzApiClientProvider.overrideWithValue(fakeListenBrainz),
-            subsonicApiProvider.overrideWithValue(fakeApi),
-            homeRandomAlbumsProvider.overrideWith(
-              (ref) async => const <Album>[
-                Album(id: 'srv-1', name: 'Server Album'),
-              ],
-            ),
-          ],
-        ),
-      );
-      addTearDown(() async {
-        container.dispose();
-        // Let disposed providers' in-flight queries settle before closing.
-        await pumpEventQueue();
-        await database.close();
-      });
-
-      await container.read(listenBrainzDiscoverProvider.future);
-      final result = await readHomeRandomShowcase(container, (
-        downloadedOnly: false,
-        likedOnly: false,
-      ));
-      // Home's own discovery run reads the cache; let it finish before
-      // the database closes.
-      await _listenBrainzStreamSettled(container);
-
-      expect(result, hasLength(3));
-      expect(fakeListenBrainz.recommendationPlaylistCalls, 1);
-      expect(
-        result[0].listenBrainz.playlist!.displayTitle,
-        'Weekly Exploration',
-      );
-      expect(
-        result[0].listenBrainz.playlist!.playlist.identifier,
-        'exploration',
-      );
-      expect(result[1].listenBrainz.playlist!.displayTitle, 'Weekly Jams');
-      expect(result[1].listenBrainz.playlist!.playlist.identifier, 'jams');
-      expect(result[2].album.id, 'srv-1');
-    },
-  );
-
-  test(
     'playlist library provider includes ListenBrainz virtual playlists',
     () async {
       final virtualPlaylists = <ListenBrainzDiscoverPlaylist>[
@@ -2666,147 +2514,6 @@ void main() {
       ]);
     },
   );
-
-  test(
-    'online unfiltered prepends loading ListenBrainz weekly cards',
-    () async {
-      final database = createTestDatabase();
-      final recommendationCompleter = Completer<List<ListenBrainzPlaylist>>();
-      final container = ProviderContainer(
-        overrides: withHomeShowcaseTestOverrides(
-          database,
-          overrides: <Override>[
-            networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
-            appSettingsProvider.overrideWithValue(
-              AsyncData(
-                const AppSettingsModel.defaults().copyWith(
-                  listenBrainzScrobblingEnabled: true,
-                  listenBrainzTokenValid: true,
-                  listenBrainzUserName: 'alice',
-                ),
-              ),
-            ),
-            externalScrobbleCredentialStoreProvider.overrideWithValue(
-              const _FakeExternalScrobbleCredentialStore('token'),
-            ),
-            listenBrainzApiClientProvider.overrideWithValue(
-              _FakeListenBrainzApiClient(
-                playlists: const <ListenBrainzPlaylist>[],
-                recommendationCompleter: recommendationCompleter,
-              ),
-            ),
-            subsonicApiProvider.overrideWithValue(_FakeDiscoveryApiClient({})),
-            homeRandomAlbumsProvider.overrideWith(
-              (ref) async => const <Album>[
-                Album(id: 'srv-1', name: 'Server Album'),
-              ],
-            ),
-          ],
-        ),
-      );
-      addTearDown(() async {
-        if (!recommendationCompleter.isCompleted) {
-          recommendationCompleter.complete(const <ListenBrainzPlaylist>[]);
-        }
-        container.dispose();
-        // Let disposed providers' in-flight queries settle before closing.
-        await pumpEventQueue();
-        await database.close();
-      });
-
-      final result = await readHomeRandomShowcase(container, (
-        downloadedOnly: false,
-        likedOnly: false,
-      ));
-
-      expect(result, hasLength(3));
-      expect(result[0].stableId, 'listenbrainz:weekly-exploration');
-      expect(result[0].listenBrainz.isLoading, isTrue);
-      expect(result[1].stableId, 'listenbrainz:weekly-jams');
-      expect(result[1].listenBrainz.isLoading, isTrue);
-      expect(result[2].album.id, 'srv-1');
-    },
-  );
-
-  test('online unfiltered compacts Weekly Jams to front when exploration is absent', () async {
-    final database = createTestDatabase();
-    final fakeApi = _FakeDiscoveryApiClient(
-      {},
-      searchSongs: const <Song>[
-        Song(id: 'song-jams', title: 'Jam Song', artist: 'Artist'),
-      ],
-    );
-    final container = ProviderContainer(
-      overrides: withHomeShowcaseTestOverrides(
-        database,
-        overrides: <Override>[
-          networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
-          appSettingsProvider.overrideWithValue(
-            AsyncData(
-              const AppSettingsModel.defaults().copyWith(
-                listenBrainzScrobblingEnabled: true,
-                listenBrainzTokenValid: true,
-                listenBrainzUserName: 'alice',
-              ),
-            ),
-          ),
-          externalScrobbleCredentialStoreProvider.overrideWithValue(
-            const _FakeExternalScrobbleCredentialStore('token'),
-          ),
-          listenBrainzApiClientProvider.overrideWithValue(
-            _FakeListenBrainzApiClient(
-              playlists: const <ListenBrainzPlaylist>[],
-              recommendationPlaylists: const <ListenBrainzPlaylist>[
-                ListenBrainzPlaylist(
-                  identifier: 'jams',
-                  title: 'Weekly Jams for alice, week of 2026-06-15',
-                  sourcePatch: 'weekly-jams',
-                  tracks: <ListenBrainzPlaylistTrack>[],
-                ),
-              ],
-              detailsById: const <String, ListenBrainzPlaylist>{
-                'jams': ListenBrainzPlaylist(
-                  identifier: 'jams',
-                  title: 'Weekly Jams for alice, week of 2026-06-15',
-                  tracks: <ListenBrainzPlaylistTrack>[
-                    ListenBrainzPlaylistTrack(
-                      title: 'Jam Song',
-                      creator: 'Artist',
-                    ),
-                  ],
-                ),
-              },
-            ),
-          ),
-          subsonicApiProvider.overrideWithValue(fakeApi),
-          homeRandomAlbumsProvider.overrideWith(
-            (ref) async => const <Album>[
-              Album(id: 'srv-1', name: 'Server Album'),
-            ],
-          ),
-        ],
-      ),
-    );
-    addTearDown(() async {
-      container.dispose();
-      // Let disposed providers' in-flight queries settle before closing.
-      await pumpEventQueue();
-      await database.close();
-    });
-
-    await container.read(listenBrainzDiscoverProvider.future);
-    final result = await readHomeRandomShowcase(container, (
-      downloadedOnly: false,
-      likedOnly: false,
-    ));
-    // Home's own discovery run reads the cache; let it finish before
-    // the database closes.
-    await _listenBrainzStreamSettled(container);
-
-    expect(result, hasLength(2));
-    expect(result.first.listenBrainz.playlist!.playlist.identifier, 'jams');
-    expect(result[1].album.id, 'srv-1');
-  });
 
   test('online unfiltered ignores ordinary ListenBrainz playlists with weekly titles', () async {
     final database = createTestDatabase();
@@ -2927,86 +2634,6 @@ void main() {
   });
 
   test(
-    'ListenBrainz card stays visible when Subsonic API cannot match tracks',
-    () async {
-      final database = createTestDatabase();
-      await _insertAlbum(database, id: 'loc-1', name: 'Local Album');
-      final container = ProviderContainer(
-        overrides: withHomeShowcaseTestOverrides(
-          database,
-          overrides: <Override>[
-            networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
-            appSettingsProvider.overrideWithValue(
-              AsyncData(
-                const AppSettingsModel.defaults().copyWith(
-                  listenBrainzScrobblingEnabled: true,
-                  listenBrainzTokenValid: true,
-                  listenBrainzUserName: 'alice',
-                ),
-              ),
-            ),
-            externalScrobbleCredentialStoreProvider.overrideWithValue(
-              const _FakeExternalScrobbleCredentialStore('token'),
-            ),
-            listenBrainzApiClientProvider.overrideWithValue(
-              _FakeListenBrainzApiClient(
-                playlists: const <ListenBrainzPlaylist>[],
-                recommendationPlaylists: const <ListenBrainzPlaylist>[
-                  ListenBrainzPlaylist(
-                    identifier: 'exploration',
-                    title: 'Weekly Exploration for alice, week of 2026-06-15',
-                    sourcePatch: 'weekly-exploration',
-                    tracks: <ListenBrainzPlaylistTrack>[],
-                  ),
-                ],
-                detailsById: const <String, ListenBrainzPlaylist>{
-                  'exploration': ListenBrainzPlaylist(
-                    identifier: 'exploration',
-                    title: 'Weekly Exploration for alice, week of 2026-06-15',
-                    tracks: <ListenBrainzPlaylistTrack>[
-                      ListenBrainzPlaylistTrack(
-                        title: 'Remote Song',
-                        creator: 'Remote Artist',
-                      ),
-                    ],
-                  ),
-                },
-              ),
-            ),
-            subsonicApiProvider.overrideWithValue(null),
-            homeRandomAlbumsProvider.overrideWith(
-              (ref) async => const <Album>[
-                Album(id: 'srv-1', name: 'Server Album'),
-              ],
-            ),
-          ],
-        ),
-      );
-      addTearDown(() async {
-        container.dispose();
-        // Let disposed providers' in-flight queries settle before closing.
-        await pumpEventQueue();
-        await database.close();
-      });
-
-      await container.read(listenBrainzDiscoverProvider.future);
-      final result = await readHomeRandomShowcase(container, (
-        downloadedOnly: false,
-        likedOnly: false,
-      ));
-
-      expect(result, hasLength(2));
-      expect(
-        result.first.listenBrainz.playlist!.displayTitle,
-        'Weekly Exploration',
-      );
-      expect(result.first.listenBrainz.playlist!.matchedCount, 0);
-      expect(result.first.listenBrainz.playlist!.totalCount, 1);
-      expect(result[1].album.source, HomeRandomShowcaseSource.localFallback);
-    },
-  );
-
-  test(
     'online unfiltered removes weekly playlist with zero detail tracks',
     () async {
       final database = createTestDatabase();
@@ -3074,96 +2701,6 @@ void main() {
       expect(result.first.album.id, 'srv-1');
     },
   );
-
-  test('online unfiltered keeps weekly playlist with zero matches', () async {
-    final database = createTestDatabase();
-    final fakeApi = _FakeDiscoveryApiClient({});
-    final container = ProviderContainer(
-      overrides: withHomeShowcaseTestOverrides(
-        database,
-        overrides: <Override>[
-          networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
-          appSettingsProvider.overrideWithValue(
-            AsyncData(
-              const AppSettingsModel.defaults().copyWith(
-                listenBrainzScrobblingEnabled: true,
-                listenBrainzTokenValid: true,
-                listenBrainzUserName: 'alice',
-              ),
-            ),
-          ),
-          externalScrobbleCredentialStoreProvider.overrideWithValue(
-            const _FakeExternalScrobbleCredentialStore('token'),
-          ),
-          listenBrainzApiClientProvider.overrideWithValue(
-            _FakeListenBrainzApiClient(
-              playlists: const <ListenBrainzPlaylist>[],
-              recommendationPlaylists: const <ListenBrainzPlaylist>[
-                ListenBrainzPlaylist(
-                  identifier: 'exploration',
-                  title: 'Weekly Exploration',
-                  sourcePatch: 'weekly-exploration',
-                  tracks: <ListenBrainzPlaylistTrack>[],
-                ),
-              ],
-              detailsById: const <String, ListenBrainzPlaylist>{
-                'exploration': ListenBrainzPlaylist(
-                  identifier: 'exploration',
-                  title: 'Weekly Exploration',
-                  tracks: <ListenBrainzPlaylistTrack>[
-                    ListenBrainzPlaylistTrack(
-                      title: 'Remote Song',
-                      creator: 'Remote Artist',
-                    ),
-                  ],
-                ),
-              },
-            ),
-          ),
-          subsonicApiProvider.overrideWithValue(fakeApi),
-          homeRandomAlbumsProvider.overrideWith(
-            (ref) async => const <Album>[
-              Album(id: 'srv-1', name: 'Server Album'),
-            ],
-          ),
-        ],
-      ),
-    );
-    addTearDown(() async {
-      container.dispose();
-      // Let disposed providers' in-flight queries settle before closing.
-      await pumpEventQueue();
-      await database.close();
-    });
-
-    await container.read(listenBrainzDiscoverProvider.future);
-    final result = await readHomeRandomShowcase(container, (
-      downloadedOnly: false,
-      likedOnly: false,
-    ));
-
-    expect(result, hasLength(2));
-    expect(
-      result.first.listenBrainz.playlist!.displayTitle,
-      'Weekly Exploration',
-    );
-    expect(result.first.listenBrainz.playlist!.matchedCount, 0);
-    expect(result.first.listenBrainz.playlist!.totalCount, 1);
-    expect(result[1].album.id, 'srv-1');
-
-    final cacheRows = await database.cacheDao.getListenBrainzWeeklyCacheForUser(
-      'alice',
-    );
-    expect(cacheRows, hasLength(1));
-    expect(cacheRows.single.matchedCount, 0);
-    expect(cacheRows.single.totalCount, 1);
-    final cachedRecommendations =
-        jsonDecode(cacheRows.single.recommendationsJson) as List<dynamic>;
-    final cachedRecommendation = Map<String, dynamic>.from(
-      cachedRecommendations.single as Map,
-    );
-    expect(cachedRecommendation['song'], isNull);
-  });
 
   test('missing token falls back to random albums', () async {
     final database = createTestDatabase();

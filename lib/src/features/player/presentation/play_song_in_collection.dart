@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/api/models/song.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -78,5 +80,24 @@ void _play<T>(
       queueAll ? index : 0,
     ),
     label: 'playNow',
+  );
+}
+
+/// Queues a virtual mix (a weekly playlist, Trending) and plays it from the
+/// top, shuffled with [shuffle]. Saves remote matches as provisional rows
+/// before queueing them; match flows stay collapsed. Does nothing for an
+/// empty list.
+void queueVirtualMix(WidgetRef ref, List<Song> songs, {bool shuffle = false}) {
+  if (songs.isEmpty) return;
+  final queueSongs = List<Song>.of(songs);
+  if (shuffle) queueSongs.shuffle(math.Random());
+  final queue = ref.read(queueProvider.notifier);
+  queue.fireAndForget(
+    () => queue.replaceWithSongs(
+      queueSongs,
+      expandMatchFlows: false,
+      originalOrder: shuffle ? songs.map((song) => song.id).toList() : null,
+    ),
+    label: 'replace',
   );
 }

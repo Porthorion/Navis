@@ -586,34 +586,6 @@ AlbumWithSongs _albumWithSongs(
   );
 }
 
-/// Trending Now with [count] playable chart songs at positions 1, 3, 5...
-/// and an unmatched one ("Missing Song <n>") after each.
-HomeRandomShowcaseTrending _trending({int count = 8}) =>
-    HomeRandomShowcaseTrending(
-      tracks: <ResolvedArtistTopTrack>[
-        for (var i = 0; i < count; i++) ...<ResolvedArtistTopTrack>[
-          ResolvedArtistTopTrack(
-            rank: i * 2 + 1,
-            title: 'Chart Song ${i + 1}',
-            artist: 'Chart Artist',
-            resolvedSong: Song(
-              id: 'chart-${i + 1}',
-              title: 'Chart Song ${i + 1}',
-              artist: 'Chart Artist',
-              album: 'Chart Album',
-              duration: 200,
-              coverArt: 'chart-cover-${i % 4}',
-            ),
-          ),
-          ResolvedArtistTopTrack(
-            rank: i * 2 + 2,
-            title: 'Missing Song ${i + 1}',
-            artist: 'Chart Artist',
-          ),
-        ],
-      ],
-    );
-
 /// Hides every default Home section except [visible]: a saved order alone
 /// gains the default sections it lacks.
 List<String> _hiddenExcept(List<String> visible) => <String>[
@@ -752,6 +724,7 @@ Future<void> _pumpRandomSectionHome(
   WidgetTester tester, {
   required List<HomeRandomShowcaseItem> randomAlbums,
   required NavisDatabase database,
+  List<PlaylistLibraryItem> madeItems = const <PlaylistLibraryItem>[],
   List<Override> overrides = const <Override>[],
   bool settle = true,
   bool nativeTouch = false,
@@ -784,13 +757,12 @@ Future<void> _pumpRandomSectionHome(
         _StaticLibrarySyncController.new,
       ),
       subsonicApiProvider.overrideWithValue(null),
+      playlistLibraryItemsProvider.overrideWithValue(AsyncData(madeItems)),
+      // The weekly detail route reads the stream, not the library items.
       listenBrainzDiscoverStreamProvider.overrideWith(
         (ref) => Stream.value(<ListenBrainzDiscoverPlaylist>[
-          for (final item in randomAlbums)
-            if (item case HomeRandomShowcaseListenBrainz(
-              :final ListenBrainzDiscoverPlaylist playlist,
-            ))
-              playlist,
+          for (final item in madeItems)
+            if (item.virtualPlaylist case final playlist?) playlist,
         ]),
       ),
       homeRandomShowcaseProvider.overrideWith(
@@ -3461,10 +3433,6 @@ void main() {
             coverArtId: 'cover-flow-2',
             source: HomeRandomShowcaseSource.serverRandom,
           ),
-          HomeRandomShowcaseListenBrainz.loading(
-            sourcePatch: 'weekly-jams',
-            displayTitle: 'Weekly Jams',
-          ),
         ],
       );
 
@@ -3514,15 +3482,6 @@ void main() {
         findsNothing,
       );
       expect(play, findsOneWidget);
-
-      await tester.drag(carousel, const Offset(-240, 0));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: info, matching: find.text('Weekly Jams')),
-        findsOneWidget,
-      );
-      // Weekly playlists open their detail instead of playing directly.
-      expect(play, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -4242,68 +4201,6 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets(
-    'random hero carousel renders two ListenBrainz cards and opens detail sheets',
-    (tester) async {
-      final view = tester.view;
-      view.devicePixelRatio = 1.0;
-      view.physicalSize = const Size(390, 844);
-      addTearDown(() {
-        view.resetPhysicalSize();
-        view.resetDevicePixelRatio();
-      });
-
-      await _pumpRandomSectionHome(
-        tester,
-        database: database,
-        randomAlbums: <HomeRandomShowcaseItem>[
-          HomeRandomShowcaseListenBrainz(
-            playlist: _listenBrainzPlaylist(
-              'exploration',
-              'Weekly Exploration for alice, week of 2026-06-15',
-            ),
-          ),
-          HomeRandomShowcaseListenBrainz(
-            playlist: _listenBrainzPlaylist(
-              'jams',
-              'Weekly Jams for alice, week of 2026-06-15',
-            ),
-          ),
-        ],
-      );
-
-      expect(
-        find.byKey(const ValueKey<String>('home-random-hero-carousel')),
-        findsOneWidget,
-      );
-      expect(find.text('Weekly Exploration'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Play'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, 'Shuffle'), findsNothing);
-
-      await tester.tap(find.text('Weekly Exploration'));
-      await tester.pumpAndSettle();
-      // The card opens the weekly playlist route, as it does in the app.
-      expect(find.byType(ListenBrainzWeeklyDetailScreen), findsOneWidget);
-      expect(find.text('Weekly Exploration'), findsWidgets);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-
-      await tester.drag(
-        find.byKey(const ValueKey<String>('home-random-hero-carousel')),
-        const Offset(-320, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Weekly Jams'), findsWidgets);
-
-      await tester.tap(find.text('Weekly Jams'));
-      await tester.pumpAndSettle();
-      expect(find.text('Weekly Jams'), findsWidgets);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    },
-  );
-
   Future<_QueueSpyController> openMixedWeeklyDetail(
     WidgetTester tester, {
     bool albumQueue = true,
@@ -4319,8 +4216,10 @@ void main() {
     await _pumpRandomSectionHome(
       tester,
       database: database,
-      randomAlbums: <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz(playlist: _listenBrainzMixedPlaylist()),
+      randomAlbums: const <HomeRandomShowcaseItem>[],
+      sectionOrder: const <String>[HomeSectionIds.madeForYou],
+      madeItems: <PlaylistLibraryItem>[
+        PlaylistLibraryItem.virtual(_listenBrainzMixedPlaylist()),
       ],
       overrides: <Override>[
         queueProvider.overrideWith(_QueueSpyController.new),
@@ -4435,9 +4334,11 @@ void main() {
       await _pumpRandomSectionHome(
         tester,
         database: database,
-        randomAlbums: <HomeRandomShowcaseItem>[
-          HomeRandomShowcaseListenBrainz(
-            playlist: _listenBrainzPlaylist(
+        randomAlbums: const <HomeRandomShowcaseItem>[],
+        sectionOrder: const <String>[HomeSectionIds.madeForYou],
+        madeItems: <PlaylistLibraryItem>[
+          PlaylistLibraryItem.virtual(
+            _listenBrainzPlaylist(
               'exploration',
               'Weekly Exploration for alice, week of 2026-06-15',
             ),
@@ -4494,10 +4395,10 @@ void main() {
     await _pumpRandomSectionHome(
       tester,
       database: database,
-      randomAlbums: <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz(
-          playlist: _listenBrainzPlaylistWithApiSongs(),
-        ),
+      randomAlbums: const <HomeRandomShowcaseItem>[],
+      sectionOrder: const <String>[HomeSectionIds.madeForYou],
+      madeItems: <PlaylistLibraryItem>[
+        PlaylistLibraryItem.virtual(_listenBrainzPlaylistWithApiSongs()),
       ],
       overrides: <Override>[
         playerStateProvider.overrideWithValue(
@@ -4531,45 +4432,6 @@ void main() {
       ),
       findsOneWidget,
     );
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('random hero carousel renders loading ListenBrainz cards', (
-    tester,
-  ) async {
-    final view = tester.view;
-    view.devicePixelRatio = 1.0;
-    view.physicalSize = const Size(390, 844);
-    addTearDown(() {
-      view.resetPhysicalSize();
-      view.resetDevicePixelRatio();
-    });
-
-    await _pumpRandomSectionHome(
-      tester,
-      database: database,
-      randomAlbums: const <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz.loading(
-          sourcePatch: 'weekly-exploration',
-          displayTitle: 'Weekly Exploration',
-        ),
-        HomeRandomShowcaseListenBrainz.loading(
-          sourcePatch: 'weekly-jams',
-          displayTitle: 'Weekly Jams',
-        ),
-      ],
-      settle: false,
-    );
-
-    expect(find.text('Weekly Exploration'), findsOneWidget);
-    expect(find.text('Fetching ListenBrainz playlist...'), findsWidgets);
-    expect(find.byType(CircularProgressIndicator), findsWidgets);
-
-    await tester.tap(find.text('Weekly Exploration'));
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('Remote Song'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -5146,93 +5008,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'desktop random pager renders two ListenBrainz cards and opens detail sheets',
-    (tester) async {
-      setAdaptiveTestViewport(tester, const Size(1366, 900));
-      await _pumpRandomSectionHome(
-        tester,
-        database: database,
-        randomAlbums: <HomeRandomShowcaseItem>[
-          HomeRandomShowcaseListenBrainz(
-            playlist: _listenBrainzPlaylist(
-              'exploration',
-              'Weekly Exploration for alice, week of 2026-06-15',
-            ),
-          ),
-          HomeRandomShowcaseListenBrainz(
-            playlist: _listenBrainzPlaylist(
-              'jams',
-              'Weekly Jams for alice, week of 2026-06-15',
-            ),
-          ),
-        ],
-      );
-
-      expect(
-        find.byKey(const ValueKey<String>('home-random-desktop-pager')),
-        findsOneWidget,
-      );
-      expect(find.text('Weekly Exploration'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Play'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, 'Shuffle'), findsNothing);
-
-      await tester.tap(find.text('Weekly Exploration'));
-      await tester.pumpAndSettle();
-      expect(find.text('Weekly Exploration'), findsWidgets);
-      expect(find.text('Remote Song'), findsWidgets);
-      await tester.tapAt(const Offset(12, 12));
-      await tester.pumpAndSettle();
-
-      await tester.tap(
-        find.byKey(const ValueKey<String>('home-random-desktop-mini-cover-1')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Weekly Jams'), findsOneWidget);
-
-      await tester.tap(find.text('Weekly Jams'));
-      await tester.pumpAndSettle();
-      expect(find.text('Weekly Jams'), findsWidgets);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    },
-  );
-
-  testWidgets('desktop weekly panel rows follow Album Queue', (tester) async {
-    setAdaptiveTestViewport(tester, const Size(1366, 900));
-    await _pumpRandomSectionHome(
-      tester,
-      database: database,
-      randomAlbums: <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz(
-          playlist: _listenBrainzPlaylistWithApiSongs(),
-        ),
-      ],
-      overrides: <Override>[
-        queueProvider.overrideWith(_QueueSpyController.new),
-      ],
-    );
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(HomeScreen, skipOffstage: false)),
-    );
-    final queueSpy =
-        container.read(queueProvider.notifier) as _QueueSpyController;
-
-    await tester.tap(find.text('Remote Song 2').last);
-    await tester.pumpAndSettle();
-
-    expect(queueSpy.lastReplaceIds, const <String>[
-      'remote-song-1',
-      'remote-song-2',
-    ]);
-    expect(queueSpy.lastStartIndex, 1);
-    expect(queueSpy.lastExpandMatchFlows, isFalse);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-
   for (final (size, cover) in const <(Size, double)>[
     (Size(1366, 640), 140),
     (Size(1366, 800), 200),
@@ -5281,46 +5056,6 @@ void main() {
     );
   }
 
-  testWidgets('desktop weekly marker aligns with inactive track numbers', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(1366, 900));
-    await _pumpRandomSectionHome(
-      tester,
-      database: database,
-      randomAlbums: <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz(
-          playlist: _listenBrainzPlaylistWithApiSongs(),
-        ),
-      ],
-      overrides: <Override>[
-        playerStateProvider.overrideWithValue(
-          const PlaybackSnapshot(
-            queueSongIds: <String>['remote-song-2'],
-            currentSongId: 'remote-song-2',
-            currentIndex: 0,
-            playing: true,
-            processingState: AudioProcessingState.ready,
-            position: Duration.zero,
-            duration: Duration(minutes: 3),
-            bufferedPosition: Duration.zero,
-            shuffleMode: AudioServiceShuffleMode.none,
-            repeatMode: AudioServiceRepeatMode.none,
-          ),
-        ),
-      ],
-    );
-
-    expect(
-      find.byKey(const ValueKey<String>('home-random-desktop-pager')),
-      findsOneWidget,
-    );
-    _expectWeeklyMarkerAlignedWithNumber(tester);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-
   testWidgets('desktop weekly track menu button opens the anchored menu', (
     tester,
   ) async {
@@ -5354,41 +5089,6 @@ void main() {
 
     await tester.tapAt(const Offset(12, 880));
     await tester.pumpAndSettle();
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('desktop random pager renders loading ListenBrainz text', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(1366, 900));
-    await _pumpRandomSectionHome(
-      tester,
-      database: database,
-      randomAlbums: const <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz.loading(
-          sourcePatch: 'weekly-exploration',
-          displayTitle: 'Weekly Exploration',
-        ),
-        HomeRandomShowcaseListenBrainz.loading(
-          sourcePatch: 'weekly-jams',
-          displayTitle: 'Weekly Jams',
-        ),
-      ],
-      settle: false,
-    );
-
-    expect(
-      find.byKey(const ValueKey<String>('home-random-desktop-pager')),
-      findsOneWidget,
-    );
-    expect(find.text('Weekly Exploration'), findsOneWidget);
-    expect(find.text('Fetching ListenBrainz playlist...'), findsOneWidget);
-
-    await tester.tap(find.text('Weekly Exploration'));
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('Remote Song'), findsNothing);
-
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
@@ -5663,208 +5363,6 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('Trending in the phone hero opens its ranked page', (
-    tester,
-  ) async {
-    final trending = _trending();
-    await _pumpRandomSectionHome(
-      tester,
-      database: database,
-      randomAlbums: <HomeRandomShowcaseItem>[trending],
-      overrides: <Override>[
-        homeTrendingProvider.overrideWith(
-          (ref) => Stream.value(trending.tracks),
-        ),
-      ],
-    );
-
-    final panel = find.byKey(const ValueKey<String>('home-showcase-info'));
-    expect(
-      find.descendant(of: panel, matching: find.text('Trending Now')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: panel, matching: find.text('8 of 16 available')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: panel, matching: find.text('Popular on Deezer')),
-      findsOneWidget,
-    );
-    // A playlist opens its page; only albums get a Play button.
-    expect(
-      find.byKey(const ValueKey<String>('home-showcase-play')),
-      findsNothing,
-    );
-
-    await tester.tap(find.bySemanticsLabel('Trending Now').first);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(TrendingDetailScreen), findsOneWidget);
-    expect(
-      find.text('Deezer chart • 16 songs • 8 of 16 available'),
-      findsOneWidget,
-    );
-    expect(find.text('Chart Song 2'), findsOneWidget);
-    // Unmatched chart songs keep their place: no gaps in the numbering.
-    final missingRow = find.ancestor(
-      of: find.text('Missing Song 1'),
-      matching: find.byType(AdaptiveTrackRow),
-    );
-    expect(
-      find.descendant(of: missingRow, matching: find.text('2')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: missingRow, matching: find.text('Not on Server')),
-      findsOneWidget,
-    );
-    // Rows are numbered by chart position.
-    final secondRow = find.ancestor(
-      of: find.text('Chart Song 2'),
-      matching: find.byType(AdaptiveTrackRow),
-    );
-    expect(
-      find.descendant(of: secondRow, matching: find.text('3')),
-      findsOneWidget,
-    );
-  });
-
-  for (final size in <Size>[const Size(1100, 800), const Size(1280, 900)]) {
-    testWidgets(
-      'desktop Trending Time column ends at one x on matched and unmatched '
-      'rows at ${size.width} px',
-      (tester) async {
-        setAdaptiveTestViewport(tester, size);
-        await _pumpRandomSectionHome(
-          tester,
-          database: database,
-          randomAlbums: <HomeRandomShowcaseItem>[_trending()],
-          forceDesktop: true,
-        );
-
-        Finder time(String key) => find.descendant(
-          of: find.byKey(ValueKey<String>(key)),
-          matching: find.byWidgetPredicate(
-            (widget) => widget is Text && widget.textAlign == TextAlign.right,
-          ),
-        );
-        final matched = time('trending-desktop-row-chart-2');
-        final unmatched = time('trending-desktop-row-rank-2');
-        expect(matched, findsOneWidget);
-        expect(unmatched, findsOneWidget);
-        expect(
-          tester.getTopRight(matched).dx,
-          tester.getTopRight(unmatched).dx,
-        );
-      },
-    );
-  }
-
-  testWidgets(
-    'desktop Trending numbers songs by chart position and plays from a row',
-    (tester) async {
-      setAdaptiveTestViewport(tester, const Size(1280, 900));
-      await _pumpRandomSectionHome(
-        tester,
-        database: database,
-        randomAlbums: <HomeRandomShowcaseItem>[_trending()],
-        forceDesktop: true,
-        overrides: <Override>[
-          queueProvider.overrideWith(_QueueSpyController.new),
-          albumQueueEnabledProvider.overrideWithValue(true),
-        ],
-      );
-
-      final row = find.byKey(
-        const ValueKey<String>('trending-desktop-row-chart-2'),
-      );
-      expect(row, findsOneWidget);
-      expect(
-        find.descendant(of: row, matching: find.text('3')),
-        findsOneWidget,
-      );
-      // The unmatched song between them is listed, with a Search action.
-      final missing = find.byKey(
-        const ValueKey<String>('trending-desktop-row-rank-2'),
-      );
-      expect(
-        find.descendant(of: missing, matching: find.text('Not on Server')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: missing,
-          matching: find.byIcon(Icons.search_rounded),
-        ),
-        findsOneWidget,
-      );
-      // Matched and unmatched rows reserve the same action column, so the
-      // Artist column starts at one x on every row.
-      expect(
-        tester
-            .getTopLeft(
-              find.descendant(of: row, matching: find.text('Chart Artist')),
-            )
-            .dx,
-        tester
-            .getTopLeft(
-              find.descendant(of: missing, matching: find.text('Chart Artist')),
-            )
-            .dx,
-      );
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-
-      final queue = ProviderScope.containerOf(
-        tester.element(find.byType(HomeScreen)),
-      ).read(queueProvider.notifier) as _QueueSpyController;
-      expect(queue.lastReplaceIds, <String>[
-        for (var i = 1; i <= 8; i++) 'chart-$i',
-      ]);
-      expect(queue.lastStartIndex, 1);
-      expect(queue.lastExpandMatchFlows, isFalse);
-    },
-  );
-
-  testWidgets('every kind of hero item renders in the desktop strip', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(1280, 900));
-    await _pumpRandomSectionHome(
-      tester,
-      database: database,
-      randomAlbums: <HomeRandomShowcaseItem>[
-        HomeRandomShowcaseListenBrainz(
-          playlist: _listenBrainzPlaylist('jams', 'Weekly Jams'),
-        ),
-        _trending(),
-        const HomeRandomShowcaseAlbum(
-          id: 'album',
-          name: 'Album',
-          source: HomeRandomShowcaseSource.serverRandom,
-        ),
-      ],
-      forceDesktop: true,
-    );
-
-    for (var index = 0; index < 3; index++) {
-      expect(
-        find.byKey(ValueKey<String>('home-random-desktop-mini-cover-$index')),
-        findsOneWidget,
-      );
-    }
-    await tester.tap(
-      find.byKey(const ValueKey<String>('home-random-desktop-mini-cover-1')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('trending-desktop-row-chart-1')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('shows determinate sync ring around logo while syncing', (
     tester,
   ) async {
@@ -6134,29 +5632,6 @@ void main() {
     expect(container.read(homeTrendingRefreshProvider).manual, isTrue);
     expect(newReleasesRuns, 2);
     expect(updateStore.forces.last, isTrue);
-  });
-
-  test('Trending keeps every chart song and indexes the playable ones', () {
-    final trending = HomeRandomShowcaseTrending(
-      tracks: const <ResolvedArtistTopTrack>[
-        ResolvedArtistTopTrack(
-          rank: 1,
-          title: 'One',
-          artist: 'A',
-          resolvedSong: Song(id: 's1', title: 'One'),
-        ),
-        ResolvedArtistTopTrack(rank: 2, title: 'Gone', artist: 'A'),
-        ResolvedArtistTopTrack(
-          rank: 3,
-          title: 'Three',
-          artist: 'A',
-          resolvedSong: Song(id: 's3', title: 'Three'),
-        ),
-      ],
-    );
-    expect(trending.tracks.map((track) => track.rank), <int>[1, 2, 3]);
-    expect(trending.entries.map((entry) => entry.rank), <int>[1, 3]);
-    expect(trending.songs.map((song) => song.id), <String>['s1', 's3']);
   });
 
   group('server album card shade', () {
@@ -7772,6 +7247,9 @@ void main() {
         AppRoutes.listenBrainzWeekly('weekly-jams'),
       ]);
 
+      // The wide cards leave Trending peeking at the phone's edge.
+      await tester.ensureVisible(find.text('Trending Now'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Trending Now'));
       await tester.pumpAndSettle();
       expect(router.pushed.last, AppRoutes.trending);

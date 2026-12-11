@@ -1,87 +1,27 @@
 part of 'home_screen.dart';
 
-/// Cover whose colours tint the section: an album's own cover, or the first
-/// cover in a playlist's mosaic.
+/// Cover whose colours tint the section: the album's own cover.
 String? _showcaseWashCoverId(HomeRandomShowcaseItem item) {
   return switch (item) {
     HomeRandomShowcaseAlbum(:final coverArtId) => coverArtId,
-    HomeRandomShowcasePlaylist() => item.coverArtIds.firstOrNull,
   };
 }
 
 /// Revision of the album cover when local library metadata is available.
 int _showcaseWashCoverRevision(HomeRandomShowcaseItem item) => switch (item) {
   HomeRandomShowcaseAlbum(:final coverArtRevision) => coverArtRevision,
-  HomeRandomShowcasePlaylist() => 0,
 };
 
-/// "2023 • 12 songs": unknown parts are left out. Playlists show their source
-/// (ListenBrainz, Deezer); albums no longer say why they were picked.
+/// "2023 • 12 songs": unknown parts are left out; albums no longer say why they
+/// were picked.
 String _showcaseMetaLine(AppLocalizations l10n, HomeRandomShowcaseItem item) =>
     switch (item) {
-      HomeRandomShowcaseListenBrainz() => l10n.homeShowcaseReasonListenBrainz,
-      HomeRandomShowcaseTrending() => l10n.homeShowcaseReasonTrending,
       HomeRandomShowcaseAlbum(:final year, :final songCount) => <String>[
         if (year != null && year > 0) '$year',
         if (songCount != null && songCount > 0)
           l10n.playlistsSongCount(songCount),
       ].join(' • '),
     };
-
-/// Opens a hero playlist's page; null while a weekly playlist is fetched.
-VoidCallback? _showcasePlaylistOpener(
-  BuildContext context,
-  WidgetRef ref,
-  HomeRandomShowcasePlaylist item,
-) {
-  return switch (item) {
-    HomeRandomShowcaseListenBrainz(:final playlist?, isLoading: false) =>
-      () => _showListenBrainzDiscoverDetail(context, ref, playlist),
-    HomeRandomShowcaseListenBrainz() => null,
-    HomeRandomShowcaseTrending() => () => NavService.openTrending(context, ref),
-  };
-}
-
-/// "12 of 50 available" for a weekly playlist, "24 songs you can play" for
-/// Trending.
-String _showcasePlaylistAvailability(
-  AppLocalizations l10n,
-  HomeRandomShowcasePlaylist item,
-) {
-  return switch (item) {
-    HomeRandomShowcaseListenBrainz(:final playlist?, isLoading: false) =>
-      _listenBrainzAvailabilityText(playlist, l10n),
-    HomeRandomShowcaseListenBrainz() => l10n.weeklyPlaylistFetching,
-    HomeRandomShowcaseTrending(:final tracks) => trendingAvailability(
-      l10n,
-      tracks,
-    ),
-  };
-}
-
-/// A hero playlist's cover at [size]: the weekly playlist's artwork (a
-/// placeholder while it is fetched) or Trending's mosaic.
-class _ShowcasePlaylistArtwork extends StatelessWidget {
-  const new({required this.item, required this.size});
-
-  final HomeRandomShowcasePlaylist item;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final item = this.item;
-    return switch (item) {
-      HomeRandomShowcaseListenBrainz(:final playlist?, isLoading: false) =>
-        _ListenBrainzArtwork(playlist: playlist, size: size),
-      HomeRandomShowcaseListenBrainz() => const _ListenBrainzLoadingArtwork(),
-      HomeRandomShowcaseTrending() => PlaylistCoverMosaic(
-        coverArtIds: item.coverArtIds,
-        size: size,
-        fallbackIcon: Icons.trending_up_rounded,
-      ),
-    };
-  }
-}
 
 /// A square, uncropped cover for the phone carousel.
 ///
@@ -114,11 +54,11 @@ class _ShowcaseCoverCard extends ConsumerWidget {
     final item = this.item;
 
     final Widget artwork;
-    final VoidCallback? onTap;
+    final VoidCallback onTap;
     VoidCallback? onLongPress;
     GestureTapDownCallback? onSecondaryTapDown;
-    VoidCallback? onPlay;
-    String? playName;
+    final VoidCallback onPlay;
+    final String playName;
     String semanticLabel;
     switch (item) {
       case HomeRandomShowcaseAlbum():
@@ -145,16 +85,11 @@ class _ShowcaseCoverCard extends ConsumerWidget {
         semanticLabel = artist.isEmpty
             ? item.name
             : l10n.homeShowcaseAlbumSemantics(item.name, artist);
-      case HomeRandomShowcasePlaylist():
-        // Playlists open their page; their songs play from there.
-        artwork = _ShowcasePlaylistArtwork(item: item, size: 420);
-        onTap = _showcasePlaylistOpener(context, ref, item);
-        semanticLabel = item.localizedTitle(l10n);
     }
 
     return Semantics(
       container: true,
-      button: onTap != null,
+      button: true,
       label: semanticLabel,
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -183,40 +118,37 @@ class _ShowcaseCoverCard extends ConsumerWidget {
               fit: StackFit.expand,
               children: <Widget>[
                 ExcludeSemantics(child: artwork),
-                if (onPlay != null)
-                  PositionedDirectional(
-                    end: NavisSpace.sm,
-                    bottom: NavisSpace.sm,
-                    child: IgnorePointer(
-                      ignoring: !playVisible,
-                      child: ExcludeFocus(
-                        excluding: !playVisible,
-                        child: AnimatedOpacity(
-                          opacity: playVisible ? 1 : 0,
-                          duration: motion.reduceMotion
-                              ? Duration.zero
-                              : motion.surface,
-                          child: IconButton.filled(
-                            key: focused ? playKey : null,
-                            style: NavisColorStyleData.playStyleOf(
-                              context,
-                              circular: true,
-                            ),
-                            tooltip: l10n.homeShowcasePlayTooltip(
-                              playName ?? '',
-                            ),
-                            iconSize: 26,
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
-                            ),
-                            onPressed: onPlay,
-                            icon: const Icon(Icons.play_arrow_rounded),
+                PositionedDirectional(
+                  end: NavisSpace.sm,
+                  bottom: NavisSpace.sm,
+                  child: IgnorePointer(
+                    ignoring: !playVisible,
+                    child: ExcludeFocus(
+                      excluding: !playVisible,
+                      child: AnimatedOpacity(
+                        opacity: playVisible ? 1 : 0,
+                        duration: motion.reduceMotion
+                            ? Duration.zero
+                            : motion.surface,
+                        child: IconButton.filled(
+                          key: focused ? playKey : null,
+                          style: NavisColorStyleData.playStyleOf(
+                            context,
+                            circular: true,
                           ),
+                          tooltip: l10n.homeShowcasePlayTooltip(playName),
+                          iconSize: 26,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: onPlay,
+                          icon: const Icon(Icons.play_arrow_rounded),
                         ),
                       ),
                     ),
                   ),
+                ),
               ],
             ),
           ),
@@ -276,11 +208,6 @@ class _ShowcaseLine extends StatelessWidget {
     title: item.name,
     subtitle: item.artist?.trim() ?? '',
     open: () => NavService.openAlbumDetail(context, ref, item.id),
-  ),
-  HomeRandomShowcasePlaylist() => (
-    title: item.localizedTitle(l10n),
-    subtitle: _showcasePlaylistAvailability(l10n, item),
-    open: _showcasePlaylistOpener(context, ref, item),
   ),
 };
 
@@ -363,10 +290,6 @@ class _ShowcaseInfoPanel extends ConsumerWidget {
         title = item.name;
         subtitle = item.artist?.trim() ?? '';
         openItem = () => NavService.openAlbumDetail(context, ref, item.id);
-      case HomeRandomShowcasePlaylist():
-        title = item.localizedTitle(l10n);
-        subtitle = _showcasePlaylistAvailability(l10n, item);
-        openItem = _showcasePlaylistOpener(context, ref, item);
     }
 
     final content = Column(

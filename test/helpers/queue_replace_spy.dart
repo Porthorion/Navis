@@ -9,11 +9,13 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 class QueueReplaceSpy extends QueueController {
   List<String>? lastReplaceIds;
   int? lastStartIndex;
+  bool? lastExpandMatchFlows;
 
   @override
   List<String> build() => const <String>[];
 
-  void _record(List<String> ids, int startIndex) {
+  void _record(List<String> ids, int startIndex, bool expandMatchFlows) {
+    lastExpandMatchFlows = expandMatchFlows;
     lastReplaceIds = List<String>.unmodifiable(ids);
     lastStartIndex = startIndex;
     state = lastReplaceIds!;
@@ -27,7 +29,7 @@ class QueueReplaceSpy extends QueueController {
     bool expandMatchFlows = true,
     bool notifyMixSessionReset = true,
     List<String>? originalOrder,
-  }) async => _record(ids, startIndex);
+  }) async => _record(ids, startIndex, expandMatchFlows);
 
   @override
   Future<void> replaceWithTableData(
@@ -37,7 +39,8 @@ class QueueReplaceSpy extends QueueController {
     bool expandMatchFlows = true,
     bool notifyMixSessionReset = true,
     List<String>? originalOrder,
-  }) async => _record(songs.map((s) => s.id).toList(), startIndex);
+  }) async =>
+      _record(songs.map((s) => s.id).toList(), startIndex, expandMatchFlows);
 
   @override
   Future<void> replaceWithSongs(
@@ -47,5 +50,6 @@ class QueueReplaceSpy extends QueueController {
     bool expandMatchFlows = true,
     bool notifyMixSessionReset = true,
     List<String>? originalOrder,
-  }) async => _record(songs.map((s) => s.id).toList(), startIndex);
+  }) async =>
+      _record(songs.map((s) => s.id).toList(), startIndex, expandMatchFlows);
 }

@@ -1668,7 +1668,7 @@ target-selection rules.
     make `ColorScheme.shadow`, `ThemeData.shadowColor` and the OLED dialog
     shadow transparent when the surfaces area is selected. The following Flat
     behaviour applies within each selected area: the Home You Might Like
-    section (phone, tablet and desktop, which includes the Trending hero) draws
+    section (phone, tablet and desktop) draws
     no wash, band, gradient or tint at all and sits directly on the page
     background, with its captions in the normal on-surface colours (the cover
     card's flat-mode shadow rule is unchanged); art-tinted Now Playing is one
@@ -4112,8 +4112,8 @@ puts its duration on a separate line, or only some rows have a badge
 `trackRowReservedContentHeight` plus the separate duration line, and the
 controls row comes on top of it. Loading skeletons
 (`ShimmerListTile(songRows: true)`, `trackRowSkeletonHeight`) take the same
-height; Home shelves, Home hero
-rows and the weekly hero list pass `twoLineTitle: false` and keep one line and today's
+height; Home shelves and Home hero
+rows pass `twoLineTitle: false` and keep one line and today's
 heights. Long metadata truncates first; Remote labels, duration and badges may
 use additional lines inside that block. Controls move below only when the
 remaining text area is narrower than 96px scaled by the current text scaler,
@@ -4531,7 +4531,7 @@ and Subsonic delivery continues independently.
   A failed manual check shows an error notice and a "check failed" tile subtitle in About.
 - **Weekly playlists.** `listenBrainzDiscoverStreamProvider` watches
   `isEnabled(listenbrainz.weeklyPlaylists)`. When the gate closes it clears the
-  session cache and last-visible list, so the Home hero and Library › Playlists
+  session cache and last-visible list, so Made for You and Library › Playlists
   lose the virtual playlists at once. The check is repeated after every wait
   (the stored token, the caches, the startup idle delay), and its requests carry
   a `CancelToken` cancelled when the provider rebuilds, so turning the switch
@@ -5168,8 +5168,16 @@ upgraders get each one next to its default neighbour.
   (24 px apart on desktop and touch), and skips Recently Played's own slot. The decision is made once before the section
   loop; phones and any other case keep the two separate sections.
 - **Made for You** is `playlistLibraryItemsProvider` filtered to its Made for
-  You section (ListenBrainz weekly mixes, Trending), shown as album-size cards
-  that open the same pages as the Library rows. Any filter hides it.
+  You section (ListenBrainz weekly mixes, Trending), shown by `HomeMixShelf` as
+  wide 1.6:1 `HomeMixCard`s (`home_mix_card.dart`) that open the same pages as
+  the Library rows. The cover is a strip of up to `kMixCoverMaxSlices` distinct
+  song covers (`PlaylistCoverMosaic` with `maxSlices`, never ListenBrainz's
+  square image) under an accent-tinted scrim, with the title and credit at the
+  bottom-start and a round Play button at the bottom-end while any song is
+  playable; Play queues the mix through `queueVirtualMix`. Card width is
+  `ContentLayout.mixCardWidth` (section width less 84, at most 340, on phones so
+  the next card peeks; 296 from 600). Under Flat text over artwork the texts sit
+  below the art like an album card's. Any filter hides it.
 - **By Decade** reads `LibraryDao.watchAlbumDecades` (known years from 1900,
   oldest first) and `watchAlbumsInDecade` (most played first, 20). The chip
   defaults to the decade with the most albums (a tie goes to the newest) and
@@ -5241,8 +5249,7 @@ there, one that already places it is left alone). `homeNewReleasesProvider`
   Deezer. Pull-to-refresh invalidates it.
 
 **Trending Now** (`deezer.trending`). No shelf of its own: a virtual playlist
-in the You Might Like hero, after the ListenBrainz weekly playlists and before
-the albums, and in Library › Playlists right under the weekly playlists. It
+in Made for You and in Library › Playlists right under the weekly playlists. It
 works like the weekly playlists. `homeTrendingProvider`
 (`home_deezer_providers.dart`, a `StreamProvider`):
 - Returns nothing without asking Deezer while the switch is off, no account
@@ -5279,10 +5286,6 @@ works like the weekly playlists. `homeTrendingProvider`
   store.
 - Spans: `trending.localMatch`, `trending.serverMatch` and `home.trending`
   (`chart`, `playable`, `remote`, `manual`).
-- `homeRandomShowcaseProvider` adds it as a `HomeRandomShowcaseTrending`
-  (`HomeRandomShowcaseTrending.forHero`) once at least 8 chart songs are
-  playable, unless the downloaded-only or liked-only filter is on; under them
-  `homeTrendingProvider` is not even read.
 - `playlistLibraryItemsProvider` groups rows as Your playlists, Made for you,
   then Other playlists. Device and own server playlists sort together by name
   ignoring case; other server playlists sort the same way. The DAO also uses
@@ -5463,18 +5466,11 @@ any remaining slots, including when every candidate is short. Server random,
 liked discovery and local downloaded/liked/offline candidates reuse their
 existing song counts without additional API requests.
 
-**Hero items.** `HomeRandomShowcaseItem` is `sealed`: a
-`HomeRandomShowcaseAlbum`, or a `HomeRandomShowcasePlaylist` (sealed too:
-`HomeRandomShowcaseListenBrainz` or `HomeRandomShowcaseTrending`). The hero
-widgets switch over them exhaustively. Playlists share one look through
-`isLoading`, `coverArtIds` and `localizedTitle`: a `PlaylistCoverMosaic`
-(`listenbrainz_playlist_artwork.dart`; weekly playlists show ListenBrainz's own
-image when there is one), the title, an availability line ("12 of 50 available",
-"12 tracks available, matching") and a reason ("ListenBrainz", "Popular on
-Deezer"). Tapping a playlist opens its page; only albums show Play. On desktop a
-playlist's page lists its songs, Trending's numbered by chart position with
-unmatched songs in place; a row plays like a weekly song (the whole playlist's
-playable songs from it with Album Queue on, match flows collapsed).
+**Hero items.** You Might Like shows library albums only
+(`HomeRandomShowcaseAlbum`; `HomeRandomShowcaseItem` stays `sealed` with that one
+subtype). Weekly ListenBrainz playlists and Trending Now live only in Made for
+You, with no fallback into the hero when Made for You is hidden. Only albums show
+Play in the hero.
 
 **1.5.0 notice** (`IntegrationsNoticeCard`,
 `features/integrations/presentation/integrations_notice_card.dart`). A
