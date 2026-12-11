@@ -309,7 +309,9 @@ void main() {
       await pumpSheet(tester);
       await showReplayGainPage(tester);
       final text = tester.getRect(_infoText);
-      await hold(tester, Offset(text.center.dx, text.bottom + 4));
+      // The chip is one line now (the dots are inline): its padding is the
+      // only thing below the text.
+      await hold(tester, Offset(text.center.dx, text.bottom + 2));
       expect(settingsOpen(), isTrue);
     }, skip: !sqliteAvailable);
 

@@ -179,6 +179,42 @@ void main() {
     );
   });
 
+  testWidgets('the OLED card is raised off the black page in every style', (
+    tester,
+  ) async {
+    for (final style in NavisColorStyle.values) {
+      for (final (mode, theme) in [
+        ('oled', buildOledTheme(const Color(0xFF009688), style: style)),
+        ('dark', buildDarkTheme(const Color(0xFF009688), style: style)),
+        ('light', buildLightTheme(const Color(0xFF009688), style: style)),
+      ]) {
+        late Color fill;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            themeAnimationDuration: Duration.zero,
+            home: Builder(
+              builder: (context) {
+                fill = miniDockFill(context);
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        final cs = theme.colorScheme;
+        expect(
+          fill,
+          mode == 'oled' ? cs.surfaceContainerHighest : cs.surfaceContainerHigh,
+          reason: '$mode ${style.name}',
+        );
+        if (mode == 'oled') {
+          expect(fill, isNot(cs.surface), reason: 'OLED ${style.name}');
+          expect(fill.computeLuminance(), greaterThan(0), reason: style.name);
+        }
+      }
+    }
+  });
+
   group('MiniProgressStyle', () {
     test('fromKey reads the stored keys and falls back to ring', () {
       expect(MiniProgressStyle.fromKey('ring'), MiniProgressStyle.ring);
@@ -367,7 +403,9 @@ void main() {
     });
   });
 
-  test('Fill keeps the title and artist line readable in every style', () {
+  testWidgets('Fill keeps the title and artist line readable in every style', (
+    tester,
+  ) async {
     double ratio(Color a, Color b) {
       final la = a.computeLuminance();
       final lb = b.computeLuminance();
@@ -396,7 +434,19 @@ void main() {
         };
         for (final MapEntry(key: mode, value: theme) in themes.entries) {
           final cs = theme.colorScheme;
-          final card = mode == 'oled' ? cs.surface : cs.surfaceContainerHigh;
+          late Color card;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Builder(
+                builder: (context) {
+                  card = miniDockFill(context);
+                  return const SizedBox();
+                },
+              ),
+            ),
+          );
           final tinted = Color.alphaBlend(
             cs.primary.withValues(
               alpha: miniProgressFillAlpha(theme.brightness),

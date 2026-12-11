@@ -1108,9 +1108,9 @@ void main() {
   // focus-player-sized embedded layouts (heights measured before the change).
   for (final (name, size, desktopHeight, tabletHeight)
       in <(String, Size, double, double)>[
-        ('compact', Size(700, 640), 345, 230),
+        ('compact', Size(700, 640), 345, 240),
         // Tablet heights are the N2a Classic geometry (was 286, 346, 130).
-        ('standard', Size(800, 700), 354, 256),
+        ('standard', Size(800, 700), 354, 266),
         ('focus player', Size(840, 400), 210, 120),
       ]) {
     for (final desktop in <bool>[true, false]) {
@@ -3126,9 +3126,11 @@ void main() {
       final cover = tester.getRect(find.byType(NowPlayingCover));
       expect(cover.left, closeTo(21.8, 0.1));
       // The row ends on the safe area now: the freed 16 dp raise the cover.
-      expect(cover.top, closeTo(84.76, 0.1));
+      // The inline page dots free 10 dp more; the cover is already at its
+      // full width, so they only re-centre it (6 dp lower).
+      expect(cover.top, closeTo(90.76, 0.1));
       expect(cover.right, closeTo(368.2, 0.1));
-      expect(cover.bottom, closeTo(431.16, 0.1));
+      expect(cover.bottom, closeTo(437.16, 0.1));
     }, skip: !sqliteAvailable);
 
     testWidgets('(e) radio the cast cannot relay: shown and disabled', (
@@ -6670,7 +6672,7 @@ void _n4TouchLyricsGroup() {
     );
     for (final (name, size, wide, coverSide, coverX, minLyricsWidth)
         in <(String, Size, bool, double, double, double)>[
-          ('852x883 stack form', const Size(852, 883), true, 119, 366.5, 300),
+          ('852x883 stack form', const Size(852, 883), true, 129, 361.5, 300),
           ('390x844 phone', const Size(390, 844), false, 148, 121, 342),
         ]) {
       testWidgets("Cover with What's Next $name: lyrics take the column "

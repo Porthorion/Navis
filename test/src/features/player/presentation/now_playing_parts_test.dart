@@ -505,7 +505,7 @@ void main() {
 
   group('NowPlayingInfoChip (no ProviderScope)', () {
     const quality = NowPlayingInfoPage(
-      icon: Icons.info_outline,
+      icon: Icons.graphic_eq,
       semanticLabel: 'Audio quality',
       value: 'FLAC',
       isQualityPage: true,
@@ -546,6 +546,103 @@ void main() {
         ),
       ),
     );
+
+    final dots = find.byKey(const ValueKey<String>('nowPlayingInfoPageDots'));
+
+    int dotCount(WidgetTester tester) =>
+        (tester.widget(dots) as Row).children.length;
+
+    testWidgets('the page dots sit inline after the value, on its row', (
+      tester,
+    ) async {
+      await tester.pumpWidget(chip([quality, queue, rating]));
+      final text = find.text('FLAC');
+      expect(tester.getCenter(dots).dy, closeTo(tester.getCenter(text).dy, 1));
+      expect(
+        tester.getTopLeft(dots).dx,
+        greaterThanOrEqualTo(tester.getTopRight(text).dx),
+      );
+      expect(dotCount(tester), 3);
+    });
+
+    testWidgets('the page dots mirror under RTL', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: SizedBox(
+              width: 300,
+              child: NowPlayingInfoChip(
+                vm: _vm(),
+                pages: [quality, queue, rating],
+                openFor: (_) => null,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getTopRight(dots).dx,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('FLAC')).dx),
+      );
+    });
+
+    testWidgets('a lone page shows no dots', (tester) async {
+      await tester.pumpWidget(chip([quality]));
+      expect(dots, findsNothing);
+    });
+
+    testWidgets('the dots count the cast page while casting, then drop it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(chip([quality, queue]));
+      expect(dotCount(tester), 2);
+      await tester.pumpWidget(
+        chip([cast, quality, queue], castDeviceName: 'TV'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Playing on TV'), findsOneWidget);
+      expect(dotCount(tester), 3);
+      await tester.pumpWidget(chip([quality, queue]));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(dotCount(tester), 2);
+      expect(find.text('FLAC'), findsOneWidget);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('the cast page with six dots fits 272 wide at x$scale', (
+        tester,
+      ) async {
+        const longCast = NowPlayingInfoPage(
+          icon: Icons.cast_connected,
+          semanticLabel: 'Playing on Living Room Speaker Group',
+          value: 'Playing on Living Room Speaker Group',
+          isCastPage: true,
+        );
+        await tester.pumpWidget(
+          _app(
+            MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: SizedBox(
+                width: 272,
+                child: NowPlayingInfoChip(
+                  vm: _vm(castDeviceName: 'TV'),
+                  pages: [longCast, quality, queue, quality, queue, rating],
+                  openFor: (_) => null,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(dotCount(tester), 6);
+        final chipBox = tester.getRect(find.byType(NowPlayingInfoChip));
+        expect(tester.getRect(dots).right, lessThanOrEqualTo(chipBox.right));
+        expect(tester.getRect(dots).left, greaterThanOrEqualTo(chipBox.left));
+      });
+    }
 
     testWidgets('a tap cycles through the pages', (tester) async {
       await tester.pumpWidget(chip([quality, queue]));

@@ -830,6 +830,31 @@ void main() {
       expect(find.text('Playing on Kitchen Speaker'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
+    testWidgets('phone chip: the dots count the cast page, then drop it with '
+        'no error', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      final dots = find.byKey(const ValueKey<String>('nowPlayingInfoPageDots'));
+      int dotCount() => (tester.widget(dots) as Row).children.length;
+      await pumpPhone(tester, fake);
+      final before = dotCount();
+      fake.forceSession(_casting());
+      await tester.pumpAndSettle();
+      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      // Casting hides the pages it cannot change, so compare with the cycle,
+      // not with `before`: one tap per dot comes back round to the cast page.
+      final casting = dotCount();
+      for (var i = 0; i < casting; i++) {
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      fake.forceSession(const CastSessionState.idle());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(dotCount(), before);
+    }, skip: !sqliteAvailable);
+
     testWidgets('phone chip: when casting ends it shows the first page, not '
         'a neighbour', (tester) async {
       final fake = FakeCastController();
@@ -845,7 +870,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Playing on Living Room TV'), findsNothing);
       expect(
-        find.descendant(of: chip, matching: find.byIcon(Icons.info_outline)),
+        find.descendant(of: chip, matching: find.byIcon(Icons.graphic_eq)),
         findsOneWidget,
       );
     }, skip: !sqliteAvailable);

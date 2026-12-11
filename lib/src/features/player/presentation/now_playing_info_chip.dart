@@ -47,6 +47,11 @@ class NowPlayingInfoChip extends StatefulWidget {
   State<NowPlayingInfoChip> createState() => _NowPlayingInfoChipState();
 }
 
+/// The widest the value gets: icon 14 + 6 + this + 8 + the dots of six pages
+/// (56) fits the 248 px a 320 px phone leaves inside the chip's padding, so
+/// the cast page with every other page still needs no scaling.
+const double _valueCap = 160;
+
 class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
   int _pageIndex = 0;
   // The page shown, by label: the ReplayGain page can come or go mid-song,
@@ -109,7 +114,10 @@ class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
         }),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Column(
+          // The dots share the value's row, so the chip is one line tall.
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               AnimatedSwitcher(
                 key: const ValueKey<String>('nowPlayingInfoSwitcher'),
@@ -138,7 +146,7 @@ class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
                       curve: Curves.easeOut,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxWidth: showInlineEditor ? 132 : 210,
+                          maxWidth: showInlineEditor ? 132 : _valueCap,
                         ),
                         child: showInlineEditor
                             ? RatingWidget(
@@ -172,7 +180,7 @@ class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
                 ),
               ),
               if (pages.length > 1) ...<Widget>[
-                const SizedBox(height: 6),
+                const SizedBox(width: 8),
                 // Shows that tapping cycles through more details.
                 ExcludeSemantics(
                   child: Row(
