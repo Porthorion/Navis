@@ -145,6 +145,11 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
   /// the app bar rebuilds twice per scroll, not per pixel.
   final ValueNotifier<bool> _heroGone = ValueNotifier<bool>(false);
 
+  /// True while the header actually draws a photo (it falls back to the name
+  /// header while waiting for the server photo or when every photo failed), so
+  /// the transparent app bar uses light ink only over a photo.
+  final ValueNotifier<bool> _photoShown = ValueNotifier<bool>(false);
+
   /// Status bar plus toolbar the phone hero extends under (0 elsewhere); the
   /// hero counts as gone once only this much of it is left.
   double _topInset = 0;
@@ -164,6 +169,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     _hydrationTimeout?.cancel();
     _scroll.dispose();
     _heroGone.dispose();
+    _photoShown.dispose();
     super.dispose();
   }
 
@@ -379,10 +385,15 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     if (!phone) return builder(null, false);
     return PreferredSize(
       preferredSize: const Size.fromHeight(kToolbarHeight),
-      child: ValueListenableBuilder<bool>(
-        valueListenable: _heroGone,
-        builder: (context, gone, _) =>
-            builder(gone ? null : Colors.transparent, lightInk && !gone),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_heroGone, _photoShown]),
+        builder: (context, _) {
+          final gone = _heroGone.value;
+          return builder(
+            gone ? null : Colors.transparent,
+            lightInk && _photoShown.value && !gone,
+          );
+        },
       ),
     );
   }
@@ -511,6 +522,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                         topInset: topInset,
                         artist: artistData,
                         imageUrls: headerImageUrls,
+                        photoShown: _photoShown,
                         summary: headerSummary,
                         // The server's photo may still arrive; until then the
                         // plain header stands in and the heart waits.
@@ -1031,6 +1043,7 @@ class _ArtistHeader extends StatefulWidget {
   const new({
     required this.artist,
     required this.imageUrls,
+    required this.photoShown,
     required this.summary,
     required this.waitingForServerPhoto,
     required this.isStarred,
@@ -1045,6 +1058,9 @@ class _ArtistHeader extends StatefulWidget {
   final double topInset;
   final ArtistsTableData artist;
   final List<String> imageUrls;
+
+  /// Told after each build whether a photo is drawn (see the page).
+  final ValueNotifier<bool> photoShown;
 
   /// "12 albums • 4.1M fans"; empty to show no line.
   final String summary;
@@ -1086,6 +1102,12 @@ class _ArtistHeaderState extends State<_ArtistHeader> {
         : widget.imageUrls
               .where((url) => !_failedUrls.contains(url))
               .firstOrNull;
+    final shown = imageUrl != null;
+    if (widget.photoShown.value != shown) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.photoShown.value = shown;
+      });
+    }
     if (imageUrl != null) {
       return _ArtistImageHeader(
         key: ValueKey<String>('artist-header-image:$imageUrl'),

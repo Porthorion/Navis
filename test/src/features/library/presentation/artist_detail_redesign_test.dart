@@ -47,6 +47,7 @@ Future<ProviderContainer> _pump(
   ThemeData? theme,
   bool loading = false,
   String? photoUrl,
+  double topPadding = 0,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final database = createTestDatabase();
@@ -166,6 +167,7 @@ Future<ProviderContainer> _pump(
           data: MediaQuery.of(context).copyWith(
             disableAnimations: reduceMotion,
             textScaler: TextScaler.linear(textScale),
+            padding: EdgeInsets.only(top: topPadding),
           ),
           child: child!,
         ),
@@ -449,6 +451,14 @@ void main() {
         albumCount: 60,
         photoUrl: 'https://img.example/artist.jpg',
       );
+      expect(
+        find.byKey(
+          const ValueKey<String>(
+            'artist-header-image:https://img.example/artist.jpg',
+          ),
+        ),
+        findsOneWidget,
+      );
       expect(tester.widget<AppBar>(appBar).foregroundColor, Colors.white);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
       await tester.pump();
@@ -470,6 +480,39 @@ void main() {
       expect(hero.top, 0);
       expect(hero.height, greaterThanOrEqualTo(260 + kToolbarHeight));
       expect(extended(tester), isTrue);
+    });
+
+    testWidgets('a status bar inset moves skeleton and name header alike', (
+      tester,
+    ) async {
+      Future<double> skeleton(double inset) async {
+        await _pump(
+          tester,
+          size: const Size(390, 800),
+          loading: true,
+          topPadding: inset,
+        );
+        return tester
+            .getSize(
+              find
+                  .descendant(
+                    of: find.byType(ListView),
+                    matching: find.byType(DecoratedBox),
+                  )
+                  .first,
+            )
+            .height;
+      }
+
+      Future<double> nameTop(double inset) async {
+        await _pump(tester, size: const Size(390, 800), topPadding: inset);
+        return _top(tester, find.text('Artist 1'));
+      }
+
+      expect(await skeleton(47) - await skeleton(0), closeTo(47, 0.01));
+      final nameFlat = await nameTop(0);
+      final nameInset = await nameTop(47);
+      expect(nameInset - nameFlat, closeTo(47, 0.01));
     });
 
     for (final (name, size, desktop) in <(String, Size, bool)>[
