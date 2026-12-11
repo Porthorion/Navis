@@ -1973,6 +1973,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get serverSettingsCurrentConnection => 'Current Connection';
 
   @override
+  String get serverSettingsAddressesSection => 'Addresses';
+
+  @override
+  String get serverSettingsAccountSection => 'Account';
+
+  @override
+  String get serverSettingsTechnicalDetails => 'Technical details';
+
+  @override
+  String get serverSettingsRemoveSecondAddressTitle => 'Remove second address?';
+
+  @override
+  String get serverSettingsRemoveSecondAddressMessage =>
+      'Navis will stop using this address. You can add it again at any time.';
+
+  @override
   String get serverSettingsNameLabel => 'Name';
 
   @override
@@ -2019,9 +2035,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get serverSettingsSignOutError =>
       'Could not complete sign out. Try again.';
-
-  @override
-  String get configurationServerSection => 'Server';
 
   @override
   String get configurationLastFmApiKeyLabel => 'API Key';

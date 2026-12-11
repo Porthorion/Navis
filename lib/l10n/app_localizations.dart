@@ -3046,6 +3046,36 @@ abstract class AppLocalizations {
   /// **'Current Connection'**
   String get serverSettingsCurrentConnection;
 
+  /// No description provided for @serverSettingsAddressesSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Addresses'**
+  String get serverSettingsAddressesSection;
+
+  /// No description provided for @serverSettingsAccountSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get serverSettingsAccountSection;
+
+  /// No description provided for @serverSettingsTechnicalDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Technical details'**
+  String get serverSettingsTechnicalDetails;
+
+  /// No description provided for @serverSettingsRemoveSecondAddressTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove second address?'**
+  String get serverSettingsRemoveSecondAddressTitle;
+
+  /// No description provided for @serverSettingsRemoveSecondAddressMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis will stop using this address. You can add it again at any time.'**
+  String get serverSettingsRemoveSecondAddressMessage;
+
   /// No description provided for @serverSettingsNameLabel.
   ///
   /// In en, this message translates to:
@@ -3135,12 +3165,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not complete sign out. Try again.'**
   String get serverSettingsSignOutError;
-
-  /// No description provided for @configurationServerSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Server'**
-  String get configurationServerSection;
 
   /// No description provided for @configurationLastFmApiKeyLabel.
   ///
