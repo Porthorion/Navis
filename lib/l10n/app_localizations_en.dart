@@ -4631,7 +4631,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceLooksSaveNew => 'Save Current as New Look';
 
   @override
-  String get appearanceLooksModified => 'Modified';
+  String appearanceLooksModifiedStatus(String name) {
+    return '$name* Modified';
+  }
 
   @override
   String get appearanceLooksSaveToLook => 'Save to Look';

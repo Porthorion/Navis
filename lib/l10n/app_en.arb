@@ -2157,7 +2157,12 @@
   "appearanceLooksPicker": "Look",
   "appearanceLooksActions": "Look Actions",
   "appearanceLooksSaveNew": "Save Current as New Look",
-  "appearanceLooksModified": "Modified",
+  "appearanceLooksModifiedStatus": "{name}* Modified",
+  "@appearanceLooksModifiedStatus": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "appearanceLooksSaveToLook": "Save to Look",
   "appearanceLooksSaveAsNew": "Save as New Look",
   "appearanceLooksRevert": "Revert",

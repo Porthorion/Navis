@@ -106,15 +106,50 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   @override
   AppearanceLooksState build() {
     ref.listen(appSettingsProvider, (_, next) {
+      final settings = next.asData?.value;
       state = AppearanceLooksState(
-        next.asData?.value ?? const AppSettingsModel.defaults(),
+        settings ?? const AppSettingsModel.defaults(),
       );
+      if (settings != null) _scheduleBaseline(settings);
     });
-    return AppearanceLooksState(
-      ref.read(appSettingsProvider).asData?.value ??
-          const AppSettingsModel.defaults(),
-    );
+    final settings = ref.read(appSettingsProvider).asData?.value;
+    if (settings != null) _scheduleBaseline(settings);
+    return AppearanceLooksState(settings ?? const AppSettingsModel.defaults());
   }
+
+  /// A Look applied before baselines existed has none: once its Look is
+  /// known, capture the current settings as its baseline, after the build.
+  void _scheduleBaseline(AppSettingsModel settings) {
+    if (activeAppearanceLookBaseline(settings) != null ||
+        matchingAppearanceLookId(settings) == null) {
+      return;
+    }
+    unawaited(Future.microtask(_ensureBaseline));
+  }
+
+  /// Idempotent: re-reads inside the write lane and writes only without one.
+  Future<void> _ensureBaseline() => _writes.run(() async {
+    try {
+      final settings = await ref.read(settingsRepositoryProvider).getSettings();
+      final id = matchingAppearanceLookId(settings);
+      if (activeAppearanceLookBaseline(settings) != null || id == null) return;
+      await ref
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateAppearanceLooks(
+            selectedLookId: storedAppearanceLookId(settings, prefer: id),
+            looksJson: encodeAppearanceLooks(
+              settings.appearanceLooks,
+              AppearanceLookBaseline(
+                lookId: id,
+                snapshot: AppearanceSnapshot.capture(settings),
+              ),
+            ),
+          );
+    } on Object {
+      // Retried on the next settings change.
+    }
+  });
 
   /// Applies a saved Look and returns the appearance to use for Undo.
   ///
@@ -124,24 +159,39 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<AppearanceSnapshot?> apply(
     String id, {
     AppearanceSnapshot Function(AppearanceSnapshot)? only,
-  }) => _writes.run(() async {
+  }) => _writes.run(() => _apply(id, only: only));
+
+  /// Puts the appearance back to the Look's baseline: everything it held when
+  /// the Look was applied or saved, including keys the Look does not carry,
+  /// and keeps that baseline. Falls back to [apply] without a baseline.
+  Future<AppearanceSnapshot?> revert(String id) =>
+      _writes.run(() => _apply(id, toBaseline: true));
+
+  Future<AppearanceSnapshot?> _apply(
+    String id, {
+    AppearanceSnapshot Function(AppearanceSnapshot)? only,
+    bool toBaseline = false,
+  }) async {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
       final look = findAppearanceLook(settings, id);
       if (look == null) return null;
+      final baseline = activeAppearanceLookBaseline(settings);
       if (only == null) {
         _selectionBeforeApply = appearanceLookOriginId(settings);
-        _baselineBeforeApply = activeAppearanceLookBaseline(settings);
+        _baselineBeforeApply = baseline;
       }
+      final kept = toBaseline && baseline?.lookId == id ? baseline : null;
       return await _applySnapshot(
-        only == null ? look.snapshot : only(look.snapshot),
+        kept?.snapshot ?? (only == null ? look.snapshot : only(look.snapshot)),
         select: look.id,
         auto: only != null,
+        restoreBaseline: kept,
       );
     } on Object {
       return null;
     }
-  });
+  }
 
   /// Restores the captured appearance, including automatic nullable settings.
   ///

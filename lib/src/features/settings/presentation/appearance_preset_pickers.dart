@@ -176,7 +176,7 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
     },
     onUpdate: (id) => report(controller.update(id)),
     onDiscard: (id) async {
-      if (await controller.apply(id) == null && context.mounted) {
+      if (await controller.revert(id) == null && context.mounted) {
         _lookNotice(context, PresetFailure.persistence);
       }
     },
@@ -232,24 +232,11 @@ class AppearanceLookStatusBar extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Flexible(
-                    child: Text(
-                      '$name*',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                  ),
-                  const SizedBox(width: NavisSpace.xs),
-                  Text(
-                    l10n.appearanceLooksModified,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              Text(
+                l10n.appearanceLooksModifiedStatus(name),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: NavisSpace.xs),
               Wrap(

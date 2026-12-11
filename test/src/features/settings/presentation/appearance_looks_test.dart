@@ -622,7 +622,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey<String>('appearanceLookStatusBar')),
-            matching: find.text('$name*'),
+            matching: find.text('$name* Modified'),
           ),
           findsOneWidget,
         );
@@ -894,11 +894,10 @@ void main() {
           ]);
           expect(bar, findsOneWidget);
           expect(
-            find.descendant(of: bar, matching: find.text('Night Out*')),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(of: bar, matching: find.text('Modified')),
+            find.descendant(
+              of: bar,
+              matching: find.text('Night Out* Modified'),
+            ),
             findsOneWidget,
           );
           expect(saveToLook, findsOneWidget);
@@ -930,7 +929,7 @@ void main() {
       ]);
       expect(bar, findsOneWidget);
       expect(
-        find.descendant(of: bar, matching: find.text('Paper*')),
+        find.descendant(of: bar, matching: find.text('Paper* Modified')),
         findsOneWidget,
       );
       expect(saveToLook, findsNothing);
@@ -942,6 +941,40 @@ void main() {
       expect(looks().looks.single.name, 'My Paper');
       expect(looks().looks.single.snapshot.coverArtShape, 'circle');
       expect(looks().selectedLookId, looks().looks.single.id);
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('Revert restores a key the Look does not carry and hides the '
+        'bar', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.shape,
+        size: const Size(390, 1500),
+      );
+      await applyLook(tester, 'starter.paper');
+      final original = container
+          .read(appSettingsProvider)
+          .requireValue
+          .coverArtShape;
+      await change(tester, [
+        () => database.appSettingsDao.updateCoverArtShape(
+          original == 'circle' ? 'square' : 'circle',
+        ),
+      ]);
+      expect(bar, findsOneWidget);
+
+      await tester.tap(revert);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('appearanceLookDiscardConfirm')),
+      );
+      await settleWrites(tester);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(appSettingsProvider).requireValue.coverArtShape,
+        original,
+      );
       expect(bar, findsNothing);
     });
 

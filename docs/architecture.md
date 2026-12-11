@@ -1880,19 +1880,26 @@ target-selection rules.
     are skipped in Auto, and an Auto apply drops them from the baseline). A
     modified appearance has no selected chip (`selectedLookId` null) and keeps
     the Look it came from (`originLookId` = the baseline's Look, so it also
-    survives restarts); the origin chip reads "{name}*". Without a baseline
-    (older installs) the key-carrying `matchingAppearanceLookId` rules still
-    decide, and `selected_appearance_look_id` still stays set while the values
-    are Custom (`storedAppearanceLookId`; Save, Update, Rename, Apply and Undo
-    write it, Delete clears it). Update, Rename, Apply, Save, Delete and Undo keep the baseline in
+    survives restarts); the origin chip reads "{name}*".
+    `selected_appearance_look_id` stays set while the values are Custom
+    (`storedAppearanceLookId`; Save, Update, Rename, Apply and Undo write it,
+    Delete clears it). An install whose Look was applied before baselines
+    existed gets one lazily: when the controller sees no active baseline but
+    `matchingAppearanceLookId` resolves to a Look, `_ensureBaseline` (a
+    microtask after the build or a settings change, inside the write lane,
+    idempotent) stores the current settings as that Look's baseline; until
+    then the key-carrying `matchingAppearanceLookId` rules decide. Update, Rename, Apply, Save, Delete and Undo keep the baseline in
     step (Undo restores the one it replaced); Delete of the baseline's Look
     drops it, so no bar shows for a deleted Look.
   - `AppearanceLookStatusBar` shows while modified, at the top of the Colors
     row (under the chips, standing in for the row's Save button, so the page
     never has two) and as the first child of Appearance › Layout and Shape:
-    "{name}* Modified", Save to Look (saved Looks only; starters are
-    built in), Save as New Look and Revert (the existing confirmed Discard,
-    which re-applies the Look and its baseline). Nothing shows when the values
+    one l10n string, "{name}* Modified" (`appearanceLooksModifiedStatus`), Save
+    to Look (saved Looks only; starters are built in), Save as New Look and
+    Revert (the existing confirmed Discard, wired to
+    `AppearanceLooksController.revert`: it re-applies the stored baseline
+    snapshot, so keys the Look does not carry come back too, and keeps that
+    baseline; without a baseline for that Look it falls back to `apply`). Nothing shows when the values
     match again, no Look is active or its Look was deleted. NP Layout, Title
     Align and Lyrics Style are not Look keys and never mark a Look modified.
     Setup does not show Looks (they write settings directly).

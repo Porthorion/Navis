@@ -7209,11 +7209,11 @@ abstract class AppLocalizations {
   /// **'Save Current as New Look'**
   String get appearanceLooksSaveNew;
 
-  /// No description provided for @appearanceLooksModified.
+  /// No description provided for @appearanceLooksModifiedStatus.
   ///
   /// In en, this message translates to:
-  /// **'Modified'**
-  String get appearanceLooksModified;
+  /// **'{name}* Modified'**
+  String appearanceLooksModifiedStatus(String name);
 
   /// No description provided for @appearanceLooksSaveToLook.
   ///
