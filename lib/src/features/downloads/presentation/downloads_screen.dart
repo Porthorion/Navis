@@ -440,30 +440,39 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
-    return StatusCard(
-      key: const ValueKey<String>('downloadsFolderHoldBanner'),
-      glyph: Icon(
-        Icons.folder_off_outlined,
-        size: 24,
-        color: NavisTokens.of(context).quietWarningAccent,
-      ),
-      title: downloadFolderProblemMessage(l10n, problem),
-      footer: Wrap(
-        spacing: 8,
-        children: [
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => _pickCustomDownloadFolder(context, ref),
-            child: Text(l10n.downloadsFolderHoldChoose),
-          ),
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => _toggleCustomDownloadFolder(context, ref, false),
-            child: Text(l10n.downloadsFolderHoldUseAppStorage),
-          ),
-        ],
+    // The extra 4 dp on each side brings StatusCard's 12 dp inset to the
+    // 16 dp edge of the search field and the list.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: StatusCard(
+        key: const ValueKey<String>('downloadsFolderHoldBanner'),
+        glyph: Icon(
+          Icons.folder_off_outlined,
+          size: 24,
+          color: NavisTokens.of(context).quietWarningAccent,
+        ),
+        title: downloadFolderProblemMessage(l10n, problem),
+        footer: Wrap(
+          spacing: 8,
+          children: [
+            TextButton(
+              // No start padding, so the label lines up with the title.
+              style: TextButton.styleFrom(
+                padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8),
+              ),
+              onPressed: busy
+                  ? null
+                  : () => _pickCustomDownloadFolder(context, ref),
+              child: Text(l10n.downloadsFolderHoldChoose),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => _toggleCustomDownloadFolder(context, ref, false),
+              child: Text(l10n.downloadsFolderHoldUseAppStorage),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -714,20 +723,25 @@ class _QueueTab extends ConsumerWidget {
             return Column(
               children: <Widget>[
                 if (paused)
-                  StatusCard(
-                    key: const ValueKey<String>('downloadsPausedBanner'),
-                    glyph: Icon(
-                      Icons.pause_circle_outline,
-                      size: 24,
-                      color: NavisTokens.of(context).quietWarningAccent,
-                    ),
-                    title: l10n.downloadsPausedBanner,
-                    actionLabel: l10n.downloadsResumeAll,
-                    actionKey: const ValueKey<String>('downloadsPausedResume'),
-                    onAction: () => unawaited(
-                      ref
-                          .read(downloadServiceProvider)
-                          .setPaused(paused: false),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: StatusCard(
+                      key: const ValueKey<String>('downloadsPausedBanner'),
+                      glyph: Icon(
+                        Icons.pause_circle_outline,
+                        size: 24,
+                        color: NavisTokens.of(context).quietWarningAccent,
+                      ),
+                      title: l10n.downloadsPausedBanner,
+                      actionLabel: l10n.downloadsResumeAll,
+                      actionKey: const ValueKey<String>(
+                        'downloadsPausedResume',
+                      ),
+                      onAction: () => unawaited(
+                        ref
+                            .read(downloadServiceProvider)
+                            .setPaused(paused: false),
+                      ),
                     ),
                   ),
                 Expanded(

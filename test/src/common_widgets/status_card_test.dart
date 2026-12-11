@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -48,8 +49,37 @@ void main() {
     await tester.pumpWidget(card(busy: true));
     expect(find.text('Retry'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TextButton),
+        matching: find.bySemanticsLabel('Retry'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byType(TextButton), warnIfMissed: false);
     expect(pressed, 1);
+  });
+
+  testWidgets('a long title wraps fully unless titleMaxLines caps it', (
+    tester,
+  ) async {
+    const title =
+        'The download folder is missing, so downloads wait until it is back '
+        'or you pick another folder.';
+    Widget card({int? maxLines}) =>
+        _host(StatusCard(glyph: glyph, title: title, titleMaxLines: maxLines));
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(card());
+    var paragraph = tester.renderObject<RenderParagraph>(find.text(title));
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(paragraph.size.height, greaterThan(40));
+
+    await tester.pumpWidget(card(maxLines: 1));
+    paragraph = tester.renderObject<RenderParagraph>(find.text(title));
+    expect(paragraph.didExceedMaxLines, isTrue);
   });
 
   testWidgets('a footer renders under the title', (tester) async {

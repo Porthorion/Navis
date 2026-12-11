@@ -175,9 +175,6 @@ class _ShellOfflineBannerInherited extends InheritedWidget {
 /// Rebuilds with the banner's current content height, from 0 when hidden to
 /// [ShellOfflineBanner.contentHeight] when shown (or
 /// [ShellOfflineBanner.compactHeight] as the strip), following its animations.
-///
-/// The extent assumes a one-line banner; a message wrapped by a very large
-/// text scale makes the banner taller than this.
 class ShellOfflineBannerExtentBuilder extends StatelessWidget {
   const new({super.key, required this.builder});
 
@@ -300,8 +297,13 @@ class ShellOfflineBanner extends ConsumerStatefulWidget {
 
   /// Height of the banner below the status bar: a one-line [StatusCard] (its
   /// 56 dp row plus 8 dp above and below). App notices are placed below it
-  /// while it is visible.
+  /// while it is visible. It holds at every text scale because the banner's
+  /// text scale is capped at [maxTextScale] and its title is one line.
   static const double contentHeight = 72;
+
+  /// The largest text scale the banner follows; a one-line row still fits
+  /// [contentHeight] up to here.
+  static const double maxTextScale = 2;
 
   /// Height of the compact strip below the status bar.
   static const double compactHeight = 24;
@@ -336,20 +338,26 @@ class _ShellOfflineBannerState extends ConsumerState<ShellOfflineBanner> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final content = StatusCard(
-      glyph: Icon(
-        Icons.cloud_off_outlined,
-        size: 24,
-        color: NavisTokens.of(context).quietWarningAccent,
+    // Text beyond 2x would make the row taller than the fixed extent the shell
+    // lays notices out by; the full message stays in the semantics label.
+    final content = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: ShellOfflineBanner.maxTextScale,
+      child: StatusCard(
+        glyph: Icon(
+          Icons.cloud_off_outlined,
+          size: 24,
+          color: NavisTokens.of(context).quietWarningAccent,
+        ),
+        title: widget.message,
+        titleMaxLines: 1,
+        actionLabel: l10n.commonRetry,
+        actionKey: ShellOfflineBanner.retryKey,
+        actionBusy: _retrying,
+        onAction: _retry,
+        dismissKey: ShellOfflineBanner.dismissKey,
+        onDismiss: () =>
+            ref.read(shellOfflineBannerDismissedProvider.notifier).dismiss(),
       ),
-      title: widget.message,
-      actionLabel: l10n.commonRetry,
-      actionKey: ShellOfflineBanner.retryKey,
-      actionBusy: _retrying,
-      onAction: _retry,
-      dismissKey: ShellOfflineBanner.dismissKey,
-      onDismiss: () =>
-          ref.read(shellOfflineBannerDismissedProvider.notifier).dismiss(),
     );
     final reveal = widget.reveal;
     final compact = widget.compact;

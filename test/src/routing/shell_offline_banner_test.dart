@@ -68,6 +68,7 @@ void main() {
     bool disableAnimations = false,
     String message = 'Offline mode',
     double width = 400,
+    double textScale = 1,
     String? fontFamily,
   }) {
     return tester.pumpWidget(
@@ -84,6 +85,7 @@ void main() {
               padding: const EdgeInsets.only(top: _statusBar),
               viewPadding: const EdgeInsets.only(top: _statusBar),
               disableAnimations: disableAnimations,
+              textScaler: TextScaler.linear(textScale),
             ),
             child: ShellOfflineBannerScope(
               visible: visible,
@@ -172,6 +174,30 @@ void main() {
       tester.getTopLeft(find.byKey(_noticeKey)).dy,
       moreOrLessEquals(bannerBottom(tester) + 12, epsilon: 0.01),
     );
+  }
+
+  for (final scale in [1.0, 1.5, 2.0, 3.0]) {
+    testWidgets('the reported extent matches the card at text scale $scale', (
+      tester,
+    ) async {
+      // The test font is fixed-width boxes; use the app's real line height.
+      await (FontLoader(
+        navisFontFamily,
+      )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
+      await pump(
+        tester,
+        visible: true,
+        message: 'Offline. Retrying\u2026',
+        textScale: scale,
+        fontFamily: navisFontFamily,
+      );
+      await tester.pumpAndSettle();
+      final height = tester.getSize(find.byType(StatusCard)).height;
+      final extent =
+          tester.getTopLeft(find.byKey(_noticeKey)).dy - 12 - _statusBar;
+      expect(extent, greaterThanOrEqualTo(height - 0.01));
+      expectNoticeFollowsBanner(tester);
+    });
   }
 
   testWidgets('hands the top inset back only once the banner has gone', (

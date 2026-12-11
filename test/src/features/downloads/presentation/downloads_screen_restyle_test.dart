@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -457,6 +458,55 @@ void main() {
       );
     });
   }
+
+  // Tall viewports (the test font is wide): the cards' own wrapping is under test,
+  // not how the queue tab's bottom bar shares a short screen at 2x text.
+  for (final size in const [Size(320, 6000), Size(390, 6000)]) {
+    testWidgets(
+      'paused and folder hold cards show their full text at ${size.width.toInt()} '
+      'with text scale 2',
+      (tester) async {
+        await pump(
+          tester,
+          size: size,
+          textScale: 2,
+          queue: mixed.take(2).toList(),
+          paused: true,
+          problem: DownloadFolderProblem.missing,
+        );
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        for (final message in [
+          l10n.downloadsPausedBanner,
+          downloadFolderProblemMessage(l10n, DownloadFolderProblem.missing),
+        ]) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.text(message),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: message);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('status cards sit on the 16 dp edge of the list and search', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      queue: mixed.take(2).toList(),
+      paused: true,
+      problem: DownloadFolderProblem.missing,
+    );
+    for (final key in ['downloadsPausedBanner', 'downloadsFolderHoldBanner']) {
+      final card = find.descendant(
+        of: find.byKey(ValueKey<String>(key)),
+        matching: find.byType(MiniDockCard),
+      );
+      expect(tester.getRect(card).left, 16, reason: key);
+      expect(tester.getRect(card).right, 390 - 16, reason: key);
+    }
+  });
 
   for (final busy in <bool>[false, true]) {
     testWidgets(

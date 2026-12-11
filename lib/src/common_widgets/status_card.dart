@@ -17,6 +17,7 @@ class StatusCard extends StatelessWidget {
     this.onAction,
     this.actionKey,
     this.actionBusy = false,
+    this.titleMaxLines,
     this.footer,
     this.dismissKey,
     super.key,
@@ -31,6 +32,10 @@ class StatusCard extends StatelessWidget {
 
   /// Shows a spinner in place of the action label and disables the action.
   final bool actionBusy;
+
+  /// Caps the title at this many lines with an ellipsis; null wraps it fully.
+  /// The full title stays in the semantics label either way.
+  final int? titleMaxLines;
 
   /// Extra content under the text, such as a second action.
   final Widget? footer;
@@ -74,8 +79,11 @@ class StatusCard extends StatelessWidget {
                       children: <Widget>[
                         Text(
                           title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: titleMaxLines,
+                          // An ellipsis without maxLines would cut it to one line.
+                          overflow: titleMaxLines == null
+                              ? TextOverflow.clip
+                              : TextOverflow.ellipsis,
                           style: theme.textTheme.labelLarge,
                         ),
                         if (detail != null)
@@ -96,9 +104,14 @@ class StatusCard extends StatelessWidget {
                       key: actionKey,
                       onPressed: actionBusy ? null : onAction,
                       child: actionBusy
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                          ? Semantics(
+                              label: actionLabel,
+                              child: const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
                             )
                           : Text(actionLabel),
                     ),
