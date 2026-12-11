@@ -2668,12 +2668,6 @@ abstract class AppLocalizations {
   /// **'{matched} of {total} available'**
   String weeklyPlaylistAvailableCount(int matched, int total);
 
-  /// No description provided for @weeklyPlaylistNoTracksYet.
-  ///
-  /// In en, this message translates to:
-  /// **'No Tracks Yet'**
-  String get weeklyPlaylistNoTracksYet;
-
   /// No description provided for @weeklyPlaylistMatching.
   ///
   /// In en, this message translates to:
@@ -3481,7 +3475,7 @@ abstract class AppLocalizations {
   /// No description provided for @integrationsFeatureDeezerTrendingSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Deezer\'s chart in You Might Like and your playlists.'**
+  /// **'Deezer\'s chart in Made for You and your playlists.'**
   String get integrationsFeatureDeezerTrendingSubtitle;
 
   /// No description provided for @integrationsFeatureDeezerSearchRankingTitle.

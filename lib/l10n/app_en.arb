@@ -680,7 +680,6 @@
       "total": {"type": "int"}
     }
   },
-  "weeklyPlaylistNoTracksYet": "No Tracks Yet",
   "weeklyPlaylistMatching": "Matching",
   "weeklyPlaylistMatchingProgress": "Matching {done} of {total}",
   "@weeklyPlaylistMatchingProgress": {
@@ -886,7 +885,7 @@
   "integrationsFeatureDeezerNewReleasesTitle": "New Releases",
   "integrationsFeatureDeezerNewReleasesSubtitle": "New releases from your artists on Home.",
   "integrationsFeatureDeezerTrendingTitle": "Trending",
-  "integrationsFeatureDeezerTrendingSubtitle": "Deezer's chart in You Might Like and your playlists.",
+  "integrationsFeatureDeezerTrendingSubtitle": "Deezer's chart in Made for You and your playlists.",
   "integrationsFeatureDeezerSearchRankingTitle": "Rank search results by popularity",
   "integrationsFeatureDeezerSearchRankingSubtitle": "Puts the most popular matches first and shows Top Results. Sends what you type in Search to Deezer.",
   "integrationsFeatureDeezerSameVibesTitle": "Same Vibes through Deezer",

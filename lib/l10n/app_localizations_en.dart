@@ -1758,9 +1758,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get weeklyPlaylistNoTracksYet => 'No Tracks Yet';
-
-  @override
   String get weeklyPlaylistMatching => 'Matching';
 
   @override
@@ -2225,7 +2222,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get integrationsFeatureDeezerTrendingSubtitle =>
-      'Deezer\'s chart in You Might Like and your playlists.';
+      'Deezer\'s chart in Made for You and your playlists.';
 
   @override
   String get integrationsFeatureDeezerSearchRankingTitle =>

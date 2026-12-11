@@ -2282,9 +2282,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             onRetry: () {
               ref.invalidate(homeRandomAlbumsProvider);
               ref.invalidate(homeRandomAlbumShowcaseProvider);
-              ref
-                  .read(listenBrainzDiscoverRefreshEpochProvider.notifier)
-                  .refreshFull();
               ref.invalidate(homeRandomShowcaseProvider);
             },
           ),

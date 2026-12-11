@@ -4112,8 +4112,8 @@ puts its duration on a separate line, or only some rows have a badge
 `trackRowReservedContentHeight` plus the separate duration line, and the
 controls row comes on top of it. Loading skeletons
 (`ShimmerListTile(songRows: true)`, `trackRowSkeletonHeight`) take the same
-height; Home shelves, Home hero
-rows and the weekly hero list pass `twoLineTitle: false` and keep one line and today's
+height; Home shelves and Home hero
+rows pass `twoLineTitle: false` and keep one line and today's
 heights. Long metadata truncates first; Remote labels, duration and badges may
 use additional lines inside that block. Controls move below only when the
 remaining text area is narrower than 96px scaled by the current text scaler,

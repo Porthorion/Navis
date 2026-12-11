@@ -166,6 +166,7 @@ class HomeMixCard extends ConsumerWidget {
           children: <Widget>[
             InkWell(
               onTap: onOpen,
+              enableFeedback: false,
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
