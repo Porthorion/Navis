@@ -331,9 +331,9 @@ class _TopHero extends ConsumerWidget {
 
   final SearchTopResult result;
 
-  /// The header is at least this tall; its art is square up to this wide.
-  static const double _minHeight = 104;
-  static const double _maxArtWidth = 120;
+  /// The art slot is this wide and the header at least this tall: square at
+  /// the default text size.
+  static const double _artWidth = 120;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -413,8 +413,7 @@ class _TopHero extends ConsumerWidget {
                   child: FlushArtRow(
                     artKey: const ValueKey<String>('search-top-art'),
                     art: view.cover(),
-                    maxArtWidth: _maxArtWidth,
-                    minHeight: _minHeight,
+                    artWidth: _artWidth,
                     child: Padding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         16,
@@ -560,8 +559,7 @@ class _TopTile extends ConsumerWidget {
             child: FlushArtRow(
               artKey: const ValueKey<String>('search-top-art'),
               art: view.cover(),
-              maxArtWidth: _artwork,
-              minHeight: _artwork,
+              artWidth: _artwork,
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Align(

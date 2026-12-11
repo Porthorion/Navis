@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:drift/drift.dart' show InsertMode, Value, driftRuntimeOptions;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -336,7 +334,7 @@ void main() {
               if (scale == 1) {
                 // Square: as wide as the header is tall.
                 expect(art.width, art.height);
-                expect(art.width, greaterThanOrEqualTo(104));
+                expect(art.width, 120);
               } else {
                 // Capped, then a centre crop of the full header height.
                 expect(art.width, 120);
@@ -477,8 +475,9 @@ void main() {
               }
               expect(art.top, tile.top);
               expect(art.bottom, tile.bottom);
-              // Square up to the 72 cap, then centre-cropped to the taller tile.
-              expect(art.width, math.min(art.height, 72));
+              // Always 72 wide, as tall as the tile (at least 72): a centre crop when
+              // the text is taller.
+              expect(art.width, 72);
               expect(art.height, greaterThanOrEqualTo(72));
               if (scale == 2) expect(art.height, greaterThan(72));
               // The title keeps the rest of the tile.

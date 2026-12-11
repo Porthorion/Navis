@@ -48,9 +48,9 @@ class HomeJumpBackInCard extends ConsumerWidget {
   final AlbumsTableData album;
   final double horizontalPadding;
 
-  /// The card is at least this tall; its art is square up to this wide.
-  static const double _minHeight = 120;
-  static const double _maxArtWidth = 144;
+  /// The art slot is this wide and the card at least this tall: square at
+  /// the default text size.
+  static const double _artWidth = 144;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -96,8 +96,7 @@ class HomeJumpBackInCard extends ConsumerWidget {
                         size: kCoverArtStandardSize,
                         borderRadius: BorderRadius.zero,
                       ),
-                      maxArtWidth: _maxArtWidth,
-                      minHeight: _minHeight,
+                      artWidth: _artWidth,
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Align(

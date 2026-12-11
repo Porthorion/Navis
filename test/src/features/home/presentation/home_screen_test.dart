@@ -6267,7 +6267,8 @@ void main() {
           expect(rect.height, greaterThanOrEqualTo(120));
           if (scale == 1) {
             // Square: as wide as the card is tall.
-            expect(rect.width, rect.height);
+            expect(rect.width, 144);
+            expect(rect.height, 144);
           } else {
             // Capped at 144, centre-cropped to the taller card.
             expect(rect.width, 144);

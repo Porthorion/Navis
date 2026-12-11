@@ -2132,7 +2132,8 @@ target-selection rules.
     container (Quick Picks, Jump Back In, Top Results) is square and flush to
     the container's start, top and bottom edges (the container's clip draws
     the outer corners, the inner edge stays square), as a start slot as tall
-    as the container, square up to a cap and centre-cropped above it
+    as the container and as wide as a fixed cap, square at the default text
+    size and centre-cropped when larger text makes the container taller
     (`FlushArtRow`, or Quick Picks' slot); standalone art follows Artwork
     Shape or Artist Card Shape. Before 1.4.1 most rows, the
     queue, the players and Now Playing song covers ignored these settings.
@@ -5634,8 +5635,9 @@ cache but reads the cover at the size the card shows (so the image cache serves 
 where the next-song prefetch rule (`nextSongPrefetchAllowed`) allows; a cover that
 failed is asked for again when the card is shown again. The art is flush square (the
 card's clip draws the outer corners, so it follows neither Artwork Shape nor Artist Card
-Shape, artists included): a start slot as tall as the card (`FlushArtRow`), square up to
-120 px in the hero and 72 px in a tile, then centre-cropped; it asks for
+Shape, artists included): a start slot as tall as the card and 120 px wide in the hero, 72 px in a tile
+(`FlushArtRow`), square at the default text size and centre-cropped when larger
+text makes the card taller; it asks for
 `kCoverArtStandardSize`. Cards follow Corner Style.
 
 ## Update Checker
