@@ -13569,20 +13569,20 @@ void main() {
           location: SettingsPage.server.location,
         );
         expect(find.byType(SettingsColumns), findsNothing);
+        // The identity block (name, Test Connection, addresses) is the target.
         final card = tester.getRect(
           target(SettingsSearchItem.serverConnection),
         );
         expect(card.width, lessThanOrEqualTo(kSettingsPageMeasure));
-        final test = find.text(en.serverSettingsTestConnection);
-        expect(tester.getTopLeft(test).dy, greaterThan(card.bottom));
-        expect(
-          tester
-              .getTopLeft(
-                find.ancestor(of: test, matching: find.byType(FilledButton)),
-              )
-              .dx,
-          closeTo(card.left, 1),
+        final button = tester.getRect(
+          find.ancestor(
+            of: find.text(en.serverSettingsTestConnection),
+            matching: find.byType(FilledButton),
+          ),
         );
+        expect(button.left, greaterThanOrEqualTo(card.left));
+        expect(button.right, lessThanOrEqualTo(card.right));
+        expect(button.bottom, lessThan(card.bottom));
         await tester.pump(const Duration(seconds: 10));
       });
 
