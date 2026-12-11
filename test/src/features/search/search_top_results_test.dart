@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart' show InsertMode, Value, driftRuntimeOptions;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -487,6 +489,55 @@ void main() {
         );
       }
     }
+
+    for (final width in <double>[390, 320]) {
+      testWidgets('a plain tile with a long title keeps a 72 square art at '
+          '$width px', (tester) async {
+        if (!sqliteAvailable) return;
+        const long =
+            'An Extremely Long Title That Goes On And On Forever And Ever Amen';
+        await pump(tester, [
+          _artist,
+          const TopAlbumResult(Album(id: 'a', name: long, year: 1999)),
+          const TopSongResult(Song(id: 's', title: long, album: long)),
+        ], size: Size(width, 900));
+        expect(tester.takeException(), isNull);
+        for (final i in <int>[1, 2]) {
+          final art = tester.getSize(
+            find.descendant(
+              of: key('search-top-result-$i'),
+              matching: key('search-top-art'),
+            ),
+          );
+          expect(art, const Size(72, 72));
+        }
+      });
+    }
+
+    testWidgets('desktop: a stretched tile gets a min(height, width / 2) '
+        'flush art slot', (tester) async {
+      if (!sqliteAvailable) return;
+      await pump(
+        tester,
+        [_artist, _album, _song],
+        desktop: true,
+        size: const Size(1280, 800),
+      );
+      for (final i in <int>[1, 2]) {
+        final tile = tester.getRect(key('search-top-result-$i'));
+        final art = tester.getRect(
+          find.descendant(
+            of: key('search-top-result-$i'),
+            matching: key('search-top-art'),
+          ),
+        );
+        expect(tile.height, greaterThan(72));
+        expect(art.width, closeTo(math.min(tile.height, tile.width / 2), 0.5));
+        expect(art.left, tile.left);
+        expect(art.top, tile.top);
+        expect(art.bottom, tile.bottom);
+      }
+    });
 
     testWidgets('one top is the hero alone', (tester) async {
       if (!sqliteAvailable) return;

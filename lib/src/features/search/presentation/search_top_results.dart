@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,12 +51,12 @@ class SearchTopResultsSection extends StatelessWidget {
       child: _TopHero(result: topResults.first),
     );
     // Missing tiles leave empty space, so the hero keeps its width.
-    final tiles = <Widget>[
+    List<Widget> tiles({required bool stretched}) => <Widget>[
       for (var i = 1; i <= 2; i++)
         if (i < topResults.length)
           KeyedSubtree(
             key: ValueKey<String>('search-top-result-$i'),
-            child: _TopTile(result: topResults[i]),
+            child: _TopTile(result: topResults[i], stretched: stretched),
           )
         else
           const SizedBox.shrink(),
@@ -73,42 +74,61 @@ class SearchTopResultsSection extends StatelessWidget {
           // The row is picked by the section's own width: a tablet pane
           // beside a rail is desktopMode but too narrow for it.
           child: LayoutBuilder(
-            builder: (context, constraints) =>
-                desktopMode && constraints.maxWidth >= _rowLayoutMinWidth
-                ? IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Expanded(flex: 2, child: hero),
-                        for (final tile in tiles) ...<Widget>[
+            builder: (context, constraints) {
+              if (desktopMode && constraints.maxWidth >= _rowLayoutMinWidth) {
+                return _heroRow(
+                  constraints.maxWidth,
+                  hero,
+                  tiles(stretched: true),
+                );
+              }
+              final phoneTiles = tiles(stretched: false);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  hero,
+                  if (topResults.length > 1) ...<Widget>[
+                    const SizedBox(height: _gap),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Expanded(child: phoneTiles[0]),
                           const SizedBox(width: _gap),
-                          Expanded(child: tile),
+                          Expanded(child: phoneTiles[1]),
                         ],
-                      ],
+                      ),
                     ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      hero,
-                      if (topResults.length > 1) ...<Widget>[
-                        const SizedBox(height: _gap),
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              Expanded(child: tiles[0]),
-                              const SizedBox(width: _gap),
-                              Expanded(child: tiles[1]),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       ],
+    );
+  }
+
+  /// Hero and tiles at 2 : 1 : 1 in one row; the tiles take the hero's height.
+  /// Stacked rather than an IntrinsicHeight row, because a tile's art slot
+  /// measures its own height (a LayoutBuilder has no intrinsic size).
+  static Widget _heroRow(double width, Widget hero, List<Widget> tiles) {
+    final tileWidth = (width - 2 * _gap) / 4;
+    return SizedBox(
+      width: width,
+      child: Stack(
+        children: <Widget>[
+          SizedBox(width: tileWidth * 2, child: hero),
+          for (var i = 0; i < tiles.length; i++)
+            PositionedDirectional(
+              start: tileWidth * 2 + (i + 1) * _gap + i * tileWidth,
+              width: tileWidth,
+              top: 0,
+              bottom: 0,
+              child: tiles[i],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -525,9 +545,14 @@ class _OwnGestures extends StatelessWidget {
 }
 
 class _TopTile extends ConsumerWidget {
-  const new({required this.result});
+  const new({required this.result, this.stretched = false});
 
   final SearchTopResult result;
+
+  /// The tile has the hero's height (desktop row): its art slot widens to a
+  /// square, at most half the tile. Otherwise it keeps [_artwork] and the
+  /// tile is as tall as its text.
+  final bool stretched;
 
   static const double _artwork = 72;
 
@@ -556,27 +581,29 @@ class _TopTile extends ConsumerWidget {
             ),
             onSecondaryTapDown: (details) =>
                 view.menu(details.globalPosition, cardContext),
-            child: FlushArtRow(
-              artKey: const ValueKey<String>('search-top-art'),
-              art: view.cover(),
-              artWidth: _artwork,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        view.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 2),
-                      _TopSubtitle(view: view, wraps: true),
-                    ],
+            child: _maybeSquare(
+              (artWidth) => FlushArtRow(
+                artKey: const ValueKey<String>('search-top-art'),
+                art: view.cover(),
+                artWidth: artWidth,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          view.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        _TopSubtitle(view: view, wraps: true),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -586,4 +613,17 @@ class _TopTile extends ConsumerWidget {
       ),
     );
   }
+
+  // A LayoutBuilder has no intrinsic size, so only a tile that is not under
+  // the phone row's IntrinsicHeight uses one.
+  Widget _maybeSquare(Widget Function(double artWidth) build) => stretched
+      ? LayoutBuilder(
+          builder: (context, constraints) => build(
+            math.max(
+              _artwork,
+              math.min(constraints.maxHeight, constraints.maxWidth / 2),
+            ),
+          ),
+        )
+      : build(_artwork);
 }

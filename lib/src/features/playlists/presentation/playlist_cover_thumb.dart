@@ -41,7 +41,8 @@ class PlaylistCoverThumb extends ConsumerWidget {
             )
           : CoverArtImage(
               coverArtId: playlist.coverArt,
-              size: 48,
+              // A flush cover is a big card cover: the standard size, as albums.
+              size: borderRadius == null ? 48 : kCoverArtStandardSize,
               width: size,
               height: size,
               shape: borderRadius == null ? ArtworkShapeRole.cover : null,
