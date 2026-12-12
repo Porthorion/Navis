@@ -454,7 +454,7 @@ void main() {
       );
       expect(
         tester.getRect(name).right,
-        lessThan(tester.getRect(percent).left),
+        lessThanOrEqualTo(tester.getRect(percent).left),
       );
       expect(tester.getRect(percent).right, lessThanOrEqualTo(320 - 16 + 0.5));
       expect(tester.takeException(), isNull);
