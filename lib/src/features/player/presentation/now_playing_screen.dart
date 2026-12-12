@@ -1014,40 +1014,6 @@ void _showNowPlayingSettingsSheet(
               padding: const EdgeInsets.only(bottom: 12),
               children: <Widget>[
                 if (showVolumeRow) ...<Widget>[
-                  if (!showVolume && castDevice != null)
-                    Padding(
-                      key: const ValueKey<String>('nowPlayingSheetCastVolume'),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                      child: Row(
-                        children: <Widget>[
-                          Text(
-                            l10n.castVolume,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              castDevice,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                     child: CastVolumeBuilder(
@@ -1075,6 +1041,9 @@ void _showNowPlayingSettingsSheet(
                               : null,
                         );
                         final reason = volume.disabledReason;
+                        // While casting the header carries the %, so the slider
+                        // row stays bare.
+                        final castHeader = !showVolume && castDevice != null;
                         final row = Row(
                           children: <Widget>[
                             Icon(
@@ -1083,47 +1052,83 @@ void _showNowPlayingSettingsSheet(
                                   : volume.volume < 0.5
                                   ? Icons.volume_down_rounded
                                   : Icons.volume_up_rounded,
-                              size: 22,
+                              size: 24,
                               color: Theme.of(context)
                                   .colorScheme
                                   .onSurfaceVariant,
                             ),
                             const SizedBox(width: 8),
                             Expanded(child: slider),
-                            _VolumePercentLabel(volume: volume.volume),
+                            if (!castHeader)
+                              _VolumePercentLabel(volume: volume.volume),
                           ],
                         );
-                        if (reason == null) return row;
+                        if (reason == null && !castHeader) return row;
                         // Touch users have no tooltip: say why it is fixed.
                         return Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            row,
-                            Padding(
-                              // Under the slider: 24 dp icon + 8 dp gap.
-                              padding: const EdgeInsetsDirectional.only(
-                                start: 32,
-                              ),
-                              child: Text(
-                                reason,
+                            if (castHeader)
+                              // One label: cast icon + device name, % trailing.
+                              Row(
                                 key: const ValueKey<String>(
-                                  'nowPlayingSheetVolumeReason',
+                                  'nowPlayingSheetCastVolume',
                                 ),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.cast_connected,
+                                    size: 24,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      castDevice,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelLarge
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurface,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                     ),
+                                  ),
+                                  _VolumePercentLabel(volume: volume.volume),
+                                ],
                               ),
-                            ),
+                            row,
+                            if (reason != null)
+                              Padding(
+                                // Under the slider: 24 dp icon + 8 dp gap.
+                                padding: const EdgeInsetsDirectional.only(
+                                  start: 32,
+                                ),
+                                child: Text(
+                                  reason,
+                                  key: const ValueKey<String>(
+                                    'nowPlayingSheetVolumeReason',
+                                  ),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                ),
+                              ),
                           ],
                         );
                       },
                     ),
                   ),
-                  const Divider(height: 1),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
                 ],
                 if (quickToggles)
                   _NowPlayingQuickToggles(
