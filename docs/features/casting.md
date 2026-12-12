@@ -339,9 +339,9 @@ different IPs per protocol stays two rows. Names are not compared.
 UPnP inside the same attempt (same `_gen`, status stays `connecting`, no hand-back, no notice, one WARNING with the Cast
 leg's duration) only when the receiver was unreachable: dial refused/handshake/timeout, launch timeout or request
 timeout. Any other failure (refused launch, key or proxy errors, an external takeover) behaves as for a plain device, and
-an explicit UPnP id never falls back. A per-leg token voids late Cast-leg events. After the Cast leg failed, the row
+an explicit UPnP id never falls back. After the Cast leg failed and the UPnP leg reached casting, the row
 connects over UPnP first for 10 minutes (in memory; a UPnP failure clears it). After `casting`, a loss is a hand-back as
-before: the protocol never switches mid-session. `session.device` is the entry actually connected, with the other as `alt`.
+before: the protocol never switches mid-session. `session.device` is the entry actually connected (its id and kind), with the row's name and the other entry as `alt`.
 Settings and `remember` stay per transport id. Diagnostics list `alt: {id, kind}` per device.
 
 Platform notes: Linux needs the avahi daemon (packages recommend it; without it only manual add works); Windows needs

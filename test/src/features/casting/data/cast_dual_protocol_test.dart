@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -13,6 +14,17 @@ import '../../../../features/casting/googlecast/cast_test_support.dart' as cs;
 import 'upnp_cast_controller_test.dart' as up;
 
 const _s = Duration(seconds: 1);
+
+/// A render cache whose close is scripted: the window the between-legs
+/// teardown awaits in.
+class _SlowCache extends Fake implements RenderCache {
+  _SlowCache(this.onClose);
+  final Future<void> Function() onClose;
+  @override
+  Future<void> sweepStale() async {}
+  @override
+  Future<void> close() => onClose();
+}
 
 // The fake UPnP TV lives at 192.168.1.50 with id `uuid:tv`.
 const _upnpId = 'uuid:tv';
@@ -38,6 +50,7 @@ class D {
     this.host = '192.168.1.50',
     this.model = 'Chromecast',
     Object? openError,
+    Future<RenderCache> Function(D d)? makeRender,
   }) {
     mdns = up.FakeCastMdns();
     cast = cs.Rig(async);
@@ -51,6 +64,7 @@ class D {
       now: () => DateTime(2026).add(async.elapsed),
       openError: openError,
       castDiscovery: castDisc,
+      makeRender: makeRender == null ? null : () => makeRender(this),
     );
   }
 
@@ -104,10 +118,17 @@ void _t(
   String host = '192.168.1.50',
   String model = 'Chromecast',
   Object? openError,
+  Future<RenderCache> Function(D d)? makeRender,
 }) => test(
   name,
   () => fakeAsync((async) {
-    final d = D(async, host: host, model: model, openError: openError);
+    final d = D(
+      async,
+      host: host,
+      model: model,
+      openError: openError,
+      makeRender: makeRender,
+    );
     addTearDown(d.c.dispose);
     body(d);
     d.c.dispose();
@@ -412,6 +433,67 @@ void main() {
       expect(d.s.status, CastStatus.casting);
       expect(d.s.device?.kind, CastDeviceKind.upnp);
       expect(d.r.notices, isEmpty);
+    });
+
+    var firstClose = true;
+    _t(
+      'a newer connect fired DURING the render-cache close keeps its relay '
+      'host: the stale leg does not close it',
+      (d) {
+        d.cast.launch = 'silent';
+        d.discover();
+        unawaited(d.connect(_castId, const Duration(seconds: 40)));
+        d.pump(const Duration(seconds: 30));
+        expect(d.s.status, CastStatus.casting);
+        expect(d.s.device?.id, _upnpId);
+        expect(d.r.notices, isEmpty);
+      },
+      makeRender: (d) async {
+        return _SlowCache(() async {
+          if (!firstClose) return;
+          firstClose = false;
+          unawaited(d.c.connect(_upnpId));
+          await Future<void>.delayed(const Duration(milliseconds: 1500));
+        });
+      },
+    );
+
+    _t('both legs failing: the next tap tries Cast first again', (d) {
+      d.cast.launch = 'silent';
+      d.r.rendererError = StateError('renderer gone');
+      d.discover();
+      unawaited(d.connect(_castId));
+      expect(d.s.status, CastStatus.idle);
+      final dials = d.castDials;
+      // The TV wakes up: Cast works now.
+      d.cast.launch = 'ok';
+      unawaited(d.connect(_castId));
+      expect(d.castDials, greaterThan(dials));
+      expect(d.s.status, CastStatus.casting);
+      expect(d.s.device?.kind, CastDeviceKind.cast);
+    });
+
+    _t('after a fallback the session carries the row name, the UPnP id/kind', (
+      d,
+    ) {
+      d.cast.launch = 'silent';
+      d.discover();
+      unawaited(d.connect(_castId));
+      expect(d.s.status, CastStatus.casting);
+      expect(d.s.device?.name, 'Living Room Shield');
+      expect(d.s.device?.kind, CastDeviceKind.upnp);
+      expect(d.s.device?.id, _upnpId);
+    });
+
+    _t('both legs failing: the notice names the row, not the UPnP entry', (d) {
+      d.cast.launch = 'silent';
+      d.r.rendererError = StateError('renderer gone');
+      d.discover();
+      unawaited(d.connect(_castId));
+      expect(
+        d.r.notices.whereType<HandedBackAfterFailure>().single.deviceName,
+        'Living Room Shield',
+      );
     });
 
     _t('the prefer-alt note: the next connect starts on UPnP for 10 minutes, '

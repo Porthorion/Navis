@@ -568,10 +568,6 @@ class UpnpCastController implements CastController {
   // Bumped by every connect and hand-back: an attempt that finds it moved was
   // overtaken and leaves the state alone.
   var _gen = 0;
-  // Bumped when a connect's Cast leg is torn down for the UPnP one (BE-26):
-  // events of the old leg find it moved and are ignored. `_gen` is the user's
-  // intent, this is the leg's.
-  var _leg = 0;
   // Rows (by `rowKey`) whose Cast leg failed, until when UPnP goes first.
   // ponytail: in memory only; persist if logs show repeat waits.
   final _preferAlt = <String, DateTime>{};
@@ -955,11 +951,16 @@ class UpnpCastController implements CastController {
       canFallBack = false;
       usedNote = true;
     }
-    var device = first.withAlt(other);
+    // The row's name stays on the session and any notice whichever entry
+    // is live; id and kind stay the live entry's.
+    final rowName = row?.name;
+    var device = first.withAlt(other, name: rowName);
     var location = firstAt;
     var deviceId = first.id;
     final isSonos = device.kind == CastDeviceKind.sonos;
     int? castLegMs;
+    // Set when the Cast leg fails; kept only once the UPnP leg is casting.
+    String? noteKey;
     if (_session.status != CastStatus.idle) {
       await _handBack(notify: false, play: false);
     }
@@ -1001,10 +1002,8 @@ class UpnpCastController implements CastController {
           );
           final castEntry = device.withAlt(null);
           final upnpEntry = other!;
-          if (rowKey != null) {
-            _preferAlt[rowKey] = _now().add(_preferAltFor);
-          }
-          await _releaseAttempt();
+          noteKey = rowKey;
+          await _releaseAttempt(overtaken);
           if (overtaken()) return;
           // Each protocol's old receiver STOP chain is recorded under its own
           // id: wait for both.
@@ -1012,7 +1011,7 @@ class UpnpCastController implements CastController {
             await _stopping[id]?.timeout(_stoppingWaitCap, onTimeout: () {});
             if (overtaken()) return;
           }
-          device = upnpEntry.withAlt(castEntry);
+          device = upnpEntry.withAlt(castEntry, name: rowName);
           location = otherAt!;
           deviceId = upnpEntry.id;
           canFallBack = false;
@@ -1180,6 +1179,7 @@ class UpnpCastController implements CastController {
       );
       // A hand-back in the gap after the casting emit must not re-arm the poll.
       if (!live || overtaken()) return;
+      if (noteKey != null) _preferAlt[noteKey] = _now().add(_preferAltFor);
       if (link != null && link.group != null) {
         _link = link;
         _sonosTimer = Timer.periodic(_sonosPoll, (_) => _pollSonos());
@@ -1230,10 +1230,9 @@ class UpnpCastController implements CastController {
 
   /// Tears down what a failed Cast leg built (relay host, session key, render
   /// cache, titles) without `_handBack`: no `_gen` bump, no idle, no notice,
-  /// so the same attempt can go on over UPnP. A new leg token voids any late
-  /// event of the old one.
-  Future<void> _releaseAttempt() async {
-    _leg++;
+  /// so the same attempt can go on over UPnP. Re-checks [overtaken] after
+  /// every await: a newer connect owns the relay host by then.
+  Future<void> _releaseAttempt(bool Function() overtaken) async {
     unawaited(_castEventSub?.cancel());
     _castEventSub = null;
     unawaited(_castSession?.dispose());
@@ -1246,6 +1245,7 @@ class UpnpCastController implements CastController {
     _render = _renderDevice = null;
     _lostEvent = null;
     await _closeRender(render);
+    if (overtaken()) return;
     await _closeHost();
   }
 
@@ -1347,10 +1347,7 @@ class UpnpCastController implements CastController {
     if (overtaken()) return;
     final v = cast.volume;
     final volume = v == null || v.controlType == 'fixed' ? null : v.level;
-    final leg = _leg;
-    _castEventSub = cast.events.listen((e) {
-      if (leg == _leg) _onCastEvent(e);
-    });
+    _castEventSub = cast.events.listen(_onCastEvent);
     final transport = CastTransport(
       session: cast,
       nonce: _castNonce(),
@@ -1418,10 +1415,7 @@ class UpnpCastController implements CastController {
   void _wire(RemoteTransport transport, CastMediaSession? hostSession) {
     _transport = transport;
     _hostSession = hostSession;
-    final leg = _leg;
-    _eventSub = transport.events.listen((e) {
-      if (leg == _leg) _onTransportEvent(e);
-    });
+    _eventSub = transport.events.listen(_onTransportEvent);
     if (hostSession != null) {
       unawaited(
         hostSession.ended.then((end) => _onHostEnded(hostSession, end)),

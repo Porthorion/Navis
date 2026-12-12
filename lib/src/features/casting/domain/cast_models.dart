@@ -77,12 +77,13 @@ class CastDevice {
   /// side expiring and returning, which changes [id]), else [id].
   String get rowKey => mergeKey ?? id;
 
-  /// This entry with [other] as its [alt].
-  CastDevice withAlt(CastDevice? other) {
+  /// This entry with [other] as its [alt] (and [name] as its display name, if
+  /// given: a merged row shows one name whichever entry is live).
+  CastDevice withAlt(CastDevice? other, {String? name}) {
     assert(other == null || other.alt == null, 'alt is never nested');
     return CastDevice(
       id: id,
-      name: name,
+      name: name ?? this.name,
       kind: kind,
       lastSeen: lastSeen,
       manual: manual,
