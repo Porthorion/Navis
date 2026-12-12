@@ -53,8 +53,8 @@ class HomeJumpBackInCard extends ConsumerWidget {
   final AlbumsTableData album;
   final double horizontalPadding;
 
-  /// The widest the card stretches; the desktop pair passes infinity so the
-  /// card fills its half of the row.
+  /// The widest the card stretches; the wide Recently Played pair passes
+  /// infinity so the card fills its half of the row.
   final double maxWidth;
 
   /// The art slot is this wide and the card at least this tall: square at
