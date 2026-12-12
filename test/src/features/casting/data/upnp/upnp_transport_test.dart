@@ -1296,6 +1296,75 @@ void main() {
       expect(rig.r.state, TransportState.pausedPlayback);
     });
 
+    rigTest('a persistent 701 on a user pause gives up under 2.8 s', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      refuse(rig, 'pause', 40);
+      final before = rig.count('pause');
+      unawaited(rig.t.pause());
+      rig.seconds(6);
+      final sent = rig.count('pause') - before;
+      expect(sent, inInclusiveRange(4, 6));
+      expect(
+        rig.r.callTimes['pause']!.last - rig.r.callTimes['pause']![before],
+        lessThan(const Duration(milliseconds: 2800)),
+      );
+    });
+
+    rigTest('a persistent 701 on a user play gives up under 2.8 s', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      unawaited(rig.t.pause());
+      rig.seconds(1);
+      refuse(rig, 'play', 40);
+      final before = rig.count('play');
+      final start = rig.async.elapsed;
+      unawaited(rig.t.pause());
+      unawaited(rig.t.play());
+      rig.seconds(8);
+      expect(rig.count('play') - before, inInclusiveRange(2, 6));
+      expect(
+        rig.r.callTimes['play']!.last - start,
+        lessThan(const Duration(milliseconds: 2800)),
+      );
+    });
+
+    rigTest('a skip during a user pause retry loads within 0.6 s', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      refuse(rig, 'pause', 40);
+      unawaited(rig.t.pause());
+      rig.pump(const Duration(milliseconds: 700));
+      final at = rig.async.elapsed;
+      unawaited(rig.t.load(rig.entry(2), null).catchError((_) {}));
+      rig.seconds(3);
+      final setUris = rig.r.callTimes['setUri']!;
+      expect(setUris, hasLength(2));
+      expect(setUris.last - at, lessThan(const Duration(milliseconds: 600)));
+      expect(rig.r.currentUri, rig.u(2));
+    });
+
+    rigTest('a skip during a recovery Play 701 retry loads within 0.6 s', (
+      rig,
+    ) {
+      rig.r.playResults.add(TransportState.transitioning);
+      rig.load(1, next: null);
+      rig.seconds(14);
+      refuse(rig, 'play', 40);
+      for (var i = 0; i < 6 && rig.count('stop') == 0; i++) {
+        rig.seconds(1);
+      }
+      expect(rig.count('stop'), 1, reason: 'a recovery started');
+      rig.pump(const Duration(milliseconds: 2300));
+      expect(rig.count('play'), greaterThan(2), reason: 'Play is retrying');
+      final at = rig.async.elapsed;
+      unawaited(rig.t.load(rig.entry(2), null).catchError((_) {}));
+      rig.seconds(3);
+      final setUris = rig.r.callTimes['setUri']!;
+      expect(setUris, hasLength(3));
+      expect(setUris.last - at, lessThan(const Duration(milliseconds: 600)));
+    });
+
     rigTest('pause refused 501 is sent once (BE-30)', (rig) {
       rig.load(1, next: null);
       rig.seconds(3);

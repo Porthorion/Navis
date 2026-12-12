@@ -27,8 +27,10 @@ const _stall = Duration(seconds: 10);
 const _noPlayingAfter = Duration(seconds: 15);
 const _playingWait = Duration(seconds: 5);
 
-/// The 701 retry budget of a user Play or Pause (the deck cuts calls at 3 s).
-const _userRetry = Duration(milliseconds: 2500);
+/// The 701 retry budget of a user Play or Pause, from lane entry (settle
+/// included): the last resend leaves at most 0.5 s after it, under the deck's
+/// 3 s call cap.
+const _userRetry = Duration(seconds: 2);
 const _recoveryForgiven = Duration(seconds: 30);
 
 /// The pause after a Stop or Pause this transport sent, before the next
@@ -459,11 +461,19 @@ class UpnpTransport implements RemoteTransport {
 
   /// Stop or Pause, stamped for [_settle].
   Future<void> _sendStop() => _stamped(_quiet(_client.stop()));
-  Future<void> _sendPause() => _stamped(_pause());
 
-  /// A user Pause rides the deck's 3 s call cap, so it retries for less.
-  Future<void> _pause() =>
-      _retry701(_client.pause, budget: _userRetry, quiet: true);
+  /// A user Pause rides the deck's 3 s call cap, so it retries for less. A
+  /// retry ended by a skip or stop leaves no settle for that load to wait out.
+  Future<void> _sendPause() async {
+    final mine = _superseding;
+    await _retry701(
+      _client.pause,
+      budget: _userRetry,
+      quiet: true,
+      stale: () => mine != _superseding,
+    );
+    if (mine == _superseding) _stoppedAt = _now();
+  }
 
   Future<void> _stamped(Future<void> call) async {
     await call;
@@ -693,6 +703,8 @@ class UpnpTransport implements RemoteTransport {
 
   @override
   Future<void> play() => _serial(() async {
+    final entered = _now();
+    final mine = _superseding;
     _reducer.play();
     _resetWatchdog();
     _playingDueSince = _now();
@@ -714,7 +726,13 @@ class UpnpTransport implements RemoteTransport {
     }
     await _settle();
     if (_disposed) return;
-    await _retry701(_client.play, budget: _userRetry, quiet: true);
+    if (mine != _superseding) return;
+    await _retry701(
+      _client.play,
+      budget: _userRetry - (_now() - entered),
+      quiet: true,
+      stale: () => mine != _superseding,
+    );
   });
 
   @override
@@ -1273,6 +1291,7 @@ class UpnpTransport implements RemoteTransport {
     final cur = _cur;
     if (cur == null) return true;
     final at = _lastPos;
+    final mine = _superseding;
     // The reload clears the renderer's NextURI (_setUri): the reducer and the
     // SetNext path start over, and our own STOPPED is not a takeover.
     _reducer.load(cur.entry, _nxt?.entry, position: at);
@@ -1288,8 +1307,8 @@ class UpnpTransport implements RemoteTransport {
       if (_disposed) return true;
       await _setUri(cur);
       if (_disposed) return true;
-      await _retry701(_client.play);
-      if (_disposed) return true;
+      await _retry701(_client.play, stale: () => mine != _superseding);
+      if (_disposed || mine != _superseding) return true;
       if (!await _waitPlaying()) return false;
       _seen();
       if (at > Duration.zero && cur.entry.media.ranged) {
