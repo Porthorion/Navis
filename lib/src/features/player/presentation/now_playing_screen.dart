@@ -2320,7 +2320,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           : null,
       onArtistTap: isRadio ? null : normalArtistTap,
       onAlbumTap: isRadio ? null : normalAlbumTap,
-      // Just the Music has no info chip: hold the title for Track Info.
+      // Just the Music and Cover First have no info chip: hold the title for
+      // Track Info.
       onTitleLongPress:
           holdForInfo && !isRadio && playback.currentSongId != null
           ? () async {
@@ -2409,9 +2410,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 layoutMode != _NowPlayingLayoutMode.compact);
         // N2b: Cover First covers the phone and the touch tablet bodies; the
         // compact-wide landscape branch below returns before it matters.
-        final coverFirst = widget.layout == _NpLayout.coverFirst
-            ? widget.coverFirstGeometry
-            : null;
+        final isCoverFirst = widget.layout == _NpLayout.coverFirst;
+        final coverFirst = isCoverFirst ? widget.coverFirstGeometry : null;
         final splitMetrics =
             layoutMode == _NowPlayingLayoutMode.split && !classicWide
             ? _resolveSplitMetrics(constraints)
@@ -2798,6 +2798,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 isRadio: isRadio,
                 isExternalSource: !isRadio && (song?.isExternal ?? false),
                 castHint: !isRadio && ref.watch(castRenderedProvider),
+                // Cover First leaves the cover unobstructed: only the cast
+                // next-track hint keeps the info block.
+                showInfoChip: !isCoverFirst,
               )
             : null;
         // N2c: Cover with What's Next gives the phone cover's room to the peek
@@ -3000,7 +3003,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? const SizedBox.shrink()
             : buildArtOrLyrics(artMaxSize, wideLyrics: upNextLyrics);
 
-        final infoPanel = isRadio
+        final infoPanel =
+            isRadio || (isCoverFirst && !ref.watch(castRenderedProvider))
             ? null
             : _NowPlayingInfoPanel(
                 key: ValueKey<String>('info-panel-$nowPlayingVisualKey'),
@@ -3036,6 +3040,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               phone: phoneLayout,
               startAligned: phoneLayout != null && titleStart,
               scriptAligned: true,
+              holdForInfo: isCoverFirst,
             ),
           ),
         );
@@ -3335,6 +3340,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     compact: compactSpacing,
                     phone: phoneLayout,
                     startAligned: true,
+                    holdForInfo: isCoverFirst,
                   ),
                 ),
                 chip: infoPanel,

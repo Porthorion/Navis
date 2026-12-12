@@ -213,7 +213,8 @@ class NowPlayingPhoneLayout {
   /// Computes the layout for a body of [width] x [height] dp. With
   /// [actionsOnSafeArea] false (a tablet pane budgeting its cover) the pinned
   /// controls keep a small gap at the bottom. [castHint] budgets the info
-  /// slot for the cast next-track hint.
+  /// slot for the cast next-track hint; [showInfoChip] false (Cover First)
+  /// drops the block unless that hint is shown.
   // ignore: prefer_constructors_over_static_methods
   static NowPlayingPhoneLayout compute({
     required double width,
@@ -223,6 +224,7 @@ class NowPlayingPhoneLayout {
     bool isExternalSource = false,
     bool actionsOnSafeArea = true,
     bool castHint = false,
+    bool showInfoChip = true,
   }) {
     final tier = tierFor(height);
     // Radio keeps the artist/album pair on two lines (its artist can be
@@ -289,7 +291,7 @@ class NowPlayingPhoneLayout {
           if (isRadio || !actionsOnSafeArea) bottomRange else none,
         ];
 
-    var showInfo = !isRadio;
+    var showInfo = !isRadio && (showInfoChip || castHint);
     var gaps = rangesFor(withInfo: showInfo);
     double fixedHeight() =>
         titleBlock +
