@@ -12943,12 +12943,6 @@ abstract class AppLocalizations {
   /// **'Sonos'**
   String get castDeviceKindSonos;
 
-  /// No description provided for @castBeta.
-  ///
-  /// In en, this message translates to:
-  /// **'Beta'**
-  String get castBeta;
-
   /// No description provided for @castSonosGroupedWith.
   ///
   /// In en, this message translates to:

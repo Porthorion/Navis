@@ -8081,9 +8081,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castDeviceKindSonos => 'Sonos';
 
   @override
-  String get castBeta => 'Beta';
-
-  @override
   String castSonosGroupedWith(String name, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

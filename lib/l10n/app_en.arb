@@ -3750,7 +3750,6 @@
   "castServerFallback": "Your server",
   "castYourServer": "your server",
   "castDeviceKindSonos": "Sonos",
-  "castBeta": "Beta",
   "castSonosGroupedWith": "{count, plural, =0{With {name}} other{With {name} + {count}}}",
   "@castSonosGroupedWith": {"placeholders": {"name": {"type": "String"}, "count": {"type": "int"}}},
   "castGroupVolume": "Group Volume",

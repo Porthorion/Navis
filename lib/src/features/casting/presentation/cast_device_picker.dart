@@ -472,7 +472,7 @@ class _CurrentDeviceSection extends ConsumerWidget {
                     ref,
                     device.id,
                   ),
-                  icon: const Icon(Icons.tune),
+                  icon: const Icon(Icons.settings_outlined),
                 ),
         ),
         if (session.capabilities.volume && grouped)
@@ -498,8 +498,8 @@ class _CurrentDeviceSection extends ConsumerWidget {
             onMuteToggle: () {},
             builder: (context, view) => Padding(
               padding: inset,
-              child: SizedBox(
-                height: 48,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Row(
                   children: [
                     Icon(
