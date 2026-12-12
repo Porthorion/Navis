@@ -14,6 +14,7 @@ Options:
   --asset-prefix=<name>    Asset prefix (default: navis)
   --package=<zip|exe>      Windows package mode (default: zip)
   --channel=<stable|dev>   Update channel (default: stable)
+  --cast-receiver-app-id=<id>   Navis Cast receiver app id (default: none)
   --remote-dir=<path>      Remote working dir relative to remote HOME
                            (default: .navis/remote-windows-build)
   --flutter-dir=<path>     Optional Flutter SDK directory on the Windows host
@@ -26,6 +27,7 @@ VERSION=""
 ASSET_PREFIX="navis"
 PACKAGE_MODE="zip"
 UPDATE_CHANNEL="stable"
+CAST_RECEIVER_APP_ID=""
 REMOTE_DIR=".navis/remote-windows-build"
 FLUTTER_DIR=""
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,6 +40,7 @@ for arg in "$@"; do
     --asset-prefix=*) ASSET_PREFIX="${arg#--asset-prefix=}" ;;
     --package=*) PACKAGE_MODE="${arg#--package=}" ;;
     --channel=*) UPDATE_CHANNEL="${arg#--channel=}" ;;
+    --cast-receiver-app-id=*) CAST_RECEIVER_APP_ID="${arg#--cast-receiver-app-id=}" ;;
     --remote-dir=*) REMOTE_DIR="${arg#--remote-dir=}" ;;
     --flutter-dir=*) FLUTTER_DIR="${arg#--flutter-dir=}" ;;
     --repo-root=*) REPO_ROOT="${arg#--repo-root=}" ;;
@@ -67,6 +70,12 @@ fi
 UPDATE_CHANNEL="$(echo "${UPDATE_CHANNEL}" | tr '[:upper:]' '[:lower:]')"
 if [[ "${UPDATE_CHANNEL}" != "stable" && "${UPDATE_CHANNEL}" != "dev" ]]; then
   echo "[remote-windows] --channel must be stable or dev" >&2
+  exit 1
+fi
+
+# The id is interpolated into the remote command below.
+if [[ ! "${CAST_RECEIVER_APP_ID}" =~ ^[A-Za-z0-9_-]*$ ]]; then
+  echo "[remote-windows] --cast-receiver-app-id must be letters, digits, - or _" >&2
   exit 1
 fi
 
@@ -161,7 +170,8 @@ param(
   [string]$PubCacheArchiveName = '',
   [Parameter(Mandatory = $true)][ValidatePattern('^[A-Za-z0-9._-]+$')][string]$Sqlite3DllName,
   [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sqlite3DllSha256,
-  [string]$FlutterDir = ''
+  [string]$FlutterDir = '',
+  [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$CastReceiverAppId = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -350,6 +360,9 @@ $buildArgs = @(
   '--no-pub',
   "--dart-define=NAVIS_UPDATE_CHANNEL=$UpdateChannel"
 )
+if ($CastReceiverAppId -ne '') {
+  $buildArgs += "--dart-define=NAVIS_CAST_RECEIVER_APP_ID=$CastReceiverAppId"
+}
 # Run flutter build inside a VS Developer Command Prompt so that every child
 # process (cmake → MSBuild → cargokit → cargo) inherits link.exe/cl.exe from
 # MSVC. Writing the command to a .cmd file avoids PowerShell quoting issues.
@@ -426,8 +439,12 @@ _flutter_arg=""
 if [[ -n "${FLUTTER_DIR}" ]]; then
   _flutter_arg="-FlutterDir ${FLUTTER_DIR}"
 fi
+_cast_arg=""
+if [[ -n "${CAST_RECEIVER_APP_ID}" ]]; then
+  _cast_arg="-CastReceiverAppId ${CAST_RECEIVER_APP_ID}"
+fi
 ssh "${SSH_TARGET}" \
-  "powershell -NoProfile -ExecutionPolicy Bypass -File ${_win_script} -RemoteDir ${REMOTE_DIR} -ArchiveName source.tgz -PubCacheArchiveName pub_cache.tgz -PackageMode ${PACKAGE_MODE} -Version ${VERSION} -AssetPrefix ${ASSET_PREFIX} -UpdateChannel ${UPDATE_CHANNEL} ${_flutter_arg} ${_sqlite3_dll_arg}"
+  "powershell -NoProfile -ExecutionPolicy Bypass -File ${_win_script} -RemoteDir ${REMOTE_DIR} -ArchiveName source.tgz -PubCacheArchiveName pub_cache.tgz -PackageMode ${PACKAGE_MODE} -Version ${VERSION} -AssetPrefix ${ASSET_PREFIX} -UpdateChannel ${UPDATE_CHANNEL} ${_flutter_arg} ${_cast_arg} ${_sqlite3_dll_arg}"
 
 asset_name="$(ssh "${SSH_TARGET}" "powershell -NoProfile -Command \"Get-Content -Raw -Path (Join-Path (Join-Path \$HOME '${REMOTE_DIR}') 'asset_name.txt')\"")"
 asset_name="${asset_name//$'\r'/}"

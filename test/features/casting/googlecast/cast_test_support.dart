@@ -109,6 +109,10 @@ class Rig {
   /// While set, a dial stays pending until it completes.
   Completer<void>? dialGate;
 
+  /// The next dialled channel's close() stays pending until this completes
+  /// (a dying socket that holds its closer); consumed by that dial.
+  Completer<void>? nextCloseGate;
+
   /// New channels refuse the CONNECT to an app transport (receiver-0 is fine).
   var refuseTransportConnect = false;
 
@@ -145,7 +149,8 @@ class Rig {
     dialTimes.add(async.elapsed);
     if (dialFails) throw dialError ?? const FormatException('refused');
     await dialGate?.future;
-    final ch = ScriptedCastChannel(respond);
+    final ch = ScriptedCastChannel(respond)..closeGate = nextCloseGate;
+    nextCloseGate = null;
     if (refuseTransportConnect) {
       ch.refuse = (m) =>
           m.json!['type'] == 'CONNECT' && m.destinationId != 'receiver-0';

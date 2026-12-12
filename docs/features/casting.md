@@ -382,17 +382,25 @@ the launch only counts as done once RECEIVER_STATUS lists the app **with** that 
 yet is not ready. A remembered session is joined only when it is the same app (and namespace).
 
 The app id comes from `--dart-define=NAVIS_CAST_RECEIVER_APP_ID` (`AppConstants.castReceiverAppId`), set from
-`tool/release.env` by `tool/release.sh` and `tool/dev_app.sh` (so `tool/dev_release.sh`); `release.sh` warns on a stable
-build without it. **Empty (the default, and every fork) launches the Default Media Receiver exactly as before.**
+`tool/release.env` by `tool/release.sh` and `tool/dev_app.sh` (so `tool/dev_release.sh`) for every build they make: the
+local builds, the remote Linux and Windows builders (`--cast-receiver-app-id`, validated as `[A-Za-z0-9_-]*` because it
+is interpolated into the remote command) and `dev_app.sh linux-release`. Unset or empty is never passed, and `release.sh`
+warns on a stable build without it. The value is trimmed where it is used, so a stray `\r` or space from `release.env`
+does not count as set. **Empty (the default, and every fork) launches the Default Media Receiver exactly as before.**
 `UpnpCastController._openCastSession` opens the Navis receiver first when the define is set, then falls back silently:
 
 | Custom attempt | Result |
 |---|---|
 | ready | casting on the Navis receiver |
-| `CastLaunchFailed` (LAUNCH_ERROR, e.g. an unpublished id on an unregistered device) | Default Media Receiver; device latched for the app run |
+| `CastLaunchFailed` (LAUNCH_ERROR; an unpublished id on an unregistered device is expected to answer this, **not yet verified on a device**) | Default Media Receiver; device latched for the app run, whatever the reason |
 | `CastLaunchTimeout` (10 s) with the app listed but without the namespace (hosting down, page broken) | best-effort STOP of that app session, then the Default Media Receiver; device latched for 30 minutes |
 | `CastLaunchTimeout` with the app never listed | unreachable: today's UPnP fallback, no retry |
 | unreachable (`SocketException`, handshake or request timeout) or an overtaken open | today's mapping; no latch |
+
+Worst case before the UPnP fallback: ~25 s, only when the custom page is listed but never ready (10 s) and the Default
+Media Receiver also times out (up to 5 s for the STOP reply, then 10 s); a first connect only, the latch skips the custom
+attempt afterwards. A cancel during attempt one can leave the Navis splash on the TV (`stopApp` is a no-op before a session
+id exists), as the Default Media Receiver does today.
 
 A latched device launches the Default Media Receiver directly. The fallback logs at info and raises no notice. Each
 attempt's session goes into `_castSession` before its first await, so a hand-back during the second attempt disposes it.

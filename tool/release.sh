@@ -499,7 +499,8 @@ fi
 
 DART_DEFINE_ARGS=("--dart-define=NAVIS_UPDATE_CHANNEL=${UPDATE_CHANNEL}")
 # The Navis Cast receiver's app id (tool/release.env, never in the repo). Unset
-# builds launch the Default Media Receiver, so this only warns.
+# builds launch the Default Media Receiver, so this only warns. The remote
+# Linux and Windows builders get it as --cast-receiver-app-id (empty = none).
 if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
   DART_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
 elif [[ "${UPDATE_CHANNEL}" == "stable" ]]; then
@@ -893,6 +894,7 @@ if [[ "${BUILD_LINUX}" == "true" ]]; then
       --ssh="${LINUX_SSH_TARGET}" --version="${VERSION}" \
       --asset-prefix="${ASSET_PREFIX}" --package="${LINUX_PACKAGE_MODE}" \
       --channel="${UPDATE_CHANNEL}" \
+      --cast-receiver-app-id="${NAVIS_CAST_RECEIVER_APP_ID:-}" \
       --remote-dir="${LINUX_REMOTE_DIR}" --repo-root="${SCRIPT_DIR}/.."
   fi
   linux_names=()
@@ -984,6 +986,7 @@ if [[ "${BUILD_WINDOWS}" == "true" ]]; then
       --asset-prefix="${ASSET_PREFIX}" \
       --package="${WINDOWS_PACKAGE_MODE}" \
       --channel="${UPDATE_CHANNEL}" \
+      --cast-receiver-app-id="${NAVIS_CAST_RECEIVER_APP_ID:-}" \
       --remote-dir="${WINDOWS_REMOTE_DIR}" \
       --flutter-dir="${WINDOWS_FLUTTER_DIR}" \
       --repo-root="${SCRIPT_DIR}/.."

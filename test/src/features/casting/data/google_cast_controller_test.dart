@@ -700,6 +700,28 @@ void main() {
       expect(h.s.status, CastStatus.casting);
     }, app: '');
 
+    navTest('a whitespace-only define is not set: Default Media Receiver '
+        'only', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(h.cast.launches, [dmr]);
+      expect(h.s.status, CastStatus.casting);
+    }, app: ' \r\n');
+
+    navTest(
+      r'a define with a trailing \r launches the trimmed app id',
+      (h) {
+        h.discover();
+        unawaited(h.connect());
+        h.pump();
+        expect(h.cast.launches, [nav]);
+        expect(h.s.status, CastStatus.casting);
+      },
+      app: '$nav\r',
+      ready: true,
+    );
+
     navTest('custom LAUNCH_ERROR: Default Media Receiver, no notice, latched '
         'for good', (h) {
       h.cast.launchModes[nav] = 'error';
@@ -798,6 +820,43 @@ void main() {
       h.pump(const Duration(seconds: 3));
       expect(h.cast.launches, [nav, nav], reason: 'not latched');
       expect(h.s.status, CastStatus.casting);
+    });
+
+    navTest('a hand-back while a refused custom launch closes: no Default '
+        'Media Receiver on the TV', (h) {
+      final gate = Completer<void>();
+      h.cast
+        ..launchModes[nav] = 'error'
+        ..nextCloseGate = gate;
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 1));
+      expect(h.cast.launches, [nav]);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 1));
+      gate.complete();
+      h.pump(const Duration(seconds: 30));
+      unawaited(f);
+      expect(h.cast.launches, [nav], reason: 'no DMR once handed back');
+      expect(h.cast.channels, hasLength(1));
+      expect(h.s.status, CastStatus.idle);
+    });
+
+    navTest('a hand-back while the STOP of the listed app is unanswered: no '
+        'second dial', (h) {
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 1));
+      expect(h.cast.launches, [nav]);
+      h.cast.blackhole = true; // the STOP will get no reply
+      h.pump(const Duration(seconds: 10));
+      expect(h.cast.channels.first.types, contains('STOP'));
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 30));
+      unawaited(f);
+      expect(h.cast.dialTimes, hasLength(1), reason: 'no dial after hand-back');
+      expect(h.cast.launches, [nav]);
+      expect(h.s.status, CastStatus.idle);
     });
 
     navTest('a hand-back during the Default Media Receiver attempt disposes '

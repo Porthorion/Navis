@@ -1279,10 +1279,12 @@ class UpnpCastController implements CastController {
     }
 
     final skipUntil = _skipNavisReceiver[device.id];
-    if (_castReceiverAppId.isNotEmpty &&
-        !(skipUntil?.isAfter(_now()) ?? false)) {
+    // Trimmed: a stray \r or space from release.env must not count as set.
+    // (Not in AppConstants: its const define is a constructor default.)
+    final navisAppId = _castReceiverAppId.trim();
+    if (navisAppId.isNotEmpty && !(skipUntil?.isAfter(_now()) ?? false)) {
       final cast = start(
-        appId: _castReceiverAppId,
+        appId: navisAppId,
         namespace: CastReceiverChannel.navisNamespace,
       );
       final began = _now();
