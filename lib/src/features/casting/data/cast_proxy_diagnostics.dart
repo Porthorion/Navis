@@ -107,6 +107,13 @@ Map<String, Object?> castStateJson(CastController controller) {
           'name': d.name,
           'kind': d.kind.name,
           'manual': d.manual,
+          'alt': d.alt == null
+              ? null
+              : {
+                  'id': d.alt!.id,
+                  'name': d.alt!.name,
+                  'kind': d.alt!.kind.name,
+                },
           'group': d.group == null
               ? null
               : {

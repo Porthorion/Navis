@@ -320,10 +320,29 @@ entry without `id` is dropped. A restart drops devices not re-found within 4 s; 
 its address replaces it. Failures are silent (an empty list, never a `CastDiscoveryBlock`). `UpnpCastController` merges the two
 discoveries (UPnP `block` only) and drives the Cast side unawaited, so Cast never delays UPnP; a manual add runs and awaits both probes
 (each capped at 3 s). UPnP wins unless it found no renderer, then a Cast receiver answering is `ok`; a receiver answering
-both on the same host stays one UPnP entry (the new Cast entry is dropped), and every new entry is remembered with its own
-location (`cast://` for Cast). mDNS finds on loopback or link-local addresses are refused unless a clone diagnostics build
+both on the same host adds both entries (the list merges them into one row, below), and every new entry is remembered with
+its own location (`cast://` for Cast). mDNS finds on loopback or link-local addresses are refused unless a clone diagnostics build
 sets the loopback flag (`castAllowsLoopbackCast`, like `allowLoopbackSonos`). A manual probe of a device a restart has not
 re-found yet keeps it, and a browse error after a restart drops the devices not re-found.
+
+### One row for a TV with Google Cast and UPnP (BE-26)
+
+The `discovery` getter (`mergeDualDevices`) merges one plain UPnP renderer and one non-group Cast receiver that are the only
+ones of their kind on the same IPv4 host into a single row: the Cast entry, with the UPnP one as `CastDevice.alt`
+(`alt.alt` is always null; `matches(id)` tests either id). Sonos rooms, Cast groups, rooms needing the user, two of a kind
+on a host and IPv6 locations never merge. Entries alone on their host carry the host as `mergeKey`, so `rowKey` (the
+picker's key and the prefer-alt memory) stays the same when one side expires and returns while `id` changes. Ceiling:
+keying on the host only, so a PC running both a Cast receiver and a DLNA app merges, and a multi-NIC TV announcing
+different IPs per protocol stays two rows. Names are not compared.
+
+`connect` accepts either id and resolves it from the per-protocol lists. The Cast id tries Cast first and falls back to
+UPnP inside the same attempt (same `_gen`, status stays `connecting`, no hand-back, no notice, one WARNING with the Cast
+leg's duration) only when the receiver was unreachable: dial refused/handshake/timeout, launch timeout or request
+timeout. Any other failure (refused launch, key or proxy errors, an external takeover) behaves as for a plain device, and
+an explicit UPnP id never falls back. A per-leg token voids late Cast-leg events. After the Cast leg failed, the row
+connects over UPnP first for 10 minutes (in memory; a UPnP failure clears it). After `casting`, a loss is a hand-back as
+before: the protocol never switches mid-session. `session.device` is the entry actually connected, with the other as `alt`.
+Settings and `remember` stay per transport id. Diagnostics list `alt: {id, kind}` per device.
 
 Platform notes: Linux needs the avahi daemon (packages recommend it; without it only manual add works); Windows needs
 Windows 10 19H1 or newer; iOS and macOS declare `NSBonjourServices` = `_googlecast._tcp` and the local-network

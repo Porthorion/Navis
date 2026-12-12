@@ -50,6 +50,11 @@ class FakeCastController
   static const castTv = 'cast:living-room-tv';
   static const castGroup = 'cast:home-group';
 
+  /// One TV answering both protocols (BE-26): the Cast id is the row's, the
+  /// UPnP id its `alt`; the ids differ on purpose.
+  static const castShield = 'cast:living-room-shield';
+  static const upnpShield = 'uuid:living-room-shield';
+
   /// Capabilities a Cast [connect] reports.
   CastCapabilities castCapabilities = const CastCapabilities(
     seek: true,
@@ -154,8 +159,24 @@ class FakeCastController
     rooms.forEach(addDevice);
   }
 
-  /// A Cast TV and a Cast group (a plain device, no [CastDevice.group]).
+  /// A Cast TV and a Cast group (a plain device, no [CastDevice.group]), and
+  /// a dual-protocol TV (Cast row with a UPnP [CastDevice.alt]).
   void addCastFixtures() {
+    addDevice(
+      CastDevice(
+        id: castShield,
+        name: 'Living Room Shield',
+        kind: CastDeviceKind.cast,
+        lastSeen: DateTime(2026),
+        mergeKey: '192.168.1.50',
+        alt: CastDevice(
+          id: upnpShield,
+          name: 'SHIELD',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      ),
+    );
     for (final (id, name) in [
       (castTv, 'Living Room TV'),
       (castGroup, 'Home group'),
@@ -330,10 +351,14 @@ class FakeCastController
 
   @override
   Future<void> connect(String deviceId) async {
-    final device = _discovery.devices
-        .where((d) => d.id == deviceId)
+    final row = _discovery.devices
+        .where((d) => d.matches(deviceId))
         .firstOrNull;
-    if (device == null) throw StateError('Unknown cast device $deviceId');
+    if (row == null) throw StateError('Unknown cast device $deviceId');
+    // Either id of a dual row connects that entry, the other as its alt.
+    final device = row.id == deviceId
+        ? row
+        : row.alt!.withAlt(row.withAlt(null));
     _setSession(
       _with(
         status: CastStatus.connecting,

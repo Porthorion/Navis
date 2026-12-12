@@ -568,6 +568,14 @@ class UpnpCastController implements CastController {
   // Bumped by every connect and hand-back: an attempt that finds it moved was
   // overtaken and leaves the state alone.
   var _gen = 0;
+  // Bumped when a connect's Cast leg is torn down for the UPnP one (BE-26):
+  // events of the old leg find it moved and are ignored. `_gen` is the user's
+  // intent, this is the leg's.
+  var _leg = 0;
+  // Rows (by `rowKey`) whose Cast leg failed, until when UPnP goes first.
+  // ponytail: in memory only; persist if logs show repeat waits.
+  final _preferAlt = <String, DateTime>{};
+  static const _preferAltFor = Duration(minutes: 10);
   var _disposed = false;
   var _wantsDiscovery = false;
   var _pausedByDetach = false;
@@ -690,7 +698,12 @@ class UpnpCastController implements CastController {
     final cast = _castDiscovery?.state;
     if (cast == null) return upnp;
     return CastDiscoveryState(
-      devices: [...upnp.devices, ...cast.devices],
+      devices: mergeDualDevices(
+        upnp.devices,
+        cast.devices,
+        _locationOf,
+        _castDiscovery!.isGroup,
+      ),
       scanning: upnp.scanning || cast.scanning,
       block: upnp.block, // a Cast failure is never a block
     );
@@ -699,6 +712,12 @@ class UpnpCastController implements CastController {
   /// A device's location from either discovery.
   Uri? _locationOf(String id) =>
       _discovery.locationOf(id) ?? _castDiscovery?.locationOf(id);
+
+  /// Every discovered entry per protocol, before the dual rows are merged.
+  List<CastDevice> get _rawDevices => [
+    ..._discovery.state.devices,
+    ...?_castDiscovery?.state.devices,
+  ];
 
   /// Test seam: whether discovery accepts loopback Sonos topology members.
   @visibleForTesting
@@ -853,7 +872,7 @@ class UpnpCastController implements CastController {
 
   @override
   Future<ManualDeviceResult> addManualDevice(String address) async {
-    final before = {for (final d in discovery.devices) d.id};
+    final before = {for (final d in _rawDevices) d.id};
     // Both probes run at once and both are awaited (each is capped at 3 s).
     // UPnP wins unless it only failed to find a renderer, then a Cast
     // receiver answering is `ok`; a Cast port that answered on TCP but is
@@ -881,18 +900,9 @@ class UpnpCastController implements CastController {
       result = upnp;
     }
     if (result == ManualDeviceResult.ok) {
-      var added = discovery.devices.where((d) => !before.contains(d.id));
-      // A receiver answering both on one host stays the UPnP entry.
-      final upnpHosts = {
-        for (final d in added.where((d) => d.kind != CastDeviceKind.cast))
-          _discovery.locationOf(d.id)?.host,
-      };
-      for (final d in added.where((d) => d.kind == CastDeviceKind.cast)) {
-        if (upnpHosts.contains(_castDiscovery?.locationOf(d.id)?.host)) {
-          _castDiscovery?.forget(d.id);
-        }
-      }
-      added = discovery.devices.where((d) => !before.contains(d.id));
+      // A receiver answering both on one host shows as one merged row; both
+      // entries are kept and remembered.
+      final added = _rawDevices.where((d) => !before.contains(d.id));
       for (final d in added.toList()) {
         await _store.remember(d, location: _locationOf(d.id)?.toString());
       }
@@ -903,17 +913,53 @@ class UpnpCastController implements CastController {
   // ---- connect ------------------------------------------------------------
 
   @override
-  Future<void> connect(String deviceId) async {
+  Future<void> connect(String requestedId) async {
     // One connect only: a later UI connect advertises the routed address.
     final advertiseHost = debugAdvertiseHost;
     debugAdvertiseHost = null;
     _activate();
-    final device = discovery.devices.where((d) => d.id == deviceId).firstOrNull;
-    final location = _locationOf(deviceId);
-    if (device == null || location == null) {
-      throw StateError('Unknown cast device $deviceId');
+    final found = _rawDevices.where((d) => d.id == requestedId).firstOrNull;
+    final foundAt = _locationOf(requestedId);
+    if (found == null || foundAt == null) {
+      throw StateError('Unknown cast device $requestedId');
     }
+    // The same TV through the other protocol (BE-26), captured now so a row
+    // splitting mid-attempt cannot strand it.
+    final row = discovery.devices
+        .where((d) => d.matches(requestedId))
+        .firstOrNull;
+    final otherId = row == null
+        ? null
+        : (row.id == requestedId ? row.alt?.id : row.id);
+    var other = _rawDevices.where((d) => d.id == otherId).firstOrNull;
+    var otherAt = otherId == null ? null : _locationOf(otherId);
+    if (otherAt == null) other = null;
+    final rowKey = row?.rowKey;
+    // Only the Cast entry falls back, and only to UPnP: an explicit UPnP id
+    // is a request for UPnP. A Cast attempt failed recently: UPnP goes first
+    // and nothing falls back (the Cast side is tried again after the note).
+    var canFallBack =
+        other != null &&
+        found.kind == CastDeviceKind.cast &&
+        other.kind == CastDeviceKind.upnp;
+    var usedNote = false;
+    var first = found;
+    var firstAt = foundAt;
+    if (canFallBack &&
+        rowKey != null &&
+        (_preferAlt[rowKey]?.isAfter(_now()) ?? false)) {
+      first = other;
+      firstAt = otherAt!;
+      other = found;
+      otherAt = foundAt;
+      canFallBack = false;
+      usedNote = true;
+    }
+    var device = first.withAlt(other);
+    var location = firstAt;
+    var deviceId = first.id;
     final isSonos = device.kind == CastDeviceKind.sonos;
+    int? castLegMs;
     if (_session.status != CastStatus.idle) {
       await _handBack(notify: false, play: false);
     }
@@ -932,17 +978,58 @@ class UpnpCastController implements CastController {
     );
     bool overtaken() => gen != _gen || _disposed;
     try {
-      final settings = await _store.read(deviceId);
+      var settings = await _store.read(deviceId);
       if (overtaken()) return;
       if (device.kind == CastDeviceKind.cast) {
-        await _connectCast(
-          device,
-          location,
-          settings,
-          advertiseHost,
-          overtaken,
-        );
-        return;
+        try {
+          await _connectCast(
+            device,
+            location,
+            settings,
+            advertiseHost,
+            overtaken,
+          );
+          return;
+        } on _CastUnreachable catch (e) {
+          if (!canFallBack || overtaken()) rethrow;
+          // Silent fallback inside this one attempt: same `gen`, the status
+          // never leaves connecting and no notice is raised.
+          castLegMs = _connectingMs();
+          AppLogger.warning(
+            'Cast connect to cast "${device.name}" failed after $castLegMs '
+            'ms, trying UPnP: ${e.cause}',
+          );
+          final castEntry = device.withAlt(null);
+          final upnpEntry = other!;
+          if (rowKey != null) {
+            _preferAlt[rowKey] = _now().add(_preferAltFor);
+          }
+          await _releaseAttempt();
+          if (overtaken()) return;
+          // Each protocol's old receiver STOP chain is recorded under its own
+          // id: wait for both.
+          for (final id in [castEntry.id, upnpEntry.id]) {
+            await _stopping[id]?.timeout(_stoppingWaitCap, onTimeout: () {});
+            if (overtaken()) return;
+          }
+          device = upnpEntry.withAlt(castEntry);
+          location = otherAt!;
+          deviceId = upnpEntry.id;
+          canFallBack = false;
+          _emit(
+            CastSessionState(
+              status: CastStatus.connecting,
+              device: device,
+              capabilities: const CastCapabilities.none(),
+              volume: 1,
+              volumeStep: 5,
+              streamMode: CastStreamMode.proxy,
+              queueOnReceiver: false,
+            ),
+          );
+          settings = await _store.read(deviceId);
+          if (overtaken()) return;
+        }
       }
       var streamMode = settings.streamMode;
       if (isSonos && streamMode == CastStreamMode.directToken) {
@@ -1120,12 +1207,11 @@ class UpnpCastController implements CastController {
       await _handBack(notify: false, play: false);
     } on Object catch (e) {
       if (overtaken()) return;
-      final after = _connectingAt == null
-          ? 0
-          : _now().difference(_connectingAt!).inMilliseconds;
+      final after = _connectingMs();
+      if (usedNote && rowKey != null) _preferAlt.remove(rowKey);
       AppLogger.warning(
         'Cast connect to ${device.kind.name} "${device.name}" failed after '
-        '$after ms: $e',
+        '$after ms${castLegMs == null ? '' : ' (cast leg $castLegMs ms, upnp leg ${after - castLegMs} ms)'}: $e',
       );
       // Another sender's takeover mid-connect is a silent hand-back like a
       // live one; any other loss (or failure) is a notice.
@@ -1136,6 +1222,31 @@ class UpnpCastController implements CastController {
         takeover: _isForeign(lost),
       );
     }
+  }
+
+  int _connectingMs() => _connectingAt == null
+      ? 0
+      : _now().difference(_connectingAt!).inMilliseconds;
+
+  /// Tears down what a failed Cast leg built (relay host, session key, render
+  /// cache, titles) without `_handBack`: no `_gen` bump, no idle, no notice,
+  /// so the same attempt can go on over UPnP. A new leg token voids any late
+  /// event of the old one.
+  Future<void> _releaseAttempt() async {
+    _leg++;
+    unawaited(_castEventSub?.cancel());
+    _castEventSub = null;
+    unawaited(_castSession?.dispose());
+    _castSession = null;
+    _revokeCastKey(_castKey);
+    _castKey = null;
+    unawaited(_icy?.close());
+    _icy = null;
+    final render = _render;
+    _render = _renderDevice = null;
+    _lostEvent = null;
+    await _closeRender(render);
+    await _closeHost();
   }
 
   /// Google Cast, proxy mode: the relay host, a receiver session (launch or
@@ -1219,11 +1330,27 @@ class UpnpCastController implements CastController {
     );
     final cast = CastReceiverSession(dial: () => discovery.dial(location));
     _castSession = cast;
-    await cast.open();
+    try {
+      await cast.open();
+    } on Object catch (e) {
+      // Only an unreachable receiver may fall back to UPnP; the rest (a
+      // refused launch, a cancelled open) end the attempt as before.
+      if (e is SocketException ||
+          e is HandshakeException ||
+          e is TimeoutException ||
+          e is CastLaunchTimeout ||
+          e is CastRequestTimeout) {
+        throw _CastUnreachable(e);
+      }
+      rethrow;
+    }
     if (overtaken()) return;
     final v = cast.volume;
     final volume = v == null || v.controlType == 'fixed' ? null : v.level;
-    _castEventSub = cast.events.listen(_onCastEvent);
+    final leg = _leg;
+    _castEventSub = cast.events.listen((e) {
+      if (leg == _leg) _onCastEvent(e);
+    });
     final transport = CastTransport(
       session: cast,
       nonce: _castNonce(),
@@ -1291,7 +1418,10 @@ class UpnpCastController implements CastController {
   void _wire(RemoteTransport transport, CastMediaSession? hostSession) {
     _transport = transport;
     _hostSession = hostSession;
-    _eventSub = transport.events.listen(_onTransportEvent);
+    final leg = _leg;
+    _eventSub = transport.events.listen((e) {
+      if (leg == _leg) _onTransportEvent(e);
+    });
     if (hostSession != null) {
       unawaited(
         hostSession.ended.then((end) => _onHostEnded(hostSession, end)),
@@ -2708,6 +2838,17 @@ class UpnpCastController implements CastController {
   }
 }
 
+/// The Cast receiver could not be reached (dial refused, launch or request
+/// timed out): the one failure a connect may answer by trying UPnP (BE-26).
+/// Anything else a Cast leg throws never falls back.
+class _CastUnreachable implements Exception {
+  const new(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => '$cause';
+}
+
 /// Direct mode was refused (the API key is rejected and iOS has no proxy).
 class _DirectAborted implements Exception {
   const new({required this.noticed});
@@ -2826,4 +2967,87 @@ class _SonosLink {
       ),
     );
   }
+}
+
+/// The IPv4 literal host of [location], null for names, IPv6 and no location.
+String? _ipv4Host(Uri? location) {
+  final host = location?.host;
+  final address = host == null ? null : InternetAddress.tryParse(host);
+  return address?.type == InternetAddressType.IPv4 ? host : null;
+}
+
+/// One entry per TV that answers both protocols (BE-26): the Cast receiver and
+/// the plain UPnP renderer that are the only ones of their kind on one IPv4
+/// host become the Cast entry with the UPnP one as its `alt`. Never Sonos,
+/// Cast groups, rooms needing the user, or hosts with two of a kind. Entries
+/// alone on their host carry the host as `mergeKey`, so a row's key survives
+/// one side expiring. ponytail: host-only keying also merges a PC running
+/// both a Cast receiver and a DLNA app; a multi-NIC TV announcing different
+/// IPs per protocol stays two rows. Upgrade: compare friendly names.
+@visibleForTesting
+List<CastDevice> mergeDualDevices(
+  List<CastDevice> upnp,
+  List<CastDevice> cast,
+  Uri? Function(String id) locationOf,
+  bool Function(String id) isGroup,
+) {
+  String? hostOf(CastDevice d, {required bool isCast}) {
+    final plain = isCast
+        ? d.kind == CastDeviceKind.cast && !isGroup(d.id)
+        : d.kind == CastDeviceKind.upnp && d.issue == null;
+    return plain ? _ipv4Host(locationOf(d.id)) : null;
+  }
+
+  final upnpHosts = <String, List<CastDevice>>{};
+  final castHosts = <String, List<CastDevice>>{};
+  for (final d in upnp) {
+    if (hostOf(d, isCast: false) case final h?) {
+      (upnpHosts[h] ??= []).add(d);
+    }
+  }
+  for (final d in cast) {
+    if (hostOf(d, isCast: true) case final h?) (castHosts[h] ??= []).add(d);
+  }
+  String? keyOf(Map<String, List<CastDevice>> side, String? host) =>
+      host != null && side[host]?.length == 1 ? host : null;
+  CastDevice keyed(CastDevice d, String? key) => key == null
+      ? d
+      : CastDevice(
+          id: d.id,
+          name: d.name,
+          kind: d.kind,
+          lastSeen: d.lastSeen,
+          manual: d.manual,
+          group: d.group,
+          issue: d.issue,
+          mergeKey: key,
+        );
+  final rows = <CastDevice>[];
+  for (final d in upnp) {
+    final host = hostOf(d, isCast: false);
+    final key = keyOf(upnpHosts, host);
+    // Merged: the Cast entry below carries it as its alt.
+    if (key == null || keyOf(castHosts, host) == null) rows.add(keyed(d, key));
+  }
+  for (final d in cast) {
+    final host = hostOf(d, isCast: true);
+    final key = keyOf(castHosts, host);
+    final other = key == null ? null : upnpHosts[key]?.firstOrNull;
+    if (key == null || other == null || keyOf(upnpHosts, key) == null) {
+      rows.add(keyed(d, key));
+      continue;
+    }
+    rows.add(
+      CastDevice(
+        id: d.id,
+        name: d.name,
+        kind: d.kind,
+        lastSeen: d.lastSeen,
+        manual: d.manual || other.manual,
+        mergeKey: key,
+        alt: other,
+      ),
+    );
+  }
+  return rows;
 }

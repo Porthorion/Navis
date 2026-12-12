@@ -65,4 +65,19 @@ void main() {
     expect(session(state)['status'], 'idle');
     expect(state['notices'], isEmpty);
   });
+
+  test('a dual device lists its alt (id, kind); others list null', () {
+    fake.addCastFixtures();
+    final devices = (castStateJson(fake)['devices']! as List)
+        .cast<Map<String, Object?>>();
+    Map<String, Object?> d(String id) =>
+        devices.firstWhere((x) => x['id'] == id);
+    expect(d(FakeCastController.castShield)['alt'], {
+      'id': FakeCastController.upnpShield,
+      'name': 'SHIELD',
+      'kind': 'upnp',
+    });
+    expect(d(FakeCastController.castTv)['alt'], isNull);
+    expect(d(FakeCastController.sonosLiving)['alt'], isNull);
+  });
 }

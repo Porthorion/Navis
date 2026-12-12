@@ -670,6 +670,43 @@ void main() {
       });
     }
 
+    test('the dual fixture is one row with different Cast and UPnP ids', () {
+      fake.addCastFixtures();
+      final rows = fake.discovery.devices
+          .where((d) => d.matches(FakeCastController.castShield))
+          .toList();
+      expect(rows, hasLength(1));
+      expect(rows.single.id, FakeCastController.castShield);
+      expect(rows.single.kind, CastDeviceKind.cast);
+      expect(rows.single.alt?.id, FakeCastController.upnpShield);
+      expect(rows.single.alt?.kind, CastDeviceKind.upnp);
+      expect(
+        FakeCastController.castShield,
+        isNot(FakeCastController.upnpShield),
+      );
+      // The UPnP entry is not listed as a row of its own.
+      expect(
+        fake.discovery.devices.where(
+          (d) => d.id == FakeCastController.upnpShield,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('connect resolves either id of the dual row to that entry', () async {
+      fake.addCastFixtures();
+      await fake.connect(FakeCastController.castShield);
+      expect(fake.session.device?.kind, CastDeviceKind.cast);
+      expect(fake.session.device?.alt?.id, FakeCastController.upnpShield);
+      expect(fake.session.capabilities.speed, isTrue);
+      await fake.connect(FakeCastController.upnpShield);
+      expect(fake.session.status, CastStatus.casting);
+      expect(fake.session.device?.id, FakeCastController.upnpShield);
+      expect(fake.session.device?.kind, CastDeviceKind.upnp);
+      expect(fake.session.device?.alt?.id, FakeCastController.castShield);
+      expect(fake.session.capabilities.speed, isFalse);
+    });
+
     test('castNoticeOnConnect is emitted on a Cast connect only', () async {
       fake.addCastFixtures();
       fake.addDevice(device('u'));
