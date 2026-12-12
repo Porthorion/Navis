@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Navis</title>
+  <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  <style>
+    /* Placeholder art: a plain note glyph, shown until a track or station has art. */
+    cast-media-player {
+      --theme-hue: 160;
+      --splash-color: #0a0a0a;
+      --background-image: none;
+      --progress-color: #81c995;
+      --splash-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%2381c995' d='M42 20v42a12 12 0 1 0 8 11V36l22 6V28z'/%3E%3C/svg%3E");
+      --playback-logo-image: var(--splash-image);
+    }
+  </style>
+</head>
+<body>
+  <cast-media-player></cast-media-player>
+  <script src="receiver.js"></script>
+</body>
+</html>

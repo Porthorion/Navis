@@ -793,3 +793,25 @@ also lets discovery list loopback Sonos rooms (`castAllowsLoopbackSonos`: both
 primary builds refuse them.
 `POST /v1/playback/recovery-fixture` finds the handler behind the desktop
 MPRIS/SMTC wrappers (`navisAudioHandlerOf`), so it no longer answers 503 there.
+
+## Custom Cast receiver
+
+`receiver/` is a thin Google Cast Web Receiver: the stock CAF `<cast-media-player>`
+styled with Navis colours, plus one custom namespace, `urn:x-cast:com.porthorion.navis`
+(JSON). The phone resolves radio now-playing (ICY plus AzuraCast, art policy applied)
+and pushes `{v:1, type:'NOW_PLAYING', contentId, title, artist, imageUrl}`; the
+receiver applies it only when `v` is 1 and `contentId` equals the playing item's, then
+calls `setMediaInformation(mi, true)` so the TV and every sender see the new title.
+Anything else (other `v`, other `type`, mismatched `contentId`, junk) is ignored, and a
+null `imageUrl` keeps the current art. The page holds no state and never polls.
+
+The logic is `applyNowPlaying` in `receiver/receiver.js`, tested without a browser or
+npm dependencies: `node --test receiver/` (also a step of the CI `tooling` job).
+
+Hosting: `https://downloads.porthorion.com/navis/cast-receiver/index.html` on the R2
+`downloads` bucket, both files `Cache-Control: no-cache`. The URL never changes, so
+the receiver must stay backward compatible: add fields freely, make a breaking change
+a new `type`. Publish with `tool/publish_cast_receiver.sh` (`--dry-run` prints the
+PUTs); it needs the `R2_*` settings from `tool/release.env`, like `r2_publish.sh`, and
+runs by hand, not on merge. The Cast application is registered in the Google Cast SDK
+Developer Console as a Custom Receiver pointing at that URL.

@@ -147,23 +147,6 @@ remote_sha256() {
   esac
 }
 
-upload() {
-  local file="$1" key="$2" content_type="$3" cache_control="$4" sha="$5" status
-  if [[ "${DRY_RUN}" == true ]]; then
-    echo "DRY-RUN PUT ${R2_PREFIX}/${key}"
-    return
-  fi
-  status="$(s3_curl -o "${WORK_DIR}/upload.out" -w '%{http_code}' -T "${file}" \
-    -H "Content-Type: ${content_type}" \
-    -H "Cache-Control: ${cache_control}" \
-    -H "x-amz-meta-sha256: ${sha}" \
-    "$(s3_url "${key}")")"
-  if [[ "${status}" != "200" ]]; then
-    echo "Error: upload of ${key} failed (${status}): $(cat "${WORK_DIR}/upload.out")" >&2
-    return 1
-  fi
-}
-
 content_type_for() {
   case "$1" in
     *.apk) echo "application/vnd.android.package-archive" ;;
