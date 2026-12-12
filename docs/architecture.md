@@ -10558,7 +10558,11 @@ disposal alone cannot await these owners.
 The private tracked `navis_android_storage` Flutter plugin registers a read-only
 `com.navis.app/permanent_download_playback` channel on every Android engine.
 `AndroidSafStorage.exists` uses it to query an already granted content document
-with application context. It works when the canonical audio_service service
+with application context. The same channel serves ranged reads (`length`,
+`read`, at most 1 MiB per call) of a granted document, on a background task
+queue so no read runs on the main thread: `AndroidSafStorage.openRead` feeds the
+cast proxy (`CastMediaSession.registerContent`) so an SAF permanent download can
+be cast with seeking and no temp copy. It works when the canonical audio_service service
 creates an engine before MainActivity and preserves permanent-download priority.
 This does not eagerly create an engine, launch UI, request storage permissions,
 or probe writable access. Folder management, import and write operations remain
