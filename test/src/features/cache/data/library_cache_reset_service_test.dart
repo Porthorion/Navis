@@ -745,8 +745,19 @@ void main() {
       await database.appSettingsDao.updateNowPlayingLayout(layout);
       await database.appSettingsDao.updateNowPlayingBackground(background);
       if (lookId != null) {
+        // A real Look selection stores the baseline the save bar compares
+        // against; without it isAppearanceLookModified is always false.
+        final installed = await SettingsRepository(database.appSettingsDao)
+            .getSettings();
         await database.appSettingsDao.updateAppearanceLooks(
           selectedLookId: lookId,
+          looksJson: encodeAppearanceLooks(
+            const [],
+            AppearanceLookBaseline(
+              lookId: lookId,
+              snapshot: AppearanceSnapshot.capture(installed),
+            ),
+          ),
         );
       }
       return database;
@@ -801,10 +812,16 @@ void main() {
           background: 'tinted',
           lookId: lookId,
         );
+        final repository = SettingsRepository(database.appSettingsDao);
+        // The baseline is live, so moving the layout would turn the bar on.
+        expect(
+          activeAppearanceLookBaseline(await repository.getSettings()),
+          isNotNull,
+        );
         await serviceFor(database).applyNowPlayingDefaultsOnce();
         expect(await values(database), ('classic', 'tinted'));
-        final settings = await SettingsRepository(database.appSettingsDao)
-            .getSettings();
+        final settings = await repository.getSettings();
+        expect(activeAppearanceLookBaseline(settings)?.lookId, lookId);
         expect(isAppearanceLookModified(settings), isFalse);
       }, skip: !sqliteAvailable);
     }

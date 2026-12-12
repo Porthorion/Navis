@@ -1402,8 +1402,8 @@ void main() {
     group('Now Playing keys', () {
       final writes = <String, (String, Future<void> Function())>{
         'nowPlayingLayout': (
-          'coverFirst',
-          () => database.appSettingsDao.updateNowPlayingLayout('coverFirst'),
+          'classic',
+          () => database.appSettingsDao.updateNowPlayingLayout('classic'),
         ),
         'nowPlayingTitleAlign': (
           'start',
@@ -1472,7 +1472,7 @@ void main() {
         await change(tester, [for (final write in writes.values) write.$2]);
         await saveLook(tester, 'Mine');
         final mine = looks().looks.single;
-        expect(mine.snapshot.nowPlayingLayout, 'coverFirst');
+        expect(mine.snapshot.nowPlayingLayout, 'classic');
         expect(mine.snapshot.nowPlayingTitleAlign, 'start');
         expect(mine.snapshot.lyricsModeStyle, 'immersive');
 
@@ -1481,7 +1481,7 @@ void main() {
         var stored = (await tester.runAsync(
           () => container.read(settingsRepositoryProvider).getSettings(),
         ))!;
-        expect(stored.nowPlayingLayout, 'coverFirst');
+        expect(stored.nowPlayingLayout, 'classic');
         expect(stored.nowPlayingTitleAlign, 'start');
         expect(stored.lyricsModeStyle, 'immersive');
         expect(looks().selectedLookId, 'starter.paper');
@@ -1497,7 +1497,7 @@ void main() {
         stored = (await tester.runAsync(
           () => container.read(settingsRepositoryProvider).getSettings(),
         ))!;
-        expect(stored.nowPlayingLayout, 'coverFirst');
+        expect(stored.nowPlayingLayout, 'classic');
         expect(stored.nowPlayingTitleAlign, 'start');
         expect(stored.lyricsModeStyle, 'immersive');
         expect(looks().selectedLookId, mine.id);
@@ -1532,7 +1532,7 @@ void main() {
         expect(bar, findsNothing);
 
         await change(tester, [
-          () => database.appSettingsDao.updateNowPlayingLayout('coverFirst'),
+          () => database.appSettingsDao.updateNowPlayingLayout('classic'),
         ]);
         expect(
           find.descendant(of: bar, matching: find.text('Custom Appearance')),
@@ -1540,7 +1540,7 @@ void main() {
         );
         // Back to the install values: nothing to save any more.
         await change(tester, [
-          () => database.appSettingsDao.updateNowPlayingLayout('classic'),
+          () => database.appSettingsDao.updateNowPlayingLayout('coverFirst'),
         ]);
         expect(bar, findsNothing);
       });

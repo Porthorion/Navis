@@ -213,17 +213,12 @@ void main() {
     }, skip: !sqliteAvailable);
 
     // N5b flipped the coverFirst / upNext cases to per-form tests in
-    // now_playing_desktop_stage_forms_test.dart; a value no form knows still
-    // falls back to Side by side.
-    testWidgets('(f) stored "garbage" still renders Side by side', (
-      tester,
-    ) async {
+    // now_playing_desktop_stage_forms_test.dart; a value no form knows falls
+    // back to the 1.6 default, Cover First (cover centred, as in (f1) there).
+    testWidgets('(f) stored "garbage" renders Cover First', (tester) async {
       await pump(tester, stage, layout: 'garbage', cast: true);
       expect(tester.takeException(), isNull);
-      expect(_key('nowPlayingCoverFirstBand'), findsNothing);
-      final art = tester.getRect(cover);
-      expect(art.width, closeTo(439, 1));
-      expect(art.right, lessThan(tester.getRect(transport).left));
+      expect(tester.getRect(cover).center.dx, closeTo(stage.width / 2, 1));
       // One cast entry, in the top bar.
       expect(castAction, findsOneWidget);
       expect(tester.getRect(castAction).top, lessThan(60));

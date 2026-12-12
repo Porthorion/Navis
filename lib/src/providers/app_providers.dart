@@ -3422,7 +3422,7 @@ final appLocaleProvider = Provider<String?>((ref) {
   return settings.appLocale;
 });
 
-/// Current Now Playing background, defaulting to tinted while settings load.
+/// Current Now Playing background, defaulting to artwork while settings load.
 final nowPlayingBackgroundProvider = Provider<NowPlayingBackground>((ref) {
   final settings =
       ref.watch(appSettingsProvider).asData?.value ??

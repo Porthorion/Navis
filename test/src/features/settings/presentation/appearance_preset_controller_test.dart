@@ -1022,6 +1022,9 @@ void main() {
         (l) => l.id == 'starter.paper',
       );
       await database.appSettingsDao.applyAppearanceSnapshot(paper.snapshot);
+      // Not the 1.6 default (Cover First), so Revert has to restore a value
+      // the completion really read, not just the column default.
+      await database.appSettingsDao.updateNowPlayingLayout('classic');
       final stored =
           AppearanceSnapshot.capture(
               await SettingsRepository(database.appSettingsDao).getSettings(),
