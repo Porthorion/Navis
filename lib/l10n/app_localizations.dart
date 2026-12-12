@@ -12577,6 +12577,12 @@ abstract class AppLocalizations {
   /// **'Cast to Device'**
   String get castPickerTitle;
 
+  /// No description provided for @castPickerSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast to'**
+  String get castPickerSheetTitle;
+
   /// No description provided for @castConnectingTo.
   ///
   /// In en, this message translates to:
@@ -12601,11 +12607,17 @@ abstract class AppLocalizations {
   /// **'Volume'**
   String get castVolume;
 
-  /// No description provided for @castStopCasting.
+  /// No description provided for @castThisPhone.
   ///
   /// In en, this message translates to:
-  /// **'Stop Casting'**
-  String get castStopCasting;
+  /// **'This phone'**
+  String get castThisPhone;
+
+  /// No description provided for @castThisPhoneSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop casting and play here'**
+  String get castThisPhoneSubtitle;
 
   /// No description provided for @castLookingForDevices.
   ///
@@ -12994,7 +13006,7 @@ abstract class AppLocalizations {
   /// No description provided for @castNoticeFirstCastKey.
   ///
   /// In en, this message translates to:
-  /// **'{device} plays with a cast key. Devices on your network can read the stream link while it plays, and the key is revoked when casting stops.'**
+  /// **'{device} plays with a cast key. Others on your network can see the stream link until casting stops.'**
   String castNoticeFirstCastKey(String device);
 
   /// No description provided for @castSonosBetaNote.
