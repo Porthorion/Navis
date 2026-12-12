@@ -243,35 +243,156 @@ class _BottomNavInsetPadding extends StatelessWidget {
   }
 }
 
+/// Whether the soft keyboard is up, as seen below the shell's [Scaffold]
+/// (which removes the insets from its body). It folds on the first frame the
+/// inset is above 0 and unfolds only after the inset has stayed 0 for
+/// [_kKeyboardUnfoldDelay]: some Android IMEs report 0 briefly when switching
+/// panels.
+class _KeyboardUp extends InheritedWidget {
+  const new({required this.up, required super.child});
+
+  final bool up;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_KeyboardUp>()?.up ?? false;
+
+  @override
+  bool updateShouldNotify(_KeyboardUp oldWidget) => up != oldWidget.up;
+}
+
+const Duration _kKeyboardUnfoldDelay = Duration(milliseconds: 100);
+
+/// Hosts [_KeyboardUp]. Its own build runs per keyboard frame; [child] is the
+/// same instance, so nothing below rebuilds until the flag flips.
+class _KeyboardUpScope extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeyboardUpScope> createState() => _KeyboardUpScopeState();
+}
+
+class _KeyboardUpScopeState extends State<_KeyboardUpScope> {
+  bool _up = false;
+  Timer? _unfold;
+
+  @override
+  void dispose() {
+    _unfold?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (open) {
+      _unfold?.cancel();
+      _unfold = null;
+      _up = true;
+    } else if (_up && _unfold == null) {
+      _unfold = Timer(_kKeyboardUnfoldDelay, () {
+        _unfold = null;
+        if (mounted) setState(() => _up = false);
+      });
+    }
+    return _KeyboardUp(up: _up, child: widget.child);
+  }
+}
+
+/// Test probe, off in production until the Settings and Search pages draw the
+/// one-dock card (S-M1 P2): when false the shell never merges the mini player
+/// into a page card.
+@visibleForTesting
+bool oneDockMergedPages = false;
+
+/// Hides the mini player while the keyboard is up. Always the same widgets, so
+/// the strip is never remounted; [instant] (merged pages, where the page card
+/// takes its place at once) skips the fade.
+class _KeyboardFold extends StatelessWidget {
+  const new({required this.folded, required this.instant, required this.child});
+
+  final bool folded;
+  final bool instant;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedOpacity(
+      key: const ValueKey<String>('miniKeyboardFold'),
+      opacity: folded ? 0 : 1,
+      // Instant only while folding: unfolding fades in so the mini never
+      // paints over a page field before its band has grown.
+      duration: instant && folded
+          ? Duration.zero
+          : MotionPolicy.of(context).tint,
+      child: IgnorePointer(
+        ignoring: folded,
+        child: ExcludeSemantics(
+          excluding: folded,
+          child: ExcludeFocus(excluding: folded, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// Reports the floating dock slot as bottom padding so the page can run under
 /// the card. The inset is the slot, not the sheet progress: nothing is laid
 /// out again while the player moves. A null [slot] leaves [child] untouched.
+/// With a [frame] (the bottom-nav dock) the slot is 0 while the keyboard is up
+/// and the pages get the [DockFrame] of the one-dock card.
 class _ScrollUnderInset extends StatelessWidget {
-  const new({required this.slot, required this.child});
+  const new({
+    required this.slot,
+    required this.child,
+    this.frame,
+    this.radius = 0,
+    this.merged = false,
+  });
 
   final double? slot;
   final Widget child;
+  final MiniDockGeometry? frame;
+
+  /// Corner radius of the mini card, for the page card under it.
+  final double radius;
+  final bool merged;
 
   @override
   Widget build(BuildContext context) {
     final slot = this.slot;
     if (slot == null) return child;
     final mq = MediaQuery.of(context);
+    final keyboardUp = frame != null && _KeyboardUp.of(context);
+    final effective = keyboardUp ? 0.0 : slot;
+    var page = child;
+    if (frame case final g?) {
+      page = DockFrame(
+        side: g.side,
+        bottom: g.bottom,
+        radius: radius,
+        miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
+        child: page,
+      );
+    }
     return MediaQuery(
       data: mq.copyWith(
-        padding: mq.padding.copyWith(bottom: slot),
-        viewPadding: mq.viewPadding.copyWith(bottom: slot),
+        padding: mq.padding.copyWith(bottom: effective),
+        viewPadding: mq.viewPadding.copyWith(bottom: effective),
       ),
-      child: child,
+      child: page,
     );
   }
 }
 
 /// Fades the page into its own colour over the dock slot, so rows going under
 /// the floating card do not end in a hard edge. Paint only; it absorbs taps
-/// the card's drag surface leaves through in its gaps.
+/// the card's drag surface leaves through in its gaps. A non-null [merged]
+/// makes it dock-aware: it fades out while the one-dock card (merged) or the
+/// keyboard is there.
 class _DockVeil extends StatelessWidget {
-  const new({required this.height, this.progress, super.key});
+  const new({required this.height, this.progress, this.merged, super.key});
 
   final double height;
 
@@ -279,44 +400,53 @@ class _DockVeil extends StatelessWidget {
   /// where the caller fades the veil itself (the rail).
   final ValueNotifier<double>? progress;
 
+  final bool? merged;
+
   @override
   Widget build(BuildContext context) {
-    final colour = Theme.of(context).scaffoldBackgroundColor;
     final veil = RepaintBoundary(
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: easedFadeGradient(
-            points: const <(double, double)>[(0, 0), (0.4, 1), (1, 1)],
-            color: colour,
-          ),
-        ),
+        decoration: BoxDecoration(gradient: dockVeilGradient(context)),
       ),
     );
+    final hidden = merged != null && (merged! || _KeyboardUp.of(context));
     return Positioned(
       left: 0,
       right: 0,
       bottom: 0,
       height: height,
       child: ExcludeSemantics(
-        child: AbsorbPointer(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: 1),
-            duration: MotionPolicy.of(context).tint,
-            builder: (context, arrival, veil) =>
-                Opacity(opacity: arrival, child: veil),
-            child: switch (progress) {
-              final progress? => ValueListenableBuilder<double>(
-                valueListenable: progress,
-                child: veil,
-                builder: (context, value, veil) => Opacity(
-                  opacity:
-                      1 -
-                      (value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0),
-                  child: veil,
-                ),
+        // A hidden veil must not eat taps (the keyboard-up field sits here).
+        child: IgnorePointer(
+          ignoring: hidden,
+          child: AbsorbPointer(
+            child: AnimatedOpacity(
+              key: const ValueKey<String>('dockVeilHide'),
+              opacity: hidden ? 0 : 1,
+              duration: MotionPolicy.of(context).tint,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: 1),
+                duration: MotionPolicy.of(context).tint,
+                builder: (context, arrival, veil) =>
+                    Opacity(opacity: arrival, child: veil),
+                child: switch (progress) {
+                  final progress? => ValueListenableBuilder<double>(
+                    valueListenable: progress,
+                    child: veil,
+                    builder: (context, value, veil) => Opacity(
+                      opacity:
+                          1 -
+                          (value / ExpandablePlayerSheet.edgeFade).clamp(
+                            0.0,
+                            1.0,
+                          ),
+                      child: veil,
+                    ),
+                  ),
+                  _ => veil,
+                },
               ),
-              _ => veil,
-            },
+            ),
           ),
         ),
       ),

@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -37,7 +38,9 @@ import '../../helpers/reachability_fakes.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_theme.dart';
 
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/routing/app_shell.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 
 class _StaticLibrarySync extends LibrarySyncController {
@@ -258,7 +261,9 @@ void _testApp(String name, Future<void> Function(WidgetTester tester) body) {
       await body(tester);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 2));
+      // Long enough to drain the shell's slow debounce timers (a folded dock
+      // relays the page out once more than before).
+      await tester.pump(const Duration(seconds: 40));
     }
   });
 }
@@ -268,18 +273,39 @@ Future<void> _openSearch(WidgetTester tester) async {
   await _settle(tester, 15);
 }
 
-/// The visible mini player: the floating/compact card, or the docked strip.
+final _strip = find.byWidgetPredicate(
+  (w) => w.runtimeType.toString() == '_MiniPlayerStrip',
+);
+
+/// The visible mini player: the floating/compact card inside the strip (the
+/// page may draw its own [MiniDockCard]), or the docked strip.
 Rect _miniPlayer(WidgetTester tester) {
-  final card = find.byType(MiniDockCard);
+  final card = find.descendant(of: _strip, matching: find.byType(MiniDockCard));
   if (card.evaluate().isNotEmpty) return tester.getRect(card.first);
-  return tester.getRect(
-    find
-        .byWidgetPredicate(
-          (w) => w.runtimeType.toString() == '_MiniPlayerStrip',
-        )
-        .first,
+  return tester.getRect(_strip.first);
+}
+
+/// The shell's fold around the mini player: its live opacity and whether it
+/// takes hits.
+({double opacity, bool ignoring}) _fold(WidgetTester tester) {
+  final fold = find.byKey(const ValueKey<String>('miniKeyboardFold'));
+  final ignore = tester.widget<IgnorePointer>(
+    find.descendant(of: fold, matching: find.byType(IgnorePointer)).first,
+  );
+  return (
+    opacity: tester.renderObject<RenderAnimatedOpacity>(fold).opacity.value,
+    ignoring: ignore.ignoring,
   );
 }
+
+Material _miniMaterial(WidgetTester tester) => tester.widget<Material>(
+  find
+      .descendant(
+        of: find.descendant(of: _strip, matching: find.byType(MiniDockCard)),
+        matching: find.byType(Material),
+      )
+      .first,
+);
 
 void main() {
   const homeBar = EdgeInsets.only(bottom: 34);
@@ -301,13 +327,23 @@ void main() {
           }
           final field = tester.getRect(find.byType(TextField).first);
           final mini = _miniPlayer(tester);
-          expect(
-            field.overlaps(mini),
-            isFalse,
-            reason: 'field $field vs mini player $mini',
-          );
-          if (keyboard > 0) {
+          if (keyboard > 0 && size.width < 600) {
+            // The keyboard folds the mini player: the field may sit where the
+            // card is, and the card takes neither hits nor semantics.
+            expect(_fold(tester), (opacity: 0.0, ignoring: true));
             expect(field.bottom, lessThanOrEqualTo(size.height - keyboard));
+          } else {
+            if (keyboard > 0) {
+              expect(field.bottom, lessThanOrEqualTo(size.height - keyboard));
+            }
+            expect(
+              field.overlaps(mini),
+              isFalse,
+              reason: 'field $field vs mini player $mini',
+            );
+            if (size.width < 600) {
+              expect(_fold(tester), (opacity: 1.0, ignoring: false));
+            }
           }
         });
       }
@@ -339,20 +375,177 @@ void main() {
         final reserve = tester.getRect(
           find.byKey(const ValueKey<String>('bottomNavPlayerReserve')),
         );
-        expect(
-          mini.height,
-          reserve.height,
-          reason: 'strip $mini reserve $reserve',
-        );
-        expect(mini.height, 64);
         final field = tester.getRect(find.byType(TextField).first);
-        expect(
-          field.overlaps(mini),
-          isFalse,
-          reason: 'field $field mini $mini',
-        );
+        if (keyboard > 0) {
+          // Folded: the strip hides and its reserve is gone.
+          expect(reserve.height, 0);
+          expect(_fold(tester).opacity, 0);
+        } else {
+          expect(
+            mini.height,
+            reserve.height,
+            reason: 'strip $mini reserve $reserve',
+          );
+          expect(mini.height, 64);
+          expect(
+            field.overlaps(mini),
+            isFalse,
+            reason: 'field $field mini $mini',
+          );
+        }
         expect(tester.takeException(), isNull);
       });
     }
   }
+
+  // S-M1 P1: the keyboard folds the mini player on every page, with the
+  // shell's own timing: faded on ordinary pages, instant on merged routes.
+  for (final style in <String>['floating', 'compact', 'docked']) {
+    _testApp('phone 390x844 $style Home: keyboard folds the mini player, '
+        'dock slot and reserve go to 0, unfold waits 100 ms', (tester) async {
+      await _pump(tester, const Size(390, 844), padding: homeBar, style: style);
+      final reserve = find.byKey(
+        const ValueKey<String>('bottomNavPlayerReserve'),
+      );
+      expect(_fold(tester).opacity, 1);
+      _setInsets(tester, homeBar, 300);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      // Faded, not instant, off a merged route.
+      expect(_fold(tester).opacity, inExclusiveRange(0, 1));
+      await _settle(tester, 8);
+      expect(_fold(tester), (opacity: 0.0, ignoring: true));
+      expect(tester.getSize(reserve).height, 0);
+      expect(
+        MediaQuery.paddingOf(tester.element(find.byType(Scrollable).first))
+            .bottom,
+        0,
+      );
+      // Closing: still folded 50 ms later, unfolded after the delay.
+      _setInsets(tester, homeBar, 0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(_fold(tester).ignoring, isTrue);
+      // A flicker back inside the delay keeps it folded.
+      _setInsets(tester, homeBar, 300);
+      await tester.pump();
+      _setInsets(tester, homeBar, 0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(_fold(tester).ignoring, isTrue);
+      await _settle(tester, 8);
+      expect(_fold(tester), (opacity: 1.0, ignoring: false));
+      if (style == 'docked') expect(tester.getSize(reserve).height, 64);
+    });
+  }
+
+  _testApp('phone 390x844 Search: focus and text survive the fold', (
+    tester,
+  ) async {
+    await _pump(tester, const Size(390, 844), padding: homeBar);
+    await _openSearch(tester);
+    final field = find.byType(TextField).first;
+    await tester.tap(field);
+    await tester.enterText(field, 'abc');
+    await tester.pump();
+    EditableTextState editable() => tester.state<EditableTextState>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    final before = editable();
+    for (final kb in <double>[300, 0, 300]) {
+      _setInsets(tester, homeBar, kb);
+      await tester.pump();
+      await _settle(tester, 6);
+      expect(editable(), same(before));
+      expect(before.widget.focusNode.hasFocus, isTrue);
+      expect(before.widget.controller.text, 'abc');
+    }
+  });
+
+  // The merged-route plumbing, probed with the shell flag on (the pages draw
+  // their card in P2).
+  for (final style in <String>['floating', 'compact']) {
+    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+      _testApp('phone 390x844 $style $route merged: transparent mini card, '
+          'veil hidden, DockFrame band, instant keyboard fold', (tester) async {
+        oneDockMergedPages = true;
+        addTearDown(() => oneDockMergedPages = false);
+        await _pump(
+          tester,
+          const Size(390, 844),
+          padding: homeBar,
+          style: style,
+        );
+        GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+        await _settle(tester, 15);
+        DockFrame frame() =>
+            DockFrame.maybeOf(tester.element(find.byType(Scrollable).first))!;
+        final geometry = miniDockGeometry(MiniDockStyle.fromKey(style));
+        expect(frame().miniHeight, geometry.cardHeight);
+        expect(frame().side, geometry.side);
+        expect(_miniMaterial(tester).type, MaterialType.transparency);
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.byKey(const ValueKey<String>('dockVeilHide')),
+              )
+              .opacity,
+          0,
+        );
+        _setInsets(tester, homeBar, 300);
+        await tester.pump();
+        // Instant: gone on the first frame, band closed.
+        expect(_fold(tester), (opacity: 0.0, ignoring: true));
+        expect(frame().miniHeight, 0);
+        _setInsets(tester, homeBar, 0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(_fold(tester).opacity, 0);
+        expect(frame().miniHeight, 0);
+        await _settle(tester, 6);
+        expect(frame().miniHeight, geometry.cardHeight);
+        // Off the merged routes the seam is gone again.
+        GoRouter.of(tester.element(find.byType(Scaffold).first))
+            .go(AppRoutes.home);
+        await _settle(tester, 15);
+        expect(_miniMaterial(tester).type, MaterialType.canvas);
+        expect(_miniMaterial(tester).elevation, 3);
+        expect(frame().miniHeight, 0);
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.byKey(const ValueKey<String>('dockVeilHide')),
+              )
+              .opacity,
+          1,
+        );
+      });
+    }
+  }
+
+  _testApp('phone 390x844 merged flag off (production): seam never applies', (
+    tester,
+  ) async {
+    await _pump(tester, const Size(390, 844), padding: homeBar);
+    await _openSearch(tester);
+    expect(_miniMaterial(tester).type, MaterialType.canvas);
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey<String>('dockVeilHide')),
+          )
+          .opacity,
+      1,
+    );
+  });
+
+  _testApp('phone 390x844 Search keyboard up: the field is tappable (the '
+      'hidden veil does not absorb)', (tester) async {
+    await _pump(tester, const Size(390, 844), padding: homeBar);
+    await _openSearch(tester);
+    _setInsets(tester, homeBar, 300);
+    await tester.pump();
+    await _settle(tester, 8);
+    expect(find.byType(TextField).first.hitTestable(), findsOneWidget);
+  });
 }

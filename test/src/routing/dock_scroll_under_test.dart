@@ -262,7 +262,8 @@ void _testApp(String name, Future<void> Function(WidgetTester tester) body) {
       await body(tester);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 2));
+      // Drains the shell slow timers a folded dock leaves behind.
+      await tester.pump(const Duration(seconds: 40));
     }
   });
 }
@@ -556,15 +557,23 @@ void main() {
             48,
           ),
         ]) {
-      _testApp('keyboard open keeps the inset ($label) (d)', (tester) async {
+      _testApp('keyboard open folds the inset to 0 ($label) (d)', (
+        tester,
+      ) async {
         await _pump(tester, size, padding: padding, gestureBottom: gesture);
         final before = _padBottom(tester);
         expect(before, greaterThan(0));
         _setInsets(tester, padding, 300);
         await tester.pump();
         await _settle(tester, 8);
+        // The mini player folds with the keyboard, so its slot goes too.
+        expect(_padBottom(tester), 0);
+        expect(MediaQuery.viewPaddingOf(_page(tester)).bottom, 0);
+        // And returns once the keyboard has been gone for a moment.
+        _setInsets(tester, padding, 0);
+        await tester.pump();
+        await _settle(tester, 8);
         expect(_padBottom(tester), before);
-        expect(MediaQuery.viewPaddingOf(_page(tester)).bottom, before);
       });
     }
   });
@@ -783,7 +792,7 @@ void main() {
       );
     });
 
-    _testApp('keyboard open: sheet above the card above the keyboard', (
+    _testApp('keyboard open: card folded, sheet above the keyboard', (
       tester,
     ) async {
       await _pump(tester, phone, padding: homeBar);
@@ -792,11 +801,10 @@ void main() {
       await tester.pump();
       await _settle(tester, 8);
       await _openSheet(tester, inList);
-      final card = tester.getRect(_card());
-      expect(card.bottom, lessThanOrEqualTo(844 - 300));
+      // The card is folded away: the sheet only has to clear the keyboard.
       expect(
         tester.getRect(find.text('last action')).bottom,
-        lessThanOrEqualTo(card.top),
+        lessThanOrEqualTo(844 - 300),
       );
     });
   });

@@ -474,4 +474,53 @@ void main() {
     }
     expect(failures, isEmpty);
   });
+
+  group('MiniDockSeam', () {
+    Future<Material> pumpCard(
+      WidgetTester tester, {
+      required bool merged,
+      bool oled = false,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MiniDockSeam(
+            merged: merged,
+            child: const Center(
+              child: MiniDockCard(
+                radius: 20,
+                child: SizedBox(width: 80, height: 40),
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(MiniDockCard),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+    }
+
+    testWidgets('merged: transparent, no shadow, no ring, same shape', (
+      tester,
+    ) async {
+      final merged = await pumpCard(tester, merged: true);
+      expect(merged.type, MaterialType.transparency);
+      expect(merged.elevation, 0);
+      final shape = merged.shape! as RoundedRectangleBorder;
+      expect(shape.side, BorderSide.none);
+      expect(shape.borderRadius, BorderRadius.circular(20));
+      expect(merged.clipBehavior, Clip.antiAlias);
+    });
+
+    testWidgets('not merged (and no seam): the raised card', (tester) async {
+      final plain = await pumpCard(tester, merged: false);
+      expect(plain.type, MaterialType.canvas);
+      expect(plain.elevation, 3);
+      expect(plain.color, isNotNull);
+    });
+  });
 }

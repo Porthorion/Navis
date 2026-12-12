@@ -102,9 +102,26 @@ Color miniDockFill(BuildContext context) {
       : cs.surfaceContainerHigh;
 }
 
+/// Tells the [MiniDockCard] below it that a page card is drawn under it (the
+/// "one dock" of Settings and Search, S-M1): the mini player then paints no
+/// fill, shadow or ring of its own and the page card owns the whole surface.
+class MiniDockSeam extends InheritedWidget {
+  const new({required this.merged, required super.child, super.key});
+
+  final bool merged;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MiniDockSeam>()?.merged ??
+      false;
+
+  @override
+  bool updateShouldNotify(MiniDockSeam oldWidget) => merged != oldWidget.merged;
+}
+
 /// The surface of the floating and compact mini player: raised on the page
 /// colour, a hairline ring on OLED, no shadow on OLED or Flat Surfaces. It
-/// clips its child so ripples and the progress bar follow the corners.
+/// clips its child so ripples and the progress bar follow the corners. Under a
+/// merged [MiniDockSeam] it is transparent (shape and clip unchanged).
 class MiniDockCard extends StatelessWidget {
   const new({required this.radius, required this.child, super.key});
 
@@ -116,12 +133,21 @@ class MiniDockCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final style = NavisColorStyleData.of(context);
     final oled = style.oled;
+    final shape = BorderRadius.circular(radius);
+    if (MiniDockSeam.of(context)) {
+      return Material(
+        type: MaterialType.transparency,
+        shape: RoundedRectangleBorder(borderRadius: shape),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      );
+    }
     return Material(
       color: miniDockFill(context),
       elevation: oled || style.flatSurfaces ? 0 : 3,
       shadowColor: cs.shadow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: shape,
         side: oled
             ? BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))
             : BorderSide.none,
