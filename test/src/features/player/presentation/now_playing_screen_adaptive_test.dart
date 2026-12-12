@@ -39,6 +39,7 @@ import 'package:navis/src/features/player/presentation/now_playing_phone_layout.
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
@@ -3641,6 +3642,38 @@ void main() {
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
+
+    for (final (size, wide) in const <(Size, bool)>[
+      (Size(390, 844), false),
+      (Size(1280, 800), true),
+      (Size(834, 1100), true),
+    ]) {
+      testWidgets(
+        'no info chip at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          await pump(tester, size, wide: wide, cast: true);
+          expect(band, findsOneWidget);
+          expect(find.byType(NowPlayingInfoChip), findsNothing);
+          expect(find.byType(CastNextTrackHint), findsNothing);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    testWidgets('classic stored still shows the info chip', (tester) async {
+      await pump(tester, const Size(390, 844), layout: 'classic');
+      expect(find.byType(NowPlayingInfoChip), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a long press on the title opens Track Info', (tester) async {
+      await pump(tester, const Size(390, 844));
+      expect(find.byType(MediaInfoView), findsNothing);
+      await tester.longPress(find.text('Midnight Drive'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(MediaInfoView), findsOneWidget);
+    }, skip: !sqliteAvailable);
 
     testWidgets('(j) classic stored: no Cover First band', (tester) async {
       await pump(tester, const Size(390, 844), layout: 'classic');

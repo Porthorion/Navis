@@ -213,4 +213,25 @@ void main() {
     // Normal and tall phones always keep it.
     expect(at(700, 2).showInfo, isTrue);
   });
+
+  test('Cover First drops the info block and gives its height to the gaps', () {
+    NowPlayingPhoneLayout at({bool chip = true, bool cast = false}) =>
+        NowPlayingPhoneLayout.compute(
+          width: 360,
+          height: 560,
+          textScaler: TextScaler.noScaling,
+          castHint: cast,
+          showInfoChip: chip,
+        );
+    final withChip = at();
+    final without = at(chip: false);
+    expect(without.showInfo, isFalse);
+    expect(without.infoBlock, 0);
+    // The freed block shrinks the pinned controls and grows the cover.
+    expect(without.lowerHeight, lessThan(withChip.lowerHeight));
+    expect(without.artSize, greaterThan(withChip.artSize));
+    // The cast next-track hint keeps its slot.
+    expect(at(chip: false, cast: true).showInfo, isTrue);
+    expect(at(chip: false, cast: true).infoBlock, greaterThan(0));
+  });
 }

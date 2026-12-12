@@ -300,6 +300,37 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    for (final size in const <Size>[Size(390, 844), Size(834, 1100)]) {
+      testWidgets('Cover First ${size.width.toInt()}: rendered audio keeps the '
+          'next-track hint, not the chip', (tester) async {
+        await pump(
+          tester,
+          size: size,
+          layout: 'coverFirst',
+          session: _casting(
+            caps: const CastCapabilities(
+              seek: true,
+              volume: true,
+              rendered: true,
+              applyNow: true,
+            ),
+          ),
+        );
+        expect(find.byType(CastNextTrackHint), findsOneWidget);
+        expect(find.byType(NowPlayingInfoChip), findsNothing);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('Cover First, not rendered: neither the chip nor the hint', (
+      tester,
+    ) async {
+      await pump(tester, layout: 'coverFirst', session: _casting());
+      expect(find.byType(NowPlayingInfoChip), findsNothing);
+      expect(find.byType(CastNextTrackHint), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
     testWidgets('not rendered: the chip stays and no hint shows', (
       tester,
     ) async {
