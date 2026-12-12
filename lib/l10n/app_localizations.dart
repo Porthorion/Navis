@@ -12829,6 +12829,18 @@ abstract class AppLocalizations {
   /// **'Restarts this track with the new settings'**
   String get castApplyNowHint;
 
+  /// No description provided for @castMiniOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On {device}'**
+  String castMiniOnDevice(String device);
+
+  /// No description provided for @castSeekUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device can\'t seek'**
+  String get castSeekUnsupported;
+
   /// No description provided for @castAudioProcessingTitle.
   ///
   /// In en, this message translates to:

@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
-import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
@@ -19,16 +18,11 @@ import 'package:navis/src/theme/navis_tokens.dart';
 class NowPlayingInfoChip extends StatefulWidget {
   const new({
     super.key,
-    required this.vm,
     required this.pages,
     required this.openFor,
     this.rating,
     this.onRate,
   });
-
-  /// Casting starting ([NowPlayingViewModel.castDeviceName] going from null
-  /// to a device) brings the chip to the cast page.
-  final NowPlayingViewModel vm;
 
   /// The lines to cycle through; never empty.
   final List<NowPlayingInfoPage> pages;
@@ -59,22 +53,6 @@ class _NowPlayingInfoChipState extends State<NowPlayingInfoChip> {
   // and a raw index would then land on a neighbour.
   String? _pageLabel;
   bool _showInlineRatingEditor = false;
-
-  @override
-  void didUpdateWidget(NowPlayingInfoChip oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Casting starting brings the chip to "Playing on {device}", wherever the
-    // user had paged to.
-    final device = widget.vm.castDeviceName;
-    if (oldWidget.vm.castDeviceName == null && device != null) {
-      _pageLabel = AppLocalizations.of(context)!.castPlayingOn(device);
-      // The cast page is always first; keep the index on it, so a device
-      // switch or the end of casting falls back to a valid page, not a
-      // neighbour of the old index.
-      _pageIndex = 0;
-      _showInlineRatingEditor = false;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {

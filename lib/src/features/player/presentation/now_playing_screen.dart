@@ -8,6 +8,8 @@ import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
+import 'package:navis/src/features/casting/presentation/cast_playing_pill.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';
@@ -690,6 +692,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               showCast:
                                   showCast &&
                                   (playback.isRadioMode || _stageLyricsOn),
+                              showPill:
+                                  phoneBody &&
+                                  !playback.isRadioMode &&
+                                  !_stageLyricsOn &&
+                                  castDeviceName != null,
                               chevronAtStart: chevronAtStart,
                               castDeviceName: castDeviceName,
                               onArt: !_stageLyricsOn,
@@ -722,6 +729,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                     _stageLyricsOn ||
                                     widget.desktopStage) &&
                                 !(phoneBody && !playback.isRadioMode),
+                            showPill:
+                                phoneBody &&
+                                !playback.isRadioMode &&
+                                castDeviceName != null,
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
@@ -797,6 +808,7 @@ class _NowPlayingTopBar extends StatelessWidget {
     required this.showCast,
     required this.chevronAtStart,
     required this.castDeviceName,
+    this.showPill = false,
     this.onArt = false,
     this.castOnArt = false,
     this.handleOverStartHalf = false,
@@ -807,6 +819,9 @@ class _NowPlayingTopBar extends StatelessWidget {
   final bool showCast;
   final bool chevronAtStart;
   final String? castDeviceName;
+
+  /// The phone's "Playing on {device}" pill under the handle.
+  final bool showPill;
 
   /// Cover First: the bar floats over the art, so the handle is white.
   final bool onArt;
@@ -825,7 +840,9 @@ class _NowPlayingTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: showCast || chevronAtStart || trailing.isNotEmpty ? 56 : 18,
+    height: showCast || showPill || chevronAtStart || trailing.isNotEmpty
+        ? 56
+        : 18,
     child: LayoutBuilder(
       builder: (context, box) => Stack(
         children: <Widget>[
@@ -840,6 +857,14 @@ class _NowPlayingTopBar extends StatelessWidget {
                       child: _NowPlayingHandle(onArt: onArt),
                     )
                   : _NowPlayingHandle(onArt: onArt),
+            ),
+          if (showPill)
+            const Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: CastPlayingPill(),
+              ),
             ),
           if (trailing.isNotEmpty)
             PositionedDirectional(
@@ -959,7 +984,12 @@ void _showNowPlayingSettingsSheet(
             .copyWith(maxHeight: MediaQuery.sizeOf(context).height * 0.92),
     builder: (sheetContext) => Consumer(
       builder: (hostContext, sheetRef, _) {
-        final sheetVolume = showVolume
+        // A phone has system volume, but while casting that moves the phone's
+        // own level, not the receiver's: the sheet carries the receiver's
+        // slider then.
+        final castDevice = sheetRef.watch(castActiveDeviceNameProvider);
+        final showVolumeRow = showVolume || castDevice != null;
+        final sheetVolume = showVolumeRow
             ? sheetRef.watch(playbackVolumeProvider)
             : 1.0;
         return ValueListenableBuilder<bool>(
@@ -975,7 +1005,41 @@ void _showNowPlayingSettingsSheet(
               primary: false,
               padding: const EdgeInsets.only(bottom: 12),
               children: <Widget>[
-                if (showVolume) ...<Widget>[
+                if (showVolumeRow) ...<Widget>[
+                  if (!showVolume && castDevice != null)
+                    Padding(
+                      key: const ValueKey<String>('nowPlayingSheetCastVolume'),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                      child: Row(
+                        children: <Widget>[
+                          Text(
+                            l10n.castVolume,
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              castDevice,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                     child: CastVolumeBuilder(
@@ -1074,6 +1138,11 @@ void _showNowPlayingSettingsSheet(
                   beforeNavigate: () => Navigator.of(sheetContext).pop(),
                   beforeAction: () => Navigator.of(sheetContext).pop(),
                 ),
+                if (castDevice != null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 24),
+                    child: CastNextTrackHint(),
+                  ),
               ],
             ),
           ),
@@ -2485,7 +2554,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           key: ValueKey<String>(
                             'compact-wide-info-$nowPlayingVisualKey',
                           ),
-                          vm: vm,
                           song: song,
                           album: albumDetails,
                           playback: playback,
@@ -2701,6 +2769,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 textScaler: MediaQuery.textScalerOf(context),
                 isRadio: isRadio,
                 isExternalSource: !isRadio && (song?.isExternal ?? false),
+                castHint: !isRadio && ref.watch(castRenderedProvider),
               )
             : null;
         // N2c: Cover with What's Next gives the phone cover's room to the peek
@@ -2744,6 +2813,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   isRadio: isRadio,
                   isExternalSource: !isRadio && (song?.isExternal ?? false),
                   actionsOnSafeArea: false,
+                  castHint: !isRadio && ref.watch(castRenderedProvider),
                 ).artSize;
                 return math.max(
                   NowPlayingPhoneLayout.artFloorMin,
@@ -2906,7 +2976,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? null
             : _NowPlayingInfoPanel(
                 key: ValueKey<String>('info-panel-$nowPlayingVisualKey'),
-                vm: vm,
                 song: song,
                 album: albumDetails,
                 playback: playback,

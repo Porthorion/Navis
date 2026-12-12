@@ -774,7 +774,7 @@ void main() {
     final chip = find.byKey(const ValueKey<String>('nowPlayingInfoSwitcher'));
     final pickerFinder = find.byKey(const ValueKey<String>('castDevicePicker'));
 
-    testWidgets('phone chip: tap only cycles, hold opens the picker', (
+    testWidgets('phone chip: a tap only cycles; the pill opens the picker', (
       tester,
     ) async {
       final fake = FakeCastController();
@@ -784,19 +784,18 @@ void main() {
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(pickerFinder, findsNothing);
-      expect(find.text('Playing on Living Room TV'), findsNothing);
-      // Cycle back round to the cast page, then hold it.
-      for (var i = 0; i < 12; i++) {
-        if (find.text('Playing on Living Room TV').evaluate().isNotEmpty) break;
+      // The cast page is gone from the chip: only the pill says it.
+      for (var i = 0; i < 6; i++) {
+        expect(find.text('Playing on Living Room TV'), findsOneWidget);
         await tester.tap(chip);
         await tester.pumpAndSettle();
       }
-      await tester.longPress(find.text('Playing on Living Room TV'));
+      await tester.tap(find.byKey(const ValueKey<String>('castPlayingPill')));
       await tester.pump(const Duration(milliseconds: 600));
       expect(pickerFinder, findsOneWidget);
     }, skip: !sqliteAvailable);
 
-    testWidgets('phone chip: casting start switches it to the cast page', (
+    testWidgets('phone chip: casting start leaves the chip on its page', (
       tester,
     ) async {
       final fake = FakeCastController();
@@ -804,14 +803,15 @@ void main() {
       await pumpPhone(tester, fake);
       await tester.tap(chip);
       await tester.pumpAndSettle();
-      expect(find.text('Playing on Living Room TV'), findsNothing);
+      final page = find.descendant(of: chip, matching: find.byType(Icon));
+      final before = tester.widget<Icon>(page.first).icon;
       fake.forceSession(_casting());
       await tester.pumpAndSettle();
+      expect(tester.widget<Icon>(page.first).icon, before);
       expect(find.text('Playing on Living Room TV'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
-    testWidgets('phone chip: a device switch lands on the new cast page, not '
-        'a stale index', (tester) async {
+    testWidgets('phone chip: a device switch renames the pill', (tester) async {
       final fake = FakeCastController();
       addTearDown(fake.dispose);
       await pumpPhone(tester, fake);
@@ -830,49 +830,54 @@ void main() {
       expect(find.text('Playing on Kitchen Speaker'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
-    testWidgets('phone chip: the dots count the cast page, then drop it with '
-        'no error', (tester) async {
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      final dots = find.byKey(const ValueKey<String>('nowPlayingInfoPageDots'));
-      int dotCount() => (tester.widget(dots) as Row).children.length;
-      await pumpPhone(tester, fake);
-      final before = dotCount();
-      fake.forceSession(_casting());
-      await tester.pumpAndSettle();
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
-      // Casting hides the pages it cannot change, so compare with the cycle,
-      // not with `before`: one tap per dot comes back round to the cast page.
-      final casting = dotCount();
-      for (var i = 0; i < casting; i++) {
-        await tester.tap(chip);
+    testWidgets(
+      'phone chip: the dots drop the cast page and the pages it cannot '
+      'change, with no error',
+      (tester) async {
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        final dots = find.byKey(
+          const ValueKey<String>('nowPlayingInfoPageDots'),
+        );
+        int dotCount() => (tester.widget(dots) as Row).children.length;
+        await pumpPhone(tester, fake);
+        final before = dotCount();
+        fake.forceSession(_casting());
         await tester.pumpAndSettle();
-      }
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
-      fake.forceSession(const CastSessionState.idle());
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(dotCount(), before);
-    }, skip: !sqliteAvailable);
+        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+        // Casting hides the pages it cannot change, so compare with the cycle,
+        // not with `before`: one tap per dot comes back round to the cast page.
+        final casting = dotCount();
+        for (var i = 0; i < casting; i++) {
+          await tester.tap(chip);
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+        fake.forceSession(const CastSessionState.idle());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(dotCount(), before);
+      },
+      skip: !sqliteAvailable,
+    );
 
-    testWidgets('phone chip: when casting ends it shows the first page, not '
-        'a neighbour', (tester) async {
+    testWidgets('phone chip: casting ending leaves the chip on its page', (
+      tester,
+    ) async {
       final fake = FakeCastController();
       addTearDown(fake.dispose);
       await pumpPhone(tester, fake);
       await tester.tap(chip);
       await tester.pumpAndSettle();
-      await tester.tap(chip);
-      await tester.pumpAndSettle();
+      final page = find.descendant(of: chip, matching: find.byType(Icon));
+      final before = tester.widget<Icon>(page.first).icon;
       fake.forceSession(_casting());
       await tester.pumpAndSettle();
       fake.forceSession(const CastSessionState.idle());
       await tester.pumpAndSettle();
       expect(find.text('Playing on Living Room TV'), findsNothing);
-      expect(
-        find.descendant(of: chip, matching: find.byIcon(Icons.graphic_eq)),
-        findsOneWidget,
-      );
+      expect(tester.widget<Icon>(page.first).icon, before);
+      expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
 
     testWidgets('wide grid: clicking the cast cell opens the picker', (

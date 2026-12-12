@@ -11817,6 +11817,92 @@ void main() {
       );
     }
 
+    // Line 2 of the phone strip: "On {device}" in the accent colour while
+    // casting, the connecting copy while connecting, the heart at every width.
+    for (final (width, scale, status) in const <(double, double, CastStatus)>[
+      (390.0, 1.0, CastStatus.casting),
+      (320.0, 1.0, CastStatus.casting),
+      (390.0, 2.0, CastStatus.casting),
+      (390.0, 1.0, CastStatus.connecting),
+    ]) {
+      testWidgets('phone strip line 2 at $width text x$scale while '
+          '${status.name}', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+        });
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        final session = casting();
+        fake.forceSession(
+          status == CastStatus.casting
+              ? session
+              : CastSessionState(
+                  status: status,
+                  device: session.device,
+                  capabilities: session.capabilities,
+                  volume: session.volume,
+                  volumeStep: session.volumeStep,
+                  streamMode: session.streamMode,
+                  queueOnReceiver: false,
+                ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        final strip = find.byKey(
+          const ValueKey<String>('miniPlayerSwipeSemantics'),
+        );
+        final line = find.descendant(
+          of: strip,
+          matching: find.byKey(const ValueKey<String>('miniCastLine')),
+        );
+        if (scale > 1.15) {
+          // The fixed-height strip keeps the title only; screen readers
+          // keep the device.
+          expect(line, findsNothing);
+        } else {
+          expect(line, findsOneWidget);
+          expect(
+            find.descendant(
+              of: line,
+              matching: find.text(
+                status == CastStatus.casting
+                    ? 'On Living Room TV'
+                    : 'Connecting...',
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester.getRect(line).right,
+            lessThanOrEqualTo(tester.getRect(strip).right),
+          );
+        }
+        // The heart stays at every width.
+        expect(
+          find.descendant(
+            of: strip,
+            matching: find.byIcon(Icons.favorite_border),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     // Docked at 2x text: the strip must stay inside its 64 px reserve and
     // the cast button must not be squeezed out by the title.
     for (final (style, scale) in <(String, double)>[

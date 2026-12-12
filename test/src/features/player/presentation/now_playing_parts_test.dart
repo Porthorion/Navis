@@ -718,14 +718,12 @@ void main() {
 
     Widget chip(
       List<NowPlayingInfoPage> pages, {
-      String? castDeviceName,
       Future<void> Function()? Function(NowPlayingInfoPage)? openFor,
       ValueChanged<int>? onRate,
     }) => _app(
       SizedBox(
         width: 300,
         child: NowPlayingInfoChip(
-          vm: _vm(castDeviceName: castDeviceName),
           pages: pages,
           rating: 3,
           openFor: openFor ?? (_) => null,
@@ -760,7 +758,6 @@ void main() {
             child: SizedBox(
               width: 300,
               child: NowPlayingInfoChip(
-                vm: _vm(),
                 pages: [quality, queue, rating],
                 openFor: (_) => null,
               ),
@@ -812,11 +809,7 @@ void main() {
           data: MediaQueryData(textScaler: TextScaler.linear(scale)),
           child: SizedBox(
             width: width,
-            child: NowPlayingInfoChip(
-              vm: _vm(castDeviceName: 'TV'),
-              pages: sevenPages,
-              openFor: (_) => null,
-            ),
+            child: NowPlayingInfoChip(pages: sevenPages, openFor: (_) => null),
           ),
         ),
       );
@@ -857,24 +850,6 @@ void main() {
       expect(dots, findsNothing);
     });
 
-    testWidgets('the dots count the cast page while casting, then drop it', (
-      tester,
-    ) async {
-      await tester.pumpWidget(chip([quality, queue]));
-      expect(dotCount(tester), 2);
-      await tester.pumpWidget(
-        chip([cast, quality, queue], castDeviceName: 'TV'),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Playing on TV'), findsOneWidget);
-      expect(dotCount(tester), 3);
-      await tester.pumpWidget(chip([quality, queue]));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(dotCount(tester), 2);
-      expect(find.text('FLAC'), findsOneWidget);
-    });
-
     for (final scale in [1.0, 2.0]) {
       testWidgets('the cast page with six dots fits 272 wide at x$scale', (
         tester,
@@ -892,7 +867,6 @@ void main() {
               child: SizedBox(
                 width: 272,
                 child: NowPlayingInfoChip(
-                  vm: _vm(castDeviceName: 'TV'),
                   pages: [longCast, quality, queue, quality, queue, rating],
                   openFor: (_) => null,
                 ),
@@ -934,22 +908,6 @@ void main() {
       await tester.longPress(find.text('FLAC'));
       await tester.pumpAndSettle();
       expect(opened, ['Audio quality']);
-    });
-
-    testWidgets('a cast device appearing jumps to the cast page', (
-      tester,
-    ) async {
-      await tester.pumpWidget(chip([quality, queue]));
-      await tester.tap(find.text('FLAC'));
-      await tester.pumpAndSettle();
-      expect(find.text('Playing 2 of 5'), findsOneWidget);
-
-      await tester.pumpWidget(
-        chip([cast, quality, queue], castDeviceName: 'TV'),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Playing on TV'), findsOneWidget);
-      expect(find.text('Playing 2 of 5'), findsNothing);
     });
 
     testWidgets('holding the rating page shows the stars and rates', (

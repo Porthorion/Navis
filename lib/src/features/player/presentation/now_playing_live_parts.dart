@@ -91,6 +91,9 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     vm: widget.vm,
     inlineTimes: widget.inlineTimes,
     showRemaining: widget.remaining,
+    unavailableReason: !widget.vm.canSeek && !widget.vm.isRadio
+        ? AppLocalizations.of(context)!.castSeekUnsupported
+        : null,
     progress: _progress,
     readHandler: () => ref.read(audioHandlerProvider),
   );

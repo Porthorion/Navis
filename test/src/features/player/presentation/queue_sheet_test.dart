@@ -567,6 +567,7 @@ void main() {
         expect(line, findsOneWidget);
         expect(find.text('Playing on Living Room TV'), findsOneWidget);
         expect(find.text('Playing 3 of 10'), findsNothing);
+        expect(find.byIcon(Icons.cast_connected), findsOneWidget);
         final text = tester.widget<Text>(line);
         expect(text.maxLines, 1);
         expect(text.overflow, TextOverflow.ellipsis);

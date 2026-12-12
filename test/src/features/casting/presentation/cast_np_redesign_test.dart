@@ -1,0 +1,283 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/widgets.dart' show Slider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
+import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/providers/app_providers.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/now_playing_harness.dart';
+import '../../../../helpers/test_database.dart';
+
+const _playback = PlaybackSnapshot(
+  queueSongIds: <String>['s1'],
+  currentSongId: 's1',
+  currentIndex: 0,
+  playing: true,
+  processingState: AudioProcessingState.ready,
+  position: Duration(seconds: 42),
+  duration: Duration(minutes: 3),
+  bufferedPosition: Duration(minutes: 1),
+  shuffleMode: AudioServiceShuffleMode.none,
+  repeatMode: AudioServiceRepeatMode.none,
+);
+
+const _radio = PlaybackSnapshot(
+  queueSongIds: <String>[],
+  currentSongId: null,
+  currentIndex: null,
+  playing: true,
+  processingState: AudioProcessingState.ready,
+  position: Duration.zero,
+  duration: Duration.zero,
+  bufferedPosition: Duration.zero,
+  shuffleMode: AudioServiceShuffleMode.none,
+  repeatMode: AudioServiceRepeatMode.none,
+  radioStation: RadioStationMetadata(
+    stationId: 'r1',
+    stationName: 'Test Radio',
+    streamUrl: 'https://example.com/radio',
+  ),
+);
+
+const _song = SongsTableData(
+  id: 's1',
+  title: 'Aurora',
+  artistName: 'Some Artist',
+  albumName: 'Some Album',
+  suffix: 'flac',
+  bitRate: 900,
+  size: 30 * 1024 * 1024,
+  duration: 180,
+  isProvisional: false,
+  isExternal: false,
+);
+
+CastSessionState _casting({
+  CastCapabilities caps = const CastCapabilities(seek: true, volume: true),
+}) => CastSessionState(
+  status: CastStatus.casting,
+  device: CastDevice(
+    id: 'tv',
+    name: 'Living Room TV',
+    kind: CastDeviceKind.upnp,
+    lastSeen: DateTime(2026),
+  ),
+  capabilities: caps,
+  volume: 0.46,
+  volumeStep: 5,
+  streamMode: CastStreamMode.proxy,
+  queueOnReceiver: false,
+);
+
+void main() {
+  Future<FakeCastController> pump(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+    double scale = 1,
+    CastSessionState? session,
+    PlaybackSnapshot playback = _playback,
+  }) async {
+    setAdaptiveTestViewport(tester, size);
+    final fake = FakeCastController();
+    addTearDown(fake.dispose);
+    if (session != null) fake.forceSession(session);
+    final container = createNowPlayingContainer(
+      overrides: <Override>[
+        castingEnabledProvider.overrideWithValue(true),
+        castControllerProvider.overrideWithValue(fake),
+        songByIdProvider.overrideWith((ref, id) => Stream.value(_song)),
+        songServerDetailsProvider.overrideWith((ref, id) async => null),
+        songDownloadStateProvider.overrideWith(
+          (ref, id) => SongDownloadState.none,
+        ),
+        serverUserIsAdminProvider.overrideWith((ref) async => false),
+      ],
+    );
+    container.read(nowPlayingTestPlaybackProvider.notifier).state = playback;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(body: NowPlayingScreen(onCollapse: () {})),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return fake;
+  }
+
+  final pill = find.byKey(const ValueKey<String>('castPlayingPill'));
+  final reason = find.byKey(const ValueKey<String>('nowPlayingSeekReason'));
+  final seekSlider = find.byKey(const ValueKey('nowPlayingSeekSlider'));
+
+  group('Now Playing while casting', () {
+    testWidgets('idle: no pill and no seek reason', (tester) async {
+      await pump(tester);
+      expect(pill, findsNothing);
+      expect(reason, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    for (final (size, scale) in const <(Size, double)>[
+      (Size(390, 844), 1.0),
+      (Size(320, 640), 1.0),
+      (Size(390, 844), 2.0),
+      (Size(320, 640), 2.0),
+    ]) {
+      testWidgets('casting at ${size.width.toInt()}x${size.height.toInt()} '
+          'text x$scale: the pill is one line, the chip has no cast page', (
+        tester,
+      ) async {
+        await pump(tester, size: size, scale: scale, session: _casting());
+        expect(pill, findsOneWidget);
+        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+        final box = tester.getRect(pill);
+        expect(box.height, lessThanOrEqualTo(48));
+        expect(box.width, lessThanOrEqualTo(size.width));
+        expect(reason, findsNothing);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('the pill opens the picker', (tester) async {
+      await pump(tester, session: _casting());
+      await tester.tap(pill);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Cast to Device'), findsWidgets);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('radio keeps its top-bar pill and gains no second one', (
+      tester,
+    ) async {
+      await pump(tester, session: _casting(), playback: _radio);
+      expect(pill, findsNothing);
+      expect(find.text('Living Room TV'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a receiver that cannot seek: dimmed bar and one reason line', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        session: _casting(caps: const CastCapabilities(volume: true)),
+      );
+      expect(find.text("This device can't seek"), findsOneWidget);
+      expect(tester.widget<Slider>(seekSlider).onChanged, isNull);
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a seekable receiver shows no reason', (tester) async {
+      await pump(tester, session: _casting());
+      expect(reason, findsNothing);
+      expect(tester.widget<Slider>(seekSlider).onChanged, isNotNull);
+    }, skip: !sqliteAvailable);
+
+    for (final (size, scale) in const <(Size, double)>[
+      (Size(390, 844), 1.0),
+      (Size(320, 640), 1.0),
+      (Size(390, 844), 2.0),
+    ]) {
+      testWidgets('rendered audio: the next-track hint takes the chip row at '
+          '${size.width.toInt()} text x$scale', (tester) async {
+        await pump(
+          tester,
+          size: size,
+          scale: scale,
+          session: _casting(
+            caps: const CastCapabilities(
+              seek: true,
+              volume: true,
+              rendered: true,
+              applyNow: true,
+            ),
+          ),
+        );
+        expect(find.text('Applies from the next track'), findsOneWidget);
+        expect(find.text('Apply now'), findsOneWidget);
+        expect(find.byType(NowPlayingInfoChip), findsNothing);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('not rendered: the chip stays and no hint shows', (
+      tester,
+    ) async {
+      await pump(tester, session: _casting());
+      expect(find.byType(NowPlayingInfoChip), findsOneWidget);
+      expect(find.text('Applies from the next track'), findsNothing);
+      // The cast page is gone from the chip: "Playing on" is the pill only.
+      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('the phone settings sheet', () {
+    final settings = find.byKey(const ValueKey('nowPlayingSettingsAction'));
+    final sheetSlider = find.descendant(
+      of: find.byKey(const ValueKey<String>('nowPlayingSettingsSheet')),
+      matching: find.byType(Slider),
+    );
+    final header = find.byKey(
+      const ValueKey<String>('nowPlayingSheetCastVolume'),
+    );
+
+    testWidgets('idle: no volume slider', (tester) async {
+      await pump(tester);
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      expect(header, findsNothing);
+      expect(sheetSlider, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    for (final scale in const <double>[1, 2]) {
+      testWidgets('casting: receiver volume slider at text x$scale', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          size: const Size(320, 640),
+          scale: scale,
+          session: _casting(),
+        );
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        expect(header, findsOneWidget);
+        expect(find.text('Living Room TV'), findsWidgets);
+        expect(tester.widget<Slider>(sheetSlider).onChanged, isNotNull);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('fixed receiver volume: the slider is disabled', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        session: _casting(caps: const CastCapabilities(seek: true)),
+      );
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(sheetSlider).onChanged, isNull);
+    }, skip: !sqliteAvailable);
+  });
+}
