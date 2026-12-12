@@ -78,6 +78,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       controller: _searchController,
       fieldKey: _fieldKey,
       desktopShell: desktopShell,
+      inDock:
+          !desktopShell &&
+          !tabletMode &&
+          MediaQuery.orientationOf(context) == Orientation.portrait,
       onChanged: () => setState(() {}),
       onClear: _clearSearch,
     );
@@ -89,63 +93,78 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         appBar: portraitPhone ? null : AppBar(title: Text(l10n.settingsTitle)),
         body: SafeArea(
           top: portraitPhone,
+          // Portrait: the dock card sits at the very bottom, so the shell's
+          // bottom padding is not taken twice.
+          bottom: !portraitPhone,
           child: Column(
             children: <Widget>[
               Expanded(
-                child: ListView(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.only(top: 12),
+                child: Stack(
                   children: <Widget>[
-                    // Landscape has no room for a bottom field with the
-                    // keyboard up, so it sits at the top there.
-                    if (portraitPhone)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            l10n.settingsTitle,
-                            style: Theme.of(context).textTheme.headlineMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      )
-                    else
-                      field,
-                    if (searching)
-                      results
-                    else
-                      for (final group in groups.entries) ...<Widget>[
-                        _groupLabel(
-                          context,
-                          group.key,
-                          const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4),
-                          header: true,
-                        ),
-                        for (final entry in group.value)
-                          ListTile(
-                            leading: Icon(entry.icon),
-                            title: Text(entry.title),
-                            subtitle: entry.subtitle == null
-                                ? null
-                                : Text(entry.subtitle!),
-                            trailing: entry.trailing,
-                            enabled: entry.enabled,
-                            onTap: entry.enabled
-                                ? () => _open(context, ref, entry)
-                                : null,
-                          ),
+                    ListView(
+                      controller: _scrollController,
+                      padding: EdgeInsets.only(
+                        top: 12,
+                        // Clears the 32 px veil edge over the list end.
+                        bottom: portraitPhone ? 32 : 0,
+                      ),
+                      children: <Widget>[
+                        // Landscape has no room for a bottom field with the
+                        // keyboard up, so it sits at the top there.
+                        if (portraitPhone)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                            child: Semantics(
+                              header: true,
+                              child: Text(
+                                l10n.settingsTitle,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          )
+                        else
+                          field,
+                        if (searching)
+                          results
+                        else
+                          for (final group in groups.entries) ...<Widget>[
+                            _groupLabel(
+                              context,
+                              group.key,
+                              const EdgeInsetsDirectional.fromSTEB(
+                                16,
+                                16,
+                                16,
+                                4,
+                              ),
+                              header: true,
+                            ),
+                            for (final entry in group.value)
+                              ListTile(
+                                leading: Icon(entry.icon),
+                                title: Text(entry.title),
+                                subtitle: entry.subtitle == null
+                                    ? null
+                                    : Text(entry.subtitle!),
+                                trailing: entry.trailing,
+                                enabled: entry.enabled,
+                                onTap: entry.enabled
+                                    ? () => _open(context, ref, entry)
+                                    : null,
+                              ),
+                          ],
                       ],
+                    ),
+                    if (portraitPhone) const DockVeilEdge(),
                   ],
                 ),
               ),
-              // Portrait: pinned above the dock and the keyboard (the
-              // Scaffold shrinks the body by the insets).
-              if (portraitPhone)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                  child: field,
-                ),
+              // Portrait: one dock card with the mini player, pinned above
+              // the keyboard (the Scaffold shrinks the body by the insets).
+              if (portraitPhone) DockFieldCard(field: field),
             ],
           ),
         ),
@@ -477,6 +496,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   required TextEditingController controller,
   required GlobalKey fieldKey,
   required bool desktopShell,
+  bool inDock = false,
   required VoidCallback onChanged,
   required VoidCallback onClear,
 }) {
@@ -561,6 +581,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         onClear: onClear,
         alignWithContent: false,
         pill: !desktopShell,
+        inDock: inDock,
       ),
     ),
   );

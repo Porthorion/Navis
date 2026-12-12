@@ -21,6 +21,7 @@ class ListFilterField extends StatelessWidget {
     this.autofocus = false,
     this.closeAlways = false,
     this.pill = false,
+    this.inDock = false,
   });
 
   final TextEditingController controller;
@@ -38,6 +39,10 @@ class ListFilterField extends StatelessWidget {
   /// the medium one.
   final bool pill;
 
+  /// Sits inside a `DockFieldCard`: the card supplies the fill and the inset,
+  /// so the field has neither (the row stays at least 48 dp tall).
+  final bool inDock;
+
   /// Insets by `ContentLayout.padding` (the Library grids' inset) instead of a
   /// fixed 12, so the field lines up with the chips and cards below it.
   final bool alignWithContent;
@@ -47,7 +52,7 @@ class ListFilterField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!alignWithContent || dense) return _field(context, 12);
+    if (inDock || !alignWithContent || dense) return _field(context, 12);
     return LayoutBuilder(
       builder: (context, constraints) =>
           _field(context, ContentLayout.padding(constraints.maxWidth)),
@@ -62,7 +67,7 @@ class ListFilterField extends StatelessWidget {
       borderSide: BorderSide.none,
     );
     return Padding(
-      padding: dense
+      padding: dense || inDock
           ? EdgeInsets.zero
           : EdgeInsets.fromLTRB(inset, 8, inset, 4),
       child: TextField(
@@ -82,7 +87,7 @@ class ListFilterField extends StatelessWidget {
                   onPressed: onClear,
                 )
               : null,
-          filled: true,
+          filled: !inDock,
           fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
           border: border,
           enabledBorder: border,

@@ -104,7 +104,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/shell_offline_banner.dart';
-import 'package:navis/src/theme/eased_fade.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -1459,6 +1459,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     // slot as its bottom padding. The Docked strip keeps a section of its own.
     final scrollUnder =
         touchDock && dockStyle != MiniDockStyle.docked && showPlayer;
+    // Settings and Search draw one card with the mini player under their
+    // bottom field (S-M1); the shell then makes its own card transparent.
+    final routePath = GoRouter.of(context).state.uri.path;
+    final mergedDock =
+        scrollUnder &&
+        !wideDock &&
+        (routePath == AppRoutes.search || routePath == AppRoutes.settings);
+    final dockCardRadius = miniDockCardRadius(
+      ref.watch(miniPlayerArtShapeProvider),
+      dockGeometry.coverExtent,
+    );
     // The rail's mini player: the same strip for the Docked bar and the card.
     final railFadeDuration = MotionPolicy.of(context).reduceMotion
         ? Duration.zero
@@ -2627,6 +2638,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             slot: scrollUnder
                                                 ? dockGeometry.slotHeight
                                                 : null,
+                                            frame: dockGeometry,
+                                            radius: dockCardRadius,
+                                            merged: mergedDock,
                                             // Pages clear a right system strip
                                             // or a notch here, once; the player
                                             // sheet below keeps the real
@@ -2668,22 +2682,30 @@ class _AppShellState extends ConsumerState<AppShell> {
                                               ),
                                               height: dockGeometry.slotHeight,
                                               progress: _playerSheetProgress,
+                                              merged: mergedDock,
                                             ),
                                         ],
                                       ),
                                     ),
-                                    AnimatedContainer(
-                                      key: const ValueKey<String>(
-                                        'bottomNavPlayerReserve',
+                                    // The docked strip folds with the keyboard.
+                                    Builder(
+                                      builder: (context) => AnimatedContainer(
+                                        key: const ValueKey<String>(
+                                          'bottomNavPlayerReserve',
+                                        ),
+                                        duration:
+                                            MotionPolicy.of(context)
+                                                .reduceMotion
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 260),
+                                        curve: Curves.easeOutCubic,
+                                        height:
+                                            showPlayer &&
+                                                !scrollUnder &&
+                                                !_KeyboardUp.of(context)
+                                            ? dockGeometry.slotHeight
+                                            : 0.0,
                                       ),
-                                      duration:
-                                          MotionPolicy.of(context).reduceMotion
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 260),
-                                      curve: Curves.easeOutCubic,
-                                      height: showPlayer && !scrollUnder
-                                          ? dockGeometry.slotHeight
-                                          : 0.0,
                                     ),
                                   ],
                                 ),
@@ -2695,60 +2717,62 @@ class _AppShellState extends ConsumerState<AppShell> {
                               child: FocusTraversalOrder(
                                 order: const NumericFocusOrder(20),
                                 child: Builder(
-                                  builder: (sheetContext) =>
-                                      ExpandablePlayerSheet(
-                                        isExpanded: isExpanded,
-                                        bottomInset: _BottomNavInset.of(
-                                          sheetContext,
-                                        ),
-                                        collapsedInsets:
-                                            dockStyle == MiniDockStyle.docked
-                                            ? EdgeInsets.zero
-                                            : EdgeInsets.fromLTRB(
-                                                dockGeometry.side,
-                                                dockGeometry.top,
-                                                dockGeometry.side +
-                                                    rightSystemInsetFor(
-                                                      context,
-                                                    ),
-                                                0,
-                                              ),
-                                        collapsedRadius:
-                                            dockStyle == MiniDockStyle.docked
-                                            ? 0
-                                            : miniDockCardRadius(
-                                                ref.watch(
-                                                  miniPlayerArtShapeProvider,
-                                                ),
-                                                dockGeometry.coverExtent,
-                                              ),
-                                        // Dismiss the keyboard before the sheet starts
-                                        // to move, so the page does not resize mid-drag.
-                                        onDragStart: () =>
-                                            NavService.dismissKeyboard(context),
-                                        onProgressChanged: _handleSheetProgress,
-                                        onExpand: () {
-                                          // Dismiss the keyboard (e.g. search bar) before expanding
-                                          // so the Now Playing screen isn't squished.
-                                          NavService.dismissKeyboard(context);
-                                          ref
-                                              .read(
-                                                playerOverlayStackProvider
-                                                    .notifier,
-                                              )
-                                              .expand();
-                                        },
-                                        onCollapse: () => ref
-                                            .read(
-                                              playerOverlayStackProvider
-                                                  .notifier,
-                                            )
-                                            .collapse(),
-                                        onSwipeUp: () =>
-                                            NavService.showQueue(context, ref),
-                                        miniPlayer: useRailNavigation
-                                            ? const SizedBox.shrink()
-                                            : _MiniPlayerStrip(
+                                  builder: (sheetContext) => ExpandablePlayerSheet(
+                                    isExpanded: isExpanded,
+                                    // A folded (invisible) mini player
+                                    // must not take drags over the page.
+                                    dragEnabled:
+                                        isExpanded ||
+                                        !_KeyboardUp.of(sheetContext),
+                                    bottomInset: _BottomNavInset.of(
+                                      sheetContext,
+                                    ),
+                                    collapsedInsets:
+                                        dockStyle == MiniDockStyle.docked
+                                        ? EdgeInsets.zero
+                                        : EdgeInsets.fromLTRB(
+                                            dockGeometry.side,
+                                            dockGeometry.top,
+                                            dockGeometry.side +
+                                                rightSystemInsetFor(context),
+                                            0,
+                                          ),
+                                    collapsedRadius:
+                                        dockStyle == MiniDockStyle.docked
+                                        ? 0
+                                        : dockCardRadius,
+                                    // Dismiss the keyboard before the sheet starts
+                                    // to move, so the page does not resize mid-drag.
+                                    onDragStart: () =>
+                                        NavService.dismissKeyboard(context),
+                                    onProgressChanged: _handleSheetProgress,
+                                    onExpand: () {
+                                      // Dismiss the keyboard (e.g. search bar) before expanding
+                                      // so the Now Playing screen isn't squished.
+                                      NavService.dismissKeyboard(context);
+                                      ref
+                                          .read(
+                                            playerOverlayStackProvider.notifier,
+                                          )
+                                          .expand();
+                                    },
+                                    onCollapse: () => ref
+                                        .read(
+                                          playerOverlayStackProvider.notifier,
+                                        )
+                                        .collapse(),
+                                    onSwipeUp: () =>
+                                        NavService.showQueue(context, ref),
+                                    miniPlayer: useRailNavigation
+                                        ? const SizedBox.shrink()
+                                        : _KeyboardFold(
+                                            folded:
+                                                _KeyboardUp.of(sheetContext) &&
+                                                !isExpanded,
+                                            instant: mergedDock,
+                                            child: MiniDockSeam(
+                                              merged: mergedDock,
+                                              child: _MiniPlayerStrip(
                                                 playback: playback,
                                                 // Bottom-nav tablets are below
                                                 // 840 dp: never the flat wide
@@ -2788,29 +2812,28 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                       .expand();
                                                 },
                                               ),
-                                        // Now Playing reads the live snapshot. The shell's
-                                        // deduped `playback` skips seek settlement and
-                                        // queue edits, so it must not be passed down.
-                                        // Paused under the fullscreen queue (endless title marquee).
-                                        fullPlayer: TickerMode(
-                                          enabled: !showQueueOverlay,
-                                          child: NowPlayingScreen(
-                                            onShowQueue: () =>
-                                                NavService.showQueue(
-                                                  context,
-                                                  ref,
-                                                ),
-                                            onCollapse: () => ref
-                                                .read(
-                                                  playerOverlayStackProvider
-                                                      .notifier,
-                                                )
-                                                .collapse(),
-                                            onBackInterceptorChanged:
-                                                _setNowPlayingBackInterceptor,
+                                            ),
                                           ),
-                                        ),
+                                    // Now Playing reads the live snapshot. The shell's
+                                    // deduped `playback` skips seek settlement and
+                                    // queue edits, so it must not be passed down.
+                                    // Paused under the fullscreen queue (endless title marquee).
+                                    fullPlayer: TickerMode(
+                                      enabled: !showQueueOverlay,
+                                      child: NowPlayingScreen(
+                                        onShowQueue: () =>
+                                            NavService.showQueue(context, ref),
+                                        onCollapse: () => ref
+                                            .read(
+                                              playerOverlayStackProvider
+                                                  .notifier,
+                                            )
+                                            .collapse(),
+                                        onBackInterceptorChanged:
+                                            _setNowPlayingBackInterceptor,
                                       ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -3132,7 +3155,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       ),
     );
 
-    final activeShell = HomeActivityScope(
+    final activeHome = HomeActivityScope(
       active:
           navigationShell.currentIndex == ShellBranch.home.index &&
           (ModalRoute.of(context)?.isCurrent ?? true),
@@ -3146,6 +3169,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     } else {
       _removeGlobalKeyHandler();
     }
+
+    // Above the Scaffold, which removes the keyboard inset from its body.
+    final activeShell = _KeyboardUpScope(child: activeHome);
 
     if (!adaptiveInputPolicy.enableDeterministicTraversal) {
       return activeShell;

@@ -332,7 +332,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     return _buildPhone(l10n, hasQuery);
   }
 
-  Widget _buildField(bool hasQuery, {bool desktopMode = false}) => _SearchBar(
+  Widget _buildField(
+    bool hasQuery, {
+    bool desktopMode = false,
+    bool inDock = false,
+  }) => _SearchBar(
     controller: _controller,
     focusNode: _focusNode,
     hint: AppLocalizations.of(context)!.searchHint,
@@ -340,6 +344,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     onSubmitted: _onSearchSubmitted,
     onClear: hasQuery ? _clearSearch : null,
     desktopMode: desktopMode,
+    inDock: inDock,
   );
 
   /// Tablet and desktop: title, field, chips, banner and the list share one
@@ -401,7 +406,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   /// Phone: large title top left; the field and chips sit at the bottom in
   /// thumb reach, riding on the keyboard, with recents and results above.
   Widget _buildPhone(AppLocalizations l10n, bool hasQuery) {
-    final dockInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -425,26 +429,26 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 if (hasQuery && showChips) const _OfflineSearchBanner(),
                 Expanded(
                   // The dock slot is below the field, not under the list.
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeBottom: true,
-                    child: hasQuery
-                        ? _buildResults()
-                        : _buildRecentSearches(bottomUp: true),
+                  child: Stack(
+                    children: <Widget>[
+                      Positioned.fill(
+                        // 32 px clears the veil edge over the list end.
+                        child: MediaQuery(
+                          data: MediaQuery.of(context).copyWith(
+                            padding: MediaQuery.paddingOf(context)
+                                .copyWith(bottom: 32),
+                          ),
+                          child: hasQuery
+                              ? _buildResults()
+                              : _buildRecentSearches(bottomUp: true),
+                        ),
+                      ),
+                      const DockVeilEdge(),
+                    ],
                   ),
                 ),
                 if (showChips) const _SearchFilterChips(),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    12,
-                    4,
-                    12,
-                    // The floating mini player rides above the keyboard, so keep
-                    // clearing it while typing.
-                    8 + dockInset,
-                  ),
-                  child: _buildField(hasQuery),
-                ),
+                DockFieldCard(field: _buildField(hasQuery, inDock: true)),
               ],
             );
           },
@@ -722,6 +726,7 @@ class _SearchBar extends StatelessWidget {
     required this.onChanged,
     required this.onSubmitted,
     this.desktopMode = false,
+    this.inDock = false,
     this.onClear,
   });
 
@@ -731,6 +736,9 @@ class _SearchBar extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final ValueChanged<String> onSubmitted;
   final bool desktopMode;
+
+  /// Inside a `DockFieldCard`, which supplies the fill.
+  final bool inDock;
   final VoidCallback? onClear;
 
   @override
@@ -754,7 +762,7 @@ class _SearchBar extends StatelessWidget {
         enabledBorder: border,
         focusedBorder: border,
         fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-        filled: true,
+        filled: !inDock,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: NavisSpace.sm,
           vertical: 14,
