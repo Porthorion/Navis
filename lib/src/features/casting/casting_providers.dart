@@ -252,6 +252,19 @@ final castControllerProvider = Provider<CastController>((ref) {
         libraryTrackMeta(ref.read(navisDatabaseProvider).libraryDao, item),
     radioNow: () =>
         ref.read(audioHandlerProvider)?.snapshot.isRadioMode ?? false,
+    // The merged radio title/artist/art the phone already shows (ICY and
+    // AzuraCast, art policy-checked): the Navis receiver is told the same.
+    radioNowPlaying: () async* {
+      final handler = ref.read(audioHandlerProvider);
+      if (handler == null) return;
+      yield* handler.mediaItemStream;
+    },
+    radioArt: (item) async {
+      final path = await ref
+          .read(guardedSystemArtworkLoaderProvider)
+          .fetch(item);
+      return path == null ? null : File(path);
+    },
     radioMode: () async* {
       final handler = ref.read(audioHandlerProvider);
       if (handler == null) return;

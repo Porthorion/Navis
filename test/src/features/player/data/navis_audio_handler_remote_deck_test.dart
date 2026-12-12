@@ -949,6 +949,30 @@ void main() {
       },
     );
 
+    test('a cast ICY title reaches handler.mediaItem while casting', () async {
+      // BE-28 P3: the Navis Cast receiver push reads the merged radio MediaItem.
+      await makeLocal(radioAllowed: (_) => true);
+      await playStation();
+      await settle();
+      final titles = StreamController<String>.broadcast();
+      addTearDown(titles.close);
+      await handler.switchOutput(() {
+        final built = RemoteNavisPlayer(
+          transport,
+          _map,
+          icyTitles: titles.stream,
+        );
+        return built;
+      });
+      await settle();
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+      titles.add('Cast Artist - Cast Song');
+      await pumpEventQueue(times: 30);
+      expect(handler.mediaItem.value?.title, 'Cast Song');
+      expect(handler.mediaItem.value?.artist, 'Cast Artist');
+      expect(handler.mediaItem.value?.extras?['isRadio'], isTrue);
+    });
+
     test('switchOutput(remote) during a pending radio recovery: one live load, '
         'the retry timer does nothing', () async {
       var connected = false;

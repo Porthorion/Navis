@@ -10,6 +10,7 @@ const castDmr = 'CC1AD845';
 const castBeatNs = 'urn:x-cast:com.google.cast.tp.heartbeat';
 const castRecvNs = 'urn:x-cast:com.google.cast.receiver';
 const castMediaNs = 'urn:x-cast:com.google.cast.media';
+const castNavisNs = 'urn:x-cast:com.porthorion.navis';
 
 /// Records what the session sends; the test (through [Rig]) pushes frames.
 class ScriptedCastChannel implements CastChannel {

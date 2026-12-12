@@ -657,6 +657,174 @@ void main() {
     });
   });
 
+  group('BE-28 P3 live now-playing push to the Navis receiver', () {
+    const nav = 'NAVIS1';
+    const ns = 'urn:x-cast:com.porthorion.navis';
+    const station = MediaItem(
+      id: 'radio:a',
+      title: 'Artist - Song',
+      artist: 'Artist',
+      extras: {'isRadio': true},
+    );
+
+    void pushTest(
+      String name,
+      void Function(H h) body, {
+      String app = nav,
+      List<AudioSource>? preload,
+    }) => _t(
+      name,
+      (h) {
+        h.cast.appNamespaces[nav] = [ns];
+        body(h);
+      },
+      receiverApp: app,
+      preload: preload ?? [_radio()],
+    );
+
+    List<Map<String, dynamic>> pushes(H h) => [
+      for (final m in h.cast.channels.expand((c) => c.sent))
+        if (m.namespace == ns) m.json!,
+    ];
+
+    pushTest('P1 a station on the Navis receiver: NOW_PLAYING with the exact '
+        'LOAD contentId', (h) {
+      h.r.nowItem = station;
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(h.s.status, CastStatus.casting);
+      expect(pushes(h), [
+        {
+          'v': 1,
+          'type': 'NOW_PLAYING',
+          'contentId': h.contentIds.single,
+          'title': 'Artist - Song',
+          'artist': 'Artist',
+        },
+      ]);
+      // A new title later is one more push for the same contentId.
+      h.r.nowPlaying.add(station.copyWith(title: 'Next Song', artist: 'Other'));
+      h.pump();
+      expect(pushes(h), hasLength(2));
+      expect(pushes(h).last['title'], 'Next Song');
+      expect(pushes(h).last['contentId'], h.contentIds.single);
+    });
+
+    pushTest('P2 the Default Media Receiver never gets a push', (h) {
+      h.r.nowItem = station;
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      h.r.nowPlaying.add(station.copyWith(title: 'Next'));
+      h.pump();
+      expect(h.s.status, CastStatus.casting);
+      expect(pushes(h), isEmpty);
+    }, app: '');
+
+    pushTest('P3 songs get no push, nor does a non-station item', (h) {
+      h.r.nowItem = const MediaItem(id: '1', title: 'T1');
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      h.r.nowPlaying.add(const MediaItem(id: '2', title: 'T2'));
+      h.r.nowPlaying.add(station);
+      h.pump();
+      expect(pushes(h), isEmpty, reason: 'the entry is a track, not live');
+    }, preload: [_song('1')]);
+
+    pushTest('P4 art is served by the proxy: the pushed URL is the LAN http '
+        'one', (h) {
+      final seen = <MediaItem>[];
+      h.r.radioArt = (item) async {
+        seen.add(item);
+        return File('/cache/a.jpg');
+      };
+      h.r.nowItem = station.copyWith(
+        artUri: Uri.parse('https://radio.example/a.jpg'),
+      );
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(seen, hasLength(1));
+      expect(h.r.session.arts.single.path, '/cache/a.jpg');
+      final url = pushes(h).single['imageUrl'] as String;
+      expect(url, startsWith('http://192.168.1.2:9/'));
+      expect(url, isNot(contains('radio.example')));
+      expect(Uri.parse(url).scheme, anyOf('http', 'https'));
+    });
+
+    pushTest('P5 refused or non-http art: text only, nothing registered', (h) {
+      var asked = 0;
+      h.r.radioArt = (item) async {
+        asked++;
+        return null; // policy refused
+      };
+      h.r.nowItem = station.copyWith(
+        artUri: Uri.parse('https://radio.example/a.jpg'),
+      );
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      h.r.nowPlaying.add(
+        station.copyWith(
+          title: 'Local',
+          artUri: Uri.parse('file:///tmp/a.jpg'),
+        ),
+      );
+      h.pump();
+      expect(asked, 1, reason: 'a file: art URI is never fetched');
+      expect(h.r.session.arts, isEmpty);
+      expect(pushes(h), hasLength(2));
+      expect(pushes(h).every((p) => !p.containsKey('imageUrl')), isTrue);
+    });
+
+    pushTest('P6 a replaced art is unregistered; a hung art fetch times out '
+        'to text only', (h) {
+      var n = 0;
+      h.r.radioArt = (item) async => File('/cache/${n++}.jpg');
+      h.r.nowItem = station.copyWith(
+        artUri: Uri.parse('https://radio.example/1.jpg'),
+      );
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      h.r.nowPlaying.add(
+        station.copyWith(
+          title: 'Two',
+          artUri: Uri.parse('https://radio.example/2.jpg'),
+        ),
+      );
+      h.pump();
+      expect(h.r.session.arts, hasLength(2));
+      expect(h.r.session.unregistered, [
+        Uri.parse('http://192.168.1.2:9/s/tok/art.jpg'),
+      ]);
+      h.r.radioArt = (item) => Completer<File?>().future; // never answers
+      h.r.nowPlaying.add(
+        station.copyWith(
+          title: 'Three',
+          artUri: Uri.parse('https://radio.example/3.jpg'),
+        ),
+      );
+      h.pump(const Duration(seconds: 4));
+      expect(pushes(h).last['title'], 'Three');
+      expect(pushes(h).last.containsKey('imageUrl'), isFalse);
+    });
+
+    pushTest('P7 after the hand-back nothing is pushed', (h) {
+      h.r.nowItem = station;
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(pushes(h), hasLength(1));
+      unawaited(h.disconnect());
+      h.r.nowPlaying.add(station.copyWith(title: 'Late'));
+      h.pump(const Duration(seconds: 2));
+      expect(pushes(h), hasLength(1));
+    });
+  });
+
   group('BE-28 the Navis receiver app and its silent fallback', () {
     const nav = 'NAVIS1';
     const dmr = cs.castDmr;

@@ -407,6 +407,31 @@ attempt's session goes into `_castSession` before its first await, so a hand-bac
 
 The receiver page is built separately and hosted on the project's download bucket.
 
+### Live radio titles and art on the Navis receiver
+
+A station is relayed by the phone's proxy, which strips ICY metadata, so the Default Media Receiver can only show the
+station name. On the Navis receiver the phone pushes the title and art it already shows. There is no second metadata
+pipeline: the source is the audio handler's current `MediaItem` (`isRadio`), which merges ICY (relayed from the proxy to
+the cast deck, which feeds `RadioMetadataService`) and AzuraCast polling, and drops art the radio-artwork integration
+policy refuses. `casting_providers.dart` hands the controller that item stream (`radioNowPlaying`) and the policy-checked
+art file (`radioArt`, the shared `guardedSystemArtworkLoaderProvider`).
+
+- **Message:** on `urn:x-cast:com.porthorion.navis`, JSON, no request id (the page never answers):
+  `{"v":1,"type":"NOW_PLAYING","contentId":..., "title":..., "artist":..., "imageUrl":...}`. Null fields are omitted. The
+  receiver applies it only when `contentId` equals its current item's, so a stale or foreign message is ignored.
+- **When:** only for a live (station) entry on a session that runs the Navis app with the namespace
+  (`CastReceiverSession.runsNavisReceiver`); never to the Default Media Receiver, never for songs. `CastTransport` sends
+  with the exact served `contentId` of the LOAD, once the load is acknowledged (a title that arrives while the receiver
+  still loads, for example the first one after a station switch, is held and sent at the ack), on each change, and again
+  after a silent rejoin (pushes during the link loss were dropped). Identical repeats are dropped. A non-station item
+  clears the held title.
+- **Art:** the controller serves the art file through the phone proxy (`registerArt`), so the TV loads it from the same
+  LAN origin as a track cover and the URL is always `http(s)`. Only `http(s)` art is fetched, at most 3 s; a refused,
+  failed or slow fetch sends the text without art. The previous art URL is unregistered when it changes; the media session
+  closing at hand-back releases the rest. The receiver keeps its previous image when a message carries none.
+- **Stops:** the subscription is cancelled at hand-back and when a Cast attempt is released, and the transport sends
+  nothing once disposed or failed.
+
 ## Google Cast queue reducer
 
 `cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport drives,

@@ -307,10 +307,17 @@ class Op {
 }
 
 class T {
-  new(this.async, {bool? stored}) : rig = Rig(async) {
+  new(this.async, {bool? stored, bool navis = false}) : rig = Rig(async) {
     fake = FakeReceiver(rig);
     rig.media = fake.on;
-    session = CastReceiverSession(dial: rig.dial);
+    if (navis) rig.appNamespaces['NAVIS'] = [castNavisNs, castMediaNs];
+    session = navis
+        ? CastReceiverSession(
+            dial: rig.dial,
+            appId: 'NAVIS',
+            requiredNamespace: castNavisNs,
+          )
+        : CastReceiverSession(dial: rig.dial);
     session.events.listen(sessionEvents.add);
     session.open();
     async.flushMicrotasks();
@@ -410,6 +417,13 @@ class T {
     return op;
   }
 
+  /// The NOW_PLAYING frames sent to the receiver, decoded, across all dials.
+  List<Map<String, dynamic>> get pushes => [
+    for (final c in rig.channels)
+      for (final m in c.sent)
+        if (m.namespace == castNavisNs) m.json!,
+  ];
+
   Op load(
     RemoteEntry cur,
     RemoteEntry? next, {
@@ -430,8 +444,15 @@ class T {
   }
 }
 
-void _t(String name, void Function(T t) body, {bool? stored}) =>
-    test(name, () => fakeAsync((async) => body(T(async, stored: stored))));
+void _t(
+  String name,
+  void Function(T t) body, {
+  bool? stored,
+  bool navis = false,
+}) => test(
+  name,
+  () => fakeAsync((async) => body(T(async, stored: stored, navis: navis))),
+);
 
 Map<String, dynamic> _item(Map<String, dynamic> frame, int i) =>
     (frame['items'] as List)[i] as Map<String, dynamic>;
@@ -1270,6 +1291,140 @@ void main() {
       t.run(t.transport.stop());
       expect(t.fake.count('STOP'), 0);
     });
+  });
+
+  group('now playing push (BE-28 P3)', () {
+    const meta = (title: 'Song', artist: 'Artist', art: null);
+    Map<String, dynamic> frame(String id, String title) => {
+      'v': 1,
+      'type': 'NOW_PLAYING',
+      'contentId': id,
+      'title': title,
+      'artist': 'Artist',
+    };
+
+    _t('N1 live entry: one push after the load ack with the served contentId', (
+      t,
+    ) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes, [frame('http://lan/t1.mp3', 'Song')]);
+      final loaded =
+          (_item(t.fake.of('QUEUE_LOAD').single, 0)['media']
+              as Map<String, dynamic>)['contentId'];
+      expect(t.pushes.single['contentId'], loaded);
+    }, navis: true);
+
+    _t('N2 the art URL is sent when set, omitted when null', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying((
+        title: 'S',
+        artist: 'A',
+        art: Uri.parse('http://lan/art1.jpg'),
+      ));
+      expect(t.pushes.single['imageUrl'], 'http://lan/art1.jpg');
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes.last.containsKey('imageUrl'), isFalse);
+    }, navis: true);
+
+    _t('N3 a track entry gets no push', (t) {
+      t.load(entry(1), null);
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes, isEmpty);
+    }, navis: true);
+
+    _t('N4 the Default Media Receiver never gets a push', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes, isEmpty);
+    });
+
+    _t('N5 a title before the LOAD is acked is sent after it, not before', (t) {
+      t.transport.updateNowPlaying(meta); // nothing held yet
+      t.presentGate = Completer<void>();
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes, isEmpty);
+      t.presentGate!.complete();
+      t.async.flushMicrotasks();
+      expect(t.pushes, [frame('http://lan/t1.mp3', 'Song')]);
+    }, navis: true);
+
+    _t('N6 station switch: the first title is for the new contentId', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      // The receiver sits on the second load: no BUFFERING ack yet.
+      final answer = t.rig.media!;
+      ScriptedCastChannel? heldOn;
+      CastMessage? held;
+      t.rig.media = (c, m) {
+        if (held == null && m.json!['type'] == 'QUEUE_LOAD') {
+          heldOn = c;
+          held = m;
+          return true;
+        }
+        return answer(c, m);
+      };
+      t.load(entry(2, live: true), null);
+      t.transport.updateNowPlaying((
+        title: 'First',
+        artist: 'Artist',
+        art: null,
+      ));
+      expect(t.pushes, hasLength(1), reason: 'nothing before the ack');
+      t.rig.media = answer;
+      answer(heldOn!, held!);
+      t.async.flushMicrotasks();
+      expect(t.pushes.last, frame('http://lan/t2.mp3', 'First'));
+      expect(t.pushes, hasLength(2));
+    }, navis: true);
+
+    _t('N7 identical pushes are deduped, a change goes out', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes, hasLength(1));
+      t.transport.updateNowPlaying((
+        title: 'Next',
+        artist: 'Artist',
+        art: null,
+      ));
+      expect(t.pushes, hasLength(2));
+      expect(t.pushes.last['title'], 'Next');
+    }, navis: true);
+
+    _t('N8 a rejoin sends the title again', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      t.dropLink();
+      t.rejoin();
+      expect(t.pushes, hasLength(2));
+      expect(t.pushes.last, t.pushes.first);
+    }, navis: true);
+
+    _t('N9 nothing is sent after dispose or when cleared', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(null);
+      t.transport.updateNowPlaying(meta);
+      expect(t.pushes, hasLength(1));
+      t.run(t.transport.dispose());
+      t.transport.updateNowPlaying((
+        title: 'Late',
+        artist: 'Artist',
+        art: null,
+      ));
+      expect(t.pushes, hasLength(1));
+    }, navis: true);
+
+    _t('N10 a changed title in a status echo is not a track change', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      final echo = t.fake.status(0);
+      final media = ((echo['status'] as List).first as Map)['media'] as Map;
+      media['metadata'] = {'title': 'Song', 'artist': 'Artist'};
+      t.fake.push(echo);
+      expect(t.marks, isEmpty);
+    }, navis: true);
   });
 
   group('live, poll, resume', () {

@@ -1503,15 +1503,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
     final database = ref.read(navisDatabaseProvider);
     final networkUsageMeter = ref.read(networkUsageMeterProvider);
     await sessionHydration;
-    final windowsArtwork = GuardedSystemArtworkLoader(
-      artworkRecorder: ref.read(artworkCallRecorderProvider),
-      readCacheManager: () => ref.read(coverArtCacheManagerProvider),
-      readPolicy: () => ref.mounted
-          ? ref.read(integrationPolicyProvider)
-          : const IntegrationPolicy.denyAll(),
-      readServerHosts: () =>
-          ref.mounted ? ref.read(serverHostsProvider) : const {},
-    );
+    final windowsArtwork = ref.read(guardedSystemArtworkLoaderProvider);
     final handler = await initNavisAudioHandler(
       readLocalizations: () =>
           resolveNotificationLocalizations(ref.read(appLocaleProvider)),
@@ -2417,6 +2409,20 @@ final audioHandlerStateProvider =
     NotifierProvider<AudioHandlerStateController, NavisPlaybackHandler?>(
       AudioHandlerStateController.new,
     );
+
+/// External artwork surfaces (the Windows media session, the Cast receiver's
+/// radio art) share this policy-checked loader and its cached files.
+final guardedSystemArtworkLoaderProvider = Provider<GuardedSystemArtworkLoader>(
+  (ref) => GuardedSystemArtworkLoader(
+    artworkRecorder: ref.read(artworkCallRecorderProvider),
+    readCacheManager: () => ref.read(coverArtCacheManagerProvider),
+    readPolicy: () => ref.mounted
+        ? ref.read(integrationPolicyProvider)
+        : const IntegrationPolicy.denyAll(),
+    readServerHosts: () =>
+        ref.mounted ? ref.read(serverHostsProvider) : const {},
+  ),
+);
 
 final audioHandlerProvider = Provider<NavisPlaybackHandler?>((ref) {
   return ref.watch(audioHandlerStateProvider);

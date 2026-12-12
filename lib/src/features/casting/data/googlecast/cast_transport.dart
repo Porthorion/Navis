@@ -8,7 +8,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/features/casting/data/googlecast/cast_media_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_queue_reducer.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart'
-    show castInt;
+    show CastReceiverChannel, castInt;
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
     show TrackMeta, UpnpPresenter;
@@ -36,6 +36,10 @@ String castContentType(Uri url, String mime) {
     _ => mime,
   };
 }
+
+/// What the Navis receiver shows for a live station: the phone's merged title,
+/// artist and (LAN-served) art.
+typedef CastNowPlaying = ({String? title, String? artist, Uri? art});
 
 class _Ack {
   new() {
@@ -134,6 +138,12 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   bool _started = false;
   bool _wantPlay = true;
   bool _livePaused = false;
+  CastNowPlaying? _nowPlaying;
+  String? _lastPush;
+
+  /// The current load was acknowledged: the receiver has its item, so a
+  /// NOW_PLAYING for the item's contentId can match.
+  bool _acked = false;
   bool _silent = false;
   bool _disposed = false;
 
@@ -431,7 +441,8 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
           return;
         }
         _releaseWaiters(rejoined: true);
-        unawaited(_status());
+        // Pushes sent while the link was down are gone: send the title again.
+        unawaited(_status().then((_) => _pushNowPlaying(force: true)));
       case CastVolumeChanged():
         break; // C6b listens to the session itself
     }
@@ -490,6 +501,43 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     _ackTimer?.cancel();
     _ackTimer = null;
     if (!ack.done.isCompleted) ack.done.complete();
+    // A title that came in while the receiver still loaded was held back.
+    _acked = true;
+    _pushNowPlaying(force: true);
+  }
+
+  /// Sets what the Navis receiver shows for the live station (null clears).
+  /// Sent only for a held live entry on a Navis receiver session, once its
+  /// load is acknowledged, using the exact contentId that was loaded; identical
+  /// repeats are dropped. Tracks and the Default Media Receiver never get one.
+  void updateNowPlaying(CastNowPlaying? meta) {
+    _nowPlaying = meta;
+    _pushNowPlaying();
+  }
+
+  void _pushNowPlaying({bool force = false}) {
+    final meta = _nowPlaying;
+    final cur = _cur;
+    if (meta == null ||
+        cur == null ||
+        !cur.media.live ||
+        !_acked ||
+        _silent ||
+        _disposed ||
+        !_session.runsNavisReceiver) {
+      return;
+    }
+    final json = CastMediaChannel.buildNowPlaying(
+      contentId: cur.media.url.toString(),
+      title: meta.title,
+      artist: meta.artist,
+      imageUrl: meta.art?.toString(),
+    );
+    if (!force && json == _lastPush) return;
+    // A failed send (link lost) stays unsent: the rejoin sends it again.
+    if (_session.sendOn(CastReceiverChannel.navisNamespace, json)) {
+      _lastPush = json;
+    }
   }
 
   void _cancelAck() {
@@ -620,6 +668,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     if (cur == null || (next != null && nxt == null) || gen != _gen) return;
     _cur = cur;
     _nxt = nxt;
+    _acked = false;
     _prune();
     // A live relay never ends on its own: a replaced one is cut now.
     _held

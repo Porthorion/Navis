@@ -494,6 +494,8 @@ class UpnpCastController implements CastController {
     required this._reacquireLocks,
     this._radioMode,
     this._radioNow,
+    this._radioNowPlaying,
+    this._radioArt,
     this._direct,
     this._artFile,
     this._trackMeta,
@@ -558,6 +560,11 @@ class UpnpCastController implements CastController {
   /// Whether a station is the current source right now (the stream above
   /// does not replay).
   final bool Function()? _radioNow;
+
+  /// The handler's merged now-playing item (the current one first, then each
+  /// change) and its policy-checked art file, for the Navis Cast receiver.
+  final Stream<MediaItem?> Function()? _radioNowPlaying;
+  final Future<File?> Function(MediaItem item)? _radioArt;
   final CastDirectAccess? _direct;
   final Future<File?> Function(MediaItem item)? _artFile;
   final Future<TrackMeta?> Function(MediaItem item)? _trackMeta;
@@ -595,6 +602,7 @@ class UpnpCastController implements CastController {
   // ponytail: in memory only; persist if logs show repeat waits.
   final _preferAlt = <String, DateTime>{};
   static const _preferAltFor = Duration(minutes: 10);
+  static const _radioArtCap = Duration(seconds: 3);
   // Devices (by id) whose Navis receiver failed to launch, until when the
   // Default Media Receiver is launched directly (BE-28): forever for a refused
   // launch, [_receiverRetryAfter] for a page that never got ready.
@@ -636,6 +644,11 @@ class UpnpCastController implements CastController {
   // Receiver STOP chains still running, by device id (see `_connectCast`).
   final _stopping = <String, Future<void>>{};
   StreamSubscription<bool>? _radioSub;
+  StreamSubscription<MediaItem?>? _nowPlayingSub;
+
+  /// Bumped by each station item and by the release: an art fetch of an older
+  /// one (or of a ended session) sends nothing.
+  var _nowPlayingGen = 0;
   StreamSubscription<PlaybackEvent>? _trackSub;
   RemoteNavisPlayer? _deck;
 
@@ -1329,6 +1342,9 @@ class UpnpCastController implements CastController {
   Future<void> _releaseAttempt(bool Function() overtaken) async {
     unawaited(_castEventSub?.cancel());
     _castEventSub = null;
+    unawaited(_nowPlayingSub?.cancel());
+    _nowPlayingSub = null;
+    _nowPlayingGen++;
     unawaited(_castSession?.dispose());
     _castSession = null;
     _revokeCastKey(_castKey);
@@ -1452,6 +1468,7 @@ class UpnpCastController implements CastController {
           _persistSetNext(device.id, supported),
     );
     _wire(transport, hostSession);
+    if (cast.runsNavisReceiver) _watchNowPlaying(transport, hostSession);
     // ponytail: `stepInterval` is ignored: the store returns 5 when no row
     // exists, so "no step stored" can't be seen. Speed is on: the transport
     // drops it silently when the receiver lacks PLAYBACK_RATE.
@@ -1495,6 +1512,52 @@ class UpnpCastController implements CastController {
         _tokenNoticed.add(device.id)) {
       _notices.add(DirectTokenRefused(device.name, CastDeviceKind.cast));
     }
+  }
+
+  /// Feeds the Navis receiver the station's title, artist and art as the phone
+  /// shows them. Art goes through the proxy (the TV loads it from the same LAN
+  /// origin as the cover of a track), the previous one is unregistered, and a
+  /// failed or slow art fetch sends the text without art.
+  void _watchNowPlaying(CastTransport transport, CastMediaSession? host) {
+    final source = _radioNowPlaying;
+    if (source == null) return;
+    String? artPath;
+    Uri? artUrl;
+    Future<Uri?> serveArt(MediaItem item) async {
+      final art = item.artUri;
+      final fetch = _radioArt;
+      if (host == null || fetch == null || art == null) return null;
+      if (art.scheme != 'http' && art.scheme != 'https') return null;
+      final File? file;
+      try {
+        file = await fetch(item).timeout(_radioArtCap);
+      } on Object catch (e) {
+        AppLogger.debug('Cast radio art skipped: ${e.runtimeType}');
+        return null;
+      }
+      if (file == null) return null;
+      if (file.path != artPath) {
+        if (artUrl case final old?) host.unregister(old);
+        artUrl = host.registerArt(file);
+        artPath = file.path;
+      }
+      return artUrl;
+    }
+
+    _nowPlayingSub = source().listen((item) async {
+      final gen = ++_nowPlayingGen;
+      if (item == null || !isRadioItem(item)) {
+        transport.updateNowPlaying(null);
+        return;
+      }
+      final art = await serveArt(item);
+      if (gen != _nowPlayingGen) return;
+      transport.updateNowPlaying((
+        title: item.title,
+        artist: item.artist,
+        art: art,
+      ));
+    });
   }
 
   /// 64 random bits per connect: tells our `customData` from another
@@ -2561,6 +2624,8 @@ class UpnpCastController implements CastController {
     unawaited(_eventSub?.cancel());
     unawaited(_castEventSub?.cancel());
     unawaited(_radioSub?.cancel());
+    unawaited(_nowPlayingSub?.cancel());
+    _nowPlayingGen++;
     _relockTimer?.cancel();
     _sonosTimer?.cancel();
     _writePoll?.cancel();
@@ -2570,7 +2635,7 @@ class UpnpCastController implements CastController {
     _icy = null;
     _station = false;
     _deviceSeek = true;
-    _eventSub = _castEventSub = _radioSub = _trackSub = null;
+    _eventSub = _castEventSub = _radioSub = _nowPlayingSub = _trackSub = null;
     _deck = null;
     _relockTimer = null;
     _transport = null;
