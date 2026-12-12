@@ -123,11 +123,11 @@ List<XmlElement> _metaElements(TrackMeta? meta, {required String? artist}) {
   final track = meta.track;
   final year = meta.year;
   return [
-    if (albumArtist != null && albumArtist != artist)
+    if (albumArtist != null && albumArtist != artist?.trim())
       el('upnp:artist', albumArtist, {'role': 'AlbumArtist'}),
     if (track != null && track > 0) el('upnp:originalTrackNumber', '$track'),
     if (genre != null) el('upnp:genre', genre),
-    if (year != null && year > 0)
+    if (year != null && year > 0 && year < 10000)
       el('dc:date', '${year.toString().padLeft(4, '0')}-01-01'),
   ];
 }

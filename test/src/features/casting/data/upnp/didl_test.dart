@@ -325,6 +325,37 @@ void main() {
       expect(build(meta: zeros), plain);
     });
 
+    test('no AlbumArtist role when it differs only by whitespace', () {
+      final didl = build(
+        artist: ' Artist ',
+        meta: (
+          albumArtist: 'Artist',
+          track: null,
+          disc: null,
+          year: null,
+          genre: null,
+        ),
+      );
+      expect(didl, isNot(contains('AlbumArtist')));
+    });
+
+    test('dc:date only for years 1..9999', () {
+      for (final y in [0, -5, 12345]) {
+        expect(
+          build(
+            meta: (
+              albumArtist: null,
+              track: null,
+              disc: null,
+              year: y,
+              genre: null,
+            ),
+          ),
+          isNot(contains('dc:date')),
+        );
+      }
+    });
+
     test('no AlbumArtist role when it equals the track artist', () {
       final didl = build(
         meta: (

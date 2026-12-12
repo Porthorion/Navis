@@ -468,7 +468,7 @@ load exactly as before.
   four elements). If the lean call works, the session stays lean; if it is
   rejected too the DIDL was not the cause, so retries stop for the session and
   the original error takes the usual path (rendered-WAV refusal, load failure,
-  or SetNext disabled). Timeouts and IO errors never retry. It is silent: no
+  or SetNext disabled). Timeouts and IO errors never retry, nor does a disposed transport or a superseded load. It is silent: no
   notice. Sonos goes through the same transport, so one retry covers it (a
   Sonos SetNext behind a station is rejected by design and costs one extra
   local throw before it latches the retry off).
