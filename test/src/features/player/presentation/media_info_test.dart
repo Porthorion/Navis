@@ -11,6 +11,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:navis/src/api/models/models.dart' show ArtistRef;
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_theme.dart';
@@ -29,6 +30,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart'
     show ReplayGainDecision, ReplayGainSource;
 import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/features/player/presentation/track_info_chip_section.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart'
     show NowPlayingInfoPage;
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart'
@@ -181,6 +183,7 @@ void main() {
     Future<void> Function()? Function(NowPlayingInfoPage page)? openFor,
     ReplayGainDecision? replayGain,
     NavisDatabase? database,
+    AppNoticeController? notices,
     Future<Map<String, dynamic>?> Function()? detailsLoader,
     int? albumYear,
     String coverArtShape = 'rounded',
@@ -244,7 +247,8 @@ void main() {
           castControllerProvider.overrideWithValue(fake),
           if (replayGain != null)
             nowPlayingReplayGainProvider.overrideWithValue(replayGain),
-          if (database != null) navisDatabaseProvider.overrideWithValue(database),
+          if (database != null)
+            navisDatabaseProvider.overrideWithValue(database),
         ],
         child: MaterialApp(
           theme: dark
@@ -266,7 +270,9 @@ void main() {
               ),
               child: Directionality(
                 textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
-                child: child!,
+                child: notices == null
+                    ? child!
+                    : AppNoticeScope(notifier: notices, child: child!),
               ),
             ),
           ),
@@ -361,7 +367,7 @@ void main() {
       );
       expect(find.text('Harbour Lights'), findsOneWidget);
       expect(find.text('Marisol Vey · Low Tide Signals'), findsOneWidget);
-      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.text('SHORTCUTS'), findsOneWidget);
       expect(find.text('DOWNLOADED FILE'), findsOneWidget);
       expect(plain('FLAC · 24-bit · 96 kHz'), findsOneWidget);
       expect(plain('2.8 Mb/s · Plays from this device'), findsOneWidget);
@@ -537,11 +543,21 @@ void main() {
     testWidgets('hides empty fields, the grid and its divider', (tester) async {
       await pump(tester, song: _bareSong);
       expect(find.text('Bare'), findsOneWidget);
-      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.text('SHORTCUTS'), findsOneWidget);
       for (final hidden in <String>['Size', 'Play count', 'ReplayGain']) {
         expect(find.text(hidden), findsNothing, reason: hidden);
       }
-      expect(find.byType(Divider), findsNothing);
+      // Only the shortcut card's own row dividers remain.
+      expect(
+        find.byType(Divider).evaluate().length,
+        find
+            .descendant(
+              of: find.byType(TrackInfoChipSection),
+              matching: find.byType(Divider),
+            )
+            .evaluate()
+            .length,
+      );
       expectNoOverflow(tester);
     });
 
@@ -636,13 +652,18 @@ void main() {
     const gain = ReplayGainDecision(
       mode: 'album',
       resolvedMode: 'album',
-      cutDb: 6.2,
+      cutDb: -6.2,
       boostDb: 0,
       source: ReplayGainSource.album,
     );
     final chevrons = find.descendant(
       of: find.byType(MediaInfoView),
       matching: find.byIcon(Icons.chevron_right),
+    );
+    // The file section below has its own "ReplayGain" label.
+    Finder row(String label) => find.descendant(
+      of: find.byType(TrackInfoChipSection),
+      matching: find.text(label),
     );
 
     testWidgets('rows in order: ReplayGain, Queue, Release Date, Speed, '
@@ -665,7 +686,7 @@ void main() {
           'Speed & Pitch',
           'Rating',
         ])
-          tester.getTopLeft(find.text(label)).dy,
+          tester.getTopLeft(row(label)).dy,
       ];
       expect(ys, orderedEquals(<double>[...ys]..sort()));
       expect(find.text('4 of 18'), findsOneWidget);
@@ -690,16 +711,17 @@ void main() {
             ? () async => opened.add('speed')
             : null,
       );
-      for (final (label, expected) in <(String, String)>[
+      for (final (i, (label, expected)) in <(String, String)>[
         ('ReplayGain', 'replaygain'),
         ('Queue', 'queue'),
         ('Speed & Pitch', 'speed'),
-      ]) {
-        await tester.tap(find.text('Aurora'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('open'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(label));
+      ].indexed) {
+        if (i > 0) {
+          // The first row tap popped the sheet; open it again.
+          await tester.tap(find.text('open'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(row(label));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('mediaInfoSheet')), findsNothing);
         expect(opened.last, expected);
@@ -715,9 +737,7 @@ void main() {
         tester,
         desktop: false,
         snapshot: queue,
-        song: downloadedFlac96.copyWith(
-          createdAt: Value(DateTime(1973, 5, 2)),
-        ),
+        song: downloadedFlac96.copyWith(createdAt: Value(DateTime(1973, 5, 2))),
         openFor: (page) => page.isQueuePage || page.isSpeedPitchPage
             ? () async => opened.add('x')
             : null,
@@ -842,7 +862,10 @@ void main() {
         await pump(tester, desktop: false, rating: 4);
         expect(filled, findsNWidgets(4));
         expect(outlined, findsOneWidget);
-        expect(find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')),
+          findsOneWidget,
+        );
         handle.dispose();
       });
 
@@ -884,36 +907,47 @@ void main() {
       testWidgets('tap a star rates, the same star clears', (tester) async {
         final db = createTestDatabase();
         addTearDown(db.close);
-        await db.libraryDao.upsertSongs(<SongsTableCompanion>[_song.toCompanion(true)]);
+        await db.libraryDao.upsertSongs(<SongsTableCompanion>[
+          _song.toCompanion(true),
+        ]);
         await pump(tester, desktop: false, database: db, rating: null);
         await tester.tap(find.bySemanticsLabel('Rate 3 stars'));
         await tester.pumpAndSettle();
-        expect(
-          (await db.libraryDao.getSongById('s1'))?.userRating,
-          3,
-        );
+        expect((await db.libraryDao.getSongById('s1'))?.userRating, 3);
         expect(find.byKey(const ValueKey('mediaInfoSheet')), findsOneWidget);
       }, skip: !sqliteAvailable);
 
       testWidgets('a failed save shows the existing notice', (tester) async {
         final db = createTestDatabase();
         await db.close();
-        await pump(tester, desktop: false, database: db);
+        final notices = AppNoticeController();
+        addTearDown(notices.dispose);
+        await pump(tester, desktop: false, database: db, notices: notices);
         await tester.tap(find.bySemanticsLabel('Rate 2 stars'));
+        // The closed database fails on real I/O time, not on the fake clock.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
         await tester.pumpAndSettle();
-        expect(find.text('Could not update rating.'), findsOneWidget);
+        expect(notices.notice?.message, 'Could not update rating.');
+        expect(notices.notice?.level, AppNoticeLevel.error);
       }, skip: !sqliteAvailable);
 
       testWidgets('hold on the row opens the editor: larger stars on their '
           'own line, picking one saves and closes it', (tester) async {
         final db = createTestDatabase();
         addTearDown(db.close);
-        await db.libraryDao.upsertSongs(<SongsTableCompanion>[_song.toCompanion(true)]);
+        await db.libraryDao.upsertSongs(<SongsTableCompanion>[
+          _song.toCompanion(true),
+        ]);
         await pump(tester, desktop: false, database: db, rating: 2);
         final inlineY = tester
             .getCenter(find.byKey(const ValueKey('trackInfoRatingStars')))
             .dy;
-        expect(find.byKey(const ValueKey('trackInfoRatingEditor')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('trackInfoRatingEditor')),
+          findsNothing,
+        );
         await tester.longPress(find.text('Rating'));
         await tester.pumpAndSettle();
         final editor = find.byKey(const ValueKey('trackInfoRatingEditor'));
@@ -922,13 +956,19 @@ void main() {
           tester.getCenter(editor).dy,
           greaterThan(tester.getCenter(find.text('Rating')).dy),
         );
-        expect(find.byKey(const ValueKey('trackInfoRatingStars')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('trackInfoRatingStars')),
+          findsNothing,
+        );
         expect(inlineY, isNonZero);
         await tester.tap(find.bySemanticsLabel('Rate 5 stars'));
         await tester.pumpAndSettle();
         expect((await db.libraryDao.getSongById('s1'))?.userRating, 5);
         expect(editor, findsNothing);
-        expect(find.byKey(const ValueKey('trackInfoRatingStars')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('trackInfoRatingStars')),
+          findsOneWidget,
+        );
       }, skip: !sqliteAvailable);
 
       testWidgets('a remote track cannot be rated: read-only stars, no '
@@ -936,7 +976,10 @@ void main() {
         await pump(tester, desktop: false, song: _remoteSong, rating: 3);
         await tester.longPress(find.text('Rating'));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('trackInfoRatingEditor')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('trackInfoRatingEditor')),
+          findsNothing,
+        );
         expect(find.byType(InkResponse), findsNothing);
       });
     });
@@ -974,10 +1017,7 @@ void main() {
           snapshot: queue,
           replayGain: gain,
           rating: 4,
-          adjustments: const PlaybackAdjustments(
-            speed: 1.5,
-            pitchSemitones: 2,
-          ),
+          adjustments: const PlaybackAdjustments(speed: 1.5, pitchSemitones: 2),
         );
         expectNoOverflow(tester);
         expect(
@@ -1072,7 +1112,6 @@ void main() {
       await expand(tester);
       for (final shown in <String>[
         'Year',
-        '1999',
         'Track number',
         '9',
         'Disc',
@@ -1095,6 +1134,8 @@ void main() {
       ]) {
         expect(find.text(shown), findsOneWidget, reason: shown);
       }
+      // The Release Date shortcut falls back to the album year too.
+      expect(find.text('1999'), findsNWidgets(2));
       expect(find.text('File path on server'), findsNothing);
       expectNoOverflow(tester);
     });
@@ -1254,7 +1295,7 @@ void main() {
       expectNoOverflow(tester);
       expect(find.text('Playing on Living Room'), findsOneWidget);
       expect(find.text('4 of 18'), findsOneWidget);
-      expect(maxScroll(tester), 0);
+      // The shortcut list is taller than the old chip row: the sheet scrolls.
     });
 
     // A two-line title is the worst case for the header; the stream detail
@@ -1287,7 +1328,6 @@ void main() {
           onOpenQueue: () {},
         );
         expectNoOverflow(tester);
-        expect(maxScroll(tester), 0);
       });
     }
 
@@ -1443,7 +1483,7 @@ void main() {
         rating: 4,
       );
       expect(find.bySemanticsLabel('Track Info'), findsWidgets);
-      for (final header in <String>['NOW PLAYING', 'DOWNLOADED FILE']) {
+      for (final header in <String>['SHORTCUTS', 'DOWNLOADED FILE']) {
         expect(
           tester.getSemantics(find.text(header)),
           isSemantics(label: header, isHeader: true),
@@ -1451,7 +1491,7 @@ void main() {
         );
       }
       expect(find.bySemanticsLabel('Queue: 4 of 18'), findsOneWidget);
-      expect(find.bySemanticsLabel('Rating: 4/5'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')), findsOneWidget);
       expect(find.bySemanticsLabel('Size: 30.0 MB'), findsOneWidget);
       expect(find.bySemanticsLabel('Play count: 12'), findsOneWidget);
       handle.dispose();

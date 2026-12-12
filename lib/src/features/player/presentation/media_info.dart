@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/subsonic_error.dart';
@@ -13,12 +14,16 @@ import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/library/domain/set_rating.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';
-import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
-import 'package:navis/src/features/player/presentation/playback_adjustment_panel.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart'
+    show NowPlayingInfoPage;
+import 'package:navis/src/features/player/presentation/now_playing_info_pages.dart';
+import 'package:navis/src/features/player/presentation/track_info_chip_section.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -99,13 +104,15 @@ final mediaInfoPrefetchProvider = Provider<void>((ref) {
 /// Settings row, whose sheet closes first). Every entry point calls this: it
 /// asks again for details that failed or were deferred.
 ///
-/// [onOpenQueue] is a ready closure built by the caller from its own live ref:
-/// the queue chip pops the sheet and then calls it, so it must never depend on
-/// the sheet's own (by then disposed) ref. Null leaves the queue chip inert.
+/// [openFor] says what each shortcut row opens (the queue, the ReplayGain
+/// settings, the Speed & Pitch panel): ready closures built by the caller from
+/// its own live context and ref (see `trackInfoOpenFor`). A tap pops the sheet
+/// and then calls the closure, so it must never depend on the sheet's own (by
+/// then disposed) ref. A row it returns null for is display only.
 Future<void> showMediaInfo(
   BuildContext context, {
   BuildContext? anchorContext,
-  VoidCallback? onOpenQueue,
+  Future<void> Function()? Function(NowPlayingInfoPage page)? openFor,
 }) {
   final container = ProviderScope.containerOf(context, listen: false);
   final songId = container.read(playerStateProvider).currentSongId;
@@ -127,7 +134,7 @@ Future<void> showMediaInfo(
     return showDialog<void>(
       context: context,
       builder: (_) =>
-          MediaInfoView(host: MediaInfoHost.dialog, onOpenQueue: onOpenQueue),
+          MediaInfoView(host: MediaInfoHost.dialog, openFor: openFor),
     );
   }
   final screenHeight = MediaQuery.sizeOf(context).height;
@@ -142,7 +149,7 @@ Future<void> showMediaInfo(
     popoverSemanticsLabel: AppLocalizations.of(context)!.mediaInfoTrackInfoRow,
     builder: (_) => MediaInfoView(
       host: popover ? MediaInfoHost.popover : MediaInfoHost.sheet,
-      onOpenQueue: onOpenQueue,
+      openFor: openFor,
     ),
   );
 }
@@ -154,23 +161,18 @@ enum MediaInfoHost { sheet, popover, dialog }
 /// Track info for the playing song, shared by the phone sheet, the desktop
 /// popover and the dialog. Empty fields are hidden.
 class MediaInfoView extends ConsumerWidget {
-  const new({required this.host, this.onOpenQueue, super.key});
+  const new({required this.host, this.openFor, super.key});
 
   final MediaInfoHost host;
-  final VoidCallback? onOpenQueue;
+
+  /// What a shortcut row opens; see [showMediaInfo].
+  final Future<void> Function()? Function(NowPlayingInfoPage page)? openFor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final (:songId, :queueTotal, :queueIndex, :isRadio) = ref.watch(
-      playerStateProvider.select(
-        (s) => (
-          songId: s.currentSongId,
-          queueTotal: s.queueSongIds.length,
-          queueIndex: s.currentIndex,
-          isRadio: s.isRadioMode,
-        ),
-      ),
+    final songId = ref.watch(
+      playerStateProvider.select((s) => s.currentSongId),
     );
     final songAsync = songId == null
         ? null
@@ -195,89 +197,26 @@ class MediaInfoView extends ConsumerWidget {
         ref.watch(songDownloadStateProvider(songId)).status ==
             SongDownloadStatus.downloaded;
     final albumId = song?.albumId;
+    final album = albumId == null
+        ? null
+        : ref.watch(albumProvider(albumId)).asData?.value?.album;
     final isAdmin = ref.watch(serverUserIsAdminProvider).asData?.value ?? false;
     final info = song == null
         ? null
         : buildMediaInfo(
             l10n: l10n,
             song: song,
-            albumYear: albumId == null
-                ? null
-                : ref.watch(albumProvider(albumId)).asData?.value?.album.year,
+            albumYear: album?.year,
             isAdmin: isAdmin,
             mediaItem: ref.watch(currentMediaItemProvider).asData?.value,
             details: detailsAsync?.asData?.value,
             downloaded: downloaded,
           );
     final castName = ref.watch(castActiveDeviceNameProvider);
-    final castActive = ref.watch(castActiveProvider);
-    final speedHidden = ref.watch(
-      castFeatureUnavailableProvider(CastFeature.speed),
-    );
-    final adjustments = ref.watch(
-      playbackAdjustmentsProvider.select((s) => s.asData?.value.values),
-    );
-    final rating = song == null
-        ? null
-        : ref.watch(songRatingProvider(song.id)).asData?.value ??
-              song.userRating;
-    final queueCurrent = queueTotal > 0
-        ? ((queueIndex ?? 0) + 1).clamp(1, queueTotal)
-        : 0;
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-
-    final chips = <(int, Widget)>[
-      if (!isRadio && queueTotal > 0)
-        (
-          4,
-          _InfoChip(
-            label: l10n.queueTitle,
-            value: l10n.nowPlayingQueuePositionShort(queueCurrent, queueTotal),
-            icon: Icons.queue_music,
-            trailing: onOpenQueue == null ? null : Icons.chevron_right,
-            onTap: onOpenQueue == null
-                ? null
-                : () {
-                    // Pop first, then the caller's own closure: nothing here
-                    // touches this sheet's ref once it has gone.
-                    Navigator.of(context).pop();
-                    onOpenQueue!();
-                  },
-          ),
-        ),
-      if (!speedHidden && adjustments != null)
-        (
-          3,
-          _InfoChip(
-            label: l10n.playbackSpeedPitchTitle,
-            value: formatPlaybackAdjustments(
-              l10n,
-              adjustments,
-              includePitch: !castActive,
-            ),
-            text: formatPlaybackAdjustments(
-              l10n,
-              adjustments,
-              includePitch: false,
-            ),
-            icon: Icons.speed,
-          ),
-        ),
-      if (song != null)
-        (
-          3,
-          _InfoChip(
-            label: l10n.ratingTitle,
-            value: rating != null && rating > 0
-                ? l10n.ratingValueShort(rating)
-                : l10n.ratingNoValue,
-            stars: rating ?? 0,
-          ),
-        ),
-    ];
 
     final body = Column(
       mainAxisSize: MainAxisSize.min,
@@ -300,25 +239,23 @@ class MediaInfoView extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _SectionLabel(l10n.mediaInfoNowPlaying),
-                  const SizedBox(height: NavisSpace.xs),
                   if (ref.watch(castingEnabledProvider)) ...<Widget>[
+                    _SectionLabel(l10n.mediaInfoNowPlaying),
+                    const SizedBox(height: NavisSpace.xs),
                     _PlayingOnRow(
                       deviceName: castName,
                       onTap: () =>
                           unawaited(showCastDevicePicker(context, ref)),
                     ),
-                    const SizedBox(height: NavisSpace.xs),
+                    const SizedBox(height: NavisSpace.md),
                   ],
-                  if (chips.isNotEmpty)
-                    Row(
-                      children: <Widget>[
-                        for (var i = 0; i < chips.length; i++) ...<Widget>[
-                          if (i > 0) const SizedBox(width: NavisSpace.xs),
-                          Expanded(flex: chips[i].$1, child: chips[i].$2),
-                        ],
-                      ],
-                    ),
+                  _SectionLabel(l10n.mediaInfoShortcuts),
+                  const SizedBox(height: NavisSpace.xs),
+                  _TrackInfoShortcuts(
+                    song: song!,
+                    album: album,
+                    openFor: openFor,
+                  ),
                   const SizedBox(height: NavisSpace.md),
                   _SectionLabel(info.fileTitle),
                   const SizedBox(height: NavisSpace.xs),
@@ -416,6 +353,102 @@ class MediaInfoView extends ConsumerWidget {
         ),
       ),
     };
+  }
+}
+
+/// Connects [TrackInfoChipSection] to the song, the settings and the casting
+/// state: builds the rows, what a tap opens and the rating save.
+class _TrackInfoShortcuts extends ConsumerStatefulWidget {
+  const new({required this.song, required this.album, required this.openFor});
+
+  final SongsTableData song;
+  final AlbumsTableData? album;
+  final Future<void> Function()? Function(NowPlayingInfoPage page)? openFor;
+
+  @override
+  ConsumerState<_TrackInfoShortcuts> createState() =>
+      _TrackInfoShortcutsState();
+}
+
+class _TrackInfoShortcutsState extends ConsumerState<_TrackInfoShortcuts> {
+  bool _editing = false;
+
+  void _rate(int next) {
+    final l10n = AppLocalizations.of(context)!;
+    setState(() => _editing = false);
+    unawaited(
+      setSongRating(widget.song.id, next, ref).catchError((_) {
+        if (mounted) {
+          showAppNotice(
+            context,
+            message: l10n.ratingUpdateFailed,
+            level: AppNoticeLevel.error,
+          );
+        }
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final song = widget.song;
+    final (:queue, :index, :isRadio) = ref.watch(
+      playerStateProvider.select(
+        (s) => (
+          queue: s.queueSongIds,
+          index: s.currentIndex,
+          isRadio: s.isRadioMode,
+        ),
+      ),
+    );
+    final info = nowPlayingInfoPagesFor(
+      ref,
+      l10n: l10n,
+      song: song,
+      album: widget.album,
+      playback: const PlaybackSnapshot.idle().copyWith(
+        queueSongIds: queue,
+        currentIndex: index,
+      ),
+      mediaItem: ref.watch(currentMediaItemProvider).asData?.value,
+      speed: 1,
+    );
+    // The hero line shows the format already; a radio station or an empty
+    // queue has no Queue row, and the row's label says what "4 of 18" counts.
+    final pages = <NowPlayingInfoPage>[
+      for (final page in info.pages)
+        if (page.isQueuePage)
+          if (!isRadio && queue.isNotEmpty)
+            page.withValue(
+              l10n.nowPlayingQueuePositionShort(
+                ((index ?? 0) + 1).clamp(1, queue.length),
+                queue.length,
+              ),
+            )
+          else
+            ...const <NowPlayingInfoPage>[]
+        else if (!page.isQualityPage)
+          page,
+    ];
+    final canRate = !isRemoteSong(id: song.id, isExternal: song.isExternal);
+    return TrackInfoChipSection(
+      pages: pages,
+      rating: info.rating ?? song.userRating,
+      onTap: (page) {
+        final open = widget.openFor?.call(page);
+        if (open == null) return null;
+        return () {
+          // Pop first, then the caller's own closure: nothing here touches
+          // this sheet's ref once it has gone.
+          Navigator.of(context).pop();
+          unawaited(open());
+        };
+      },
+      onEditRating: canRate ? (edit) => setState(() => _editing = edit) : null,
+      editingRating: _editing,
+      onRate: canRate ? _rate : null,
+    );
   }
 }
 
@@ -539,11 +572,8 @@ class _Tile extends StatelessWidget {
       onTap: onTap,
       excludeSemantics: true,
       child: Material(
-        color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
-        shape: RoundedRectangleBorder(
-          borderRadius: NavisRadius.mdAll,
-          side: BorderSide(color: colors.outlineVariant),
-        ),
+        color: trackInfoCardColor(colors),
+        shape: trackInfoCardShape(colors),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -597,72 +627,6 @@ class _PlayingOnRow extends StatelessWidget {
           ),
           Icon(Icons.chevron_right, color: theme.colorScheme.onSurfaceVariant),
         ],
-      ),
-    );
-  }
-}
-
-/// One of the Queue, Speed and Rating tiles. [value] is the full
-/// screen-reader value, [text] what is drawn (defaults to it), [stars] draws
-/// five small stars instead.
-class _InfoChip extends StatelessWidget {
-  const new({
-    required this.label,
-    required this.value,
-    this.text,
-    this.icon,
-    this.trailing,
-    this.stars,
-    this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final String? text;
-  final IconData? icon;
-  final IconData? trailing;
-  final int? stars;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return _Tile(
-      semanticsLabel: '$label: $value',
-      onTap: onTap,
-      child: Center(
-        // Never overflows at large text: the content scales down instead.
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (icon != null) ...<Widget>[
-                Icon(icon, size: 18, color: colors.onSurfaceVariant),
-                const SizedBox(width: NavisSpace.xs),
-              ],
-              if (stars != null)
-                for (var i = 0; i < 5; i++)
-                  Icon(
-                    i < stars! ? Icons.star : Icons.star_border,
-                    size: 14,
-                    color: i < stars!
-                        ? colors.primary
-                        : colors.onSurfaceVariant.withValues(alpha: 0.5),
-                  )
-              else
-                Text(
-                  text ?? value,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              if (trailing != null)
-                Icon(trailing, size: 18, color: colors.onSurfaceVariant),
-            ],
-          ),
-        ),
       ),
     );
   }
