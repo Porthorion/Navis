@@ -223,11 +223,17 @@ class _RatingRow extends StatelessWidget {
     // The stars sit inline only when the label and the value both stay on one
     // line beside them; otherwise they move under the text.
     final valueStyle = theme.textTheme.bodyMedium?.copyWith(color: muted);
-    double oneLine(String text, TextStyle? style) => (TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout()).width;
+    double oneLine(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final w = painter.width;
+      painter.dispose();
+      return w;
+    }
+
     final inline =
         !editing &&
         width - 2 * _gutter - _iconSlot - _inlineStarsWidth >=

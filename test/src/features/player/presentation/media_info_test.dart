@@ -1065,6 +1065,13 @@ void main() {
             find.byKey(const ValueKey('trackInfoRatingStars')),
           );
           expect(stars.height, greaterThanOrEqualTo(48));
+          // Beside the text only if it all fits; else under the value.
+          expect(
+            stars.top >= tester.getBottomLeft(value).dy - 1 ||
+                tester.getTopRight(value).dx <= stars.left,
+            isTrue,
+            reason: 'stars neither under nor beside the value at $scale',
+          );
         }
       });
 
