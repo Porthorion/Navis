@@ -196,6 +196,14 @@ class UpnpTransport implements RemoteTransport {
 
   /// A Next clear timed out: no more clears this session (see [_setUri]).
   var _clearOff = false;
+
+  /// The renderer rejected the enriched DIDL but took the lean one: lean for
+  /// the rest of the session (see [_withLeanRetry]).
+  var _lean = false;
+
+  /// A lean DIDL was rejected too, so the DIDL is not the cause: no more
+  /// lean retries this session.
+  var _leanUseless = false;
   var _persisted = false;
   var _playingSeen = false;
 
@@ -356,11 +364,15 @@ class UpnpTransport implements RemoteTransport {
   /// stops clears for this transport: a hung SetNext would cost the call
   /// timeout before every Play. Best effort; never touches the SetNext support
   /// flags (`_pushNext` classifies those).
-  Future<void> _setUri(_Held h) async {
+  Future<void> _setUri(_Held h, [int? mine]) async {
     _servedBase = h.entry.media.live ? servedBytes?.call(h.url) : null;
     _servedSince = null;
     final sentAt = _now();
-    await _c(_client.setUri(h.url.toString(), h.didl));
+    await _withLeanRetry(
+      h.didl,
+      (didl) => _client.setUri(h.url.toString(), didl),
+      stale: () => mine != null && mine != _superseding,
+    );
     final took = _now() - sentAt;
     if (took > _slowCall) {
       AppLogger.warning(
@@ -374,6 +386,42 @@ class UpnpTransport implements RemoteTransport {
     } on RendererException catch (e) {
       AppLogger.warning('UPnP transport: $e');
       if (e.kind == RendererErrorKind.timeout) _clearOff = true;
+    }
+  }
+
+  /// Sends [call] with [didl] (lean once [_lean] is latched). A `rejected`
+  /// answer to enriched DIDL is retried once with [leanDidl]: it works, so
+  /// the session stays lean; it is rejected too, so the DIDL was not the
+  /// cause ([_leanUseless]) and the original error is rethrown for the usual
+  /// paths. Timeouts and IO errors never retry, nor does a disposed transport
+  /// or a [stale] (superseded) load. Silent: no notice.
+  Future<void> _withLeanRetry(
+    String didl,
+    Future<void> Function(String didl) call, {
+    bool Function()? stale,
+  }) async {
+    final first = _lean ? leanDidl(didl) : didl;
+    try {
+      await _c(call(first));
+    } on RendererException catch (e, st) {
+      final lean = leanDidl(first);
+      if (e.kind != RendererErrorKind.rejected ||
+          _disposed ||
+          (stale?.call() ?? false) ||
+          _lean ||
+          _leanUseless ||
+          lean == first) {
+        rethrow;
+      }
+      try {
+        await _c(call(lean));
+      } on RendererException catch (retry) {
+        if (retry.kind != RendererErrorKind.rejected) rethrow;
+        _leanUseless = true;
+        Error.throwWithStackTrace(e, st);
+      }
+      _lean = true;
+      AppLogger.warning('UPnP renderer rejected enriched DIDL; using lean');
     }
   }
 
@@ -528,7 +576,7 @@ class UpnpTransport implements RemoteTransport {
       if (flags.contains('stop_before_load')) await _sendStop();
       await _settle();
       if (_disposed) return;
-      await _setUri(cur);
+      await _setUri(cur, mine);
       if (_disposed) {
         // No Stop here: the transport cannot tell a takeover or a re-cast
         // from a hand-back, and a Stop could end another sender's playback.
@@ -837,7 +885,7 @@ class UpnpTransport implements RemoteTransport {
     _bg(() async {
       if (loads != _loads || !_active || mine != _superseding) return;
       try {
-        await _setUri(next);
+        await _setUri(next, mine);
         // A load, stop or dispose during SetURI or the clear owns the renderer
         // now; a deck load or stop queued behind this item has not run yet.
         if (loads != _loads || !_active || mine != _superseding) return;
@@ -892,7 +940,10 @@ class UpnpTransport implements RemoteTransport {
     final next = _nxt;
     if (next == null && _pushedUri == null) return;
     try {
-      await _c(_client.setNext(next?.url.toString() ?? '', next?.didl ?? ''));
+      await _withLeanRetry(
+        next?.didl ?? '',
+        (didl) => _client.setNext(next?.url.toString() ?? '', didl),
+      );
     } on RendererException catch (e) {
       if (next == null) return;
       switch (e.kind) {
@@ -1473,6 +1524,7 @@ UpnpPresenter proxyPresenter(
           format: match,
           ranged: ranged,
           plainProtocolInfo: plainProtocolInfo,
+          meta: meta,
         ),
       );
     } on Object {

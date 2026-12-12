@@ -7,6 +7,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/upnp/didl.dart';
+import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/last_change.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
@@ -96,9 +98,25 @@ class ScriptedRenderer implements RendererClient {
     if (state == TransportState.playing && !stalled) position += _s;
   }
 
+  /// The DIDL of every SetURI / SetNext call, in order.
+  final setUriDidls = <String>[];
+  final setNextDidls = <String>[];
+
+  /// A renderer that rejects (code 714) any DIDL containing this text.
+  String? rejectDidlWith;
+
+  void _checkDidl(String action, String didl) {
+    final bad = rejectDidlWith;
+    if (bad != null && didl.contains(bad)) {
+      throw _fault(action, RendererErrorKind.rejected, 714);
+    }
+  }
+
   @override
   Future<void> setUri(String uri, String didl) async {
+    setUriDidls.add(didl);
     await _act('setUri', uri);
+    _checkDidl('SetAVTransportURI', didl);
     currentUri = uri;
     if (!trackUriOnPlay) trackUri = uri;
     if (!keepNextOnSetUri) nextUri = '';
@@ -108,7 +126,9 @@ class ScriptedRenderer implements RendererClient {
 
   @override
   Future<void> setNext(String uri, String didl) async {
+    setNextDidls.add(didl);
     await _act('setNext', uri);
+    _checkDidl('SetNextAVTransportURI', didl);
     if (acceptNext) nextUri = uri;
   }
 
@@ -237,7 +257,29 @@ class Rig {
         if (servedDefault case final bytes?) served[url.toString()] = bytes;
         return (
           url: url,
-          didl: 'didl${entry.token}',
+          didl: rich
+              ? buildTrackDidl(
+                  id: '${entry.token}',
+                  uri: url.toString(),
+                  title: 'T',
+                  artist: 'A',
+                  album: 'B',
+                  duration: const Duration(seconds: 180),
+                  artUri: null,
+                  format: const FormatMatch(
+                    mime: 'audio/mpeg',
+                    dlnaProfile: 'MP3',
+                  ),
+                  ranged: true,
+                  meta: (
+                    albumArtist: 'V',
+                    track: 3,
+                    disc: null,
+                    year: 2001,
+                    genre: 'G',
+                  ),
+                )
+              : 'didl${entry.token}',
           art: null,
           meta: null,
           served: null,
@@ -257,6 +299,9 @@ class Rig {
   }
 
   final FakeAsync async;
+
+  /// Presented DIDL carries the enrichment (track number, genre, ...).
+  var rich = false;
   final r = ScriptedRenderer();
   final gena = FakeGena();
   final events = <RemoteTransportEvent>[];
@@ -2697,6 +2742,217 @@ void main() {
       rig.seconds(60);
       expect(rig.t.watchdogRecoveries, 2);
       expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+  });
+
+  group('enriched DIDL and the lean retry', () {
+    const marker = 'originalTrackNumber';
+    bool isRich(String didl) => didl.contains(marker);
+
+    rigTest('a rejected enriched SetURI retries lean once, then stays lean', (
+      rig,
+    ) {
+      rig.rich = true;
+      rig.r.rejectDidlWith = marker;
+      rig.load(1, next: null);
+      rig.seconds(3);
+      expect(rig.r.setUriDidls.map(isRich), [true, false]);
+      expect(rig.count('play'), 1);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      rig.load(2, next: null);
+      rig.seconds(3);
+      expect(rig.r.setUriDidls.map(isRich), [true, false, false]);
+    });
+
+    rigTest('a rejection that lean cannot cure fails once and latches the '
+        'retry off', (rig) {
+      rig.rich = true;
+      rig.r.rejectDidlWith = 'DIDL-Lite';
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect(error, isA<RendererException>());
+      expect((error! as RendererException).code, 714);
+      expect(rig.r.setUriDidls, hasLength(2));
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      unawaited(rig.t.load(rig.entry(2), null).catchError((Object _) {}));
+      rig.pump();
+      expect(rig.r.setUriDidls, hasLength(3), reason: 'no second retry');
+    });
+
+    rigTest('the rendered-WAV refusal still refuses (after one lean retry, '
+        'none once latched)', (rig) {
+      rig.rich = true;
+      rig.rendered.addAll([1, 2]);
+      rig.r.rejectDidlWith = 'DIDL-Lite';
+      for (final token in [1, 2]) {
+        unawaited(rig.t.load(rig.entry(token), null));
+        rig.pump();
+      }
+      expect(rig.ev<RemoteLoadRefused>().map((e) => e.token), [1, 2]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.r.setUriDidls, hasLength(3), reason: 'rich+lean, then one');
+    });
+
+    rigTest('a timeout never retries', (rig) {
+      rig.rich = true;
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.timeout),
+      ];
+      unawaited(rig.t.load(rig.entry(1), null).catchError((Object _) {}));
+      rig.pump();
+      expect(rig.r.setUriDidls, hasLength(1));
+    });
+
+    rigTest('a rich SetNext reject retries lean, keeps SetNext and latches '
+        'lean', (rig) {
+      rig.rich = true;
+      rig.load(1, next: null);
+      rig.seconds(3);
+      rig.r.rejectDidlWith = marker;
+      unawaited(rig.t.setNext(rig.entry(2)));
+      rig.seconds(3);
+      expect(rig.r.setNextDidls.skip(1).map(isRich), [true, false]);
+      expect(rig.r.nextUri, rig.u(2));
+      expect(rig.persisted, isEmpty);
+      rig.load(3, next: null);
+      rig.seconds(3);
+      expect(isRich(rig.r.setUriDidls.last), isFalse);
+    });
+
+    rigTest('a SetNext rejected lean too disables SetNext and latches nothing '
+        'else', (rig) {
+      rig.rich = true;
+      rig.load(1, next: null);
+      rig.seconds(3);
+      rig.r.rejectDidlWith = 'DIDL-Lite';
+      unawaited(rig.t.setNext(rig.entry(2)));
+      rig.seconds(3);
+      expect(rig.r.setNextDidls.skip(1).map(isRich), [true, false]);
+      expect(rig.r.nextUri, '');
+      rig.r.rejectDidlWith = null;
+      rig.load(3, next: null);
+      rig.seconds(3);
+      expect(isRich(rig.r.setUriDidls.last), isTrue, reason: 'not latched');
+    });
+
+    rigTest('S1: a rich SetURI rejected after dispose makes no lean retry', (
+      rig,
+    ) {
+      rig.rich = true;
+      rig.r.rejectDidlWith = marker;
+      rig.r.delays['setUri'] = const Duration(seconds: 2);
+      rig.load(1, next: null);
+      rig.seconds(1);
+      unawaited(rig.t.dispose());
+      rig.seconds(6);
+      expect(rig.r.setUriDidls, hasLength(1));
+    });
+
+    rigTest('S2: a superseded load rejected rich sends no lean SetURI and '
+        'latches nothing', (rig) {
+      rig.rich = true;
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 714),
+      ];
+      rig.r.delays['setUri'] = const Duration(seconds: 2);
+      rig.load(1, next: null);
+      rig.seconds(1);
+      rig.r.delays.remove('setUri');
+      rig.load(2, next: null);
+      rig.seconds(6);
+      // load 1 rich (rejected, stale: no lean), then load 2 rich (accepted).
+      expect(rig.r.setUriDidls.map(isRich), [true, true]);
+    });
+
+    rigTest('a lean retry that times out rethrows the timeout and latches '
+        'nothing', (rig) {
+      rig.rich = true;
+      rig.r.rejectDidlWith = marker;
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 714),
+        _fault('SetAVTransportURI', RendererErrorKind.timeout),
+      ];
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect((error! as RendererException).kind, RendererErrorKind.timeout);
+      // Not latched useless: the next load retries lean and succeeds.
+      unawaited(rig.t.load(rig.entry(2), null).catchError((Object _) {}));
+      rig.pump();
+      expect(rig.r.setUriDidls.map(isRich), [true, false, true, false]);
+    });
+
+    rigTest('a rejected lean retry rethrows the original error and stack', (
+      rig,
+    ) {
+      rig.rich = true;
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 714),
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 715),
+      ];
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect((error! as RendererException).code, 714);
+    });
+
+    rigTest('an io error never retries', (rig) {
+      rig.rich = true;
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.io),
+      ];
+      unawaited(rig.t.load(rig.entry(1), null).catchError((Object _) {}));
+      rig.pump();
+      expect(rig.r.setUriDidls, hasLength(1));
+    });
+
+    rigTest('the manual-advance SetURI retries lean too', (rig) {
+      rig.rich = true;
+      rig.r.faults['setNext'] = [
+        for (var i = 0; i < 2; i++)
+          _fault(
+            'SetNextAVTransportURI',
+            RendererErrorKind.notImplemented,
+            401,
+          ),
+      ];
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.rejectDidlWith = marker;
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.r.setUriDidls.skip(1).map(isRich), [true, false]);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('a SetNext rejected on a DIDL with nothing to strip (Sonos '
+        'station) neither retries nor latches lean', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      rig.r.faults['setNext'] = [
+        _fault('SetNextAVTransportURI', RendererErrorKind.rejected, 714),
+      ];
+      unawaited(rig.t.setNext(rig.entry(2)));
+      rig.seconds(3);
+      expect(rig.r.setNextDidls.skip(1), hasLength(1), reason: 'no retry');
+      rig.rich = true;
+      rig.load(3, next: null);
+      rig.seconds(3);
+      expect(isRich(rig.r.setUriDidls.last), isTrue, reason: 'not latched');
     });
   });
 }
