@@ -660,7 +660,7 @@ void main() {
       await until(() => jobs.isNotEmpty);
       await player.setSpeed(1); // next b becomes identity
       await settle();
-      jobs[0].finish(const Duration(seconds: 144));
+      await finishJobOf('a', const Duration(seconds: 144));
       await until(() => transport.loads.isNotEmpty);
       await settle();
       expect(player.speed, 1.25);
