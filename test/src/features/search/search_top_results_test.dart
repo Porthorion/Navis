@@ -690,13 +690,33 @@ void main() {
       expect(hero.right, 1280 - 16);
     });
 
-    testWidgets('desktop: missing relatives do not stretch the hero', (
+    for (final width in <double>[800, 1280, 1920]) {
+      testWidgets('desktop $width: a lone hero fills the width', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pump(tester, [_artist], desktop: true, size: Size(width, 700));
+        final hero = tester.getRect(key('search-top-result-0'));
+        expect(hero.left, 16);
+        expect(hero.right, closeTo(width - 16, 0.01));
+      });
+    }
+
+    testWidgets('a wide lone hero puts the actions beside the title', (
       tester,
     ) async {
       if (!sqliteAvailable) return;
-      await pump(tester, [_artist], desktop: true, size: const Size(1200, 700));
+      await pump(tester, [_artist], desktop: true, size: const Size(1920, 700));
+      expect(tester.takeException(), isNull);
       final hero = tester.getRect(key('search-top-result-0'));
-      expect(hero.width, closeTo((1200 - 32 - 16) * 3 / 5, 1));
+      final play = tester.getRect(find.byType(FilledButton));
+      final more = tester.getRect(key('search-top-menu'));
+      expect(play.width, lessThan(hero.width / 4));
+      expect(
+        play.center.dy,
+        closeTo(tester.getRect(key('search-top-art')).center.dy, 1),
+      );
+      expect(more.right, closeTo(hero.right - 16, 12));
     });
 
     testWidgets('long titles do not overflow at 320 px, 1.3x', (tester) async {

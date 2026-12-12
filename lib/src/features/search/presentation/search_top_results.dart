@@ -29,7 +29,8 @@ import 'package:navis/src/utils/format_utils.dart';
 /// The best matches across artists, albums and songs under one header: the
 /// first is a hero card (art inset in its own shape, Play, a second action and
 /// More), the others are plain rows with 48 px art. On mobile the rows sit
-/// under the card, on desktop they are a column beside it (3 : 2).
+/// under the card, on desktop they are a column beside it (3 : 2); a hero
+/// alone fills the width.
 class SearchTopResultsSection extends StatelessWidget {
   const new({required this.topResults, super.key, this.desktopMode = false});
 
@@ -42,12 +43,16 @@ class SearchTopResultsSection extends StatelessWidget {
   /// relatives column do not fit side by side.
   static const double _rowLayoutMinWidth = 560;
 
+  /// A lone hero at least this wide puts Play, the second action and More
+  /// beside the title; narrower, they sit under it.
+  static const double _inlineHeroMinWidth = 880;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final hero = KeyedSubtree(
+    Widget hero({bool inline = false}) => KeyedSubtree(
       key: const ValueKey<String>('search-top-result-0'),
-      child: _TopHero(result: topResults.first),
+      child: _TopHero(result: topResults.first, inline: inline),
     );
     final rows = <Widget>[
       for (var i = 1; i < topResults.length && i <= 2; i++)
@@ -69,15 +74,21 @@ class SearchTopResultsSection extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             const padding = EdgeInsetsDirectional.fromSTEB(16, 4, 16, 8);
-            if (desktopMode &&
-                constraints.maxWidth - padding.horizontal >=
-                    _rowLayoutMinWidth) {
+            final inner = constraints.maxWidth - padding.horizontal;
+            // A lone hero has no relatives to share the row with: it fills it.
+            if (desktopMode && rows.isEmpty) {
+              return Padding(
+                padding: padding,
+                child: hero(inline: inner >= _inlineHeroMinWidth),
+              );
+            }
+            if (desktopMode && inner >= _rowLayoutMinWidth) {
               return Padding(
                 padding: padding,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Expanded(flex: 3, child: hero),
+                    Expanded(flex: 3, child: hero()),
                     const SizedBox(width: _gap),
                     Expanded(flex: 2, child: Column(children: rows)),
                   ],
@@ -87,7 +98,7 @@ class SearchTopResultsSection extends StatelessWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Padding(padding: padding, child: hero),
+                Padding(padding: padding, child: hero()),
                 ...rows,
               ],
             );
@@ -319,9 +330,13 @@ class _TopSubtitle extends StatelessWidget {
 }
 
 class _TopHero extends ConsumerWidget {
-  const new({required this.result});
+  const new({required this.result, this.inline = false});
 
   final SearchTopResult result;
+
+  /// A card wide enough (a hero alone on a desktop) puts the actions beside
+  /// the title instead of under it, so Play is not one stretched bar.
+  final bool inline;
 
   /// The art is this square inset in the card; at text scale 2 or more it
   /// gives the text the room.
@@ -398,11 +413,9 @@ class _TopHero extends ConsumerWidget {
                 view.menu(details.globalPosition, cardContext),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Semantics(
+              child: Builder(
+                builder: (context) {
+                  final header = Semantics(
                     button: true,
                     container: true,
                     excludeSemantics: true,
@@ -432,49 +445,72 @@ class _TopHero extends ConsumerWidget {
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
+                  );
+                  final play = FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(64, 48),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: Text(l10n.albumDetailPlayAction),
+                    onPressed: () => _play(context, ref, view),
+                  );
+                  final more = Builder(
+                    builder: (buttonContext) => IconButton(
+                      key: result is TopSongResult
+                          ? ValueKey<String>(
+                              'search-top-song-menu-'
+                              '${(result as TopSongResult).song.id}',
+                            )
+                          : const ValueKey<String>('search-top-menu'),
+                      tooltip: l10n.actionMore,
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      // On touch the song menu anchors to the button instead.
+                      onPressed: () => view.menu(
+                        result is TopSongResult &&
+                                !resolveAdaptiveContextFor(buttonContext)
+                                    .desktopRuntime
+                            ? null
+                            : _centerOf(buttonContext),
+                        buttonContext,
+                      ),
+                    ),
+                  );
                   // A long press or right-click on a button is the button's
                   // own; the card's menu gestures reach only the space around
                   // them.
-                  _OwnGestures(
+                  Widget actions({required bool stretchPlay}) => _OwnGestures(
                     child: Row(
+                      mainAxisSize: stretchPlay
+                          ? MainAxisSize.max
+                          : MainAxisSize.min,
                       children: <Widget>[
-                        Expanded(
-                          child: FilledButton.icon(
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: Text(l10n.albumDetailPlayAction),
-                            onPressed: () => _play(context, ref, view),
-                          ),
-                        ),
+                        if (stretchPlay) Expanded(child: play) else play,
                         const SizedBox(width: 8),
                         secondary,
                         const SizedBox(width: 8),
-                        Builder(
-                          builder: (buttonContext) => IconButton(
-                            key: result is TopSongResult
-                                ? ValueKey<String>(
-                                    'search-top-song-menu-'
-                                    '${(result as TopSongResult).song.id}',
-                                  )
-                                : const ValueKey<String>('search-top-menu'),
-                            tooltip: l10n.actionMore,
-                            icon: const Icon(Icons.more_horiz_rounded),
-                            // On touch the song menu anchors to the button instead.
-                            onPressed: () => view.menu(
-                              result is TopSongResult &&
-                                      !resolveAdaptiveContextFor(buttonContext)
-                                          .desktopRuntime
-                                  ? null
-                                  : _centerOf(buttonContext),
-                              buttonContext,
-                            ),
-                          ),
-                        ),
+                        more,
                       ],
                     ),
-                  ),
-                ],
+                  );
+                  if (inline) {
+                    return Row(
+                      children: <Widget>[
+                        Expanded(child: header),
+                        const SizedBox(width: 16),
+                        actions(stretchPlay: false),
+                      ],
+                    );
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      header,
+                      const SizedBox(height: 16),
+                      actions(stretchPlay: true),
+                    ],
+                  );
+                },
               ),
             ),
           ),
