@@ -177,10 +177,20 @@ class HomeJumpBackInCard extends ConsumerWidget {
 /// Quick Picks: a two-row horizontal grid of compact tiles. Wider panes show
 /// more columns, never bigger tiles.
 class HomeQuickPicksGrid extends ConsumerWidget {
-  const new({required this.picks, required this.horizontalPadding, super.key});
+  const new({
+    required this.picks,
+    required this.horizontalPadding,
+    this.fillWidth = false,
+    super.key,
+  });
 
   final List<HomeQuickPick> picks;
   final double horizontalPadding;
+
+  /// A phone: when every column fits at [_tileWidth] the tiles stretch to the
+  /// padded width, so the right gutter matches the left. More columns than
+  /// fit keep the tile width and the next one peeks, as the scroll cue.
+  final bool fillWidth;
 
   static const double _tileWidth = 164;
   static const double _minTileHeight = 56;
@@ -198,20 +208,33 @@ class HomeQuickPicksGrid extends ConsumerWidget {
     );
     return SizedBox(
       height: tileHeight * 2 + _gap,
-      child: MouseDragScroll(
-        child: GridView.builder(
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisExtent: _tileWidth,
-            mainAxisSpacing: _gap,
-            crossAxisSpacing: _gap,
-          ),
-          itemCount: picks.length,
-          itemBuilder: (context, index) =>
-              _QuickPickTile(pick: picks[index], extent: tileHeight),
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = (picks.length / 2).ceil();
+          final available = constraints.maxWidth - 2 * horizontalPadding;
+          final gaps = (columns - 1) * _gap;
+          final tileWidth =
+              fillWidth &&
+                  columns > 0 &&
+                  columns * _tileWidth + gaps <= available
+              ? (available - gaps) / columns
+              : _tileWidth;
+          return MouseDragScroll(
+            child: GridView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisExtent: tileWidth,
+                mainAxisSpacing: _gap,
+                crossAxisSpacing: _gap,
+              ),
+              itemCount: picks.length,
+              itemBuilder: (context, index) =>
+                  _QuickPickTile(pick: picks[index], extent: tileHeight),
+            ),
+          );
+        },
       ),
     );
   }

@@ -776,6 +776,7 @@ class AdaptiveTrackHeader extends StatelessWidget {
     this.leadingExtent,
     this.leadingGap = 12,
     this.actionExtent,
+    this.handleExtent = 0,
     this.padding = const EdgeInsets.fromLTRB(12, 8, 12, 8),
     this.showAlbumColumn = true,
     super.key,
@@ -791,6 +792,10 @@ class AdaptiveTrackHeader extends StatelessWidget {
   final double? leadingExtent;
   final double leadingGap;
   final double? actionExtent;
+
+  /// Extra trailing width the rows carry beyond their actions (a reorder
+  /// handle), so the labels stay over their columns.
+  final double handleExtent;
   final EdgeInsetsGeometry padding;
 
   /// Must match the rows' [AdaptiveTrackRow.showAlbumColumn].
@@ -855,7 +860,9 @@ class AdaptiveTrackHeader extends StatelessWidget {
             ),
             SizedBox(
               width:
-                  8 + (actionExtent ?? (mode == TrackRowMode.wide ? 144 : 48)),
+                  8 +
+                  (actionExtent ?? (mode == TrackRowMode.wide ? 144 : 48)) +
+                  handleExtent,
             ),
           ],
         ),

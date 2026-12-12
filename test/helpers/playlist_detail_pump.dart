@@ -19,7 +19,8 @@ import 'test_database.dart';
 import 'test_theme.dart';
 
 /// Pumps [PlaylistDetailScreen] for [playlist] (stored rows [songs]) as seen
-/// by [viewer], on a phone viewport or, with [desktop], a 1280x800 desktop.
+/// by [viewer], on a phone viewport or, with [desktop], a [desktopWidth]x800
+/// desktop.
 /// [overrides] are added last (a provider may not be overridden twice);
 /// [textScale] scales the text; [playlistMissing] makes the lookup find none.
 @visibleForTesting
@@ -32,10 +33,11 @@ Future<AppNoticeController> pumpPlaylistDetail(
   bool desktop = false,
   double textScale = 1,
   double phoneWidth = 390,
+  double desktopWidth = 1280,
   bool playlistMissing = false,
   List<Override> overrides = const <Override>[],
 }) async {
-  final size = desktop ? const Size(1280, 800) : Size(phoneWidth, 844);
+  final size = desktop ? Size(desktopWidth, 800) : Size(phoneWidth, 844);
   setAdaptiveTestViewport(tester, size);
   final database = createTestDatabase();
   addTearDown(database.close);

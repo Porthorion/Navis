@@ -1853,14 +1853,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ? const AsyncData(<HomeQuickPick>[])
                 : ref.watch(homeQuickPicksProvider(jumpBackInAlbumId)),
             isEmpty: (picks) => picks.length < kHomeQuickPicksMin,
-            builder: (context, picks) => HomeQuickPicksGrid(
-              picks: picks,
-              horizontalPadding:
-                  desktopMode ||
-                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
-                  ? 0
-                  : 16,
-            ),
+            builder: (context, picks) {
+              final phone =
+                  !desktopMode &&
+                  adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact;
+              return HomeQuickPicksGrid(
+                picks: picks,
+                horizontalPadding: phone ? 16 : 0,
+                fillWidth: phone,
+              );
+            },
             onRetry: () {
               _invalidatePlayedAlbums(ref);
               ref.invalidate(homeLikedSongsProvider);

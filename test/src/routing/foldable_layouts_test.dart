@@ -1582,6 +1582,29 @@ void main() {
     });
   });
 
+  // RF1-c: a touch row's selected fill is Ink; it must paint on a Material
+  // inside the list viewport, not on one above the status-bar inset.
+  _testApp('two-pane Settings: the selected row fills inside its list', (
+    tester,
+  ) async {
+    await _pumpApp(tester, (
+      size: const Size(800, 1280),
+      padding: const EdgeInsets.only(top: 40),
+    ));
+    await _go(tester, AppRoutes.settings);
+
+    final tile = find.byWidgetPredicate((w) => w is ListTile && w.selected);
+    expect(tile, findsOneWidget);
+    final list = find.ancestor(of: tile, matching: find.byType(Scrollable));
+    expect(
+      find.descendant(
+        of: list.first,
+        matching: find.ancestor(of: tile, matching: find.byType(Material)),
+      ),
+      findsWidgets,
+    );
+  });
+
   group('I27b pane drops the rail-side inset', () {
     for (final (name, viewport) in <(String, _Viewport)>[
       (
