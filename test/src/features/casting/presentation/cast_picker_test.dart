@@ -471,6 +471,70 @@ void main() {
       });
     }
 
+    group('block cards at 320x640 and text scale 2', () {
+      for (final casting in [false, true]) {
+        for (final (block, platform) in [
+          (CastDiscoveryBlock.noWifi, TargetPlatform.android),
+          (CastDiscoveryBlock.localNetworkDenied, TargetPlatform.iOS),
+          (CastDiscoveryBlock.multicastUnavailable, TargetPlatform.android),
+        ]) {
+          testWidgets('$block, ${casting ? 'casting' : 'idle'}: no overflow, '
+              'the action works', (tester) async {
+            debugDefaultTargetPlatformOverride = platform;
+            try {
+              tester.platformDispatcher.textScaleFactorTestValue = 2;
+              addTearDown(
+                tester.platformDispatcher.clearTextScaleFactorTestValue,
+              );
+              final wifi = <String>[];
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                  .setMockMethodCallHandler(powerChannel, (call) async {
+                    wifi.add(call.method);
+                    return true;
+                  });
+              addTearDown(
+                () => TestDefaultBinaryMessengerBinding
+                    .instance
+                    .defaultBinaryMessenger
+                    .setMockMethodCallHandler(powerChannel, null),
+              );
+              final launcher = FakeUrlLauncher.install();
+              await pump(tester);
+              setAdaptiveTestViewport(tester, const Size(320, 640));
+              if (casting) {
+                fake.forceSession(_session(CastStatus.casting, device: living));
+              }
+              await openPicker(tester);
+              fake.setBlock(block);
+              await tester.pump();
+              expect(tester.takeException(), isNull);
+              await tester.ensureVisible(
+                find.byKey(const ValueKey('castBlockAction')),
+              );
+              await tester.tap(find.byKey(const ValueKey('castBlockAction')));
+              await settle(tester);
+              expect(tester.takeException(), isNull);
+              switch (block) {
+                case CastDiscoveryBlock.noWifi:
+                  expect(wifi, ['openWifiSettings']);
+                case CastDiscoveryBlock.localNetworkDenied:
+                  expect(launcher.launched, ['app-settings:']);
+                case CastDiscoveryBlock.multicastUnavailable:
+                  expect(
+                    find.byKey(const ValueKey('castAddressField')),
+                    findsOneWidget,
+                  );
+                case CastDiscoveryBlock.none:
+              }
+            } finally {
+              debugDefaultTargetPlatformOverride = null;
+              tester.platformDispatcher.clearTextScaleFactorTestValue();
+            }
+          });
+        }
+      }
+    });
+
     group('block actions', () {
       final settings = find.widgetWithText(TextButton, 'Settings');
 
@@ -514,17 +578,34 @@ void main() {
         }
       });
 
-      testWidgets('local network denied opens the app settings', (
+      testWidgets('local network denied opens the app settings on iOS', (
         tester,
       ) async {
-        final launcher = FakeUrlLauncher.install();
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          final launcher = FakeUrlLauncher.install();
+          await pump(tester);
+          await openPicker(tester);
+          fake.setBlock(CastDiscoveryBlock.localNetworkDenied);
+          await tester.pump();
+          await tester.tap(settings);
+          await tester.pump();
+          expect(launcher.launched, ['app-settings:']);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      testWidgets('local network denied has no action on Android', (
+        tester,
+      ) async {
         await pump(tester);
         await openPicker(tester);
         fake.setBlock(CastDiscoveryBlock.localNetworkDenied);
         await tester.pump();
-        await tester.tap(settings);
-        await tester.pump();
-        expect(launcher.launched, ['app-settings:']);
+        expect(settings, findsNothing);
+        expect(find.byKey(const ValueKey('castBlockAction')), findsNothing);
+        expect(find.byKey(const ValueKey('castAddByAddress')), findsOneWidget);
       });
 
       testWidgets('multicast hidden offers Add, which opens the field', (
@@ -536,7 +617,7 @@ void main() {
         await tester.pump();
         expect(settings, findsNothing);
         expect(find.byKey(const ValueKey('castAddressField')), findsNothing);
-        await tester.tap(find.widgetWithText(TextButton, 'Add'));
+        await tester.tap(find.byKey(const ValueKey('castBlockAction')));
         await settle(tester);
         final field = find.byKey(const ValueKey('castAddressField'));
         expect(field, findsOneWidget);

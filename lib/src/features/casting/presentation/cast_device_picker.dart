@@ -33,7 +33,7 @@ Future<void> showCastDevicePicker(
     await showQuickPanel(
       anchorContext,
       panelKey: const ValueKey<String>('castDevicePicker'),
-      title: l10n.castPickerTitle,
+      title: l10n.castPickerSheetTitle,
       width: 380,
       bodyBuilder: (_) => _PickerBody(addRequest: addRequest),
       footerBuilder: (_) => _ManualAddFooter(addRequest: addRequest),
@@ -215,6 +215,8 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     ];
     final controller = ref.read(castControllerProvider);
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    // The Settings link is `app-settings:`, which only iOS opens.
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     // Glyph, message, action label and action of the block card.
     final block = switch (discovery.block) {
       CastDiscoveryBlock.noWifi => (
@@ -226,13 +228,13 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
       CastDiscoveryBlock.localNetworkDenied => (
         Icons.shield_outlined,
         l10n.castBlockLocalNetworkDenied,
-        l10n.navSettings,
+        ios ? l10n.navSettings : null,
         () => unawaited(_openAppSettings()),
       ),
       CastDiscoveryBlock.multicastUnavailable => (
         Icons.info_outline,
         l10n.castBlockMulticastUnavailable,
-        l10n.castAddAddress,
+        l10n.castAddByAddress,
         () => widget.addRequest.value++,
       ),
       CastDiscoveryBlock.none => null,
@@ -292,8 +294,18 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
           StatusCard(
             glyph: Icon(block.$1),
             title: block.$2,
-            actionLabel: block.$3,
-            onAction: block.$4,
+            // A footer, not the trailing action: that one squeezes the title
+            // at large text scales.
+            footer: block.$3 == null
+                ? null
+                : Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      key: const ValueKey<String>('castBlockAction'),
+                      onPressed: block.$4,
+                      child: Text(block.$3!),
+                    ),
+                  ),
           )
         else if (devices.isNotEmpty)
           for (final device in devices)

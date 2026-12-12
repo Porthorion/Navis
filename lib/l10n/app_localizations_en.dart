@@ -7852,7 +7852,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castButtonTooltip => 'Cast to Device';
 
   @override
-  String get castPickerTitle => 'Cast to';
+  String get castPickerTitle => 'Cast to Device';
+
+  @override
+  String get castPickerSheetTitle => 'Cast to';
 
   @override
   String castConnectingTo(String device) {

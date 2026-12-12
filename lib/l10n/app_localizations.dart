@@ -12574,8 +12574,14 @@ abstract class AppLocalizations {
   /// No description provided for @castPickerTitle.
   ///
   /// In en, this message translates to:
-  /// **'Cast to'**
+  /// **'Cast to Device'**
   String get castPickerTitle;
+
+  /// No description provided for @castPickerSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast to'**
+  String get castPickerSheetTitle;
 
   /// No description provided for @castConnectingTo.
   ///
