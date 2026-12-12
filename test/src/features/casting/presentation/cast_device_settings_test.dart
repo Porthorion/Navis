@@ -168,6 +168,7 @@ void main() {
     CastApiKeyState? keyState,
     bool discovered = false,
     bool remembered = false,
+    bool castFixtures = false,
     CastDeviceKind kind = CastDeviceKind.upnp,
     String deviceId = 'tv',
     bool canCreate = true,
@@ -185,6 +186,7 @@ void main() {
       lastSeen: DateTime(2026),
     );
     if (discovered) fake.addDevice(device);
+    if (castFixtures) fake.addCastFixtures();
     if (remembered) await fake.remember(device);
     addTearDown(fake.dispose);
     addTearDown(fake.keyChanges.close);
@@ -230,6 +232,15 @@ void main() {
       .enabled!;
 
   group('settings', () {
+    testWidgets('a merged row UPnP id resolves to its alt', (tester) async {
+      await pump(
+        tester,
+        deviceId: FakeCastController.upnpShield,
+        castFixtures: true,
+      );
+      expect(find.text('SHIELD'), findsOneWidget);
+    });
+
     testWidgets('loads from the store and shows the device name', (
       tester,
     ) async {

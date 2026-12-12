@@ -7,11 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/settings/data/battery_optimization_service.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/fake_url_launcher.dart';
 import '../../../../helpers/test_theme.dart';
 
 CastDevice _device(
@@ -377,7 +380,7 @@ void main() {
         find.byKey(const ValueKey('desktopAnchoredPopover')),
         findsNothing,
       );
-      expect(find.text('Cast to Device'), findsWidgets);
+      expect(find.text('Cast to'), findsOneWidget);
       expect(fake.discovery.scanning, isTrue);
       await tester.tap(find.byKey(const ValueKey('quickPanelClose')));
       await settle(tester);
@@ -468,6 +471,168 @@ void main() {
         expect(find.byKey(const ValueKey('castAddByAddress')), findsOneWidget);
       });
     }
+
+    group('block cards at 320x640 and text scale 2', () {
+      for (final casting in [false, true]) {
+        for (final (block, platform) in [
+          (CastDiscoveryBlock.noWifi, TargetPlatform.android),
+          (CastDiscoveryBlock.localNetworkDenied, TargetPlatform.iOS),
+          (CastDiscoveryBlock.multicastUnavailable, TargetPlatform.android),
+        ]) {
+          testWidgets('$block, ${casting ? 'casting' : 'idle'}: no overflow, '
+              'the action works', (tester) async {
+            debugDefaultTargetPlatformOverride = platform;
+            try {
+              tester.platformDispatcher.textScaleFactorTestValue = 2;
+              addTearDown(
+                tester.platformDispatcher.clearTextScaleFactorTestValue,
+              );
+              final wifi = <String>[];
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                  .setMockMethodCallHandler(powerChannel, (call) async {
+                    wifi.add(call.method);
+                    return true;
+                  });
+              addTearDown(
+                () => TestDefaultBinaryMessengerBinding
+                    .instance
+                    .defaultBinaryMessenger
+                    .setMockMethodCallHandler(powerChannel, null),
+              );
+              final launcher = FakeUrlLauncher.install();
+              await pump(tester);
+              setAdaptiveTestViewport(tester, const Size(320, 640));
+              if (casting) {
+                fake.forceSession(_session(CastStatus.casting, device: living));
+              }
+              await openPicker(tester);
+              fake.setBlock(block);
+              await tester.pump();
+              expect(tester.takeException(), isNull);
+              await tester.ensureVisible(
+                find.byKey(const ValueKey('castBlockAction')),
+              );
+              await tester.tap(find.byKey(const ValueKey('castBlockAction')));
+              await settle(tester);
+              expect(tester.takeException(), isNull);
+              switch (block) {
+                case CastDiscoveryBlock.noWifi:
+                  expect(wifi, ['openWifiSettings']);
+                case CastDiscoveryBlock.localNetworkDenied:
+                  expect(launcher.launched, ['app-settings:']);
+                case CastDiscoveryBlock.multicastUnavailable:
+                  expect(
+                    find.byKey(const ValueKey('castAddressField')),
+                    findsOneWidget,
+                  );
+                case CastDiscoveryBlock.none:
+              }
+            } finally {
+              debugDefaultTargetPlatformOverride = null;
+              tester.platformDispatcher.clearTextScaleFactorTestValue();
+            }
+          });
+        }
+      }
+    });
+
+    group('block actions', () {
+      final settings = find.widgetWithText(TextButton, 'Settings');
+
+      testWidgets('no Wi-Fi offers Wi-Fi settings on Android', (tester) async {
+        final calls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(powerChannel, (call) async {
+              calls.add(call.method);
+              return true;
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(powerChannel, null),
+        );
+        await pump(tester);
+        await openPicker(tester);
+        fake.setBlock(CastDiscoveryBlock.noWifi);
+        await tester.pump();
+        await tester.tap(settings);
+        await tester.pump();
+        expect(calls, ['openWifiSettings']);
+      });
+
+      testWidgets('no Wi-Fi has no action on iOS', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          await pump(tester);
+          await openPicker(tester);
+          fake.setBlock(CastDiscoveryBlock.noWifi);
+          await tester.pump();
+          expect(settings, findsNothing);
+          expect(find.byKey(const ValueKey('castAddByAddress')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('castAddressField')),
+            findsOneWidget,
+          );
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      testWidgets('local network denied opens the app settings on iOS', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          final launcher = FakeUrlLauncher.install();
+          await pump(tester);
+          await openPicker(tester);
+          fake.setBlock(CastDiscoveryBlock.localNetworkDenied);
+          await tester.pump();
+          await tester.tap(settings);
+          await tester.pump();
+          expect(launcher.launched, ['app-settings:']);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      testWidgets('local network denied has no action on Android', (
+        tester,
+      ) async {
+        await pump(tester);
+        await openPicker(tester);
+        fake.setBlock(CastDiscoveryBlock.localNetworkDenied);
+        await tester.pump();
+        expect(settings, findsNothing);
+        expect(find.byKey(const ValueKey('castBlockAction')), findsNothing);
+        expect(find.byKey(const ValueKey('castAddByAddress')), findsOneWidget);
+      });
+
+      testWidgets('multicast hidden offers Add, which opens the field', (
+        tester,
+      ) async {
+        await pump(tester);
+        await openPicker(tester);
+        fake.setBlock(CastDiscoveryBlock.multicastUnavailable);
+        await tester.pump();
+        expect(settings, findsNothing);
+        expect(find.byKey(const ValueKey('castAddressField')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('castBlockAction')));
+        await settle(tester);
+        final field = find.byKey(const ValueKey('castAddressField'));
+        expect(field, findsOneWidget);
+        expect(
+          tester
+              .widget<EditableText>(
+                find.descendant(of: field, matching: find.byType(EditableText)),
+              )
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+      });
+    });
 
     for (final (result, text) in [
       (
@@ -822,15 +987,22 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('while casting it shows the volume slider and Stop Casting', (
-      tester,
-    ) async {
+    testWidgets('while casting the header card has volume and Device Settings, '
+        'no Stop Casting', (tester) async {
       await pump(tester);
       fake.forceSession(_session(CastStatus.casting, device: living));
       await tester.pump();
       await openPicker(tester);
       expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      // The status line names the kind of receiver.
+      expect(find.text('UPnP'), findsOneWidget);
       expect(find.byKey(const ValueKey('castVolumeSlider')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('castDeviceSettingsAction')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('castStopCasting')), findsNothing);
+      expect(find.text('Stop Casting'), findsNothing);
       // Opening while casting never auto-closes.
       expect(picker, findsOneWidget);
       await tester.drag(
@@ -839,10 +1011,55 @@ void main() {
       );
       await tester.pump();
       expect(fake.session.volume, greaterThan(0.5));
-      await tester.tap(find.byKey(const ValueKey('castStopCasting')));
-      await settle(tester);
-      expect(fake.session.status, CastStatus.idle);
-      expect(picker, findsNothing);
+    });
+
+    testWidgets(
+      'a This phone row leads the list while casting and hands back',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pump(tester);
+        fake.addDevice(_device('k', 'Kitchen Speaker'));
+        await openPicker(tester);
+        expect(find.byKey(const ValueKey('castThisPhone')), findsNothing);
+        fake.forceSession(_session(CastStatus.casting, device: living));
+        await tester.pump();
+        final phone = find.byKey(const ValueKey('castThisPhone'));
+        expect(phone, findsOneWidget);
+        expect(find.text('This phone'), findsOneWidget);
+        expect(find.text('Stop casting and play here'), findsOneWidget);
+        expect(find.byIcon(Icons.smartphone), findsOneWidget);
+        expect(
+          tester.getTopLeft(phone).dy,
+          lessThan(
+            tester.getTopLeft(find.byKey(const ValueKey('castDevice-k'))).dy,
+          ),
+        );
+        expect(tester.getSize(phone).height, greaterThanOrEqualTo(48));
+        expect(
+          tester.getSemantics(phone).label,
+          'This phone\nStop casting and play here',
+        );
+        await tester.tap(phone);
+        await settle(tester);
+        expect(fake.session.status, CastStatus.idle);
+        expect(picker, findsNothing);
+        handle.dispose();
+      },
+    );
+
+    testWidgets('the casting header fits 320 x 640 at text scale 2', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester);
+      setAdaptiveTestViewport(tester, const Size(320, 640));
+      fake.forceSession(_session(CastStatus.casting, device: living));
+      await tester.pump();
+      await openPicker(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      expect(find.byKey(const ValueKey('castThisPhone')), findsOneWidget);
     });
 
     testWidgets('a dragged volume holds until the receiver answers and is sent '
@@ -871,7 +1088,7 @@ void main() {
       expect(thumb(), closeTo(dragged, 0.001));
     });
 
-    testWidgets('no volume slider when the receiver has no volume', (
+    testWidgets('a receiver with no volume shows a disabled row saying why', (
       tester,
     ) async {
       await pump(tester);
@@ -884,8 +1101,11 @@ void main() {
       );
       await tester.pump();
       await openPicker(tester);
-      expect(find.byKey(const ValueKey('castVolumeSlider')), findsNothing);
-      expect(find.byKey(const ValueKey('castStopCasting')), findsOneWidget);
+      final slider = find.byKey(const ValueKey('castVolumeSlider'));
+      expect(slider, findsOneWidget);
+      expect(tester.widget<Slider>(slider).onChanged, isNull);
+      expect(find.text('Volume is set on Living Room TV'), findsOneWidget);
+      expect(find.byKey(const ValueKey('castThisPhone')), findsOneWidget);
     });
   });
 
@@ -910,6 +1130,68 @@ void main() {
         );
       }
     });
+  });
+
+  group('Dual-protocol rows', () {
+    for (final (label, activeId) in [
+      ('Cast', FakeCastController.castShield),
+      ('UPnP fallback', FakeCastController.upnpShield),
+    ]) {
+      testWidgets('casting via $label hides the merged row', (tester) async {
+        await pump(tester);
+        fake.addCastFixtures();
+        fake.forceSession(
+          _session(
+            CastStatus.casting,
+            device: CastDevice(
+              id: activeId,
+              name: 'Living Room Shield',
+              kind: CastDeviceKind.upnp,
+              lastSeen: DateTime(2026),
+            ),
+          ),
+        );
+        await openPicker(tester);
+        expect(
+          find.byKey(
+            const ValueKey('castDevice-${FakeCastController.castShield}'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(ValueKey('castDevice-${FakeCastController.castTv}')),
+          findsOneWidget,
+        );
+      });
+    }
+  });
+
+  testWidgets('connecting via the UPnP id spins on the merged row', (
+    tester,
+  ) async {
+    await pump(tester);
+    fake.addCastFixtures();
+    fake.forceSession(
+      _session(
+        CastStatus.connecting,
+        device: CastDevice(
+          id: FakeCastController.upnpShield,
+          name: 'Living Room Shield',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      ),
+    );
+    await openPicker(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey('castDevice-${FakeCastController.castShield}'),
+        ),
+        matching: find.byType(CastBusyIndicator),
+      ),
+      findsOneWidget,
+    );
   });
 
   group('Sonos rows', () {

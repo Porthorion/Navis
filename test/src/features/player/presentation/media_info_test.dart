@@ -575,7 +575,7 @@ void main() {
       // Discovery spins while the picker is open: never settles.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Cast to Device'), findsWidgets);
+      expect(find.text('Cast to'), findsOneWidget);
       expect(find.byKey(const ValueKey('castDevicePicker')), findsOneWidget);
       // The sheet stays open under the picker.
       expect(find.byKey(const ValueKey('mediaInfoSheet')), findsOneWidget);

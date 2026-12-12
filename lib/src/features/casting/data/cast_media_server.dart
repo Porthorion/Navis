@@ -1276,12 +1276,18 @@ class CastMediaSession {
       socket.add(latin1.encode('$text\r\n'));
     }
 
+    // A flush on a socket the peer already destroyed never completes, so
+    // racing `cancelled` keeps a `_detached` slot from being pinned forever.
+    Future<void> flushAndClose() => Future.any([
+      socket.flush().then((_) => socket.close()),
+      cancelled.future,
+    ]);
+
     Future<void> reply(String status, Map<String, Object> headers) async {
       if (cancelled.isCompleted) return;
       try {
         send(status, headers);
-        await socket.flush();
-        await socket.close();
+        await flushAndClose();
       } on Object {
         // The peer left.
       }
@@ -1339,10 +1345,9 @@ class CastMediaSession {
         'content-length': ?length,
         if (chunked) 'transfer-encoding': 'chunked',
       });
-      if (head) {
-        await stream.listen(null).cancel();
-        stream = null;
-      } else {
+      // A HEAD sends no body: `finally` cancels the unread stream, after the
+      // flush (cancelling a file stream here lets the peer hang up mid-await).
+      if (!head) {
         final finished = Completer<void>();
         var sent = 0;
         body = stream.listen(
@@ -1391,8 +1396,7 @@ class CastMediaSession {
         if (cancelled.isCompleted) return;
         if (chunked) socket.add(ascii.encode('0\r\n\r\n'));
       }
-      await socket.flush();
-      await socket.close();
+      await flushAndClose();
     } on _RangeNotSatisfiable catch (e) {
       await reply('416 Range Not Satisfiable', {
         'content-length': 0,
@@ -1409,12 +1413,20 @@ class CastMediaSession {
     } finally {
       entry.cutters.remove(cancel);
       cancel();
-      if (stream != null && body == null) {
-        await stream.listen(null).cancel();
+      try {
+        if (stream != null && body == null) {
+          await stream.listen(null).cancel();
+        }
+        await body?.cancel();
+        await peer.cancel();
+      } on Object catch (e) {
+        // A source whose cancel throws must never keep the connection slot.
+        AppLogger.warning(
+          'Cast media server: stream cancel failed ${e.runtimeType}',
+        );
+      } finally {
+        _detached.remove(socket);
       }
-      await body?.cancel();
-      await peer.cancel();
-      _detached.remove(socket);
     }
   }
 }

@@ -203,6 +203,10 @@ bool appearanceLookBarShown(AppearanceLooksState state) =>
 /// when the bar appears.
 const double kAppearanceLookBarReserve = 100;
 
+/// The inner width from which the Look bar puts its label and actions on one
+/// row.
+const double _kLookBarRowWidth = 640;
+
 /// What to do about values that are on no Look: "`Look`* Modified" with Save
 /// to Look (saved Looks), Save (a starter: a named copy), Save as New Look and
 /// Revert, or, with no Look to come from, "Custom Appearance" with Save as
@@ -229,79 +233,107 @@ class AppearanceLookStatusBar extends ConsumerWidget {
     final starter = look != null && isStarterAppearanceLookId(look.id);
     final actions = _looksActions(context, ref);
     final controller = ref.read(appearanceLooksControllerProvider.notifier);
+    final label = Text(
+      name == null
+          ? l10n.appearanceLooksCustomStatus
+          : l10n.appearanceLooksModifiedStatus(name),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleSmall,
+    );
+    final buttons = <Widget>[
+      // Starters are built in: only a saved Look can be updated.
+      if (look != null && !starter)
+        FilledButton.tonal(
+          key: actions.key('Update'),
+          onPressed: () async {
+            final failure = await controller.update(look.id);
+            if (context.mounted) _lookNotice(context, failure);
+          },
+          child: Text(l10n.appearanceLooksSaveToLook),
+        ),
+      // A starter's Save is a named copy, "Paper 2" to start with.
+      if (starter)
+        FilledButton.tonal(
+          key: const ValueKey<String>('appearanceLookSaveNew'),
+          onPressed: () => unawaited(
+            actions.nameDialog(
+              context,
+              initialName: nextAppearanceLookName(
+                name!,
+                state.looks.map((look) => look.name),
+              ),
+            ),
+          ),
+          child: Text(l10n.appearanceLooksSave),
+        )
+      else
+        TextButton(
+          key: const ValueKey<String>('appearanceLookSaveNew'),
+          onPressed: () => unawaited(actions.nameDialog(context)),
+          child: Text(l10n.appearanceLooksSaveAsNew),
+        ),
+      if (look != null)
+        TextButton(
+          key: actions.key('Discard'),
+          onPressed: () => unawaited(
+            actions.confirmDiscard(
+              context,
+              PresetPickerEntry(id: look.id, label: name!),
+            ),
+          ),
+          child: Text(l10n.appearanceLooksRevert),
+        ),
+    ];
+    final actionWrap = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: NavisSpace.xs,
+      runSpacing: NavisSpace.xxs,
+      children: buttons,
+    );
     return Semantics(
       container: true,
       liveRegion: true,
-      child: DecoratedBox(
-        key: const ValueKey<String>('appearanceLookStatusBar'),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(NavisRadius.md),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(NavisSpace.sm),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                name == null
-                    ? l10n.appearanceLooksCustomStatus
-                    : l10n.appearanceLooksModifiedStatus(name),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall,
-              ),
-              const SizedBox(height: NavisSpace.xs),
-              Wrap(
-                spacing: NavisSpace.xs,
-                runSpacing: NavisSpace.xxs,
-                children: <Widget>[
-                  // Starters are built in: only a saved Look can be updated.
-                  if (look != null && !starter)
-                    FilledButton.tonal(
-                      key: actions.key('Update'),
-                      onPressed: () async {
-                        final failure = await controller.update(look.id);
-                        if (context.mounted) _lookNotice(context, failure);
-                      },
-                      child: Text(l10n.appearanceLooksSaveToLook),
-                    ),
-                  // A starter's Save is a named copy, "Paper 2" to start with.
-                  if (starter)
-                    FilledButton.tonal(
-                      key: const ValueKey<String>('appearanceLookSaveNew'),
-                      onPressed: () => unawaited(
-                        actions.nameDialog(
-                          context,
-                          initialName: nextAppearanceLookName(
-                            name!,
-                            state.looks.map((look) => look.name),
+      // The page's content width: the bar never shrinks to its text.
+      child: SizedBox(
+        width: double.infinity,
+        child: DecoratedBox(
+          key: const ValueKey<String>('appearanceLookStatusBar'),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(NavisRadius.md),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(NavisSpace.sm),
+            // Room for the label and the actions side by side: the label at
+            // the start, the actions at the end. Narrower, the label has its
+            // own line and the actions end under it.
+            child: LayoutBuilder(
+              builder: (context, constraints) =>
+                  constraints.maxWidth >= _kLookBarRowWidth
+                  ? Row(
+                      children: <Widget>[
+                        Expanded(child: label),
+                        const SizedBox(width: NavisSpace.sm),
+                        // At most 60% of the bar, so a long label keeps room.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.6,
                           ),
+                          child: actionWrap,
                         ),
-                      ),
-                      child: Text(l10n.appearanceLooksSave),
+                      ],
                     )
-                  else
-                    TextButton(
-                      key: const ValueKey<String>('appearanceLookSaveNew'),
-                      onPressed: () => unawaited(actions.nameDialog(context)),
-                      child: Text(l10n.appearanceLooksSaveAsNew),
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        label,
+                        const SizedBox(height: NavisSpace.xs),
+                        actionWrap,
+                      ],
                     ),
-                  if (look != null)
-                    TextButton(
-                      key: actions.key('Discard'),
-                      onPressed: () => unawaited(
-                        actions.confirmDiscard(
-                          context,
-                          PresetPickerEntry(id: look.id, label: name!),
-                        ),
-                      ),
-                      child: Text(l10n.appearanceLooksRevert),
-                    ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
       ),

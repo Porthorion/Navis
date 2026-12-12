@@ -308,6 +308,7 @@ class Rig {
     this.makeRender,
     this.renderOs = true,
     this.settleCap = const Duration(seconds: 2),
+    this.now,
     FakeTransport? withTransport,
   }) : transport = withTransport ?? FakeTransport(),
        noteClaimed = shown ?? {},
@@ -342,9 +343,11 @@ class Rig {
       makeRender: makeRender,
       renderOs: () => renderOs,
       settleCap: settleCap,
+      now: now ?? DateTime.now,
       host: host,
       openRenderer: (location) async {
         opened.add(location);
+        if (rendererError != null) throw rendererError!;
         return renderer;
       },
       switchOutput: (remote, {position, play}) {
@@ -481,6 +484,12 @@ class Rig {
   final renderer = FakeRenderer();
   final FakeTransport transport;
   final Duration settleCap;
+
+  /// Thrown by the renderer open (a UPnP leg that fails).
+  Object? rendererError;
+
+  /// The controller's clock (default: the real one).
+  final DateTime Function()? now;
 
   /// The deck factory of the last switch to a remote (the handler calls it
   /// again on every player rebuild) and the position the deck reported to the
@@ -2295,8 +2304,8 @@ void main() {
       expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
     });
 
-    test('manual add: a receiver answering both on one host stays one UPnP '
-        'entry', () async {
+    test('manual add: a receiver answering both on one host is one merged '
+        'row, both entries kept (BE-26)', () async {
       final store = _LocationStore();
       final r = Rig(
         castStore: store,
@@ -2311,10 +2320,12 @@ void main() {
         await r.controller.addManualDevice('192.168.1.50'),
         ManualDeviceResult.ok,
       );
-      final ids = r.controller.discovery.devices.map((d) => d.id);
-      expect(ids, contains('uuid:named'));
-      expect(ids.where((id) => id.startsWith('cast:')), isEmpty);
-      expect(store.locations.keys, ['uuid:named']);
+      final rows = r.controller.discovery.devices;
+      expect(rows, hasLength(1));
+      expect(rows.single.id, 'cast:192.168.1.50:8009');
+      expect(rows.single.alt?.id, 'uuid:named');
+      expect(rows.single.manual, isTrue);
+      expect(store.locations.keys, ['uuid:named', 'cast:192.168.1.50:8009']);
     });
 
     test('manual add: UPnP ok and a Cast receiver at another host keeps both '

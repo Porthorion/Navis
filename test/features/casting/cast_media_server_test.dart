@@ -249,6 +249,93 @@ void main() {
       expect(ranged.body, isEmpty);
     });
 
+    // Each HEAD holds a connection slot until it is served; a leaked slot
+    // shows as drops once maxConnections (8) HEADs have gone by.
+    test('60 HEADs in a row never leak a connection slot', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      for (var i = 0; i < 60; i++) {
+        final r = await _request(
+          url,
+          method: 'HEAD',
+        ).timeout(const Duration(seconds: 3));
+        expect(r.status, 200, reason: 'HEAD $i');
+        expect(r.body, isEmpty);
+      }
+    });
+
+    test('60 ranged HEADs in a row never leak a connection slot', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      for (var i = 0; i < 60; i++) {
+        final r = await _request(
+          url,
+          method: 'HEAD',
+          headers: {'range': 'bytes=0-9'},
+        ).timeout(const Duration(seconds: 3));
+        expect(r.status, 206, reason: 'HEAD $i');
+        expect(r.body, isEmpty);
+      }
+    });
+
+    test('60 suffix-range HEADs in a row never leak a slot', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      for (var i = 0; i < 60; i++) {
+        final r = await _request(
+          url,
+          method: 'HEAD',
+          headers: {'range': 'bytes=-10'},
+        ).timeout(const Duration(seconds: 3));
+        expect(r.status, 206, reason: 'HEAD $i');
+        expect(r.headers['content-length'], '10');
+      }
+    });
+
+    test('GETs aborted mid-stream never leak a connection slot', () async {
+      await open();
+      final big = File(p.join(tmp.path, 'big.flac'))
+        ..writeAsBytesSync(List<int>.filled(4 << 20, 7));
+      final url = session.registerFile(big, format: 'flac');
+      for (var i = 0; i < 20; i++) {
+        final socket = await Socket.connect(url.host, url.port);
+        socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+        await socket.first.timeout(const Duration(seconds: 3));
+        socket.destroy();
+      }
+      for (var i = 0; i < 60; i++) {
+        final r = await _request(
+          url,
+          headers: {'range': 'bytes=0-9'},
+        ).timeout(const Duration(seconds: 3));
+        expect(r.status, 206, reason: 'GET $i');
+      }
+    });
+
+    test('a HEAD and a GET on one entry both answer', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      final both = await Future.wait([
+        _request(url, method: 'HEAD'),
+        _request(url),
+      ]);
+      expect(both[0].status, 200);
+      expect(both[0].body, isEmpty);
+      expect(both[1].status, 200);
+      expect(both[1].body, _body);
+    });
+
+    test('close() while a HEAD is in flight completes', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      session.debugAfterDetach = () =>
+          Future<void>.delayed(const Duration(milliseconds: 100));
+      final head = _request(url, method: 'HEAD').then((_) {}, onError: (_) {});
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await session.close().timeout(const Duration(seconds: 3));
+      await head.timeout(const Duration(seconds: 3));
+    });
+
     test('two concurrent ranges on one entry', () async {
       await open();
       final url = session.registerFile(mediaFile(), format: 'flac');
@@ -365,6 +452,29 @@ void main() {
       expect(r.status, 200);
       expect(r.headers['content-length'], '100');
       await cancelled.future.timeout(const Duration(seconds: 2));
+    });
+
+    test('a source whose cancel throws never keeps the slot', () async {
+      await open();
+      final source = _FakeSource(
+        (start, end) async => StreamAudioResponse(
+          sourceLength: 100,
+          contentLength: 100,
+          offset: null,
+          stream: StreamController<List<int>>(
+            onCancel: () => throw StateError('boom'),
+          ).stream,
+          contentType: 'audio/mpeg',
+        ),
+      );
+      final url = session.registerSource(source, format: 'mp3');
+      for (var i = 0; i < 12; i++) {
+        final r = await _request(
+          url,
+          method: 'HEAD',
+        ).timeout(const Duration(seconds: 3));
+        expect(r.status, 200, reason: 'HEAD $i');
+      }
     });
 
     test('a renderer hang-up completes requestCancellation', () async {

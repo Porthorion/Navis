@@ -78,9 +78,8 @@ void main() {
     final n = notices.notice!;
     expect(
       n.message,
-      'Living Room TV plays with a cast key. Devices on your network can read '
-      'the stream link while it plays, and the key is revoked when casting '
-      'stops.',
+      'Living Room TV plays with a cast key. Others on your network can see '
+      'the stream link until casting stops.',
     );
     expect(n.duration, const Duration(seconds: 10));
     expect(n.actionLabel, 'Settings');
