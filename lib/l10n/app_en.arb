@@ -3632,6 +3632,8 @@
   "castDeviceSettings": "Device Settings",
   "castDeviceSettingsLoadError": "Couldn't load device settings.",
   "castDeviceSettingsSaveError": "Couldn't save that change.",
+  "castPlaybackHeader": "Playback",
+  "castStreamingHeader": "Streaming",
   "castGaplessTitle": "Gapless Playback",
   "castGaplessSubtitle": "Preload the next track on the device.",
   "castGaplessUnsupported": "This device can't do gapless playback.",

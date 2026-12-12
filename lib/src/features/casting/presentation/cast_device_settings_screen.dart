@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
@@ -287,12 +288,12 @@ class _CastDeviceSettingsScreenState
       CastStreamMode.directApiKey => l10n.castStreamModeDirectApiKeyDescription,
       CastStreamMode.directToken => l10n.castStreamModeDirectTokenDescription,
     };
-    Widget header(String title) => NavisSectionHeader(
+    // Flat ST1 headings: the large title style, the first one flush to the top.
+    Widget header(String title, {bool first = false}) => NavisSectionHeader(
       title: title,
-      compact: true,
       maxLines: null,
-      padding: const EdgeInsetsDirectional.only(
-        top: NavisSpace.xl,
+      padding: EdgeInsetsDirectional.only(
+        top: first ? 0 : NavisSpace.xl,
         bottom: NavisSpace.xs,
       ),
     );
@@ -319,174 +320,200 @@ class _CastDeviceSettingsScreenState
         },
       ),
     );
+    Widget modeRow(CastStreamMode value, String label, {bool enabled = true}) =>
+        RadioListTile<CastStreamMode>(
+          key: ValueKey<String>('castStreamMode-${value.name}'),
+          contentPadding: EdgeInsets.zero,
+          minTileHeight: 56,
+          enabled: enabled,
+          value: value,
+          title: Text(label),
+        );
+    final edge = desktopMode ? NavisSpace.xl : NavisSpace.md;
+    // The list has no side padding so the Sonos status card, which brings its
+    // own 12 dp inset, lines up with the rows at [edge].
+    final body = <Widget>[
+      NavisSwitchListTile(
+        key: const ValueKey<String>('castGaplessSwitch'),
+        contentPadding: EdgeInsets.zero,
+        value: gaplessSupported && s.gapless,
+        onChanged: gaplessSupported
+            ? (v) => unawaited(_save(_copy(s, gapless: v)))
+            : null,
+        title: Text(l10n.castGaplessTitle),
+        subtitle: Text(
+          gaplessSupported
+              ? l10n.castGaplessSubtitle
+              : l10n.castGaplessUnsupported,
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(
+          top: NavisSpace.md,
+          bottom: NavisSpace.sm,
+        ),
+        child: Text(l10n.castVolumeStepTitle, style: textTheme.bodyLarge),
+      ),
+      segmented<int>(
+        key: const ValueKey<String>('castVolumeStep'),
+        label: l10n.castVolumeStepTitle,
+        segments: [
+          for (final step in _volumeSteps)
+            ButtonSegment<int>(
+              value: step,
+              label: Text(l10n.castVolumeStepOption(step), maxLines: 1),
+            ),
+        ],
+        selected: _volumeSteps.contains(s.volumeStep) ? s.volumeStep : 5,
+        onChanged: (v) => unawaited(_save(_copy(s, volumeStep: v))),
+      ),
+      header(l10n.castStreamingHeader),
+      Semantics(
+        container: true,
+        label: l10n.castStreamModeTitle,
+        child: RadioGroup<CastStreamMode>(
+          key: const ValueKey<String>('castStreamMode'),
+          // A disabled selected row would make the group unfocusable; show none
+          // selected so Proxy stays reachable (nothing is written by rendering).
+          groupValue: keyUnsupported && mode == CastStreamMode.directApiKey
+              ? null
+              : mode,
+          onChanged: (v) {
+            if (v != null) unawaited(_save(_copy(s, streamMode: v)));
+          },
+          child: Column(
+            children: [
+              modeRow(CastStreamMode.proxy, l10n.castStreamModeProxy),
+              modeRow(
+                CastStreamMode.directApiKey,
+                l10n.castStreamModeDirectApiKey,
+                enabled: !keyUnsupported,
+              ),
+              modeRow(
+                CastStreamMode.directToken,
+                l10n.castStreamModeDirectToken,
+                enabled: !sonos,
+              ),
+            ],
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: NavisSpace.sm),
+        child: Text(
+          description,
+          key: const ValueKey<String>('castStreamModeDescription'),
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ),
+      if (sonos)
+        _note(
+          textTheme,
+          scheme,
+          l10n.castSonosTokenUnavailable,
+          noteKey: 'castSonosTokenUnavailable',
+        ),
+      if (keyUnsupported)
+        _note(textTheme, scheme, l10n.castApiKeyUnsupported)
+      else if (s.streamMode == CastStreamMode.directApiKey) ...[
+        header(l10n.castApiKeyHeader),
+        _ApiKeySection(
+          serverId: _serverId!,
+          serverLabel: _serverLabel(),
+          state: _keyState,
+          streamFailed: _keyStreamFailed,
+        ),
+      ],
+      if (s.availableFlags.isNotEmpty) ...[
+        header(l10n.castCompatibilityHeader),
+        for (final flag in s.availableFlags)
+          NavisSwitchListTile(
+            key: ValueKey<String>('castFlag-${flag.id}'),
+            contentPadding: EdgeInsets.zero,
+            value: s.enabledFlagIds.contains(flag.id),
+            onChanged: (v) => unawaited(
+              _save(
+                _copy(
+                  s,
+                  enabledFlagIds: {
+                    for (final id in s.enabledFlagIds)
+                      if (id != flag.id) id,
+                    if (v) flag.id,
+                  },
+                ),
+              ),
+            ),
+            title: Text(_flagLabels(l10n, flag.id).$1),
+            subtitle: switch (_flagLabels(l10n, flag.id).$2) {
+              final text? => Text(text),
+              _ => null,
+            },
+          ),
+      ],
+      if (mode == CastStreamMode.proxy) ...[
+        header(l10n.castAudioProcessingTitle),
+        segmented<CastAudioProcessing>(
+          key: const ValueKey<String>('castAudioProcessing'),
+          label: l10n.castAudioProcessingTitle,
+          segments: [
+            ButtonSegment<CastAudioProcessing>(
+              value: CastAudioProcessing.auto,
+              label: _modeLabel(l10n.castAudioProcessingAuto),
+            ),
+            ButtonSegment<CastAudioProcessing>(
+              value: CastAudioProcessing.off,
+              label: _modeLabel(l10n.castAudioProcessingOff),
+            ),
+          ],
+          selected: s.audioProcessing,
+          onChanged: (v) => unawaited(_save(_copy(s, audioProcessing: v))),
+        ),
+        _note(
+          textTheme,
+          scheme,
+          l10n.castAudioProcessingDescription,
+          noteKey: 'castAudioProcessingDescription',
+        ),
+      ],
+      if (_saveFailed)
+        Padding(
+          padding: const EdgeInsets.only(top: NavisSpace.md),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              l10n.castDeviceSettingsSaveError,
+              key: const ValueKey<String>('castDeviceSettingsSaveError'),
+              style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+            ),
+          ),
+        ),
+    ];
+    // Playback heading first (flush), below the Sonos card when there is one.
+    final first = header(l10n.castPlaybackHeader, first: !sonos);
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1040),
         child: DockInsetBuilder(
           builder: (context, dockInset) => ListView(
-            padding: EdgeInsets.fromLTRB(
-              desktopMode ? NavisSpace.xl : NavisSpace.md,
-              desktopMode ? NavisSpace.xl : NavisSpace.md,
-              desktopMode ? NavisSpace.xl : NavisSpace.md,
-              NavisSpace.md + dockInset,
+            padding: EdgeInsets.only(
+              top: desktopMode ? NavisSpace.xl : NavisSpace.md,
+              bottom: NavisSpace.md + dockInset,
             ),
             children: [
               if (sonos)
-                _note(
-                  textTheme,
-                  scheme,
-                  l10n.castSonosBetaNote,
-                  noteKey: 'castSonosBetaNote',
-                ),
-              NavisSwitchListTile(
-                key: const ValueKey<String>('castGaplessSwitch'),
-                contentPadding: EdgeInsets.zero,
-                value: gaplessSupported && s.gapless,
-                onChanged: gaplessSupported
-                    ? (v) => unawaited(_save(_copy(s, gapless: v)))
-                    : null,
-                title: Text(l10n.castGaplessTitle),
-                subtitle: Text(
-                  gaplessSupported
-                      ? l10n.castGaplessSubtitle
-                      : l10n.castGaplessUnsupported,
-                ),
-              ),
-              if (s.availableFlags.isNotEmpty) ...[
-                header(l10n.castCompatibilityHeader),
-                for (final flag in s.availableFlags)
-                  NavisSwitchListTile(
-                    key: ValueKey<String>('castFlag-${flag.id}'),
-                    contentPadding: EdgeInsets.zero,
-                    value: s.enabledFlagIds.contains(flag.id),
-                    onChanged: (v) => unawaited(
-                      _save(
-                        _copy(
-                          s,
-                          enabledFlagIds: {
-                            for (final id in s.enabledFlagIds)
-                              if (id != flag.id) id,
-                            if (v) flag.id,
-                          },
-                        ),
-                      ),
-                    ),
-                    title: Text(_flagLabels(l10n, flag.id).$1),
-                    subtitle: switch (_flagLabels(l10n, flag.id).$2) {
-                      final text? => Text(text),
-                      _ => null,
-                    },
-                  ),
-              ],
-              header(l10n.castVolumeStepTitle),
-              segmented<int>(
-                key: const ValueKey<String>('castVolumeStep'),
-                label: l10n.castVolumeStepTitle,
-                segments: [
-                  for (final step in _volumeSteps)
-                    ButtonSegment<int>(
-                      value: step,
-                      label: Text(l10n.castVolumeStepOption(step), maxLines: 1),
-                    ),
-                ],
-                selected: _volumeSteps.contains(s.volumeStep)
-                    ? s.volumeStep
-                    : 5,
-                onChanged: (v) => unawaited(_save(_copy(s, volumeStep: v))),
-              ),
-              header(l10n.castStreamModeTitle),
-              segmented<CastStreamMode>(
-                key: const ValueKey<String>('castStreamMode'),
-                label: l10n.castStreamModeTitle,
-                segments: [
-                  ButtonSegment<CastStreamMode>(
-                    value: CastStreamMode.proxy,
-                    label: _modeLabel(l10n.castStreamModeProxy),
-                  ),
-                  ButtonSegment<CastStreamMode>(
-                    value: CastStreamMode.directApiKey,
-                    enabled: !keyUnsupported,
-                    label: _modeLabel(l10n.castStreamModeDirectApiKey),
-                  ),
-                  ButtonSegment<CastStreamMode>(
-                    value: CastStreamMode.directToken,
-                    enabled: !sonos,
-                    label: _modeLabel(l10n.castStreamModeDirectToken),
-                  ),
-                ],
-                selected: mode,
-                onChanged: (v) => unawaited(_save(_copy(s, streamMode: v))),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: NavisSpace.sm),
-                child: Text(
-                  description,
-                  key: const ValueKey<String>('castStreamModeDescription'),
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              if (sonos)
-                _note(
-                  textTheme,
-                  scheme,
-                  l10n.castSonosTokenUnavailable,
-                  noteKey: 'castSonosTokenUnavailable',
-                ),
-              if (keyUnsupported)
-                _note(textTheme, scheme, l10n.castApiKeyUnsupported)
-              else if (s.streamMode == CastStreamMode.directApiKey) ...[
-                header(l10n.castApiKeyHeader),
-                _ApiKeySection(
-                  serverId: _serverId!,
-                  serverLabel: _serverLabel(),
-                  state: _keyState,
-                  streamFailed: _keyStreamFailed,
-                ),
-              ],
-              if (mode == CastStreamMode.proxy) ...[
-                header(l10n.castAudioProcessingTitle),
-                segmented<CastAudioProcessing>(
-                  key: const ValueKey<String>('castAudioProcessing'),
-                  label: l10n.castAudioProcessingTitle,
-                  segments: [
-                    ButtonSegment<CastAudioProcessing>(
-                      value: CastAudioProcessing.auto,
-                      label: _modeLabel(l10n.castAudioProcessingAuto),
-                    ),
-                    ButtonSegment<CastAudioProcessing>(
-                      value: CastAudioProcessing.off,
-                      label: _modeLabel(l10n.castAudioProcessingOff),
-                    ),
-                  ],
-                  selected: s.audioProcessing,
-                  onChanged: (v) =>
-                      unawaited(_save(_copy(s, audioProcessing: v))),
-                ),
-                _note(
-                  textTheme,
-                  scheme,
-                  l10n.castAudioProcessingDescription,
-                  noteKey: 'castAudioProcessingDescription',
-                ),
-              ],
-              if (_saveFailed)
                 Padding(
-                  padding: const EdgeInsets.only(top: NavisSpace.md),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      l10n.castDeviceSettingsSaveError,
-                      key: const ValueKey<String>(
-                        'castDeviceSettingsSaveError',
-                      ),
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: scheme.error,
-                      ),
-                    ),
+                  padding: EdgeInsets.symmetric(horizontal: edge - 12),
+                  child: StatusCard(
+                    key: const ValueKey<String>('castSonosBetaNote'),
+                    glyph: const Icon(Icons.info_outline, size: 20),
+                    title: l10n.castSonosBetaNote,
                   ),
+                ),
+              for (final w in [first, ...body])
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: edge),
+                  child: w,
                 ),
             ],
           ),
@@ -605,6 +632,15 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
     final canCreate = ref
         .read(castApiKeyControllerProvider)
         .canCreateNavisKey(widget.serverId);
+    final showError = _failed || widget.streamFailed;
+    final errorLine = Semantics(
+      liveRegion: true,
+      child: Text(
+        l10n.castApiKeyError,
+        key: const ValueKey<String>('castApiKeyError'),
+        style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+      ),
+    );
     final children = <Widget>[
       if (managed) ...[
         Text(l10n.castApiKeyManaged(widget.serverLabel), style: muted),
@@ -626,17 +662,14 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
         ),
         const SizedBox(height: NavisSpace.sm),
         if (canCreate) ...[
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: FilledButton.tonal(
-              key: const ValueKey<String>('castApiKeyCreate'),
-              onPressed: _busy
-                  ? null
-                  : () => unawaited(
-                      _run((c) => c.createNavisCastKey(widget.serverId)),
-                    ),
-              child: Text(l10n.castApiKeyCreate),
-            ),
+          FilledButton.tonal(
+            key: const ValueKey<String>('castApiKeyCreate'),
+            onPressed: _busy
+                ? null
+                : () => unawaited(
+                    _run((c) => c.createNavisCastKey(widget.serverId)),
+                  ),
+            child: Text(l10n.castApiKeyCreate),
           ),
           const SizedBox(height: NavisSpace.sm),
         ],
@@ -660,32 +693,26 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
                 decoration: InputDecoration(
                   labelText: l10n.castApiKeyPasteLabel,
                   errorText: _fieldError,
+                  // A failed call reads under the field, like a field error.
+                  error: _fieldError == null && showError ? errorLine : null,
                 ),
               ),
             ),
             const SizedBox(width: NavisSpace.xs),
-            Padding(
-              padding: const EdgeInsets.only(top: NavisSpace.xs),
-              child: FilledButton(
-                key: const ValueKey<String>('castApiKeySave'),
-                onPressed: _busy ? null : () => unawaited(_save()),
-                child: Text(l10n.castApiKeySave),
-              ),
+            // As tall as the field, which is 56 dp.
+            FilledButton(
+              key: const ValueKey<String>('castApiKeySave'),
+              style: FilledButton.styleFrom(minimumSize: const Size(64, 56)),
+              onPressed: _busy ? null : () => unawaited(_save()),
+              child: Text(l10n.castApiKeySave),
             ),
           ],
         ),
       ],
-      if (_failed || widget.streamFailed)
+      if (managed && showError)
         Padding(
           padding: const EdgeInsets.only(top: NavisSpace.sm),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              l10n.castApiKeyError,
-              key: const ValueKey<String>('castApiKeyError'),
-              style: textTheme.bodyMedium?.copyWith(color: scheme.error),
-            ),
-          ),
+          child: errorLine,
         ),
     ];
     return Column(
