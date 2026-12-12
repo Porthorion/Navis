@@ -158,6 +158,7 @@ class _AppearanceRoot extends ConsumerWidget {
   }
 }
 
+/// Mini Player Style: Floating, Docked or Compact phone dock.
 class _MiniPlayerStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 

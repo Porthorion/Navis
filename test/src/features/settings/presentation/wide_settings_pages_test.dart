@@ -16,6 +16,7 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_theme.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/matching_look.dart';
@@ -46,6 +47,7 @@ void main() {
     Size window,
     Widget page, {
     bool pane = true,
+    bool flat = false,
   }) async {
     setAdaptiveTestViewport(tester, window);
     final layout = settingsPaneLayout(
@@ -83,7 +85,9 @@ void main() {
           ],
         ),
         child: MaterialApp(
-          theme: testTheme(),
+          theme: testTheme(
+            buildLightTheme(defaultColorSchemeSeedColor, flat: flat),
+          ),
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: AdaptiveContextScope(
@@ -194,14 +198,17 @@ void main() {
   group('Colors preview', () {
     // The Home strip's album cards are drawn whole: inside the mini screen,
     // inside the frame, and under no clip that is smaller than they are.
-    for (final window in <Size>[
-      const Size(1280, 800),
-      const Size(1920, 1080),
+    for (final (window, flat) in <(Size, bool)>[
+      (const Size(1280, 800), false),
+      (const Size(1920, 1080), false),
+      // Flat text over artwork stacks a caption under each cover.
+      (const Size(1280, 800), true),
+      (const Size(1920, 1080), true),
     ]) {
-      testWidgets('${window.width.toInt()}: the Look cards are not cropped', (
-        tester,
-      ) async {
-        await pump(tester, window, colors);
+      testWidgets('${window.width.toInt()} flat=$flat: the Look cards are '
+          'not cropped', (tester) async {
+        await pump(tester, window, colors, flat: flat);
+        expect(tester.takeException(), isNull);
         final surfaceFinder = find.byKey(
           const ValueKey<String>('miniScreenSurface'),
         );
