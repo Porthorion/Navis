@@ -67,11 +67,12 @@ const _song = SongsTableData(
 
 CastSessionState _casting({
   CastCapabilities caps = const CastCapabilities(seek: true, volume: true),
+  String name = 'Living Room TV',
 }) => CastSessionState(
   status: CastStatus.casting,
   device: CastDevice(
     id: 'tv',
-    name: 'Living Room TV',
+    name: name,
     kind: CastDeviceKind.upnp,
     lastSeen: DateTime(2026),
   ),
@@ -386,6 +387,86 @@ void main() {
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
+
+    for (final (width, scale) in const <(double, double)>[
+      (390.0, 1.0),
+      (320.0, 2.0),
+    ]) {
+      testWidgets('casting: one header row, icon + name left, % right '
+          '(${width.toInt()} wide, text x$scale)', (tester) async {
+        await pump(
+          tester,
+          size: Size(width, 640),
+          scale: scale,
+          session: _casting(),
+        );
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        final icon = find.descendant(
+          of: header,
+          matching: find.byIcon(Icons.cast_connected),
+        );
+        final name = find.descendant(
+          of: header,
+          matching: find.text('Living Room TV'),
+        );
+        final percent = find.descendant(
+          of: header,
+          matching: find.textContaining('%'),
+        );
+        expect(icon, findsOneWidget);
+        expect(name, findsOneWidget);
+        expect(percent, findsOneWidget);
+        expect(tester.getSize(icon).width, 24);
+        // One row: same vertical band, icon, name, then % at the far right.
+        expect(
+          tester.getCenter(icon).dy,
+          closeTo(tester.getCenter(name).dy, 6),
+        );
+        expect(
+          tester.getRect(icon).right,
+          lessThanOrEqualTo(tester.getRect(name).left),
+        );
+        expect(
+          tester.getRect(name).right,
+          lessThanOrEqualTo(tester.getRect(percent).left),
+        );
+        expect(
+          tester.getRect(percent).right,
+          lessThanOrEqualTo(width - 16 + 0.5),
+        );
+        // No separate "Volume" heading, one % on the sheet.
+        expect(find.text('Volume'), findsNothing);
+        expect(find.textContaining('%'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('casting: a long device name ellipsizes, the % stays whole', (
+      tester,
+    ) async {
+      const long =
+          'The Very Long Named Living Room Soundbar And Subwoofer Receiver';
+      await pump(
+        tester,
+        size: const Size(320, 640),
+        scale: 2,
+        session: _casting(name: long),
+      );
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      final name = find.descendant(of: header, matching: find.text(long));
+      final percent = find.descendant(
+        of: header,
+        matching: find.textContaining('%'),
+      );
+      expect(
+        tester.getRect(name).right,
+        lessThanOrEqualTo(tester.getRect(percent).left),
+      );
+      expect(tester.getRect(percent).right, lessThanOrEqualTo(320 - 16 + 0.5));
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
 
     testWidgets('fixed receiver volume: the slider is disabled', (
       tester,
