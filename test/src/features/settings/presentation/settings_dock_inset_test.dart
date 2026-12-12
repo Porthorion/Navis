@@ -16,6 +16,7 @@ import 'package:navis/src/features/settings/presentation/appearance_settings_scr
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/features/settings/presentation/privacy_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_screen.dart';
@@ -179,12 +180,23 @@ void main() {
     tester,
   ) async {
     setAdaptiveTestViewport(tester, const Size(390, 844));
-    _padBottom(tester, 76);
-    await pump(tester, const SettingsScreen());
+    await pump(
+      tester,
+      const DockFrame(
+        side: 12,
+        bottom: 8,
+        radius: 24,
+        miniHeight: 64,
+        child: SettingsScreen(),
+      ),
+    );
+    // One card: the field on top, the shell's mini card in the band below.
+    final card = tester.getRect(find.byKey(const ValueKey('dockFieldCard')));
     final field = tester.getRect(find.byType(TextField));
     final list = tester.getRect(find.byType(ListView));
-    expect(field.bottom, lessThanOrEqualTo(844 - 76));
-    expect(list.bottom, lessThanOrEqualTo(field.top));
+    expect(card.bottom, 844 - 8);
+    expect(field.bottom, lessThanOrEqualTo(card.bottom - 64));
+    expect(list.bottom, lessThanOrEqualTo(card.top));
     await unmount(tester);
   });
 

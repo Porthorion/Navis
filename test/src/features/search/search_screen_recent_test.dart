@@ -203,7 +203,9 @@ void main() {
       });
     }
 
-    testWidgets('the field stays above the dock slot', (tester) async {
+    testWidgets('the field sits in the dock card, not under the slot padding', (
+      tester,
+    ) async {
       if (!sqliteAvailable) return;
       await _pump(tester, database, recents: <String>['one']);
       const padding = FakeViewPadding(bottom: 76);
@@ -212,9 +214,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
+      final card = tester.getRect(find.byKey(const ValueKey('dockFieldCard')));
+      expect(card.bottom, 844 - 8);
       expect(
         tester.getRect(find.byType(TextField)).bottom,
-        lessThanOrEqualTo(844 - 76),
+        lessThanOrEqualTo(card.bottom),
       );
     });
 

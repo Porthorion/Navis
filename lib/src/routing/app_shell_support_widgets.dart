@@ -300,12 +300,6 @@ class _KeyboardUpScopeState extends State<_KeyboardUpScope> {
   }
 }
 
-/// Test probe, off in production until the Settings and Search pages draw the
-/// one-dock card (S-M1 P2): when false the shell never merges the mini player
-/// into a page card.
-@visibleForTesting
-bool oneDockMergedPages = false;
-
 /// Hides the mini player while the keyboard is up. Always the same widgets, so
 /// the strip is never remounted; [instant] (merged pages, where the page card
 /// takes its place at once) skips the fade.

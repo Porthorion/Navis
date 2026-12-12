@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
@@ -64,7 +65,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final list = tester.widget<ListView>(find.byType(ListView));
-    expect(list.padding, const EdgeInsets.only(top: 12));
+    expect(list.padding, const EdgeInsets.only(top: 12, bottom: 8));
   });
 
   testWidgets('settings layout follows adaptive width parity matrix', (
@@ -609,7 +610,7 @@ void main() {
   Future<void> pumpPhone(
     WidgetTester tester,
     Size size, {
-    double dockSlot = 0,
+    DockFrame? frame,
     double textScale = 1,
     List<Override> extra = const <Override>[],
   }) async {
@@ -621,13 +622,19 @@ void main() {
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              padding: EdgeInsets.only(bottom: dockSlot),
-              textScaler: TextScaler.linear(textScale),
-            ),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
-          home: const SettingsScreen(),
+          home: frame == null
+              ? const SettingsScreen()
+              : DockFrame(
+                  side: frame.side,
+                  bottom: frame.bottom,
+                  radius: frame.radius,
+                  miniHeight: frame.miniHeight,
+                  child: const SettingsScreen(),
+                ),
         ),
       ),
     );
@@ -701,8 +708,23 @@ void main() {
       testWidgets(
         'search pill clears the ${style.name} dock at $size x$scale',
         (tester) async {
-          final slot = miniDockGeometry(style).slotHeight;
-          await pumpPhone(tester, size, dockSlot: slot, textScale: scale);
+          final geometry = miniDockGeometry(style);
+          // The shell gives the page a frame only under a floating card.
+          final floating = style != MiniDockStyle.docked;
+          await pumpPhone(
+            tester,
+            size,
+            frame: floating
+                ? DockFrame(
+                    side: geometry.side,
+                    bottom: geometry.bottom,
+                    radius: 24,
+                    miniHeight: geometry.cardHeight,
+                    child: const SizedBox.shrink(),
+                  )
+                : null,
+            textScale: scale,
+          );
           final fieldFinder = find.byType(TextField);
           final decoration = tester.widget<TextField>(fieldFinder).decoration!;
           final radius = NavisShapeData.of(tester.element(fieldFinder))
@@ -715,12 +737,18 @@ void main() {
             expect((b! as OutlineInputBorder).borderRadius, radius);
           }
           final rect = tester.getRect(fieldFinder);
-          final dockTop = size.height - slot;
-          expect(rect.bottom, lessThanOrEqualTo(dockTop - 16));
-          expect(
-            rect.overlaps(Rect.fromLTWH(0, dockTop, size.width, slot)),
-            isFalse,
+          final card = tester.getRect(
+            find.byKey(const ValueKey('dockFieldCard')),
           );
+          expect(card.bottom, size.height - (floating ? geometry.bottom : 8));
+          // The field row sits above the band the mini card shows through.
+          expect(
+            rect.bottom,
+            lessThanOrEqualTo(
+              card.bottom - (floating ? geometry.cardHeight : 0),
+            ),
+          );
+          expect(rect.height, greaterThanOrEqualTo(48));
           expect(tester.takeException(), isNull);
         },
       );

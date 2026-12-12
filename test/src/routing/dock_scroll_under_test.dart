@@ -212,6 +212,8 @@ Future<ProviderContainer> _pump(
   });
   final db = createTestDatabase();
   final container = ProviderContainer(
+    // Failed providers would otherwise leave a retry back-off timer.
+    retry: (_, _) => null,
     overrides: <Override>[
       ..._overrides(
         db,
@@ -262,8 +264,8 @@ void _testApp(String name, Future<void> Function(WidgetTester tester) body) {
       await body(tester);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
-      // Drains the shell slow timers a folded dock leaves behind.
-      await tester.pump(const Duration(seconds: 40));
+      // Lets the shell debounce timers run out.
+      await tester.pump(const Duration(seconds: 2));
     }
   });
 }

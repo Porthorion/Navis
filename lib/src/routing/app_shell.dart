@@ -1463,7 +1463,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     // bottom field (S-M1); the shell then makes its own card transparent.
     final routePath = GoRouter.of(context).state.uri.path;
     final mergedDock =
-        oneDockMergedPages &&
         scrollUnder &&
         !wideDock &&
         (routePath == AppRoutes.search || routePath == AppRoutes.settings);

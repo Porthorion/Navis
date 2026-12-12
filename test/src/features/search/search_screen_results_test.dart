@@ -923,8 +923,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    // On a phone the field sits above the dock slot (the list shrinks to
-    // make room); wider layouts let the list scroll under the card.
+    // On a phone the field sits in the page's dock card, which the shell
+    // places over the slot (the list shrinks to make room); wider layouts let
+    // the list scroll under the card.
     Future<void> expectFieldAboveDock(
       WidgetTester tester,
       bool withQuery,
@@ -943,9 +944,13 @@ void main() {
       tester.view.viewPadding = padding;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      // The card sits at the page bottom and the slot padding is not taken
+      // twice; the shell's frame (routing tests) lifts it over the mini card.
+      final card = tester.getRect(find.byKey(const ValueKey('dockFieldCard')));
+      expect(card.bottom, 844 - 8);
       expect(
         tester.getRect(find.byType(TextField).first).bottom,
-        lessThanOrEqualTo(844 - 76),
+        lessThanOrEqualTo(card.bottom),
       );
     }
 

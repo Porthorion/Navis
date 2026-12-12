@@ -40,7 +40,6 @@ import '../../helpers/test_theme.dart';
 
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
-import 'package:navis/src/routing/app_shell.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 
 class _StaticLibrarySync extends LibrarySyncController {
@@ -113,6 +112,7 @@ List<Override> _overrides(
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
   String miniPlayerStyle = 'floating',
+  String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
@@ -172,6 +172,7 @@ List<Override> _overrides(
     AsyncData(
       const AppSettingsModel.defaults().copyWith(
         miniPlayerStyle: miniPlayerStyle,
+        themeMode: themeMode,
       ),
     ),
   ),
@@ -191,6 +192,7 @@ Future<ProviderContainer> _pump(
   double keyboard = 0,
   PlaybackSnapshot? playback = _playing,
   String style = 'floating',
+  String themeMode = 'dark',
   bool desktopRuntime = false,
   bool reduceMotion = false,
   Stream<PlaybackSnapshot>? playbackStream,
@@ -211,12 +213,16 @@ Future<ProviderContainer> _pump(
   });
   final db = createTestDatabase();
   final container = ProviderContainer(
+    // The unmocked HTTP 400s fail a few providers; Riverpod's default retry
+    // would leave a back-off timer (3.2 s and doubling) after the test.
+    retry: (_, _) => null,
     overrides: <Override>[
       ..._overrides(
         db,
         playback,
         desktopRuntime: desktopRuntime,
         miniPlayerStyle: style,
+        themeMode: themeMode,
         playbackStream: playbackStream,
       ),
     ],
@@ -261,9 +267,8 @@ void _testApp(String name, Future<void> Function(WidgetTester tester) body) {
       await body(tester);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
-      // Long enough to drain the shell's slow debounce timers (a folded dock
-      // relays the page out once more than before).
-      await tester.pump(const Duration(seconds: 40));
+      // Lets the shell's debounce timers run out.
+      await tester.pump(const Duration(seconds: 2));
     }
   });
 }
@@ -462,14 +467,11 @@ void main() {
     }
   });
 
-  // The merged-route plumbing, probed with the shell flag on (the pages draw
-  // their card in P2).
+  // The merged-route plumbing: transparent mini card, hidden veil, DockFrame.
   for (final style in <String>['floating', 'compact']) {
     for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
       _testApp('phone 390x844 $style $route merged: transparent mini card, '
           'veil hidden, DockFrame band, instant keyboard fold', (tester) async {
-        oneDockMergedPages = true;
-        addTearDown(() => oneDockMergedPages = false);
         await _pump(
           tester,
           const Size(390, 844),
@@ -523,21 +525,220 @@ void main() {
     }
   }
 
-  _testApp('phone 390x844 merged flag off (production): seam never applies', (
+  final pageCard = find.byKey(const ValueKey<String>('dockFieldCard'));
+
+  // S-M1 P2: the page draws the one card, the shell's transparent mini card
+  // sits exactly in its band.
+  for (final style in <String>['floating', 'compact']) {
+    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+      _testApp('phone 390x844 $style $route: one card holds field and mini '
+          'player', (tester) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          padding: homeBar,
+          style: style,
+        );
+        GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+        await _settle(tester, 15);
+        expect(pageCard, findsOneWidget);
+        final card = tester.getRect(pageCard);
+        final mini = _miniPlayer(tester);
+        final geometry = miniDockGeometry(MiniDockStyle.fromKey(style));
+        expect(card.left, closeTo(geometry.side, 1));
+        expect(card.right, closeTo(390 - geometry.side, 1));
+        expect(card.bottom, closeTo(mini.bottom, 1));
+        expect(
+          card.contains(tester.getRect(find.byType(TextField).first).center),
+          isTrue,
+        );
+        expect(card.top, lessThan(mini.top));
+        expect(card.left, closeTo(mini.left, 1));
+        expect(card.right, closeTo(mini.right, 1));
+        // The field row never sits over the mini player.
+        expect(
+          tester.getRect(find.byType(TextField).first).overlaps(mini),
+          isFalse,
+        );
+        // One shadow, the page card's; the veil edge replaces the shell's.
+        final cardMaterial = tester.widget<Material>(
+          find.descendant(of: pageCard, matching: find.byType(Material)).first,
+        );
+        expect(cardMaterial.elevation, 3);
+        expect(_miniMaterial(tester).type, MaterialType.transparency);
+        expect(
+          find.byKey(const ValueKey<String>('dockFieldVeil')),
+          findsOneWidget,
+        );
+        // A Settings sub-page gives the mini card back its own surface.
+        if (route == AppRoutes.settings) {
+          GoRouter.of(
+            tester.element(find.byType(Scaffold).first),
+          ).push('${AppRoutes.settings}/${AppRoutes.settingsPlaybackSegment}');
+          await _settle(tester, 15);
+          expect(_miniMaterial(tester).type, MaterialType.canvas);
+          expect(_miniMaterial(tester).elevation, 3);
+        }
+      });
+    }
+  }
+
+  for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+    _testApp('phone 390x844 $route keyboard: card is the field row only, '
+        'nothing of the mini player over it', (tester) async {
+      await _pump(tester, const Size(390, 844), padding: homeBar);
+      GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+      await _settle(tester, 15);
+      final merged = tester.getSize(pageCard).height;
+      _setInsets(tester, homeBar, 300);
+      await tester.pump();
+      // Mid-fold: the mini content is already gone (instant), the band is
+      // still closing, and nothing paints over the field.
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(_fold(tester), (opacity: 0.0, ignoring: true));
+      final midFold = tester.getSize(pageCard).height;
+      expect(midFold, lessThanOrEqualTo(merged));
+      final mini = _miniPlayer(tester);
+      expect(
+        tester.getRect(find.byType(TextField).first).overlaps(mini) &&
+            _fold(tester).opacity > 0,
+        isFalse,
+      );
+      await _settle(tester, 8);
+      final folded = tester.getSize(pageCard).height;
+      expect(folded, lessThan(merged - 40));
+      expect(
+        tester.getRect(pageCard).bottom,
+        lessThanOrEqualTo(844 - 300 - 8 + 1),
+      );
+      // Inside the 100 ms unfold delay the card stays folded.
+      _setInsets(tester, homeBar, 0);
+      await tester.pump();
+      _setInsets(tester, homeBar, 300);
+      await tester.pump();
+      await _settle(tester, 6);
+      expect(tester.getSize(pageCard).height, folded);
+      expect(find.byType(TextField).first.hitTestable(), findsOneWidget);
+    });
+  }
+
+  _testApp('phone 390x844 nothing playing: field-only card, no band', (
     tester,
   ) async {
-    await _pump(tester, const Size(390, 844), padding: homeBar);
-    await _openSearch(tester);
-    expect(_miniMaterial(tester).type, MaterialType.canvas);
-    expect(
-      tester
-          .widget<AnimatedOpacity>(
-            find.byKey(const ValueKey<String>('dockVeilHide')),
-          )
-          .opacity,
-      1,
-    );
+    await _pump(tester, const Size(390, 844), padding: homeBar, playback: null);
+    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+      GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+      await _settle(tester, 15);
+      expect(pageCard, findsOneWidget);
+      expect(
+        find.descendant(of: pageCard, matching: find.byType(Divider)),
+        findsNothing,
+      );
+      expect(tester.getSize(pageCard).height, lessThan(70));
+      expect(tester.takeException(), isNull);
+    }
   });
+
+  for (final width in <double>[320, 390]) {
+    _testApp('phone ${width.toInt()} Settings text 2.0: card grows upward, '
+        'mini card stays 64', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(
+        tester,
+        Size(width, 844),
+        padding: homeBar,
+        style: 'floating',
+      );
+      GoRouter.of(tester.element(find.byType(Scaffold).first))
+          .go(AppRoutes.settings);
+      await _settle(tester, 15);
+      expect(tester.takeException(), isNull);
+      expect(_miniPlayer(tester).height, 64);
+      final card = tester.getRect(pageCard);
+      expect(card.bottom, closeTo(_miniPlayer(tester).bottom, 1));
+      expect(card.height, greaterThan(64 + 48));
+      expect(
+        tester.getSize(find.byType(TextField).first).height,
+        greaterThanOrEqualTo(48),
+      );
+    });
+  }
+
+  _testApp('tablet 1280x800 and landscape phone: no page card, no seam', (
+    tester,
+  ) async {
+    await _pump(tester, const Size(1280, 800));
+    await _openSearch(tester);
+    expect(pageCard, findsNothing);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go(AppRoutes.settings);
+    await _settle(tester, 15);
+    expect(pageCard, findsNothing);
+    expect(_miniMaterial(tester).type, MaterialType.canvas);
+  });
+
+  _testApp('phone 844x390 landscape Settings: field stays at the list top', (
+    tester,
+  ) async {
+    await _pump(tester, const Size(844, 390));
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go(AppRoutes.settings);
+    await _settle(tester, 15);
+    expect(pageCard, findsNothing);
+  });
+
+  for (final (name, mode) in <(String, String)>[
+    ('dark', 'dark'),
+    ('oled', 'oled'),
+  ]) {
+    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+      _testApp('phone 390x844 $route $name golden: one card', (tester) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          padding: homeBar,
+          themeMode: mode,
+        );
+        GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+        await _settle(tester, 15);
+        if (mode == 'oled') {
+          // The ring is the page card's and runs round the whole card.
+          final shape =
+              tester
+                      .widget<Material>(
+                        find
+                            .descendant(
+                              of: pageCard,
+                              matching: find.byType(Material),
+                            )
+                            .first,
+                      )
+                      .shape!
+                  as RoundedRectangleBorder;
+          expect(shape.side.style, BorderStyle.solid);
+          expect(_miniMaterial(tester).type, MaterialType.transparency);
+        }
+        if (route == AppRoutes.search) {
+          await tester.tap(find.byType(TextField).first);
+          _setInsets(tester, homeBar, 300);
+          await tester.pump();
+          await _settle(tester, 8);
+        }
+        final label = route == AppRoutes.search
+            ? 'search_one_dock_keyboard'
+            : mode == 'oled'
+            ? 'settings_one_dock_oled'
+            : 'settings_one_dock';
+        if (mode == 'dark' || route == AppRoutes.settings) {
+          await expectLater(
+            find.byType(MaterialApp).first,
+            matchesGoldenFile('goldens/${label}_390x844.png'),
+          );
+        }
+      });
+    }
+  }
 
   _testApp('phone 390x844 Search keyboard up: the field is tappable (the '
       'hidden veil does not absorb)', (tester) async {
