@@ -670,6 +670,31 @@ void main() {
       );
     });
 
+    for (final desktop in <bool>[true, false]) {
+      testWidgets('remote results do not overflow at 640 wide, text 2.0 '
+          '(desktop: $desktop)', (tester) async {
+        if (!sqliteAvailable) return;
+        await pump(
+          tester,
+          [
+            const TopSongResult(
+              Song(id: 'ext-deezer-song-1', title: 'Creep', isExternal: true),
+            ),
+            const TopAlbumResult(
+              Album(id: 'ext-deezer-album-2', name: 'Pablo', isExternal: true),
+            ),
+            const TopArtistResult(
+              Artist(id: 'ext-deezer-artist-3', name: 'Radiohead'),
+            ),
+          ],
+          desktop: desktop,
+          size: const Size(640, 900),
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('an external song with a plain id keeps its heart dimmed', (
       tester,
     ) async {
