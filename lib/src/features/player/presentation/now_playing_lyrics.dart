@@ -76,15 +76,3 @@ class _FullscreenLyricsPage extends ConsumerWidget {
     );
   }
 }
-
-String _formatPreferenceSummary(AppLocalizations l10n, SongsTableData? song) {
-  if (song == null) return '-';
-  final likedText = song.starred == null
-      ? l10n.ratingNotLiked
-      : l10n.actionLiked;
-  final rating = song.userRating;
-  if (rating == null || rating <= 0) {
-    return '$likedText • ${l10n.ratingNoValue}';
-  }
-  return '$likedText • ${l10n.ratingValueShort(rating)}';
-}
