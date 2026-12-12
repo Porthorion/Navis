@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_transport.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
@@ -34,6 +35,7 @@ import 'package:navis/src/features/player/data/playback_source_resolver.dart'
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/constants.dart';
 import 'package:rxdart/rxdart.dart' show Rx;
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
@@ -503,6 +505,7 @@ class UpnpCastController implements CastController {
     this._isIOS = false,
     this._transportFactory = UpnpTransport.new,
     this._now = DateTime.now,
+    this._castReceiverAppId = AppConstants.castReceiverAppId,
     this._stopCap = const Duration(seconds: 1),
     this._settleCap = const Duration(seconds: 2),
     this._groupSettle = const Duration(milliseconds: 400),
@@ -562,6 +565,9 @@ class UpnpCastController implements CastController {
   final bool _isIOS;
   final UpnpTransportFactory _transportFactory;
   final DateTime Function() _now;
+
+  /// The Navis Cast receiver's app id (empty: the Default Media Receiver).
+  final String _castReceiverAppId;
   final Duration _stopCap;
   final Duration _settleCap;
 
@@ -589,6 +595,13 @@ class UpnpCastController implements CastController {
   // ponytail: in memory only; persist if logs show repeat waits.
   final _preferAlt = <String, DateTime>{};
   static const _preferAltFor = Duration(minutes: 10);
+  // Devices (by id) whose Navis receiver failed to launch, until when the
+  // Default Media Receiver is launched directly (BE-28): forever for a refused
+  // launch, [_receiverRetryAfter] for a page that never got ready.
+  // ponytail: in memory only (one app run).
+  final _skipNavisReceiver = <String, DateTime>{};
+  static const _receiverRetryAfter = Duration(minutes: 30);
+  static final _forever = DateTime.utc(9999);
   var _disposed = false;
   var _wantsDiscovery = false;
   var _pausedByDetach = false;
@@ -1242,6 +1255,67 @@ class UpnpCastController implements CastController {
     }
   }
 
+  /// Opens the receiver session: the Navis receiver first when the build has
+  /// its app id, else (or after it failed, silently) the Default Media
+  /// Receiver. A refused launch, or an app that runs but never got ready,
+  /// retries the Default Media Receiver and latches the device
+  /// ([_skipNavisReceiver]); every other failure (an unreachable receiver, an
+  /// overtaken open) is thrown as is and sets no latch. Each attempt's session
+  /// goes into [_castSession] before its first await, so a hand-back during
+  /// either disposes it.
+  Future<CastReceiverSession> _openCastSession(
+    CastDevice device,
+    Uri location,
+    CastDiscovery discovery,
+    bool Function() overtaken,
+  ) async {
+    CastReceiverSession start({String? appId, String? namespace}) {
+      final session = CastReceiverSession(
+        dial: () => discovery.dial(location),
+        appId: appId ?? CastReceiverChannel.defaultMediaReceiverAppId,
+        requiredNamespace: namespace,
+      );
+      return _castSession = session;
+    }
+
+    final skipUntil = _skipNavisReceiver[device.id];
+    if (_castReceiverAppId.isNotEmpty &&
+        !(skipUntil?.isAfter(_now()) ?? false)) {
+      final cast = start(
+        appId: _castReceiverAppId,
+        namespace: CastReceiverChannel.navisNamespace,
+      );
+      final began = _now();
+      try {
+        await cast.open();
+        AppLogger.info(
+          'Cast "${device.name}": Navis receiver ready after '
+          '${_now().difference(began).inMilliseconds} ms',
+        );
+        return cast;
+      } on CastLaunchFailed catch (e) {
+        if (overtaken()) rethrow;
+        _skipNavisReceiver[device.id] = _forever;
+        AppLogger.info(
+          'Cast "${device.name}": Navis receiver refused (${e.reason}), '
+          'using the Default Media Receiver',
+        );
+      } on CastLaunchTimeout catch (e) {
+        // Never listed: the receiver is deaf, another app would not help.
+        if (e.listedSessionId == null || overtaken()) rethrow;
+        _skipNavisReceiver[device.id] = _now().add(_receiverRetryAfter);
+        AppLogger.info(
+          'Cast "${device.name}": Navis receiver not ready after '
+          '${_now().difference(began).inMilliseconds} ms, using the Default '
+          'Media Receiver',
+        );
+      }
+    }
+    final cast = start();
+    await cast.open();
+    return cast;
+  }
+
   int _connectingMs() => _connectingAt == null
       ? 0
       : _now().difference(_connectingAt!).inMilliseconds;
@@ -1347,10 +1421,9 @@ class UpnpCastController implements CastController {
       cast: true,
       renderCache: render,
     );
-    final cast = CastReceiverSession(dial: () => discovery.dial(location));
-    _castSession = cast;
+    final CastReceiverSession cast;
     try {
-      await cast.open();
+      cast = await _openCastSession(device, location, discovery, overtaken);
     } on Object catch (e) {
       // Only an unreachable receiver may fall back to UPnP; the rest (a
       // refused launch, a cancelled open) end the attempt as before.

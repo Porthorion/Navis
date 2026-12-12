@@ -58,6 +58,14 @@ abstract final class AppConstants {
   /// sets `--dart-define=NAVIS_CASTING=true`.
   static const bool castingEnabled = bool.fromEnvironment('NAVIS_CASTING');
 
+  /// App id of the Navis Cast Web Receiver, from
+  /// `--dart-define=NAVIS_CAST_RECEIVER_APP_ID=...` (`tool/release.env`).
+  /// Empty (forks, plain builds) launches the Default Media Receiver, as
+  /// before. Never put the id in the repo.
+  static const String castReceiverAppId = String.fromEnvironment(
+    'NAVIS_CAST_RECEIVER_APP_ID',
+  );
+
   /// Google Play listing for the stable Android package.
   static const String playStorePackageName = 'com.navis.app.navis';
 

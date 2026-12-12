@@ -374,6 +374,31 @@ on INVALID_REQUEST or no answer. `stopApp()` returns true only when it sent rece
 reconnect, checks that the GET_STATUS reply lists our session, then ends the session quietly (no `appClosed`, watchdogs
 stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running; so is one that starts after a hand-back overtook the LAUNCH (`stopApp` is a no-op before a session id exists), which may leave an idle receiver app. `dispose()` leaves no timer, event or open socket.
 
+### Navis receiver app and the silent fallback
+
+The session takes an `appId` (default: the Default Media Receiver) and an optional `requiredNamespace`. For a custom app
+the launch only counts as done once RECEIVER_STATUS lists the app **with** that namespace
+(`urn:x-cast:com.porthorion.navis`, parsed from `applications[].namespaces[].name`): a receiver page that has not started
+yet is not ready. A remembered session is joined only when it is the same app (and namespace).
+
+The app id comes from `--dart-define=NAVIS_CAST_RECEIVER_APP_ID` (`AppConstants.castReceiverAppId`), set from
+`tool/release.env` by `tool/release.sh` and `tool/dev_app.sh` (so `tool/dev_release.sh`); `release.sh` warns on a stable
+build without it. **Empty (the default, and every fork) launches the Default Media Receiver exactly as before.**
+`UpnpCastController._openCastSession` opens the Navis receiver first when the define is set, then falls back silently:
+
+| Custom attempt | Result |
+|---|---|
+| ready | casting on the Navis receiver |
+| `CastLaunchFailed` (LAUNCH_ERROR, e.g. an unpublished id on an unregistered device) | Default Media Receiver; device latched for the app run |
+| `CastLaunchTimeout` (10 s) with the app listed but without the namespace (hosting down, page broken) | best-effort STOP of that app session, then the Default Media Receiver; device latched for 30 minutes |
+| `CastLaunchTimeout` with the app never listed | unreachable: today's UPnP fallback, no retry |
+| unreachable (`SocketException`, handshake or request timeout) or an overtaken open | today's mapping; no latch |
+
+A latched device launches the Default Media Receiver directly. The fallback logs at info and raises no notice. Each
+attempt's session goes into `_castSession` before its first await, so a hand-back during the second attempt disposes it.
+
+The receiver page is built separately and hosted on the project's download bucket.
+
 ## Google Cast queue reducer
 
 `cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport drives,

@@ -309,6 +309,7 @@ class Rig {
     this.renderOs = true,
     this.settleCap = const Duration(seconds: 2),
     this.now,
+    this.castReceiverAppId = '',
     FakeTransport? withTransport,
   }) : transport = withTransport ?? FakeTransport(),
        noteClaimed = shown ?? {},
@@ -344,6 +345,7 @@ class Rig {
       renderOs: () => renderOs,
       settleCap: settleCap,
       now: now ?? DateTime.now,
+      castReceiverAppId: castReceiverAppId,
       host: host,
       openRenderer: (location) async {
         opened.add(location);
@@ -491,6 +493,7 @@ class Rig {
 
   /// The controller's clock (default: the real one).
   final DateTime Function()? now;
+  final String castReceiverAppId;
 
   /// The deck factory of the last switch to a remote (the handler calls it
   /// again on every player rebuild) and the position the deck reported to the

@@ -51,6 +51,10 @@ DART_DEFINE_ARGS=(
   "--dart-define=NAVIS_CASTING=true"
 )
 export NAVIS_SELF_UPDATE=true
+# The Navis Cast receiver's app id (tool/release.env); unset = Default Media Receiver.
+if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
+  DART_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
+fi
 
 if [[ "${MODE}" != "linux-release" ]]; then
   echo "==> Dev app identity"

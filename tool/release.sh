@@ -498,6 +498,13 @@ if [[ "${FORCE_PRERELEASE}" == "true" ]]; then
 fi
 
 DART_DEFINE_ARGS=("--dart-define=NAVIS_UPDATE_CHANNEL=${UPDATE_CHANNEL}")
+# The Navis Cast receiver's app id (tool/release.env, never in the repo). Unset
+# builds launch the Default Media Receiver, so this only warns.
+if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
+  DART_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
+elif [[ "${UPDATE_CHANNEL}" == "stable" ]]; then
+  echo "Warning: NAVIS_CAST_RECEIVER_APP_ID is unset; this build casts through the Default Media Receiver."
+fi
 
 # Release builds never bundle a Last.fm key (users add their own in Settings >
 # Integrations). SECRET_TMP_DIR holds the release-publish temp files below.

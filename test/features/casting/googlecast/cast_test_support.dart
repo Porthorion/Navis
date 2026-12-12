@@ -70,10 +70,18 @@ class ScriptedCastChannel implements CastChannel {
   Iterable<String> get types => sent.map((m) => m.json!['type'] as String);
 }
 
-Map<String, Object> castApp(String id, [String app = castDmr]) => {
+Map<String, Object> castApp(
+  String id, [
+  String app = castDmr,
+  List<String>? namespaces,
+]) => {
   'appId': app,
   'sessionId': id,
   'transportId': id,
+  if (namespaces != null)
+    'namespaces': [
+      for (final n in namespaces) {'name': n},
+    ],
 };
 
 /// The receiver's idle-screen app (what a real Chromecast shows after ours).
@@ -95,6 +103,9 @@ class Rig {
   var blackhole = false;
   var dialFails = false;
 
+  /// What a failing dial throws (default: a FormatException).
+  Exception? dialError;
+
   /// While set, a dial stays pending until it completes.
   Completer<void>? dialGate;
 
@@ -108,6 +119,15 @@ class Rig {
   /// LAUNCH is ignored (`silent`), refused (`error`) or answered with a status
   /// that does not list the app yet (`late`).
   var launch = 'ok';
+
+  /// `launch` for one app id (a custom receiver app); the rest follow it.
+  final launchModes = <String, String>{};
+
+  /// The namespaces a launched app lists; an app not in here lists none.
+  final appNamespaces = <String, List<String>>{};
+
+  /// The app id of every LAUNCH received, in order.
+  final launches = <String>[];
 
   /// Receiver GET_STATUS answers come this late (a slow TV).
   Duration? statusDelay;
@@ -123,7 +143,7 @@ class Rig {
 
   Future<CastChannel> dial() async {
     dialTimes.add(async.elapsed);
-    if (dialFails) throw const FormatException('refused');
+    if (dialFails) throw dialError ?? const FormatException('refused');
     await dialGate?.future;
     final ch = ScriptedCastChannel(respond);
     if (refuseTransportConnect) {
@@ -159,16 +179,19 @@ class Rig {
           'requestId': rid,
         }, from: m.destinationId);
       case 'LAUNCH':
-        if (launch == 'error') {
+        final appId = j['appId'] as String? ?? castDmr;
+        launches.add(appId);
+        final mode = launchModes[appId] ?? launch;
+        if (mode == 'error') {
           ch.push(castRecvNs, {
             'type': 'LAUNCH_ERROR',
             'requestId': rid,
             'reason': 'NOT_FOUND',
           });
-        } else if (launch == 'ok') {
-          apps = [castApp('s1')];
+        } else if (mode == 'ok') {
+          apps = [castApp('s1', appId, appNamespaces[appId])];
           ch.push(castRecvNs, status(rid));
-        } else if (launch == 'late') {
+        } else if (mode == 'late') {
           ch.push(castRecvNs, status(rid));
         }
       case 'STOP':
