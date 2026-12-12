@@ -150,9 +150,10 @@ void main() {
       dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
       themeMode: themeMode,
       colorStyle: colorStyle,
-      nowPlayingBackground: nowPlayingBackground,
+      // Pre-1.6 look unless a test asks otherwise (TI1-a).
+      nowPlayingBackground: nowPlayingBackground ?? NowPlayingBackground.tinted,
       miniPlayerStyle: miniPlayerStyle,
-      nowPlayingLayout: nowPlayingLayout,
+      nowPlayingLayout: nowPlayingLayout ?? 'classic',
       lyricsModeStyle: lyricsModeStyle,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
