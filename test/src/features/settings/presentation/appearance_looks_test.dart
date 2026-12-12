@@ -935,6 +935,40 @@ void main() {
       );
     }
 
+    // OW1e: the bar is the width of the page content, not a card hugging its
+    // text at the start edge, and its actions sit at the end.
+    for (final (size, scale) in <(Size, double)>[
+      (const Size(320, 700), 1),
+      (const Size(320, 700), 2),
+      (const Size(390, 844), 1),
+      (const Size(390, 844), 2),
+      (const Size(1280, 900), 1),
+      (const Size(1280, 900), 2),
+    ]) {
+      testWidgets(
+        'the Custom bar spans the content at ${size.width.toInt()} dp, '
+        'text x$scale',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await pump(
+            tester,
+            screen: true,
+            page: AppearancePage.layout,
+            size: size,
+          );
+          expect(bar, findsOneWidget);
+          final rect = tester.getRect(bar);
+          // Balanced: the same margin each side, none of it wasted.
+          expect(rect.left, closeTo(size.width - rect.right, 1));
+          expect(rect.width, greaterThanOrEqualTo(size.width * 0.75));
+          // The actions end where the bar ends.
+          expect(tester.getRect(saveAsNew).right, closeTo(rect.right - 12, 12));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets('a starter edited outside the keys it carries shows the bar '
         'without Save to Look; Save as New works', (tester) async {
       await pump(
