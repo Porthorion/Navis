@@ -1860,7 +1860,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               return HomeQuickPicksGrid(
                 picks: picks,
                 horizontalPadding: phone ? 16 : 0,
-                fillWidth: phone,
               );
             },
             onRetry: () {

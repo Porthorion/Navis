@@ -52,7 +52,10 @@ class HomeMixShelf extends ConsumerWidget {
         final width = constraints.maxWidth;
         final inset = padded ? 16.0 : 0.0;
         final usableWidth = math.max<double>(0, width - inset * 2);
-        final cardWidth = ContentLayout.mixCardWidth(width);
+        final cardWidth = ContentLayout.mixCardWidth(
+          width,
+          count: items.length,
+        );
         final cardHeight = cardWidth / _mixCardAspectRatio;
         return Padding(
           padding: EdgeInsets.symmetric(horizontal: inset),
