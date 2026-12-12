@@ -616,17 +616,37 @@ void main() {
         isNotNull,
       );
     });
+  });
 
-    testWidgets('onlyWhileActive renders nothing while idle', (tester) async {
+  group('CastButton casting look (UX-26)', () {
+    Future<void> pumpCasting(WidgetTester tester, CastButton button) async {
       final fake = FakeCastController();
       addTearDown(fake.dispose);
-      await tester.pumpWidget(
-        _app(_container(fake), const CastButton(onlyWhileActive: true)),
-      );
-      expect(find.byType(IconButton), findsNothing);
       fake.forceSession(_casting());
-      await tester.pump();
+      await tester.pumpWidget(_app(_container(fake), button));
+    }
+
+    final glow = find.byKey(const ValueKey<String>('castGlowIcon'));
+
+    testWidgets('casting glows in the accent and names no device', (
+      tester,
+    ) async {
+      await pumpCasting(tester, const CastButton());
+      final icon = tester.widget<Icon>(glow);
+      expect(icon.icon, Icons.cast_connected);
+      expect(icon.shadows, isNotEmpty);
+      expect(icon.shadows!.first.color.a, greaterThan(0));
+      expect(find.text('Living Room TV'), findsNothing);
       expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+    });
+
+    testWidgets('onArt keeps a white glyph under the accent glow', (
+      tester,
+    ) async {
+      await pumpCasting(tester, const CastButton(onArt: true));
+      final icon = tester.widget<Icon>(glow);
+      expect(icon.color, Colors.white);
+      expect(icon.shadows, isNotEmpty);
     });
   });
 

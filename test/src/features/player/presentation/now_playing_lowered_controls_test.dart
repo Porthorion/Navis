@@ -403,44 +403,28 @@ void main() {
     });
   });
 
-  group('cast caption and slot', () {
-    testWidgets('390 casting: coral cast_connected and the device name', (
-      tester,
-    ) async {
-      await _pump(tester, const Size(390, 844), casting: true);
-      expect(
-        find.descendant(
-          of: find.byType(CastButton),
-          matching: find.byIcon(Icons.cast_connected),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Living Room'), findsOneWidget);
-    });
-
-    testWidgets('320 casting: icon only, no caption', (tester) async {
-      await _pump(tester, const Size(320, 640), casting: true);
-      expect(
-        find.descendant(
-          of: find.byType(CastButton),
-          matching: find.byIcon(Icons.cast_connected),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Living Room'), findsNothing);
-    });
+  group('cast glow and slot', () {
+    final glowIcon = find.descendant(
+      of: find.byType(CastButton),
+      matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+    );
 
     testWidgets(
-      '390 casting: the caption does not swallow taps on the button',
+      '390 casting: the glowing cast_connected icon, no device name',
       (tester) async {
         await _pump(tester, const Size(390, 844), casting: true);
-        final rect = tester.getRect(find.byType(CastButton));
-        final hit = tester.hitTestOnBinding(
-          Offset(rect.center.dx, rect.bottom - 3),
-        );
-        expect(hit.path.first.target, isNot(isA<RenderParagraph>()));
+        expect(glowIcon, findsOneWidget);
+        expect(tester.widget<Icon>(glowIcon).icon, Icons.cast_connected);
+        expect(tester.widget<Icon>(glowIcon).shadows, isNotEmpty);
+        expect(find.text('Living Room'), findsNothing);
       },
     );
+
+    testWidgets('320 casting: the same, no device name', (tester) async {
+      await _pump(tester, const Size(320, 640), casting: true);
+      expect(glowIcon, findsOneWidget);
+      expect(find.text('Living Room'), findsNothing);
+    });
 
     for (final (size, side) in const <(Size, double)>[
       (Size(800, 1000), 48),
@@ -492,25 +476,20 @@ void main() {
       );
     });
 
-    // The phone grid sizes its caption to its step (ellipsis there is the
-    // grid's own call); the tablet and desktop rows keep the full 72 px box.
-    for (final (size, layout, whole) in const <(Size, String, bool)>[
-      (Size(390, 844), 'classic', false),
-      (Size(360, 800), 'classic', false),
-      (Size(800, 1000), 'coverFirst', true),
-      (Size(1280, 800), 'coverFirst', true),
+    for (final (size, layout) in const <(Size, String)>[
+      (Size(390, 844), 'classic'),
+      (Size(360, 800), 'classic'),
+      (Size(800, 1000), 'coverFirst'),
+      (Size(1280, 800), 'coverFirst'),
     ]) {
-      testWidgets('$layout ${size.width.toInt()} casting: the device caption '
-          'stays on screen${whole ? ', 72 px wide' : ''}', (tester) async {
+      testWidgets('$layout ${size.width.toInt()} casting: no device name '
+          'beside the cast slot', (tester) async {
         await _pump(tester, size, layout: layout, casting: true);
-        final caption = find.text('Living Room');
-        expect(caption, findsOneWidget);
-        expect(tester.getRect(caption).left, greaterThanOrEqualTo(0));
-        expect(tester.getRect(caption).right, lessThanOrEqualTo(size.width));
-        final paragraph = tester.renderObject<RenderParagraph>(caption);
-        // Tests render in Ahem, where any name overflows, so "not clipped
-        // short" is the caption's 72 px box rather than the slot's 48.
-        if (whole) expect(paragraph.size.width, closeTo(72, 0.5));
+        expect(find.text('Living Room'), findsNothing);
+        expect(
+          find.byTooltip('Casting to Living Room'),
+          findsAtLeastNWidgets(1),
+        );
       });
     }
   });

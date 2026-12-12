@@ -54,6 +54,7 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
@@ -2378,6 +2379,58 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('desktop player bar: the cast button glows while casting and '
+      'names no device', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final fake = FakeCastController();
+    addTearDown(fake.dispose);
+    final container = _createContainerWithDatabase(
+      overrides: [
+        ..._authenticatedShellOverrides(desktopRuntime: true),
+        castingEnabledProvider.overrideWithValue(true),
+        castControllerProvider.overrideWithValue(fake),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey('desktopPlayerCastButton'));
+    final glow = find.descendant(
+      of: button,
+      matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+    );
+    expect(glow, findsNothing);
+    fake.forceSession(
+      CastSessionState(
+        status: CastStatus.casting,
+        device: CastDevice(
+          id: 'tv',
+          name: 'Living Room TV',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+        capabilities: const CastCapabilities(seek: true, volume: true),
+        volume: 0.3,
+        volumeStep: 5,
+        streamMode: CastStreamMode.proxy,
+        queueOnReceiver: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(glow, findsOneWidget);
+    expect(tester.widget<Icon>(glow).shadows, isNotEmpty);
+    expect(find.text('Living Room TV'), findsNothing);
+    expect(find.textContaining('On Living'), findsNothing);
+    expect(find.bySemanticsLabel('Casting to Living Room TV'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('800x600 Desktop View keeps an operable empty player bar', (
     tester,
@@ -11885,7 +11938,7 @@ void main() {
 
     for (final enabled in <bool>[false, true]) {
       testWidgets(
-        'phone mini player cast button: flag ${enabled ? 'on' : 'off'}',
+        'phone mini player has no cast button: flag ${enabled ? 'on' : 'off'}',
         (tester) async {
           final fake = FakeCastController();
           addTearDown(fake.dispose);
@@ -11903,16 +11956,14 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          // Idle strip is unchanged: no cast button even with the flag on.
+          // The strip never carries a cast button, in any state, flag on or off.
           expect(find.byTooltip('Cast to Device'), findsNothing);
           expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
 
           fake.forceSession(casting());
           await tester.pumpAndSettle();
-          expect(
-            find.byTooltip('Casting to Living Room TV'),
-            enabled ? findsOneWidget : findsNothing,
-          );
+          expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
+          expect(find.byType(CastButton), findsNothing);
 
           fake.forceSession(const CastSessionState.idle());
           await tester.pumpAndSettle();
@@ -11922,8 +11973,9 @@ void main() {
       );
     }
 
-    // Line 2 of the phone strip: "On {device}" in the accent colour while
-    // casting, the connecting copy while connecting, the heart at every width.
+    // UX-26: the phone strip carries no casting content in any session state:
+    // the same lines as when not casting (line 2 stays the artist), no device
+    // name, no connected glyph, no spinner and no cast button at all.
     for (final (width, scale, status) in const <(double, double, CastStatus)>[
       (390.0, 1.0, CastStatus.casting),
       (320.0, 1.0, CastStatus.casting),
@@ -11932,8 +11984,8 @@ void main() {
       (390.0, 1.0, CastStatus.reconnecting),
       (390.0, 1.0, CastStatus.handingBack),
     ]) {
-      testWidgets('phone strip line 2 at $width text x$scale while '
-          '${status.name}', (tester) async {
+      testWidgets('phone strip at $width text x$scale while ${status.name} '
+          'looks like not casting', (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = Size(width, 844);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -11954,6 +12006,18 @@ void main() {
           UncontrolledProviderScope(container: container, child: testNavisApp),
         );
         await tester.pumpAndSettle();
+        final strip = find.byKey(
+          const ValueKey<String>('miniPlayerSwipeSemantics'),
+        );
+        List<String> lines() => <String>[
+          for (final t in tester.widgetList<Text>(
+            find.descendant(of: strip, matching: find.byType(Text)),
+          ))
+            t.data ?? t.textSpan?.toPlainText() ?? '',
+        ];
+        final idleLines = lines();
+        expect(idleLines, isNotEmpty);
+
         final session = casting();
         fake.forceSession(
           status == CastStatus.casting
@@ -11969,35 +12033,36 @@ void main() {
                 ),
         );
         await tester.pump(const Duration(milliseconds: 400));
-        final strip = find.byKey(
-          const ValueKey<String>('miniPlayerSwipeSemantics'),
+        expect(lines(), idleLines, reason: 'same lines as not casting');
+        expect(
+          find.byKey(const ValueKey<String>('miniCastLine')),
+          findsNothing,
         );
-        final line = find.descendant(
-          of: strip,
-          matching: find.byKey(const ValueKey<String>('miniCastLine')),
+        expect(
+          find.descendant(of: strip, matching: find.textContaining('Living')),
+          findsNothing,
         );
-        if (scale > 1.15 || status == CastStatus.handingBack) {
-          // The fixed-height strip keeps the title only; screen readers
-          // keep the device. Handing back shows the normal artist line.
-          expect(line, findsNothing);
-        } else {
-          expect(line, findsOneWidget);
-          expect(
-            find.descendant(
-              of: line,
-              matching: find.text(
-                status == CastStatus.casting
-                    ? 'On Living Room TV'
-                    : 'Connecting...',
-              ),
-            ),
-            findsOneWidget,
-          );
-          expect(
-            tester.getRect(line).right,
-            lessThanOrEqualTo(tester.getRect(strip).right),
-          );
-        }
+        expect(
+          find.descendant(
+            of: strip,
+            matching: find.byIcon(Icons.cast_connected),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: strip, matching: find.byType(CastBusyIndicator)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: strip, matching: find.byType(CastButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: strip, matching: find.byIcon(Icons.cast)),
+          findsNothing,
+        );
+        expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
+        expect(find.byTooltip('Cast to Device'), findsNothing);
         // The heart stays at every width.
         expect(
           find.descendant(
@@ -12010,16 +12075,16 @@ void main() {
       });
     }
 
-    // Docked at 2x text: the strip must stay inside its 64 px reserve and
-    // the cast button must not be squeezed out by the title.
+    // Docked at 2x text: the strip stays inside its 64 px reserve while
+    // casting, with no cast button.
     for (final (style, scale) in <(String, double)>[
       ('floating', 1.0),
       ('docked', 1.0),
       ('docked', 2.0),
       ('compact', 1.0),
     ]) {
-      testWidgets('phone $style dock at text $scale shows a tappable cast '
-          'button', (tester) async {
+      testWidgets('phone $style dock at text $scale has no cast button '
+          'while casting', (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 844);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -12049,23 +12114,22 @@ void main() {
         await tester.pumpAndSettle();
         fake.forceSession(casting());
         await tester.pumpAndSettle();
-        final cast = find.byTooltip('Casting to Living Room TV');
-        expect(cast, findsOneWidget);
+        expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
         final strip = find.byKey(
           const ValueKey<String>('miniPlayerSwipeSemantics'),
         );
-        expect(tester.getRect(strip).contains(tester.getCenter(cast)), isTrue);
-        expect(tester.getSize(cast).shortestSide, greaterThanOrEqualTo(40));
+        expect(
+          find.descendant(of: strip, matching: find.byType(CastButton)),
+          findsNothing,
+        );
         if (style == 'docked') {
           expect(tester.getSize(strip).height, 64);
         }
-        await tester.tap(cast); // fails when another widget covers it
-        await tester.pump();
         expect(tester.takeException(), isNull);
       });
     }
 
-    testWidgets('compact radio with an active cast at 360 px: no overflow, '
+    testWidgets('compact radio while casting at 360 px: no overflow, '
         'title keeps 100 px', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 780);
@@ -12111,7 +12175,7 @@ void main() {
       fake.forceSession(casting());
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
       expect(find.byTooltip('Stop Radio'), findsOneWidget);
       expect(tester.takeException(), isNull);
       final title = find.descendant(
@@ -12119,8 +12183,7 @@ void main() {
         matching: find.byType(MarqueeText),
       );
       final width = tester.getSize(title.first).width;
-      // Measured 116 px: just under the 120 px floor of the plain compact
-      // card (cast + stop take the room). Reported, not redesigned.
+      // The plain compact card's room: the mini carries no cast button.
       expect(width, greaterThanOrEqualTo(100));
     });
 

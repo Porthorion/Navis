@@ -13,7 +13,6 @@ import 'package:navis/src/features/player/presentation/now_playing_view_model.da
 import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/theme/motion_policy.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
 
 /// The Now Playing action row: the cast button (first, when
 /// [NowPlayingViewModel.showCastButton]), Queue, Like, Lyrics and Settings.
@@ -41,7 +40,6 @@ class NowPlayingActionRow extends StatelessWidget {
     this.onLyrics,
     this.onSlotGrid = false,
     this.includeCast = true,
-    this.castCaption = false,
     this.trailing,
     this.trailingCompact,
     this.denseTrailing = false,
@@ -92,9 +90,6 @@ class NowPlayingActionRow extends StatelessWidget {
   final bool onSlotGrid;
   final bool includeCast;
 
-  /// While casting, the device name sits under the cast icon (Cover First).
-  final bool castCaption;
-
   /// Just the Music: no Like (it sits beside the title), glyphs centred with a
   /// fixed gap, never on the slot grid.
   final bool quiet;
@@ -103,8 +98,6 @@ class NowPlayingActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
-    final captionStyle = Theme.of(context).textTheme.labelSmall
-        ?.copyWith(color: colorScheme.primary);
 
     final vm = this.vm;
     final castButton = vm.showCastButton && includeCast
@@ -136,15 +129,9 @@ class NowPlayingActionRow extends StatelessWidget {
           );
           // Cast first, then the Equalizer (where Settings sits elsewhere).
           if (phoneGrid) {
-            return _phoneGrid(<Widget>[
-              ?castButton,
-              if (eq) eqButton,
-            ], captionStyle);
+            return _phoneGrid(<Widget>[?castButton, if (eq) eqButton]);
           }
-          return _quietRow(context, <Widget>[
-            ?castButton,
-            if (eq) eqButton,
-          ], captionStyle);
+          return _quietRow(context, <Widget>[?castButton, if (eq) eqButton]);
         },
       );
     }
@@ -189,13 +176,10 @@ class NowPlayingActionRow extends StatelessWidget {
       ),
     ];
     if (phoneGrid) {
-      return _phoneGrid(actionButtons, captionStyle);
+      return _phoneGrid(actionButtons);
     }
-    if (quiet) return _quietRow(context, actionButtons, captionStyle);
+    if (quiet) return _quietRow(context, actionButtons);
 
-    // The device name goes under the cast button wherever it sits (the first
-    // slot).
-    final castAt = actionButtons.indexWhere((b) => b is CastButton);
     final trailing = this.trailing;
     // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
     Widget slotGridRow() {
@@ -210,13 +194,7 @@ class NowPlayingActionRow extends StatelessWidget {
             SizedBox(
               width: slots[s],
               child: onSlot.contains(s)
-                  ? _slotButton(
-                      actionButtons[onSlot.indexOf(s)],
-                      caption: onSlot.indexOf(s) == castAt && castCaption
-                          ? vm.castDeviceName
-                          : null,
-                      captionStyle: captionStyle,
-                    )
+                  ? _slotButton(actionButtons[onSlot.indexOf(s)])
                   : null,
             ),
         ],
@@ -231,17 +209,7 @@ class NowPlayingActionRow extends StatelessWidget {
       final actions = Row(
         mainAxisSize: MainAxisSize.min,
         spacing: gap,
-        children: <Widget>[
-          for (var i = 0; i < actionButtons.length; i++)
-            if (i == castAt && castCaption && vm.castDeviceName != null)
-              _slotButton(
-                actionButtons[i],
-                caption: vm.castDeviceName,
-                captionStyle: captionStyle,
-              )
-            else
-              actionButtons[i],
-        ],
+        children: actionButtons,
       );
       return LayoutBuilder(
         builder: (context, box) =>
@@ -274,77 +242,50 @@ class NowPlayingActionRow extends StatelessWidget {
     if (onSlotGrid) return slotGridRow();
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: <Widget>[
-        for (var i = 0; i < actionButtons.length; i++)
-          if (i == castAt && castCaption && vm.castDeviceName != null)
-            _slotButton(
-              actionButtons[i],
-              caption: vm.castDeviceName,
-              captionStyle: captionStyle,
-            )
-          else
-            actionButtons[i],
-      ],
+      children: actionButtons,
     );
   }
 
   /// The phone grid: [slots] equal and spread over five steps (the full row's
   /// span, outer centres on the transport's outer buttons), so fewer buttons
-  /// collapse without an empty slot; one button is centred. The device caption
-  /// fits from a 64 px step (not at 320).
-  Widget _phoneGrid(List<Widget> slots, TextStyle? captionStyle) =>
-      LayoutBuilder(
-        builder: (context, box) => ValueListenableBuilder<double?>(
-          valueListenable: phoneHalfSpan ?? _noHalfSpan,
-          builder: (context, reported, _) {
-            final half = reported ?? box.maxWidth / 2 - phoneOuterInset;
-            // Never wider than the body (a wide unfolded pane, first frame).
-            final step = math.min(half / 2, box.maxWidth / 5);
-            final captions =
-                castCaption && step >= 64 && vm.castDeviceName != null;
-            return Center(
-              heightFactor: 1,
-              child: SizedBox(
-                width: 5 * step,
-                height: 48,
-                child: Row(
-                  mainAxisAlignment: slots.length == 1
-                      ? MainAxisAlignment.center
-                      : MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    for (final b in slots)
-                      SizedBox(
-                        width: step,
-                        child: b is CastButton && captions
-                            ? _slotButton(
-                                b,
-                                caption: vm.castDeviceName,
-                                captionStyle: captionStyle,
-                                captionWidth: step,
-                                captionTop: 38,
-                              )
-                            : Center(child: SizedBox(width: 48, child: b)),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
+  /// collapse without an empty slot; one button is centred.
+  Widget _phoneGrid(List<Widget> slots) => LayoutBuilder(
+    builder: (context, box) => ValueListenableBuilder<double?>(
+      valueListenable: phoneHalfSpan ?? _noHalfSpan,
+      builder: (context, reported, _) {
+        final half = reported ?? box.maxWidth / 2 - phoneOuterInset;
+        // Never wider than the body (a wide unfolded pane, first frame).
+        final step = math.min(half / 2, box.maxWidth / 5);
+        return Center(
+          heightFactor: 1,
+          child: SizedBox(
+            width: 5 * step,
+            height: 48,
+            child: Row(
+              mainAxisAlignment: slots.length == 1
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                for (final b in slots)
+                  SizedBox(
+                    width: step,
+                    child: Center(child: SizedBox(width: 48, child: b)),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 
-  /// The quiet row: [buttons] centred, 32 apart, the casting device name under
-  /// the cast button, then the [trailing] volume in its 156 x 44 box; nothing
+  /// The quiet row: [buttons] centred, 32 apart, then the [trailing] volume in its 156 x 44 box; nothing
   /// when there are neither. Without room for the box, [trailingCompact] (or
   /// the box scaled down) takes its place.
   static const double _quietGap = 32;
   static const double _quietTrailingWidth = 156;
 
-  Widget _quietRow(
-    BuildContext context,
-    List<Widget> buttons,
-    TextStyle? captionStyle,
-  ) {
+  Widget _quietRow(BuildContext context, List<Widget> buttons) {
     final trailing = this.trailing;
     if (buttons.isEmpty && trailing == null) return const SizedBox.shrink();
     Widget cluster(Widget? tail) => Center(
@@ -356,18 +297,7 @@ class NowPlayingActionRow extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           spacing: _quietGap,
-          children: <Widget>[
-            for (final b in buttons)
-              if (b is CastButton && castCaption && vm.castDeviceName != null)
-                _slotButton(
-                  b,
-                  caption: vm.castDeviceName,
-                  captionStyle: captionStyle,
-                )
-              else
-                b,
-            ?tail,
-          ],
+          children: <Widget>[...buttons, ?tail],
         ),
       ),
     );
@@ -483,49 +413,9 @@ class _NowPlayingLikeButtonState extends State<NowPlayingLikeButton>
   }
 }
 
-/// A 48 px button centred in its slot, with an optional device caption under
-/// it that does not change the row height.
-Widget _slotButton(
-  Widget button, {
-  required String? caption,
-  required TextStyle? captionStyle,
-  double captionWidth = 72,
-  double captionTop = 48,
-}) => Center(
-  heightFactor: 1,
-  child: SizedBox(
-    width: 48,
-    child: caption == null
-        ? button
-        : Stack(
-            clipBehavior: Clip.none,
-            children: <Widget>[
-              button,
-              Positioned(
-                top: captionTop,
-                left: (48 - captionWidth) / 2,
-                width: captionWidth,
-                // The caption overlaps the button's lower edge: taps there
-                // must still reach the button.
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.3,
-                      child: Text(
-                        caption,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: captionStyle,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-  ),
-);
+/// A 48 px button centred in its slot.
+Widget _slotButton(Widget button) =>
+    Center(heightFactor: 1, child: SizedBox(width: 48, child: button));
 
 /// Stands in for a missing [NowPlayingActionRow.phoneHalfSpan].
 final _noHalfSpan = ValueNotifier<double?>(null);
@@ -563,49 +453,25 @@ class _NowPlayingActionButton extends StatelessWidget {
   }
 }
 
-/// The cast entry in the Now Playing top bar (top-end): the idle icon, or a
-/// pill with [deviceName] while casting. Reuses [CastButton], which renders
-/// nothing when casting is off and disables itself for a blocked radio
-/// station.
+/// The cast entry in the Now Playing top bar (top-end): the idle icon, which
+/// glows while casting (the device is named in the "Playing on" pill and the
+/// tooltip, never beside it). Reuses [CastButton], which renders nothing when
+/// casting is off and disables itself for a blocked radio station.
 class NowPlayingCastAction extends StatelessWidget {
-  const new({super.key, this.deviceName, this.onArt = false});
+  const new({super.key, this.onArt = false});
 
-  final String? deviceName;
-
-  /// Over the Cover First art: the idle glyph is white (the casting pill keeps
-  /// its own tonal colours).
+  /// Over the Cover First art: the glyph is white (the glow keeps the accent).
   final bool onArt;
 
   @override
   Widget build(BuildContext context) => CastButton(
-    builder: (context, {required tooltip, required icon, required onPressed}) {
-      final name = deviceName;
-      if (name == null) {
-        return IconButton(
+    onArt: onArt,
+    builder: (context, {required tooltip, required icon, required onPressed}) =>
+        IconButton(
           key: const ValueKey('nowPlayingCastAction'),
           tooltip: tooltip,
           onPressed: onPressed,
-          icon: onArt
-              ? ColorFiltered(
-                  colorFilter: const ColorFilter.mode(
-                    Colors.white,
-                    BlendMode.srcIn,
-                  ),
-                  child: icon,
-                )
-              : icon,
-        );
-      }
-      return FilledButton.tonalIcon(
-        key: const ValueKey('nowPlayingCastAction'),
-        style: NavisColorStyleData.tonalStyleOf(context),
-        onPressed: onPressed,
-        icon: icon,
-        label: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 160),
-          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          icon: icon,
         ),
-      );
-    },
   );
 }

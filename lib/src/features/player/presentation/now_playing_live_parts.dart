@@ -13,7 +13,6 @@ NowPlayingViewModel _watchNowPlayingViewModel(
   castSeekUnavailable: ref.watch(
     castFeatureUnavailableProvider(CastFeature.seek),
   ),
-  castDeviceName: ref.watch(castActiveDeviceNameProvider),
   shuffleOn: ref.watch(queueShuffleEnabledProvider),
 );
 
@@ -176,7 +175,6 @@ class _ActionRow extends ConsumerWidget {
     this.onOpenSettingsSheet,
     this.onSlotGrid = false,
     this.includeCast = true,
-    this.castCaption = false,
     this.trailing,
     this.trailingCompact,
     this.denseTrailing = false,
@@ -199,7 +197,6 @@ class _ActionRow extends ConsumerWidget {
   final ValueSetter<BuildContext>? onOpenSettingsSheet;
   final bool onSlotGrid;
   final bool includeCast;
-  final bool castCaption;
   final bool quiet;
 
   @override
@@ -208,7 +205,6 @@ class _ActionRow extends ConsumerWidget {
     showLyrics: showLyrics,
     onSlotGrid: onSlotGrid,
     includeCast: includeCast,
-    castCaption: castCaption,
     quiet: quiet,
     phoneGrid: phoneGrid,
     phoneHalfSpan: phoneHalfSpan,

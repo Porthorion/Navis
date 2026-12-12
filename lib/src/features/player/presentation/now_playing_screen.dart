@@ -704,7 +704,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   !_stageLyricsOn &&
                                   castLive,
                               chevronAtStart: chevronAtStart,
-                              castDeviceName: castDeviceName,
                               onArt: !_stageLyricsOn,
                               castOnArt: !g.side && !_stageLyricsOn,
                               handleOverStartHalf: g.side,
@@ -738,7 +737,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             showPill:
                                 phoneBody && !playback.isRadioMode && castLive,
                             chevronAtStart: chevronAtStart,
-                            castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
                             trailing: widget.topBarTrailing,
                           ),
@@ -811,7 +809,6 @@ class _NowPlayingTopBar extends StatelessWidget {
   const new({
     required this.showCast,
     required this.chevronAtStart,
-    required this.castDeviceName,
     this.showPill = false,
     this.onArt = false,
     this.castOnArt = false,
@@ -822,7 +819,6 @@ class _NowPlayingTopBar extends StatelessWidget {
 
   final bool showCast;
   final bool chevronAtStart;
-  final String? castDeviceName;
 
   /// The phone's "Playing on {device}" pill under the handle.
   final bool showPill;
@@ -877,11 +873,7 @@ class _NowPlayingTopBar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  if (showCast)
-                    NowPlayingCastAction(
-                      deviceName: castDeviceName,
-                      onArt: castOnArt,
-                    ),
+                  if (showCast) NowPlayingCastAction(onArt: castOnArt),
                   ...trailing,
                 ],
               ),
@@ -896,10 +888,7 @@ class _NowPlayingTopBar extends StatelessWidget {
                 constraints: BoxConstraints(
                   maxWidth: math.max(0, box.maxWidth / 2 - 8 - 18 - 8),
                 ),
-                child: NowPlayingCastAction(
-                  deviceName: castDeviceName,
-                  onArt: castOnArt,
-                ),
+                child: NowPlayingCastAction(onArt: castOnArt),
               ),
             ),
         ],
@@ -3110,13 +3099,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 showLyrics: _showLyrics,
                 onSlotGrid: classicWide,
                 // N2a: the touch top bar owns cast; desktop keeps it here.
-                // Cover First puts it in the row, with the device caption.
+                // Cover First puts it in the row.
                 includeCast:
                     (resolveAdaptiveContextFor(context).desktopRuntime &&
                         !widget.desktopStage) ||
                     coverFirst != null ||
                     phoneLayout != null,
-                castCaption: coverFirst != null || phoneLayout != null,
                 phoneGrid: phoneLayout != null,
                 phoneHalfSpan: _transportOuterHalfSpan,
                 trailing: widget.desktopStage
@@ -3536,7 +3524,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final quietRow = _ActionRow(
             vm: vm,
             showLyrics: _showLyrics,
-            castCaption: true,
             // The stage has cast in its top bar and the volume ending the
             // cluster (the icon-only mute button when the column is narrow).
             includeCast: !widget.desktopStage,

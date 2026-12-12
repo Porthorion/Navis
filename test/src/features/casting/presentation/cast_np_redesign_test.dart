@@ -235,12 +235,20 @@ void main() {
       expect(find.byKey(const ValueKey('castDevicePicker')), findsWidgets);
     }, skip: !sqliteAvailable);
 
-    testWidgets('radio keeps its top-bar pill and gains no second one', (
+    testWidgets('radio keeps its glowing top-bar cast icon, no device name', (
       tester,
     ) async {
       await pump(tester, session: _casting(), playback: _radio);
       expect(pill, findsNothing);
-      expect(find.text('Living Room TV'), findsWidgets);
+      expect(find.text('Living Room TV'), findsNothing);
+      final action = find.byKey(const ValueKey('nowPlayingCastAction'));
+      expect(action, findsOneWidget);
+      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      final glow = find.descendant(
+        of: action,
+        matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+      );
+      expect(tester.widget<Icon>(glow).shadows, isNotEmpty);
       expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
 

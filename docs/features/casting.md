@@ -97,14 +97,17 @@ While the session is not idle (flag on), `presentation/cast_availability.dart`
 is the single gate: `castActiveDeviceNameProvider`, `castActiveProvider` and
 `castFeatureUnavailableProvider(CastFeature)`, which is true only when casting
 and the receiver's `CastCapabilities` lacks the feature. Surfaces: the "Playing
-on {device}" Now Playing line and queue subtitle (`CastTitleWithStatus`), the
-phone mini-bar `CastButton(onlyWhileActive: true)`, the desktop mini-window
+on {device}" Now Playing line and queue subtitle (`CastTitleWithStatus`), the desktop mini-window
 "Cast to Device" overflow entry, and the EQ/speed quick buttons (the desktop
 bar keeps an empty slot for each so the transport stays centred), the EQ,
 speed, crossfade and ReplayGain settings rows ("Not available while casting";
 the ReplayGain coverage block is hidden), the Speed & Pitch and ReplayGain info
 lines, mini-window Speed & Pitch (disabled, with the reason as its subtitle),
-and seek bars and lyrics tap-to-seek. `CastButton` is disabled with "This
+and seek bars and lyrics tap-to-seek. The phone mini-bar shows no casting content at all (no device line, no
+connected icon or spinner and no cast button: the strip reads exactly as when
+not casting; the picker opens from Now Playing), while every other `CastButton` (Now Playing, desktop bar) glows in
+the accent while casting and never shows the device name next to it; the
+tooltip and semantics still say "Casting to {device}". `CastButton` is disabled with "This
 station can't be cast" while an HLS or playlist station (or any station on iOS) plays and
 nothing is cast.
 

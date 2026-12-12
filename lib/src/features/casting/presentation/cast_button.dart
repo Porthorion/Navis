@@ -16,16 +16,17 @@ typedef CastButtonBuilder = Widget Function(
   required VoidCallback? onPressed,
 });
 
-/// Cast entry point: idle icon, a spinner while connecting, a tinted
-/// "connected" icon while casting. Renders nothing unless casting is enabled.
+/// Cast entry point: idle icon, a spinner while connecting, a glowing accent
+/// "connected" icon while casting (never a device name: the tooltip and
+/// semantics carry it). Renders nothing unless casting is enabled.
 /// Tapping opens the device picker anchored to this button. While a radio
 /// station plays and nothing is cast, it is disabled (radio cannot be cast).
 class CastButton extends ConsumerStatefulWidget {
-  const new({this.builder, this.onlyWhileActive = false, super.key});
+  const new({this.builder, this.onArt = false, super.key});
 
-  /// Renders nothing while idle, for surfaces (the phone mini bar) that show
-  /// the button only once a session exists.
-  final bool onlyWhileActive;
+  /// Over the Cover First art: a white glyph (the casting glow keeps the
+  /// accent).
+  final bool onArt;
 
   /// Surface-specific button; defaults to a plain [IconButton].
   final CastButtonBuilder? builder;
@@ -61,23 +62,29 @@ class _CastButtonState extends ConsumerState<CastButton> {
     final l10n = AppLocalizations.of(context)!;
     final primary = Theme.of(context).colorScheme.primary;
     final session = ref.watch(castSessionProvider);
-    if (widget.onlyWhileActive && session.status == CastStatus.idle) {
-      return const SizedBox.shrink();
-    }
     final blocked = ref.watch(castRadioBlockedProvider);
     final device =
         ref.watch(castActiveDeviceNameProvider) ?? session.device?.name ?? '';
     final connecting = session.device == null
         ? l10n.loginConnecting
         : l10n.castConnectingTo(device);
-    final (tooltip, icon) = switch (session.status) {
+    final (tooltip, state) = switch (session.status) {
       CastStatus.idle => (
         blocked ? l10n.castRadioUnavailable : l10n.castButtonTooltip,
         const Icon(Icons.cast),
       ),
       CastStatus.casting => (
         l10n.castCastingTo(device),
-        Icon(Icons.cast_connected, color: primary),
+        Icon(
+          Icons.cast_connected,
+          key: const ValueKey<String>('castGlowIcon'),
+          color: widget.onArt ? Colors.white : primary,
+          // The soft accent halo; shadows follow the glyph's alpha.
+          shadows: <Shadow>[
+            Shadow(color: primary.withValues(alpha: 0.9), blurRadius: 12),
+            Shadow(color: primary.withValues(alpha: 0.6), blurRadius: 24),
+          ],
+        ),
       ),
       CastStatus.connecting ||
       CastStatus.reconnecting ||
@@ -86,6 +93,13 @@ class _CastButtonState extends ConsumerState<CastButton> {
         CastBusyIndicator(semanticsLabel: connecting),
       ),
     };
+    final casting = session.status == CastStatus.casting;
+    final icon = widget.onArt && !casting
+        ? ColorFiltered(
+            colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+            child: state,
+          )
+        : state;
     final onPressed = blocked
         ? null
         : () => unawaited(showCastDevicePicker(context, ref));
@@ -98,7 +112,7 @@ class _CastButtonState extends ConsumerState<CastButton> {
       excludeSemantics: true,
       // Announce only when casting starts or ends, never for a failed connect
       // or while connecting, reconnecting or handing back.
-      liveRegion: session.status == CastStatus.casting || _announceEnd,
+      liveRegion: casting || _announceEnd,
       child:
           widget.builder?.call(
             context,

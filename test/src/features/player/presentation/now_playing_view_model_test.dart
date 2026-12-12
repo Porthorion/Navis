@@ -39,14 +39,12 @@ NowPlayingViewModel _map(
   SongsTableData? song,
   bool castingEnabled = false,
   bool castSeekUnavailable = false,
-  String? castDeviceName,
   bool shuffleOn = false,
 }) => NowPlayingViewModel.map(
   playback: playback,
   song: song,
   castingEnabled: castingEnabled,
   castSeekUnavailable: castSeekUnavailable,
-  castDeviceName: castDeviceName,
   shuffleOn: shuffleOn,
 );
 
@@ -73,7 +71,6 @@ void main() {
     expect(vm.likeUnavailableRemote, isFalse);
     expect(vm.shuffleOn, isTrue);
     expect(vm.showCastButton, isFalse);
-    expect(vm.castDeviceName, isNull);
   });
 
   test('radio cannot seek and never loads', () {
@@ -115,17 +112,9 @@ void main() {
     expect(vm.likeUnavailableRemote, isFalse);
   });
 
-  test('casting on and idle shows the cast button with no device', () {
+  test('casting on and idle shows the cast button', () {
     final vm = _map(_playback, song: _song(), castingEnabled: true);
     expect(vm.showCastButton, isTrue);
-    expect(vm.castDeviceName, isNull);
-    final named = _map(
-      _playback,
-      song: _song(),
-      castingEnabled: true,
-      castDeviceName: 'Living Room TV',
-    );
-    expect(named.castDeviceName, 'Living Room TV');
   });
 
   test('a receiver without seek makes the model unseekable', () {
