@@ -293,19 +293,22 @@ void main() {
       return data;
     }
 
-    testWidgets('plain state: five pages, no rating without one', (t) async {
-      final data = await read(t, decision: _decision());
-      expect(_kinds(data.pages), <String>[
-        'quality',
-        'replayGain',
-        'queue',
-        'release',
-        'speed',
-        'rating',
-      ]);
-      expect(data.rating, isNull);
-      expect(_page(data.pages, 'speed').value, contains('·'));
-    });
+    testWidgets(
+      'plain state: six pages with ReplayGain, no rating without one',
+      (t) async {
+        final data = await read(t, decision: _decision());
+        expect(_kinds(data.pages), <String>[
+          'quality',
+          'replayGain',
+          'queue',
+          'release',
+          'speed',
+          'rating',
+        ]);
+        expect(data.rating, isNull);
+        expect(_page(data.pages, 'speed').value, contains('·'));
+      },
+    );
 
     testWidgets('casting hides pitch; unavailable features drop pages', (
       t,
