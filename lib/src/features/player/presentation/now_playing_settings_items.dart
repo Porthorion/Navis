@@ -138,7 +138,11 @@ List<Widget> _nowPlayingSettingsItems(
           unawaited(
             showMediaInfo(
               context,
-              onOpenQueue: () => NavService.showQueue(context, actionRef),
+              openFor: trackInfoOpenFor(
+                context,
+                actionRef,
+                onOpenQueue: () => NavService.showQueue(context, actionRef),
+              ),
             ),
           );
         },

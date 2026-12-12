@@ -358,6 +358,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Track Info now starts with a Shortcuts card: Queue, Release Date, '
+        'Speed & Pitch and Rating in one place. Tap a row to jump to it, tap a '
+        'star to rate, or hold the Rating row for larger stars.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'New setting, Mini Player Art Shape in Appearance, Layout: Square, '
         'Rounded or Circle for the mini player, separate from Cover Shape on '
         'Now Playing. Your current mini player look carries over.',

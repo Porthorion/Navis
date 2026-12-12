@@ -88,6 +88,45 @@ void main() {
     expect(taps, <int>[5, 0]);
   });
 
+  Future<void> pumpPitch(WidgetTester tester, ValueChanged<int>? onChanged) =>
+      tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Center(
+              child: RatingWidget(
+                rating: 2,
+                starPitch: 43,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ),
+      );
+
+  testWidgets('starPitch packs the stars 43 dp apart with 48 dp hit areas', (
+    tester,
+  ) async {
+    final taps = <int>[];
+    await pumpPitch(tester, taps.add);
+    final first = tester.getCenter(find.bySemanticsLabel(_label(1)));
+    final second = tester.getCenter(find.bySemanticsLabel(_label(2)));
+    expect(second.dx - first.dx, closeTo(43, 0.01));
+    expect(
+      tester.getSize(find.bySemanticsLabel(_label(1))).height,
+      greaterThanOrEqualTo(48),
+    );
+    await tester.tap(find.bySemanticsLabel(_label(4)));
+    expect(taps, <int>[4]);
+  });
+
+  testWidgets('a null onChanged draws the stars read-only', (tester) async {
+    await pumpPitch(tester, null);
+    expect(find.byIcon(Icons.star), findsNWidgets(2));
+    expect(find.bySemanticsLabel(_label(3)), findsNothing);
+  });
+
   group('star bounce (S2b)', () {
     final bounce = find.byKey(const ValueKey<String>('ratingStarBounce'));
 

@@ -12241,6 +12241,12 @@ abstract class AppLocalizations {
   /// **'Now playing'**
   String get mediaInfoNowPlaying;
 
+  /// No description provided for @mediaInfoShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts'**
+  String get mediaInfoShortcuts;
+
   /// No description provided for @mediaInfoSourceDownloadedNote.
   ///
   /// In en, this message translates to:

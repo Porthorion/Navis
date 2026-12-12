@@ -51,8 +51,12 @@ NowPlayingInfoPagesData nowPlayingInfoPagesFor(
   String? castDevice,
 }) {
   final songId = song?.id;
+  final rating = songId == null
+      ? null
+      : ref.watch(songRatingProvider(songId)).asData?.value;
   return NowPlayingInfoPagesData(
     pages: buildNowPlayingInfoPages(
+      rating: rating,
       l10n: l10n,
       song: song,
       album: album,
@@ -71,9 +75,7 @@ NowPlayingInfoPagesData nowPlayingInfoPagesFor(
         castFeatureUnavailableProvider(CastFeature.replayGain),
       ),
     ),
-    rating: songId == null
-        ? null
-        : ref.watch(songRatingProvider(songId)).asData?.value,
+    rating: rating,
   );
 }
 
@@ -99,8 +101,7 @@ Future<void> Function()? infoPageOpen(
         ? () => showMediaInfo(
             context,
             anchorContext: context,
-            onOpenQueue:
-                onOpenQueue ?? () => NavService.showQueue(context, ref),
+            openFor: trackInfoOpenFor(context, ref, onOpenQueue: onOpenQueue),
           )
         : null;
   }
@@ -119,8 +120,28 @@ Future<void> Function()? infoPageOpen(
   return null;
 }
 
+/// What each Track Info shortcut row opens, for [showMediaInfo]'s `openFor`:
+/// the chip's own targets minus Quality (the sheet is already Track Info).
+/// Built from the caller's live [context] and [ref]; [onOpenQueue] overrides
+/// how the queue opens.
+Future<void> Function()? Function(NowPlayingInfoPage page) trackInfoOpenFor(
+  BuildContext context,
+  WidgetRef ref, {
+  VoidCallback? onOpenQueue,
+}) =>
+    (page) => infoPageOpen(
+      context,
+      ref,
+      page,
+      canOpenTrackInfo: false,
+      hasQueue: true,
+      onOpenQueue: onOpenQueue,
+      selfIsTrackInfo: true,
+    );
+
 /// The info lines for one song; the ReplayGain and Speed & Pitch lines drop
-/// out when [castReplayGainOk] or [castSpeedOk] is false.
+/// out when [castReplayGainOk] or [castSpeedOk] is false. [rating] is the live
+/// rating; null falls back to the song row's.
 List<NowPlayingInfoPage> buildNowPlayingInfoPages({
   required AppLocalizations l10n,
   required SongsTableData? song,
@@ -135,6 +156,7 @@ List<NowPlayingInfoPage> buildNowPlayingInfoPages({
   bool castSpeedOk = true,
   bool includePitch = true,
   bool castReplayGainOk = true,
+  int? rating,
 }) {
   final transcodingApplied =
       currentMediaItem?.extras?['bridgeFormat'] != null ||
@@ -192,7 +214,7 @@ List<NowPlayingInfoPage> buildNowPlayingInfoPages({
     NowPlayingInfoPage(
       icon: Icons.star_border,
       semanticLabel: l10n.ratingTitle,
-      value: _formatPreferenceSummary(l10n, song),
+      value: _formatPreferenceSummary(l10n, song, rating),
       isRatingPage: true,
     ),
   ];
@@ -284,12 +306,16 @@ String _formatDate(DateTime date) {
   return '$day/$month/${date.year}';
 }
 
-String _formatPreferenceSummary(AppLocalizations l10n, SongsTableData? song) {
+String _formatPreferenceSummary(
+  AppLocalizations l10n,
+  SongsTableData? song,
+  int? liveRating,
+) {
   if (song == null) return '-';
   final likedText = song.starred == null
       ? l10n.ratingNotLiked
       : l10n.actionLiked;
-  final rating = song.userRating;
+  final rating = liveRating ?? song.userRating;
   if (rating == null || rating <= 0) {
     return '$likedText • ${l10n.ratingNoValue}';
   }
