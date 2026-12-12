@@ -351,8 +351,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'New setting, Title Alignment in Appearance, Layout: the phone Now '
-        'Playing title can start at the left edge instead of the centre.',
+        'New setting, Title Alignment in Appearance, Layout: on the phone Now '
+        'Playing, Aligned puts the title and the artist line at the edge of '
+        'their own script (left for Latin text, right for Arabic or Hebrew) '
+        'instead of the centre.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

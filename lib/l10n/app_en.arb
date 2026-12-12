@@ -2603,7 +2603,7 @@
   "appearanceNowPlayingLayoutJustTheMusicSub": "Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.",
   "appearanceNowPlayingTitleAlign": "Title Alignment",
   "appearanceNowPlayingTitleAlignCenter": "Centred",
-  "appearanceNowPlayingTitleAlignStart": "Left",
+  "appearanceNowPlayingTitleAlignStart": "Aligned",
   "appearanceLyricsModeStyleLabel": "Lyrics Style",
   "appearanceLyricsModeStyleSub": "How Now Playing looks when you turn on Lyrics.",
   "appearanceLyricsModeStyleCoverStays": "Cover Stays",

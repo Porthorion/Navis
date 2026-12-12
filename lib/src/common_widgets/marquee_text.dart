@@ -110,6 +110,15 @@ class MarqueeText extends StatelessWidget {
   }
 }
 
+/// The direction of [text]'s first strong character, [fallback] when it has
+/// none (digits, punctuation): a line follows its own script, not the app's.
+TextDirection firstStrongDirection(String text, TextDirection fallback) =>
+    Bidi.startsWithRtl(text)
+    ? TextDirection.rtl
+    : Bidi.startsWithLtr(text)
+    ? TextDirection.ltr
+    : fallback;
+
 TextPainter _painter(
   BuildContext context,
   String text,
@@ -215,11 +224,10 @@ class _VersionKeepingLine extends StatelessWidget {
         }
         // Follow the base's first strong character, not the surrounding
         // layout or a foreign-script version word.
-        final direction = Bidi.startsWithRtl(base)
-            ? TextDirection.rtl
-            : Bidi.startsWithLtr(base)
-            ? TextDirection.ltr
-            : Directionality.of(context);
+        final direction = firstStrongDirection(
+          base,
+          Directionality.of(context),
+        );
         return Semantics(
           label: text,
           excludeSemantics: true,
@@ -297,11 +305,10 @@ class _VersionKeepingLine extends StatelessWidget {
         if (cut == null) return plain;
         // Follow the base's first strong character, not the surrounding
         // layout or a foreign-script version word.
-        final direction = Bidi.startsWithRtl(base)
-            ? TextDirection.rtl
-            : Bidi.startsWithLtr(base)
-            ? TextDirection.ltr
-            : Directionality.of(context);
+        final direction = firstStrongDirection(
+          base,
+          Directionality.of(context),
+        );
         return Semantics(
           label: text,
           excludeSemantics: true,

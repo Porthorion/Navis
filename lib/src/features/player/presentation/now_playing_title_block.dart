@@ -49,6 +49,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.isExternalSource = false,
     this.phone,
     this.startAligned = false,
+    this.scriptAligned = false,
     this.plainTitle = false,
   });
 
@@ -78,6 +79,12 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// Every line starts at the block's start edge (the desktop stage's lyrics
   /// mode, where the title shares the cover's left edge) instead of centring.
   final bool startAligned;
+
+  /// With [startAligned]: each line starts at the edge of its own script
+  /// (Latin left, Arabic or Hebrew right), whatever the app's locale. The
+  /// phone's "Aligned" Title Align setting; the title and the artist line are
+  /// separate lines, the folded "Artist · Album" one is a single line.
+  final bool scriptAligned;
 
   /// The title keeps the plain text colour instead of the accent. A [phone]
   /// layout implies it (the boards draw the phone title white); Just the Music
@@ -117,28 +124,46 @@ class NowPlayingTitleBlock extends StatelessWidget {
     final artistStrut = phone?.artistStrut(artistStyle!);
     final albumStrut = phone?.albumStrut(albumStyle!);
     final textAlign = startAligned ? TextAlign.start : TextAlign.center;
+    final perLine = startAligned && scriptAligned;
+    final ambient = Directionality.of(context);
+    // A line that follows its own script: the ambient direction is replaced
+    // for it and it hugs that direction's start edge, tap target and all.
+    Widget lineOf(String text, Widget line) => perLine
+        ? Directionality(
+            textDirection: firstStrongDirection(text, ambient),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: line,
+            ),
+          )
+        : line;
     return Column(
-      crossAxisAlignment: startAligned
+      crossAxisAlignment: perLine
+          ? CrossAxisAlignment.stretch
+          : startAligned
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       children: <Widget>[
-        withNowPlayingHoldHint(
-          (
-            hint: AppLocalizations.of(context)!.nowPlayingHoldForTrackInfo,
-            action: AppLocalizations.of(context)!.mediaInfoTrackInfoRow,
-          ),
-          onTitleLongPress,
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTitleTap,
-            onLongPress: onTitleLongPress,
-            child: MarqueeText(
-              title,
-              style: titleStyle!,
-              strutStyle: titleStrut,
-              // Repeats for as long as Now Playing is shown (#569); the artist
-              // and album lines below rest after a few passes.
-              textAlign: textAlign,
+        lineOf(
+          title,
+          withNowPlayingHoldHint(
+            (
+              hint: AppLocalizations.of(context)!.nowPlayingHoldForTrackInfo,
+              action: AppLocalizations.of(context)!.mediaInfoTrackInfoRow,
+            ),
+            onTitleLongPress,
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTitleTap,
+              onLongPress: onTitleLongPress,
+              child: MarqueeText(
+                title,
+                style: titleStyle!,
+                strutStyle: titleStrut,
+                // Repeats for as long as Now Playing is shown (#569); the artist
+                // and album lines below rest after a few passes.
+                textAlign: textAlign,
+              ),
             ),
           ),
         ),
@@ -150,25 +175,28 @@ class NowPlayingTitleBlock extends StatelessWidget {
           SizedBox(height: titleGap),
         ],
         if (links != null && links.isNotEmpty && phone != null)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (i, link) in links.indexed) ...<Widget>[
-                Flexible(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: link.onTap,
-                    child: Text(
-                      '${i > 0 ? ', ' : ''}${link.name}',
-                      style: artistStyle,
-                      strutStyle: artistStrut,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          lineOf(
+            links.map((l) => l.name).join(', '),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, link) in links.indexed) ...<Widget>[
+                  Flexible(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: link.onTap,
+                      child: Text(
+                        '${i > 0 ? ', ' : ''}${link.name}',
+                        style: artistStyle,
+                        strutStyle: artistStrut,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           )
         else if (links != null && links.isNotEmpty)
           Wrap(
@@ -196,30 +224,17 @@ class NowPlayingTitleBlock extends StatelessWidget {
         else if (foldAlbum)
           // One "Artist · Album" line; each part keeps its own tap target and
           // ellipsizes on its own.
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Flexible(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onArtistTap,
-                  child: Text(
-                    artist,
-                    style: artistStyle,
-                    strutStyle: artistStrut,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              if (album.isNotEmpty) ...<Widget>[
-                Text(' \u00b7 ', style: artistStyle, strutStyle: artistStrut),
+          lineOf(
+            '$artist \u00b7 $album',
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
                 Flexible(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: onAlbumTap,
+                    onTap: onArtistTap,
                     child: Text(
-                      album,
+                      artist,
                       style: artistStyle,
                       strutStyle: artistStrut,
                       maxLines: 1,
@@ -227,32 +242,54 @@ class NowPlayingTitleBlock extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (album.isNotEmpty) ...<Widget>[
+                  Text(' \u00b7 ', style: artistStyle, strutStyle: artistStrut),
+                  Flexible(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onAlbumTap,
+                      child: Text(
+                        album,
+                        style: artistStyle,
+                        strutStyle: artistStrut,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           )
         else
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onArtistTap,
-            child: MarqueeText(
-              artist,
-              style: artistStyle!,
-              strutStyle: artistStrut,
-              passes: 3,
-              textAlign: textAlign,
+          lineOf(
+            artist,
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onArtistTap,
+              child: MarqueeText(
+                artist,
+                style: artistStyle!,
+                strutStyle: artistStrut,
+                passes: 3,
+                textAlign: textAlign,
+              ),
             ),
           ),
         if (!foldAlbum) ...<Widget>[
           SizedBox(height: albumGap),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onAlbumTap,
-            child: MarqueeText(
-              album,
-              style: albumStyle!,
-              strutStyle: albumStrut,
-              passes: 3,
-              textAlign: textAlign,
+          lineOf(
+            album,
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAlbumTap,
+              child: MarqueeText(
+                album,
+                style: albumStyle!,
+                strutStyle: albumStrut,
+                passes: 3,
+                textAlign: textAlign,
+              ),
             ),
           ),
         ],

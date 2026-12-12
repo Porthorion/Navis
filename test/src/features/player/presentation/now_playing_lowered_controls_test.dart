@@ -89,6 +89,7 @@ Future<void> _pump(
   bool casting = false,
   double sideInset = 0,
   String titleAlign = 'center',
+  String artist = 'The Night Owls',
 }) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(milliseconds: 1));
@@ -127,13 +128,15 @@ Future<void> _pump(
   }
   final container = createNowPlayingContainer(
     overrides: <Override>[
-      currentMediaItemProvider.overrideWithValue(const AsyncData(_item)),
+      currentMediaItemProvider.overrideWithValue(
+        AsyncData(_item.copyWith(artist: artist)),
+      ),
       songByIdProvider.overrideWith(
         (ref, id) => Stream<SongsTableData?>.value(
           SongsTableData(
             id: id,
             title: id == 'song-1' ? 'Midnight Drive' : 'Track $id',
-            artistName: 'The Night Owls',
+            artistName: artist,
             albumName: 'City Lights',
             duration: 210,
             isProvisional: false,
@@ -323,7 +326,7 @@ void main() {
     }
 
     for (final layout in _layouts) {
-      testWidgets('390x844 $layout: Left puts the title at the margin', (
+      testWidgets('390x844 $layout: Aligned puts the title at the margin', (
         tester,
       ) async {
         await _pump(
@@ -357,6 +360,36 @@ void main() {
         expect(
           tester.getCenter(find.text('Midnight Drive').first).dx,
           closeTo(195, 1),
+        );
+      });
+    }
+
+    for (final layout in _layouts) {
+      testWidgets('390x844 $layout: Aligned puts an Arabic artist at the '
+          'right margin, the Latin title at the left', (tester) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          layout: layout,
+          titleAlign: 'start',
+          artist: 'فيروز',
+        );
+        expect(
+          glyphLeft(tester, 'Midnight Drive'),
+          closeTo(NowPlayingPhoneLayout.contentMargin, 1),
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text('فيروز').first,
+        );
+        final right = paragraph
+            .getBoxesForSelection(
+              const TextSelection(baseOffset: 0, extentOffset: 5),
+            )
+            .last
+            .right;
+        expect(
+          paragraph.localToGlobal(Offset(right, 0)).dx,
+          closeTo(390 - NowPlayingPhoneLayout.contentMargin, 1),
         );
       });
     }

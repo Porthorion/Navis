@@ -1,6 +1,6 @@
-import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 
@@ -35,11 +35,7 @@ class SongSheetHeader extends StatelessWidget {
         if (part != null && part.trim().isNotEmpty) part,
     ].join(' · ');
     // The title's own direction, not the app's, as in MarqueeText.
-    final direction = Bidi.startsWithRtl(title)
-        ? TextDirection.rtl
-        : Bidi.startsWithLtr(title)
-        ? TextDirection.ltr
-        : Directionality.of(context);
+    final direction = firstStrongDirection(title, Directionality.of(context));
     return Semantics(
       header: true,
       label: subtitle.isEmpty ? title : '$title\n$subtitle',

@@ -5447,7 +5447,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceNowPlayingTitleAlignCenter => 'Centred';
 
   @override
-  String get appearanceNowPlayingTitleAlignStart => 'Left';
+  String get appearanceNowPlayingTitleAlignStart => 'Aligned';
 
   @override
   String get appearanceLyricsModeStyleLabel => 'Lyrics Style';

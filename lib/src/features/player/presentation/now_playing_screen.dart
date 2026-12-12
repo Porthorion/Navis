@@ -2177,6 +2177,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       NowPlayingPhoneLayout? phone,
       bool holdForInfo = false,
       bool startAligned = false,
+      bool scriptAligned = false,
       bool phoneTitle = false,
     }) => _TrackInfo(
       key: key,
@@ -2186,6 +2187,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       compact: compact,
       phone: phone,
       startAligned: startAligned,
+      scriptAligned: scriptAligned,
       plainTitle: phoneTitle,
       isExternalSource: !isRadio && (song?.isExternal ?? false),
       onTitleTap: isRadio
@@ -2936,6 +2938,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               compact: compactSpacing,
               phone: phoneLayout,
               startAligned: phoneLayout != null && titleStart,
+              scriptAligned: true,
             ),
           ),
         );
@@ -3422,6 +3425,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 compact: false,
                 holdForInfo: true,
                 startAligned: phoneStart,
+                scriptAligned: true,
                 phoneTitle: !tablet && !widget.desktopStage,
               ),
             ),

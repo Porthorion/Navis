@@ -978,7 +978,7 @@ void main() {
 
     _Control(
       search: SettingsSearchItem.nowPlayingTitleAlign,
-      'Title Alignment: Left',
+      'Title Alignment: Aligned',
       page: _Page.layout,
       writers: {'updateNowPlayingTitleAlign'},
       columns: {'nowPlayingTitleAlign'},
