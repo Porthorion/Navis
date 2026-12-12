@@ -227,13 +227,22 @@ and never reads as "no key"; clone runs keep keys in memory only.
 `CastController` when `NAVIS_CASTING` is on (`castControllerProvider`); with the
 flag off the fake is used and nothing opens a socket. Building it does no I/O.
 
-The device picker (`presentation/cast_device_picker.dart`, title "Cast to") shows a header card while
-casting (kind icon, "Playing on {device}", volume row, Device Settings); a receiver with a fixed volume
-keeps the row disabled with "Volume is set on {device}". Hand-back is the "This phone" row at the top of
-the list (it calls `disconnect()`; there is no Stop Casting button). A discovery block shows a status card:
-no Wi-Fi offers Settings on Android only (`openWifiSettings` on the `com.navis.app/power` channel; iOS has
-no public Wi-Fi settings link), local network denied offers Settings (`app-settings:`), multicast hidden
-offers Add, which opens the address field in the footer. Every block keeps the Add by Address footer.
+The device picker (`presentation/cast_device_picker.dart`, title "Cast to") has a plain header (handle, title,
+close; no divider). While discovery scans a 16 dp spinner sits beside the title (no linear bar). While casting
+there is no card: a flat current-device row leads the list (accent icon, device name, "Playing · {kind}", a
+48 dp gear that opens Device Settings), the volume row sits directly under it (speaker, slider, %; a Sonos group
+adds the group slider and a name/slider/leave row per room; a receiver with a fixed volume shows one dimmed
+"Volume is set on {device}" row), then the "Other devices" label with the "This phone" row first (hand-back:
+`disconnect()`; there is no Stop Casting button) and the devices. Every device row shows its kind (Google Cast /
+UPnP / Sonos, "Google Cast · UPnP" for a merged row) joined with its extra subtitle (" · Added manually",
+" · With Kitchen"); a Sonos room with UPnP off is dimmed and says why. Beta is not in the rows (only the Device
+Settings banner). Add by Address is the last row of the scrolling list (not a pinned footer) and expands inline.
+A discovery block shows a status card: no Wi-Fi offers Settings on Android only (`openWifiSettings` on the
+`com.navis.app/power` channel; iOS has no public Wi-Fi settings link), local network denied offers Settings
+(`app-settings:`), multicast hidden offers Add, which opens the address field. Every block keeps the Add by
+Address row. Tall containers (the `StatusCard` block and Sonos beta banner) use the card radius `lg`, never the
+pill `control` radius. Device Settings' segmented controls draw the selected segment as an inset control-shaped
+pill (Flutter clips each segment to a rectangle).
 
 - **Discovery** (`data/upnp/upnp_discovery.dart`): periodic multicast SSDP
   M-SEARCH plus alive/byebye, a manual add by IP, `host[:port]` (the SSDP port,
@@ -345,7 +354,7 @@ before: the protocol never switches mid-session. `session.device` is the entry a
 Settings and `remember` stay per transport id. Diagnostics list `alt: {id, kind}` per device.
 
 The picker keys a row by `rowKey` and labels a merged row "Google Cast · UPnP" (`castDeviceKindLabel`: Cast first) as its
-subtitle when it has no other, and in its semantics label and the session header. Known Devices stay one row per transport
+subtitle, and in its semantics label and the current-device row. Known Devices stay one row per transport
 id, each with its protocol as subtitle ("UPnP · Added manually" for a manual entry), so the two entries of a dual TV tell apart.
 
 Platform notes: Linux needs the avahi daemon (packages recommend it; without it only manual add works); Windows needs

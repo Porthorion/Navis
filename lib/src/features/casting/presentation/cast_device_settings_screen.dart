@@ -18,6 +18,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
 const _volumeSteps = <int>[2, 5, 10];
@@ -301,6 +302,17 @@ class _CastDeviceSettingsScreenState
         bottom: NavisSpace.xs,
       ),
     );
+    // Flutter clips every segment to a rectangle, so a selected middle segment
+    // would sit as a hard block in a rounded track. Every segment keeps the
+    // unselected track fill and the selected segment is drawn as an inset control-shaped pill
+    // inside its label instead.
+    final segmentTheme = Theme.of(context).segmentedButtonTheme.style;
+    final themeFill = segmentTheme?.backgroundColor;
+    final selectedFill = themeFill?.resolve({WidgetState.selected});
+    final selectedInk = segmentTheme?.foregroundColor?.resolve({
+      WidgetState.selected,
+    });
+    final controlShape = NavisShapeData.of(context).controlShape;
     Widget segmented<T>({
       required Key key,
       required String label,
@@ -314,10 +326,47 @@ class _CastDeviceSettingsScreenState
         key: key,
         showSelectedIcon: false,
         expandedInsets: EdgeInsets.zero,
-        style: SegmentedButton.styleFrom(
-          minimumSize: const Size(0, kMinInteractiveDimension),
-        ),
-        segments: segments,
+        style:
+            SegmentedButton.styleFrom(
+              minimumSize: const Size(0, kMinInteractiveDimension),
+              padding: EdgeInsets.zero,
+            ).copyWith(
+              backgroundColor: WidgetStateProperty.resolveWith(
+                (states) => themeFill?.resolve({
+                  ...states.difference({WidgetState.selected}),
+                }),
+              ),
+            ),
+        segments: [
+          for (final segment in segments)
+            ButtonSegment<T>(
+              value: segment.value,
+              enabled: segment.enabled,
+              tooltip: segment.tooltip,
+              label: Padding(
+                padding: const EdgeInsets.all(NavisSpace.xxs),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: controlShape,
+                    color: segment.value == selected ? selectedFill : null,
+                  ),
+                  child: Container(
+                    alignment: Alignment.center,
+                    width: double.infinity,
+                    constraints: const BoxConstraints(
+                      minHeight: NavisSpace.xxl,
+                    ),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(
+                        color: segment.value == selected ? selectedInk : null,
+                      ),
+                      child: segment.label!,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
         selected: <T>{selected},
         onSelectionChanged: (selection) {
           if (selection.isNotEmpty) onChanged(selection.first);

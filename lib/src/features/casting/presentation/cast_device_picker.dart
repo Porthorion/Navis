@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/quick_panel.dart';
 import 'package:navis/src/common_widgets/status_card.dart';
@@ -14,8 +13,6 @@ import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/features/settings/data/battery_optimization_service.dart';
 import 'package:navis/src/routing/navigation_service.dart';
-import 'package:navis/src/theme/navis_shape_data.dart';
-import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -28,7 +25,7 @@ Future<void> showCastDevicePicker(
   final controller = ref.read(castControllerProvider);
   final l10n = AppLocalizations.of(anchorContext)!;
   unawaited(controller.startDiscovery());
-  // A block card's Add asks the footer's address field to open.
+  // A block card's Add asks the last row's address field to open.
   final addRequest = ValueNotifier<int>(0);
   try {
     await showQuickPanel(
@@ -36,8 +33,9 @@ Future<void> showCastDevicePicker(
       panelKey: const ValueKey<String>('castDevicePicker'),
       title: l10n.castPickerSheetTitle,
       width: 380,
+      showHeaderDivider: false,
+      titleTrailingBuilder: (_) => const _ScanSpinner(),
       bodyBuilder: (_) => _PickerBody(addRequest: addRequest),
-      footerBuilder: (_) => _ManualAddFooter(addRequest: addRequest),
     );
   } finally {
     addRequest.dispose();
@@ -64,14 +62,39 @@ Future<void> _openAppSettings() async {
   }
 }
 
+/// A 16 dp spinner beside the sheet title while discovery scans; nothing once
+/// it ends or a block card explains why nothing is found.
+class _ScanSpinner extends ConsumerWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final discovery = ref.watch(castDiscoveryProvider);
+    if (!discovery.scanning || discovery.block != CastDiscoveryBlock.none) {
+      return const SizedBox.shrink();
+    }
+    return CastBusyIndicator(
+      key: const ValueKey<String>('castScanningIndicator'),
+      semanticsLabel: AppLocalizations.of(context)!.castLookingForDevices,
+      size: 16,
+    );
+  }
+}
+
 /// A receiver's kind icon on a round tile; tinted with the accent for the
-/// device being cast to.
+/// device being cast to, dimmed for one that cannot be cast to yet.
 class _KindBadge extends StatelessWidget {
-  const new(this.icon, {this.size = 40, this.active = false});
+  const new(
+    this.icon, {
+    this.size = 40,
+    this.active = false,
+    this.dimmed = false,
+  });
 
   final IconData icon;
   final double size;
   final bool active;
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +111,9 @@ class _KindBadge extends StatelessWidget {
         child: Icon(
           icon,
           size: size / 2,
-          color: active ? colors.primary : colors.onSurfaceVariant,
+          color: active
+              ? colors.primary
+              : colors.onSurfaceVariant.withValues(alpha: dimmed ? 0.5 : 1),
         ),
       ),
     );
@@ -248,7 +273,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (casting)
-          _CastingHeader(
+          _CurrentDeviceSection(
             session: session,
             pending: _pending.keys,
             onLeave: (id, name) => unawaited(
@@ -269,12 +294,8 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
               ),
             ),
           ),
-        if (discovery.scanning && block == null)
-          const LinearProgressIndicator(
-            key: ValueKey<String>('castScanningIndicator'),
-            minHeight: 2,
-          ),
-        if (casting)
+        if (casting) ...[
+          _SectionLabel(l10n.castOtherDevices),
           ListTile(
             key: const ValueKey<String>('castThisPhone'),
             leading: const _KindBadge(Icons.smartphone),
@@ -285,6 +306,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
               Navigator.of(context).pop();
             },
           ),
+        ],
         if (block != null)
           StatusCard(
             glyph: Icon(block.$1),
@@ -357,6 +379,8 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
               label: Text(l10n.castSearchAgain),
             ),
           ]),
+        // The last row of the list, so it scrolls with the devices.
+        _ManualAddFooter(addRequest: widget.addRequest),
       ],
     );
   }
@@ -371,7 +395,30 @@ List<String> _groupedWith(CastDevice device, List<CastDevice> all) => [
         if (d.id == id) d.name,
 ];
 
-class _CastingHeader extends ConsumerWidget {
+/// A small muted heading over a group of rows, inset like the rows.
+class _SectionLabel extends StatelessWidget {
+  const new(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4),
+      child: Text(
+        text,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// The device being cast to, flat at the top of the list: its row with the
+/// Device Settings gear, then the volume rows.
+class _CurrentDeviceSection extends ConsumerWidget {
   const new({
     required this.session,
     required this.pending,
@@ -386,166 +433,39 @@ class _CastingHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
     // S5a: the receiver reports rooms and per-room volume before join/leave
     // (groups) lands, so the rows follow the members, not that capability.
     final grouped = session.members.length > 1;
     final device = session.device;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: MiniDockCard(
-        radius: NavisShapeData.of(context).control,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  _KindBadge(
-                    device == null
-                        ? Icons.cast_connected
-                        : castDeviceIcon(device),
-                    size: 48,
-                    active: true,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.castPlayingOn(
-                            ref.watch(castActiveDeviceNameProvider) ??
-                                device?.name ??
-                                '',
-                          ),
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        if (device != null)
-                          Text(
-                            [
-                              castDeviceKindLabel(l10n, device),
-                              if (device.manual) l10n.castDeviceAddedManually,
-                            ].join(' · '),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (session.capabilities.volume && grouped)
-                Text(l10n.castGroupVolume, style: theme.textTheme.labelMedium),
-              // A receiver with a fixed volume keeps the row, disabled, with
-              // the reason under it.
-              Semantics(
-                label: grouped ? l10n.castGroupVolume : l10n.castVolume,
-                // Stable across the Group Volume label appearing, so a join or
-                // leave keeps the slider's drag and hold.
-                key: const ValueKey<String>('castGroupVolumeRow'),
-                // Casting only: the hold-until-answered logic is shared with
-                // the other cast volume controls.
-                child: CastVolumeBuilder(
-                  volume: session.volume,
-                  onChanged: (_) {},
-                  onChangeEnd: (_) {},
-                  onMuteToggle: () {},
-                  builder: (context, view) => Column(
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.volume_up,
-                            color: view.enabled ? null : theme.disabledColor,
-                          ),
-                          Expanded(
-                            child: NavisSlider(
-                              sliderKey: const ValueKey<String>(
-                                'castVolumeSlider',
-                              ),
-                              value: view.volume.clamp(0.0, 1.0),
-                              onChanged: view.enabled ? view.onChanged : null,
-                              onChangeEnd: view.enabled
-                                  ? view.onChangeEnd
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (view.disabledReason case final reason?)
-                        Text(
-                          reason,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
+    final name = ref.watch(castActiveDeviceNameProvider) ?? device?.name ?? '';
+    // Rows and the volume rows share one 16 dp inset inside the sheet body.
+    const inset = EdgeInsets.symmetric(horizontal: 16);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          key: const ValueKey<String>('castCurrentDevice'),
+          leading: _KindBadge(
+            device == null ? Icons.cast_connected : castDeviceIcon(device),
+            active: true,
+          ),
+          title: Text(name),
+          subtitle: device == null
+              ? null
+              : Text(
+                  l10n.castPlayingKind(
+                    [
+                      castDeviceKindLabel(l10n, device),
+                      if (device.manual) l10n.castDeviceAddedManually,
+                    ].join(' · '),
                   ),
                 ),
-              ),
-              if (grouped)
-                for (final member in session.members)
-                  Row(
-                    key: ValueKey<String>('castMember-${member.deviceId}'),
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          member.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (session.capabilities.memberVolume)
-                        Expanded(
-                          flex: 3,
-                          child: Semantics(
-                            label: l10n.castMemberVolume(member.name),
-                            child: CastVolumeBuilder(
-                              memberId: member.deviceId,
-                              volume: member.volume,
-                              onChanged: (_) {},
-                              onChangeEnd: (_) {},
-                              onMuteToggle: () {},
-                              builder: (context, view) => Tooltip(
-                                message: view.disabledReason ?? '',
-                                child: NavisSlider(
-                                  value: view.volume.clamp(0.0, 1.0),
-                                  onChanged: view.enabled
-                                      ? view.onChanged
-                                      : null,
-                                  onChangeEnd: view.enabled
-                                      ? view.onChangeEnd
-                                      : null,
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        const Spacer(flex: 3),
-                      // Join/leave is S5b: without it there is no Remove button,
-                      // not a disabled one.
-                      if (session.capabilities.groups)
-                        IconButton(
-                          tooltip: l10n.castLeaveGroup(member.name),
-                          icon: const Icon(Icons.remove_circle_outline),
-                          onPressed: pending.contains(member.deviceId)
-                              ? null
-                              : () => onLeave(member.deviceId, member.name),
-                        ),
-                    ],
-                  ),
-              if (device != null) ...[
-                const SizedBox(height: 8),
-                FilledButton.tonalIcon(
+          trailing: device == null
+              ? null
+              : IconButton(
                   key: const ValueKey<String>('castDeviceSettingsAction'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
+                  tooltip: l10n.castDeviceSettings,
                   // Navigation closes the panel itself.
                   onPressed: () => NavService.openCastDeviceSettings(
                     context,
@@ -553,13 +473,131 @@ class _CastingHeader extends ConsumerWidget {
                     device.id,
                   ),
                   icon: const Icon(Icons.tune),
-                  label: Text(l10n.castDeviceSettings),
                 ),
-              ],
-            ],
+        ),
+        if (session.capabilities.volume && grouped)
+          Padding(
+            padding: inset.copyWith(top: 8),
+            child: Text(
+              l10n.castGroupVolume,
+              style: theme.textTheme.labelMedium,
+            ),
+          ),
+        // A receiver with a fixed volume keeps one dimmed row with the reason.
+        Semantics(
+          label: grouped ? l10n.castGroupVolume : l10n.castVolume,
+          // Stable across the Group Volume label appearing, so a join or
+          // leave keeps the slider's drag and hold.
+          key: const ValueKey<String>('castGroupVolumeRow'),
+          // Casting only: the hold-until-answered logic is shared with the
+          // other cast volume controls.
+          child: CastVolumeBuilder(
+            volume: session.volume,
+            onChanged: (_) {},
+            onChangeEnd: (_) {},
+            onMuteToggle: () {},
+            builder: (context, view) => Padding(
+              padding: inset,
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.volume_up,
+                      color: view.enabled ? muted : theme.disabledColor,
+                    ),
+                    if (!view.enabled && view.disabledReason != null)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 16),
+                          child: Text(
+                            view.disabledReason!,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.disabledColor,
+                            ),
+                          ),
+                        ),
+                      )
+                    else ...[
+                      Expanded(
+                        child: NavisSlider(
+                          sliderKey: const ValueKey<String>('castVolumeSlider'),
+                          value: view.volume.clamp(0.0, 1.0),
+                          onChanged: view.enabled ? view.onChanged : null,
+                          onChangeEnd: view.enabled ? view.onChangeEnd : null,
+                        ),
+                      ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 48),
+                        child: Text(
+                          '${(view.volume.clamp(0.0, 1.0) * 100).round()}%',
+                          maxLines: 1,
+                          softWrap: false,
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
-      ),
+        if (grouped)
+          for (final member in session.members)
+            Padding(
+              key: ValueKey<String>('castMember-${member.deviceId}'),
+              padding: inset,
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(member.name, overflow: TextOverflow.ellipsis),
+                  ),
+                  if (session.capabilities.memberVolume)
+                    Expanded(
+                      flex: 3,
+                      child: Semantics(
+                        label: l10n.castMemberVolume(member.name),
+                        child: CastVolumeBuilder(
+                          memberId: member.deviceId,
+                          volume: member.volume,
+                          onChanged: (_) {},
+                          onChangeEnd: (_) {},
+                          onMuteToggle: () {},
+                          builder: (context, view) => Tooltip(
+                            message: view.disabledReason ?? '',
+                            child: NavisSlider(
+                              value: view.volume.clamp(0.0, 1.0),
+                              onChanged: view.enabled ? view.onChanged : null,
+                              onChangeEnd: view.enabled
+                                  ? view.onChangeEnd
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(flex: 3),
+                  // Join/leave is S5b: without it there is no Remove button,
+                  // not a disabled one. The slot keeps the sliders aligned
+                  // with the group row's percentage column.
+                  if (session.capabilities.groups)
+                    IconButton(
+                      tooltip: l10n.castLeaveGroup(member.name),
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: pending.contains(member.deviceId)
+                          ? null
+                          : () => onLeave(member.deviceId, member.name),
+                    ),
+                ],
+              ),
+            ),
+      ],
     );
   }
 }
@@ -592,10 +630,10 @@ class _DeviceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final kind = castDeviceKindLabel(l10n, device);
-    final sonos = device.kind == CastDeviceKind.sonos;
     // A room with UPnP off cannot be cast to until the user acts.
     final tappable = enabled && device.issue == null;
-    final subtitle = switch (device) {
+    final issue = device.issue != null;
+    final extra = switch (device) {
       CastDevice(issue: != null) => l10n.castSonosUpnpOffRow,
       _ when groupedWith.isNotEmpty => l10n.castSonosGroupedWith(
         groupedWith.first,
@@ -604,8 +642,8 @@ class _DeviceRow extends StatelessWidget {
       _ when device.manual => l10n.castDeviceAddedManually,
       _ => null,
     };
-    // A merged row also shows its protocols; the semantics label has them.
-    final shown = subtitle ?? (device.alt == null ? null : kind);
+    // Every row names its protocol; a merged row already lists both.
+    final subtitle = [kind, ?extra].join(' · ');
     final row = connecting
         ? l10n.castDeviceRowConnectingLabel(device.name, kind)
         : l10n.castDeviceRowLabel(device.name, kind);
@@ -613,39 +651,16 @@ class _DeviceRow extends StatelessWidget {
       button: true,
       enabled: tappable,
       excludeSemantics: true,
-      label: [
-        row,
-        if (sonos) l10n.castBeta.toLowerCase(),
-        ?subtitle,
-      ].join(', '),
+      label: [row, ?extra].join(', '),
       onTap: tappable ? onTap : null,
       child: ListTile(
         key: ValueKey<String>('castDevice-${device.rowKey}'),
-        leading: _KindBadge(castDeviceIcon(device)),
+        leading: _KindBadge(castDeviceIcon(device), dimmed: issue),
         title: Text(device.name),
-        subtitle: shown == null ? null : Text(shown),
+        subtitle: Text(subtitle),
         trailing: connecting
             ? CastBusyIndicator(
                 semanticsLabel: l10n.castConnectingTo(device.name),
-              )
-            : sonos
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: NavisRadius.pillAll,
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    l10n.castBeta,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
               )
             : null,
         enabled: tappable,
@@ -748,57 +763,57 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     if (!_expanded) {
-      return Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(
-          key: const ValueKey<String>('castAddByAddress'),
-          onPressed: () => setState(() {
-            _expanded = true;
-            _userExpanded = true;
-          }),
-          icon: const Icon(Icons.add),
-          label: Text(l10n.castAddByAddress),
-        ),
+      return ListTile(
+        key: const ValueKey<String>('castAddByAddress'),
+        leading: const _KindBadge(Icons.add),
+        title: Text(l10n.castAddByAddress),
+        onTap: () => setState(() {
+          _expanded = true;
+          _userExpanded = true;
+        }),
       );
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: TextField(
-            key: const ValueKey<String>('castAddressField'),
-            controller: _address,
-            focusNode: _focus,
-            autofocus: _userExpanded,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.done,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => unawaited(_add()),
-            decoration: InputDecoration(
-              labelText: l10n.castAddByAddress,
-              hintText: l10n.castAddressHint,
-              errorText: _error,
-              errorMaxLines: 2,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              key: const ValueKey<String>('castAddressField'),
+              controller: _address,
+              focusNode: _focus,
+              autofocus: _userExpanded,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => unawaited(_add()),
+              decoration: InputDecoration(
+                labelText: l10n.castAddByAddress,
+                hintText: l10n.castAddressHint,
+                errorText: _error,
+                errorMaxLines: 2,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: FilledButton(
-            key: const ValueKey<String>('castAddAddress'),
-            onPressed: _adding ? null : () => unawaited(_add()),
-            child: _adding
-                ? CastBusyIndicator(
-                    semanticsLabel: l10n.castAddAddress,
-                    size: 16,
-                  )
-                : Text(l10n.castAddAddress),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: FilledButton(
+              key: const ValueKey<String>('castAddAddress'),
+              onPressed: _adding ? null : () => unawaited(_add()),
+              child: _adding
+                  ? CastBusyIndicator(
+                      semanticsLabel: l10n.castAddAddress,
+                      size: 16,
+                    )
+                  : Text(l10n.castAddAddress),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

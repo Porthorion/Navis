@@ -7879,6 +7879,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castVolume => 'Volume';
 
   @override
+  String castPlayingKind(String kind) {
+    return 'Playing · $kind';
+  }
+
+  @override
+  String get castOtherDevices => 'Other devices';
+
+  @override
   String get castThisPhone => 'This phone';
 
   @override

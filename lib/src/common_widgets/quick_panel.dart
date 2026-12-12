@@ -16,6 +16,8 @@ Future<void> showQuickPanel(
   WidgetBuilder? subtitleBuilder,
   WidgetBuilder? headerTrailingBuilder,
   WidgetBuilder? footerBuilder,
+  WidgetBuilder? titleTrailingBuilder,
+  bool showHeaderDivider = true,
   double width = 420,
   double maxHeight = 640,
   Key? panelKey,
@@ -27,6 +29,8 @@ Future<void> showQuickPanel(
         subtitle: subtitleBuilder?.call(context),
         headerTrailing: headerTrailingBuilder?.call(context),
         footer: footerBuilder?.call(context),
+        titleTrailing: titleTrailingBuilder?.call(context),
+        showHeaderDivider: showHeaderDivider,
         sheet: sheet,
         onClose: () => Navigator.of(context).pop(),
         body: bodyBuilder(context),
@@ -61,6 +65,8 @@ class QuickPanelScaffold extends StatefulWidget {
     this.subtitle,
     this.headerTrailing,
     this.footer,
+    this.titleTrailing,
+    this.showHeaderDivider = true,
     this.sheet = false,
     super.key,
   });
@@ -70,6 +76,12 @@ class QuickPanelScaffold extends StatefulWidget {
   final Widget? headerTrailing;
   final Widget body;
   final Widget? footer;
+
+  /// A small indicator right after the title, such as a scan spinner.
+  final Widget? titleTrailing;
+
+  /// Whether a hairline separates the header from the body.
+  final bool showHeaderDivider;
   final VoidCallback onClose;
 
   /// Sheets already show a drag handle above the header, so the header
@@ -124,12 +136,22 @@ class _QuickPanelScaffoldState extends State<QuickPanelScaffold> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        widget.title,
-                        key: const ValueKey<String>('quickPanelTitle'),
-                        style: theme.textTheme.titleMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              widget.title,
+                              key: const ValueKey<String>('quickPanelTitle'),
+                              style: theme.textTheme.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (widget.titleTrailing != null) ...[
+                            const SizedBox(width: 8),
+                            widget.titleTrailing!,
+                          ],
+                        ],
                       ),
                       if (widget.subtitle != null)
                         DefaultTextStyle.merge(
@@ -156,7 +178,7 @@ class _QuickPanelScaffoldState extends State<QuickPanelScaffold> {
               ],
             ),
           ),
-          divider,
+          if (widget.showHeaderDivider) divider,
           Flexible(
             child: ScrollEdgeFade(
               controller: _scroll,
