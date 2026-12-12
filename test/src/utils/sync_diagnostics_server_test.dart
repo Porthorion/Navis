@@ -594,7 +594,7 @@ void main() {
         'nowPlayingArtShape': 'circle',
         'miniPlayerArtShape': 'square',
         'artistCardShape': 'square',
-        'nowPlayingBackground': 'tinted',
+        'nowPlayingBackground': 'artwork',
         'cornerStyle': 'rounded',
         'density': 'comfortable',
         'themeMode': 'dark',
@@ -618,7 +618,7 @@ void main() {
         'albumArtShade': false,
         'albumArtColoredShade': false,
         'keepTitleVersionVisible': true,
-        'nowPlayingLayout': 'classic',
+        'nowPlayingLayout': 'coverFirst',
         'miniPlayerStyle': 'floating',
         'miniPlayerProgress': 'ring',
         'desktopSidePanelOpen': false,
@@ -1025,7 +1025,7 @@ void main() {
     addTearDown(fixture.close);
     const path = '/v1/presentation/appearance';
     const defaults = {
-      'nowPlayingLayout': 'classic',
+      'nowPlayingLayout': 'coverFirst',
       'miniPlayerStyle': 'floating',
       'miniPlayerProgress': 'ring',
       'desktopSidePanelOpen': false,
