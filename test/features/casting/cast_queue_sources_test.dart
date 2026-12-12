@@ -1,17 +1,28 @@
 // ignore_for_file: experimental_member_use, the server serves StreamAudioSource.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:path/path.dart' as p;
 
 final _body = List<int>.generate(6000, (i) => i % 251);
+
+const _meta = ResolvedPlaybackMetadata(isTranscoded: false);
+
+IndexedAudioSource _resolved(Uri uri) => ResolvedPlaybackSource.file(
+  songId: 's',
+  uri: uri,
+  metadata: _meta,
+).asAudioSource();
 
 Future<({int status, List<int> body, Map<String, String> headers})> _get(
   Uri url, {
@@ -32,7 +43,12 @@ Future<({int status, List<int> body, Map<String, String> headers})> _get(
   }
 }
 
+const _saf = MethodChannel('com.navis.app/permanent_download_playback');
+const _safUri = 'content://t/document/primary%3AMusic%2Fa.flac';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // the binding stubs every HTTP call with 400
   late Directory tmp;
   late CastMediaSession session;
   late HttpServer origin;
@@ -213,12 +229,108 @@ void main() {
         'radio',
       );
       expect(
-        await reason(AudioSource.uri(Uri.parse('content://media/1'))),
+        await reason(AudioSource.uri(Uri.parse('ftp://media/1.flac'))),
         isNotNull,
       );
       expect(session.stats.kindCounts, isEmpty);
     },
   );
+
+  group('content: documents (Android SAF permanent downloads)', () {
+    var reads = 0;
+    var doc = _body;
+    int? failOnRead;
+
+    setUp(() {
+      reads = 0;
+      doc = _body;
+      failOnRead = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_saf, (call) async {
+            expect(call.arguments['uri'], _safUri);
+            switch (call.method) {
+              case 'length':
+                return doc.length;
+              case 'read':
+                reads++;
+                if (reads == failOnRead) {
+                  throw PlatformException(code: 'SAF_STORAGE_ERROR');
+                }
+                final offset = call.arguments['offset'] as int;
+                final end = min(
+                  offset + (call.arguments['length'] as int),
+                  doc.length,
+                );
+                return Uint8List.fromList(
+                  offset >= doc.length ? const [] : doc.sublist(offset, end),
+                );
+            }
+            return null;
+          });
+    });
+    tearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_saf, null),
+    );
+
+    IndexedAudioSource contentSource() => _resolved(Uri.parse(_safUri));
+
+    test('is served with full body, ranges and 416', () async {
+      final url = await registered(contentSource());
+      expect(url.path, endsWith('.flac'));
+      final full = await _get(url);
+      expect(full.status, 200);
+      expect(full.body, _body);
+      expect(full.headers['content-type'], 'audio/flac');
+      final part = await _get(url, range: 'bytes=1000-1999');
+      expect(part.status, 206);
+      expect(part.body, _body.sublist(1000, 2000));
+      expect(part.headers['content-range'], 'bytes 1000-1999/6000');
+      expect((await _get(url, range: 'bytes=7000-')).status, 416);
+      expect(session.stats.kindCounts, {'content': 1});
+      expect(originHits, 0);
+    });
+
+    test('a failing read cuts that response, the session survives', () async {
+      doc = List<int>.generate(1500 * 1024, (i) => i % 251);
+      final broken = await registered(contentSource());
+      failOnRead = 2;
+      var delivered = -1;
+      try {
+        delivered = (await _get(broken)).body.length;
+      } on Exception {
+        // the connection was cut before the response finished
+      }
+      expect(delivered, lessThan(doc.length));
+      doc = _body;
+      failOnRead = null;
+      final next = await registered(contentSource());
+      expect((await _get(next)).body, _body);
+    });
+
+    test('every resolver kind registers, never unsupported', () async {
+      final cache = File(p.join(tmp.path, 'g.mp3'));
+      final sources = <IndexedAudioSource>[
+        _resolved(Uri.file(p.join(tmp.path, 'x.flac'))),
+        contentSource(),
+        ResolvedPlaybackSource.directStream(
+          songId: 's',
+          uri: originUri(),
+          metadata: _meta,
+        ).asAudioSource(),
+        LockCachingAudioSource(originUri(), cacheFile: cache),
+        LockCacheFollowerSource(
+          LockCachingAudioSource(originUri(), cacheFile: cache),
+        ),
+      ];
+      for (final source in sources) {
+        expect(
+          await session.registerQueueSource(source),
+          isA<CastSourceRegistered>(),
+        );
+      }
+    });
+  });
 
   test('a lost session stops serving a range at once', () async {
     final file = File(p.join(tmp.path, 'a.mp3'))..writeAsBytesSync(_body);

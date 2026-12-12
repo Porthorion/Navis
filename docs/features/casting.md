@@ -595,7 +595,11 @@ still block the renderer's inbound fetch. The path token
 to an adapter and never throws for an unservable kind
 (`CastSourceRegistered(url)` or `CastSourceUnsupported(reason)`): a `file:`
 `UriAudioSource` (a permanent download or a completed rolling-cache file) is
-served from disk with no network; an http(s) `UriAudioSource` is relayed
+served from disk with no network; a `content:` `UriAudioSource` (an Android
+SAF permanent download) is served with the same ranges and no copy on disk
+through the `permanent_download_playback` plugin (`length`/`read`, kind
+`content`; a lost grant or deleted document cuts that response like a deleted
+file); an http(s) `UriAudioSource` is relayed
 upstream (credentials stay on the device, app User-Agent; every cold request is
 a new upstream fetch); `LockCachingAudioSource` and `LockCacheFollowerSource` go
 through their writer, so only on those (mobile, where the resolver builds a

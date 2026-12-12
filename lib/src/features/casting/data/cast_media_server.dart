@@ -11,6 +11,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/features/casting/data/icy_stream.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
+import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/file_utils.dart';
@@ -103,7 +104,7 @@ class CastServerStats {
   /// Entries removed by [CastMediaSession.unregister].
   final int revocations;
 
-  /// Registrations per kind: `file`, `source`, `upstream`, `live`, `art`.
+  /// Registrations per kind: `file`, `content`, `source`, `upstream`, `live`, `art`.
   final Map<String, int> kindCounts;
 }
 
@@ -629,10 +630,31 @@ class CastMediaSession {
   }
 
   /// Serves [file] (opened per request, closed as soon as the response ends).
-  Uri registerFile(File file, {required String format}) {
+  Uri registerFile(File file, {required String format}) =>
+      _registerRanged('file', format, file.length, file.openRead);
+
+  /// Serves an Android SAF `content:` document through the playback plugin
+  /// (ranged reads, nothing copied to disk).
+  Uri registerContent(Uri uri, {required String format}) {
+    const saf = AndroidSafStorage();
+    final document = uri.toString();
+    return _registerRanged(
+      'content',
+      format,
+      () => saf.length(document),
+      (from, to) => saf.openRead(document, from, to),
+    );
+  }
+
+  Uri _registerRanged(
+    String kind,
+    String format,
+    Future<int> Function() lengthOf,
+    Stream<List<int>> Function(int from, int to) open,
+  ) {
     final mime = audioMimeTypeFor(format);
-    return _register('file', '', format, mime, (start, endEx, _) async {
-      final length = await file.length();
+    return _register(kind, '', format, mime, (start, endEx, _) async {
+      final length = await lengthOf();
       final from = start ?? 0;
       final to = min(endEx ?? length, length);
       if (start != null && (from >= length || to <= from)) {
@@ -642,7 +664,7 @@ class CastMediaSession {
         sourceLength: length,
         contentLength: to - from,
         offset: start == null ? null : from,
-        stream: file.openRead(from, to),
+        stream: open(from, to),
         contentType: mime,
       );
     });
@@ -775,6 +797,16 @@ class CastMediaSession {
           final file = File.fromUri(uri);
           return CastSourceRegistered(
             registerFile(file, format: _extensionOf(file.path)),
+          );
+        }
+        if (uri.scheme == 'content') {
+          return CastSourceRegistered(
+            registerContent(
+              uri,
+              format:
+                  item?.extras?['resolvedFormat'] as String? ??
+                  _extensionOf(uri.pathSegments.lastOrNull ?? ''),
+            ),
           );
         }
         if (uri.scheme != 'http' && uri.scheme != 'https') {

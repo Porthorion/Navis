@@ -125,6 +125,81 @@ void main() {
     },
   );
 
+  test(
+    'length and openRead read ranges through the playback channel',
+    () async {
+      const playback = MethodChannel(
+        'com.navis.app/permanent_download_playback',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <(String, Object?, Object?)>[];
+      var emptyFrom = -1;
+      messenger.setMockMethodCallHandler(playback, (call) async {
+        expect(call.arguments['uri'], 'content://test/document/track');
+        calls.add((
+          call.method,
+          call.arguments['offset'],
+          call.arguments['length'],
+        ));
+        if (call.method == 'length') return 5000;
+        if (call.arguments['offset'] as int >= emptyFrom && emptyFrom >= 0) {
+          return Uint8List(0);
+        }
+        return Uint8List(call.arguments['length'] as int);
+      });
+      try {
+        const storage = AndroidSafStorage();
+        expect(await storage.length('content://test/document/track'), 5000);
+        expect(calls.single, ('length', null, null));
+        calls.clear();
+        final bytes = <int>[];
+        await storage
+            .openRead(
+              'content://test/document/track',
+              100,
+              1300,
+              chunkSize: 500,
+            )
+            .forEach(bytes.addAll);
+        expect(bytes.length, 1200);
+        expect(calls, [
+          ('read', 100, 500),
+          ('read', 600, 500),
+          ('read', 1100, 200),
+        ]);
+        calls.clear();
+        emptyFrom = 600;
+        bytes.clear();
+        await storage
+            .openRead(
+              'content://test/document/track',
+              100,
+              1300,
+              chunkSize: 500,
+            )
+            .forEach(bytes.addAll);
+        expect(bytes.length, 500);
+        expect(calls.length, 2, reason: 'stops at the first empty chunk');
+        messenger.setMockMethodCallHandler(playback, (_) async {
+          throw PlatformException(code: 'SAF_STORAGE_ERROR', message: 'gone');
+        });
+        await expectLater(
+          storage.length('content://test/document/track'),
+          throwsA(isA<FileSystemException>()),
+        );
+        await expectLater(
+          storage
+              .openRead('content://test/document/track', 0, 10)
+              .drain<void>(),
+          throwsA(isA<FileSystemException>()),
+        );
+      } finally {
+        messenger.setMockMethodCallHandler(playback, null);
+      }
+    },
+  );
+
   for (final (code, errno) in [('NO_SPACE', 28), ('PERMISSION_DENIED', 13)]) {
     test('preserves $code for the download hold policy', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Android Storage Access Framework operations used by permanent downloads.
@@ -162,6 +164,46 @@ class AndroidSafStorage {
           'Could not check the selected document.',
         ) ??
         false;
+  }
+
+  /// The byte length of the document at [uri]; throws when it is missing.
+  Future<int> length(String uri) async {
+    final size = await _invoke<int?>(
+      () => _playbackChannel.invokeMethod<int>('length', <String, Object?>{
+        'uri': uri,
+      }),
+      'Could not read the selected document.',
+    );
+    if (size == null || size <= 0) {
+      throw const FileSystemException('Could not read the selected document.');
+    }
+    return size;
+  }
+
+  /// Bytes [from] (inclusive) to [to] (exclusive) of the document at [uri],
+  /// in [chunkSize] reads; ends early on an empty chunk (the document is
+  /// shorter than [to]). Cancelling the subscription stops at the next chunk.
+  Stream<List<int>> openRead(
+    String uri,
+    int from,
+    int to, {
+    @visibleForTesting int chunkSize = 512 * 1024,
+  }) async* {
+    var offset = from;
+    while (offset < to) {
+      final chunk = await _invoke<Uint8List?>(
+        () =>
+            _playbackChannel.invokeMethod<Uint8List>('read', <String, Object?>{
+              'uri': uri,
+              'offset': offset,
+              'length': min(chunkSize, to - offset),
+            }),
+        'Could not read the selected document.',
+      );
+      if (chunk == null || chunk.isEmpty) return;
+      offset += chunk.length;
+      yield chunk;
+    }
   }
 
   Future<T> _invoke<T>(Future<T> Function() call, String message) async {
