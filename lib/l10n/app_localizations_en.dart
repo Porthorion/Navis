@@ -7879,6 +7879,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castVolume => 'Volume';
 
   @override
+  String castPlayingKind(String kind) {
+    return 'Playing · $kind';
+  }
+
+  @override
+  String get castOtherDevices => 'Other devices';
+
+  @override
   String get castThisPhone => 'This phone';
 
   @override
@@ -8066,9 +8074,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castDeviceKindSonos => 'Sonos';
-
-  @override
-  String get castBeta => 'Beta';
 
   @override
   String castSonosGroupedWith(String name, int count) {

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
@@ -410,7 +411,7 @@ void main() {
       expect(find.text('No devices found'), findsNothing);
     });
 
-    testWidgets('scanning with devices lists them with a progress bar', (
+    testWidgets('scanning with devices lists them with a title spinner', (
       tester,
     ) async {
       await pump(tester);
@@ -425,10 +426,18 @@ void main() {
       expect(find.text('Kitchen Speaker'), findsOneWidget);
       expect(find.byIcon(Icons.tv), findsNWidgets(2));
       expect(find.byIcon(Icons.cast), findsWidgets);
-      expect(find.text('Added manually'), findsOneWidget);
+      expect(find.text('UPnP · Added manually'), findsOneWidget);
+      // A 16 dp spinner beside the title, no linear bar under the header.
+      final spinner = find.byKey(const ValueKey('castScanningIndicator'));
+      expect(spinner, findsOneWidget);
+      expect(tester.getSize(spinner), const Size.square(16));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(
-        find.byKey(const ValueKey('castScanningIndicator')),
-        findsOneWidget,
+        tester.getCenter(spinner).dy,
+        closeTo(
+          tester.getCenter(find.byKey(const ValueKey('quickPanelTitle'))).dy,
+          2,
+        ),
       );
       expect(find.text('Looking for devices on your network…'), findsNothing);
     });
@@ -678,7 +687,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('castAddAddress')));
       await settle(tester);
       expect(find.text('192.168.1.20'), findsOneWidget);
-      expect(find.text('Added manually'), findsOneWidget);
+      expect(find.text('UPnP · Added manually'), findsOneWidget);
       expect(find.byKey(const ValueKey('castAddressField')), findsNothing);
     });
 
@@ -820,7 +829,7 @@ void main() {
       expect(picker, findsOneWidget);
       expect(
         find.descendant(
-          of: picker,
+          of: find.byKey(ValueKey('castDevice-${living.rowKey}')),
           matching: find.byType(CircularProgressIndicator),
         ),
         findsNothing,
@@ -990,22 +999,45 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('while casting the header card has volume and Device Settings, '
-        'no Stop Casting', (tester) async {
+    testWidgets('while casting a flat current-device section replaces the '
+        'card and the Stop Casting button', (tester) async {
       await pump(tester);
       fake.forceSession(_session(CastStatus.casting, device: living));
       await tester.pump();
       await openPicker(tester);
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
-      // The status line names the kind of receiver.
-      expect(find.text('UPnP'), findsOneWidget);
-      expect(find.byKey(const ValueKey('castVolumeSlider')), findsOneWidget);
+      final current = find.byKey(const ValueKey('castCurrentDevice'));
       expect(
-        find.byKey(const ValueKey('castDeviceSettingsAction')),
+        find.descendant(of: current, matching: find.text('Living Room TV')),
         findsOneWidget,
       );
+      expect(find.text('Playing · UPnP'), findsOneWidget);
+      expect(find.byType(MiniDockCard), findsNothing);
+      expect(find.byKey(const ValueKey('castVolumeSlider')), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
       expect(find.byKey(const ValueKey('castStopCasting')), findsNothing);
       expect(find.text('Stop Casting'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      // The 48 dp gear opens Device Settings.
+      final gear = find.byKey(const ValueKey('castDeviceSettingsAction'));
+      expect(gear, findsOneWidget);
+      expect(tester.getSize(gear), const Size.square(48));
+      expect(find.descendant(of: current, matching: gear), findsOneWidget);
+      // The volume row sits right under it, before the section label.
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('castGroupVolumeRow'))).dy,
+        greaterThan(tester.getBottomLeft(current).dy - 1),
+      );
+      expect(
+        tester.getTopLeft(find.text('Other devices')).dy,
+        greaterThan(
+          tester
+                  .getBottomLeft(
+                    find.byKey(const ValueKey('castGroupVolumeRow')),
+                  )
+                  .dy -
+              1,
+        ),
+      );
       // Opening while casting never auto-closes.
       expect(picker, findsOneWidget);
       await tester.drag(
@@ -1014,6 +1046,69 @@ void main() {
       );
       await tester.pump();
       expect(fake.session.volume, greaterThan(0.5));
+    });
+
+    testWidgets('Other devices lists This phone first, then the devices', (
+      tester,
+    ) async {
+      await pump(tester);
+      fake.addDevice(_device('k', 'Kitchen Speaker'));
+      fake.forceSession(_session(CastStatus.casting, device: living));
+      await tester.pump();
+      await openPicker(tester);
+      final label = tester.getTopLeft(find.text('Other devices')).dy;
+      final phone = tester
+          .getTopLeft(find.byKey(const ValueKey('castThisPhone')))
+          .dy;
+      final kitchen = tester
+          .getTopLeft(find.byKey(const ValueKey('castDevice-k')))
+          .dy;
+      expect(label, lessThan(phone));
+      expect(phone, lessThan(kitchen));
+    });
+
+    testWidgets('Add by Address is the last row and scrolls with the list', (
+      tester,
+    ) async {
+      await pump(tester);
+      for (var i = 0; i < 12; i++) {
+        fake.addDevice(_device('d$i', 'Speaker $i'));
+      }
+      await openPicker(tester);
+      expect(find.byKey(const ValueKey('quickPanelFooter')), findsNothing);
+      final add = find.byKey(
+        const ValueKey('castAddByAddress'),
+        skipOffstage: false,
+      );
+      expect(add, findsOneWidget);
+      // Below every device row and inside the scrolling body.
+      expect(
+        tester.getTopLeft(add).dy,
+        greaterThan(
+          tester
+              .getTopLeft(
+                find.byKey(
+                  const ValueKey('castDevice-d11'),
+                  skipOffstage: false,
+                ),
+              )
+              .dy,
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('quickPanelBody')),
+          matching: add,
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('no section label while not casting', (tester) async {
+      await pump(tester);
+      fake.addDevice(living);
+      await openPicker(tester);
+      expect(find.text('Other devices'), findsNothing);
     });
 
     testWidgets(
@@ -1061,7 +1156,7 @@ void main() {
       await tester.pump();
       await openPicker(tester);
       expect(tester.takeException(), isNull);
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      expect(find.text('Playing · UPnP'), findsOneWidget);
       expect(find.byKey(const ValueKey('castThisPhone')), findsOneWidget);
     });
 
@@ -1104,9 +1199,8 @@ void main() {
       );
       await tester.pump();
       await openPicker(tester);
-      final slider = find.byKey(const ValueKey('castVolumeSlider'));
-      expect(slider, findsOneWidget);
-      expect(tester.widget<Slider>(slider).onChanged, isNull);
+      // One dimmed row with the reason, no slider.
+      expect(find.byKey(const ValueKey('castVolumeSlider')), findsNothing);
       expect(find.text('Volume is set on Living Room TV'), findsOneWidget);
       expect(find.byKey(const ValueKey('castThisPhone')), findsOneWidget);
     });
@@ -1191,9 +1285,7 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('a single-protocol row has no protocol subtitle', (
-      tester,
-    ) async {
+    testWidgets('a single-protocol row names its protocol', (tester) async {
       await pump(tester);
       fake.addCastFixtures();
       await openPicker(tester);
@@ -1202,12 +1294,12 @@ void main() {
       );
       expect(row, findsOneWidget);
       expect(
-        find.descendant(of: row, matching: find.textContaining('Google Cast')),
-        findsNothing,
+        find.descendant(of: row, matching: find.text('Google Cast')),
+        findsOneWidget,
       );
     });
 
-    testWidgets('the casting header names both protocols', (tester) async {
+    testWidgets('the current device names both protocols', (tester) async {
       await pump(tester);
       fake.addCastFixtures();
       fake.forceSession(
@@ -1219,7 +1311,7 @@ void main() {
         ),
       );
       await openPicker(tester);
-      expect(find.text('Google Cast · UPnP'), findsOneWidget);
+      expect(find.text('Playing · Google Cast · UPnP'), findsOneWidget);
     });
 
     testWidgets('320 dp at text scale 2 does not overflow', (tester) async {
@@ -1280,7 +1372,7 @@ void main() {
       await openPicker(tester);
     }
 
-    testWidgets('a grouped room shows the group icon, its roommates and Beta', (
+    testWidgets('a grouped room shows the group icon, its roommates, no Beta', (
       tester,
     ) async {
       await openSonos(tester);
@@ -1292,23 +1384,23 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: livingRow, matching: find.text('With Kitchen')),
+        find.descendant(
+          of: livingRow,
+          matching: find.text('Sonos · With Kitchen'),
+        ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(of: livingRow, matching: find.text('Beta')),
-        findsOneWidget,
-      );
+      expect(find.text('Beta'), findsNothing);
       expect(
         find.descendant(
           of: kitchenRow,
-          matching: find.text('With Living Room'),
+          matching: find.text('Sonos · With Living Room'),
         ),
         findsOneWidget,
       );
     });
 
-    testWidgets('a lone room has the speaker icon and no subtitle', (
+    testWidgets('a lone room has the speaker icon and just the kind', (
       tester,
     ) async {
       await openSonos(tester);
@@ -1321,7 +1413,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.descendant(of: bedroomRow, matching: find.text('Beta')),
+        find.descendant(of: bedroomRow, matching: find.text('Sonos')),
         findsOneWidget,
       );
     });
@@ -1351,7 +1443,10 @@ void main() {
       await tester.pump();
       // The unknown member is skipped, not counted.
       expect(
-        find.descendant(of: livingRow, matching: find.text('With Kitchen + 1')),
+        find.descendant(
+          of: livingRow,
+          matching: find.text('Sonos · With Kitchen + 1'),
+        ),
         findsOneWidget,
       );
     });
@@ -1363,7 +1458,9 @@ void main() {
       expect(
         find.descendant(
           of: officeRow,
-          matching: find.text('Turn on UPnP in the Sonos app to cast here.'),
+          matching: find.text(
+            'Sonos · Turn on UPnP in the Sonos app to cast here.',
+          ),
         ),
         findsOneWidget,
       );
@@ -1373,18 +1470,16 @@ void main() {
       expect(fake.session.status, CastStatus.idle);
     });
 
-    testWidgets('the row label says Sonos, beta and the UPnP reason', (
-      tester,
-    ) async {
+    testWidgets('the row label says Sonos and the UPnP reason', (tester) async {
       final handle = tester.ensureSemantics();
       await openSonos(tester);
       expect(
         tester.getSemantics(livingRow).label,
-        'Living Room, Sonos, beta, With Kitchen',
+        'Living Room, Sonos, With Kitchen',
       );
       expect(
         tester.getSemantics(officeRow).label,
-        'Office, Sonos, beta, Turn on UPnP in the Sonos app to cast here.',
+        'Office, Sonos, Turn on UPnP in the Sonos app to cast here.',
       );
       handle.dispose();
     });
@@ -1395,7 +1490,14 @@ void main() {
       await fake.connect(FakeCastController.sonosLiving);
       await tester.pump();
       await openPicker(tester);
-      expect(find.text('Playing on Living Room + 1'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('castCurrentDevice')),
+          matching: find.text('Living Room + 1'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Playing · Sonos'), findsOneWidget);
     });
 
     testWidgets('manual add of a UPnP-off Sonos explains how to fix it', (
@@ -1459,6 +1561,19 @@ void main() {
       expect(addBedroom, findsOneWidget);
       expect(find.byTooltip('Add Office to Group'), findsNothing);
       expect(find.byTooltip('Add Kitchen to Group'), findsNothing);
+    });
+
+    testWidgets('the group section fits 320 x 640 at text scale 2', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester);
+      setAdaptiveTestViewport(tester, const Size(320, 640));
+      await openGroup(tester, controller: _VolumeLogFake());
+      expect(tester.takeException(), isNull);
+      expect(groupLabel, findsOneWidget);
+      expect(memberRow, findsOneWidget);
     });
 
     testWidgets('Add Bedroom makes a member row and drops the list row', (

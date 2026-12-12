@@ -12613,6 +12613,18 @@ abstract class AppLocalizations {
   /// **'Volume'**
   String get castVolume;
 
+  /// No description provided for @castPlayingKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing · {kind}'**
+  String castPlayingKind(String kind);
+
+  /// No description provided for @castOtherDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Other devices'**
+  String get castOtherDevices;
+
   /// No description provided for @castThisPhone.
   ///
   /// In en, this message translates to:
@@ -12924,12 +12936,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sonos'**
   String get castDeviceKindSonos;
-
-  /// No description provided for @castBeta.
-  ///
-  /// In en, this message translates to:
-  /// **'Beta'**
-  String get castBeta;
 
   /// No description provided for @castSonosGroupedWith.
   ///

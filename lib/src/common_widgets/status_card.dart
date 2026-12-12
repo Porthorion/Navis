@@ -58,7 +58,9 @@ class StatusCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: MiniDockCard(
-          radius: NavisShapeData.of(context).control,
+          // Card radius, not the pill-in-Pill `control`: a multi-line card would
+          // turn into an oval that clips its content.
+          radius: NavisShapeData.of(context).lg,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 56),
             child: Padding(
