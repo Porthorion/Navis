@@ -178,31 +178,40 @@ class HomeJumpBackInCard extends ConsumerWidget {
 /// one row (more, narrower columns) to keep filling the width.
 const double _kFillTileMax = 320;
 
+/// The most a tile ever stretches, so a few tiles are not pane-wide slabs.
+const double _kFillTileCap = 420;
+
 /// Rows and tile width for a horizontal grid of [count] tiles in [available]
 /// pixels: two rows when they fit at [minWidth], stretched to fill the width
 /// (so the right edge meets the heading's "See All"); one row instead when
-/// two would stretch past [_kFillTileMax] and one still fits. When even two
-/// rows overflow, [minWidth] stays and the next column peeks as the scroll cue.
+/// two would stretch past [_kFillTileMax] and one row still fits at
+/// [minWidth]. When even two rows overflow, [minWidth] stays and the next
+/// column peeks as the scroll cue. [fill] false (phones) never stretches
+/// beyond what the phone layout already did: it keeps two rows at [minWidth].
 ({int rows, double tileWidth}) _fillGrid({
   required int count,
   required double available,
   required double minWidth,
   required double gap,
+  bool fill = true,
 }) {
-  double fill(int rows) {
+  // The stretched width at [rows], or null when [rows] rows do not fit.
+  double? stretched(int rows) {
     final columns = (count / rows).ceil();
     final slack = available - (columns - 1) * gap;
     return columns > 0 && columns * minWidth <= slack
-        ? slack / columns
-        : minWidth;
+        ? math.min(slack / columns, _kFillTileCap)
+        : null;
   }
 
-  final two = fill(2);
+  if (!fill) return (rows: 2, tileWidth: minWidth);
+  final two = stretched(2);
+  if (two == null) return (rows: 2, tileWidth: minWidth);
   if (two > _kFillTileMax) {
-    final one = fill(1);
-    if (one < two) return (rows: 1, tileWidth: one);
+    final one = stretched(1);
+    if (one != null) return (rows: 1, tileWidth: one);
   }
-  return (rows: 2, tileWidth: two);
+  return (rows: count > 1 ? 2 : 1, tileWidth: two);
 }
 
 /// Quick Picks: a horizontal grid of compact tiles that fills the width (see
@@ -416,10 +425,18 @@ class HomeArtistsRow extends ConsumerWidget {
 /// Browse by Genre: a horizontal grid of tinted genre tiles that fills the
 /// width (see [_fillGrid]) and scrolls when there are more than fit.
 class HomeGenreGrid extends ConsumerWidget {
-  const new({required this.genres, required this.horizontalPadding, super.key});
+  const new({
+    required this.genres,
+    required this.horizontalPadding,
+    this.fillWidth = true,
+    super.key,
+  });
 
   final List<GenreSummary> genres;
   final double horizontalPadding;
+
+  /// False on phones, which keep fixed-width tiles and scroll.
+  final bool fillWidth;
 
   static const double _tileWidth = 150;
   static const double _gap = 8;
@@ -438,6 +455,7 @@ class HomeGenreGrid extends ConsumerWidget {
           available: constraints.maxWidth - 2 * horizontalPadding,
           minWidth: _tileWidth,
           gap: _gap,
+          fill: fillWidth,
         );
         return SizedBox(
           height: tileHeight * grid.rows + _gap * (grid.rows - 1),

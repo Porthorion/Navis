@@ -1929,6 +1929,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             isEmpty: (items) => items.isEmpty,
             builder: (context, genres) => HomeGenreGrid(
               genres: genres,
+              fillWidth:
+                  desktopMode ||
+                  adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
               horizontalPadding:
                   desktopMode ||
                       adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact

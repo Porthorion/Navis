@@ -93,7 +93,11 @@ void main() {
   ) async {
     await _pump(
       tester,
-      HomeGenreGrid(genres: _genres(12), horizontalPadding: 16),
+      HomeGenreGrid(
+        genres: _genres(12),
+        horizontalPadding: 16,
+        fillWidth: false,
+      ),
       412,
     );
     expect(
@@ -121,6 +125,55 @@ void main() {
     expect(tiles.left, 16);
     expect(tiles.right, moreOrLessEquals(412 - 16));
     expect(tiles.height, 56 * 2 + 8);
+  });
+
+  testWidgets('phone genres (fillWidth false) keep 150 even when few', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      HomeGenreGrid(
+        genres: _genres(3),
+        horizontalPadding: 16,
+        fillWidth: false,
+      ),
+      412,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey<String>('homeGenre-g0'))).width,
+      150,
+    );
+  });
+
+  testWidgets('a pane too narrow for one row never scrolls a 1-row grid', (
+    tester,
+  ) async {
+    // 8 picks at 1330: two rows would stretch past 320 but one row (8 x 164
+    // plus gaps) does not fit, so the grid stays two rows with no scroll.
+    await _pump(
+      tester,
+      HomeQuickPicksGrid(picks: _picks(8), horizontalPadding: 0),
+      1330,
+    );
+    final tiles = _tiles(tester, 'homeQuickPick-album');
+    expect(tiles.height, 56 * 2 + 8);
+    expect(tiles.right, lessThanOrEqualTo(1330));
+    expect(tiles.right, moreOrLessEquals(1330));
+  });
+
+  testWidgets('a single genre is one capped tile, not a pane-wide slab', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      HomeGenreGrid(genres: _genres(1), horizontalPadding: 0),
+      1920,
+    );
+    final tile = tester.getSize(
+      find.byKey(const ValueKey<String>('homeGenre-g0')),
+    );
+    expect(tile.width, 420);
+    expect(tester.getSize(find.byType(HomeGenreGrid)).height, tile.height);
   });
 
   test('mixCardWidth stretches a few mixes to fill wide panes, capped', () {
