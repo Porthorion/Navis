@@ -2923,7 +2923,11 @@ body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid) with the device name under
 it while casting; radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
-down to the title, cropped at the sides.
+down to the title, cropped at the sides. Cover First has no info chip (the cover stays unobstructed;
+its info lives in Track Info, opened by holding the title); only the cast
+next-track hint keeps the info slot while casting rendered audio, and
+`NowPlayingPhoneLayout.compute(showInfoChip: false)` gives the freed height to
+the gaps.
 
 **Phone action row (NP-o1).** On the portrait phone the four layouts share one
 row of five equal slots over the full body width, in order Cast, Queue, Like,
