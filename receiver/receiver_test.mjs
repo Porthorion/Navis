@@ -56,3 +56,12 @@ test('works when the item has no metadata yet; unknown fields are ignored', () =
   const mi = applyNowPlaying({ contentId: 'c' }, msg({ contentId: 'c', extra: 1 }));
   assert.equal(mi.metadata.title, 'New');
 });
+
+test('a message without a string contentId is ignored, even if the item has none', () => {
+  assert.equal(applyNowPlaying({ contentUrl: 'u' }, msg({ contentId: undefined })), null);
+});
+
+test('only http(s) image URLs replace the art', () => {
+  const mi = applyNowPlaying(mediaInfo(), msg({ imageUrl: 'javascript:1' }));
+  assert.notEqual(mi.metadata.images?.[0]?.url, 'javascript:1');
+});

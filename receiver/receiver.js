@@ -9,11 +9,11 @@
 function applyNowPlaying(mediaInfo, msg) {
   if (!mediaInfo || !msg || typeof msg !== 'object') return null;
   if (msg.v !== 1 || msg.type !== 'NOW_PLAYING') return null;
-  if (msg.contentId !== mediaInfo.contentId) return null;
+  if (typeof msg.contentId !== 'string' || msg.contentId !== mediaInfo.contentId) return null;
   const metadata = mediaInfo.metadata || (mediaInfo.metadata = {});
   if (typeof msg.title === 'string') metadata.title = msg.title;
   if (typeof msg.artist === 'string') metadata.artist = msg.artist;
-  if (typeof msg.imageUrl === 'string' && msg.imageUrl) metadata.images = [{ url: msg.imageUrl }];
+  if (typeof msg.imageUrl === 'string' && /^https?:\/\//.test(msg.imageUrl)) metadata.images = [{ url: msg.imageUrl }];
   return mediaInfo;
 }
 
@@ -22,16 +22,21 @@ if (typeof module !== 'undefined') module.exports = { applyNowPlaying };
 if (typeof cast !== 'undefined') {
   const context = cast.framework.CastReceiverContext.getInstance();
   const playerManager = context.getPlayerManager();
-  context.addCustomMessageListener('urn:x-cast:com.porthorion.navis', (event) => {
-    const mediaInfo = applyNowPlaying(playerManager.getMediaInformation(), event.data);
-    // true = broadcast MEDIA_STATUS so every sender sees the new title too.
-    if (mediaInfo) playerManager.setMediaInformation(mediaInfo, true);
-  });
-  // Declared at start too (CAF: namespaces must exist before start()), so the
-  // namespace is listed in RECEIVER_STATUS, which the sender uses as readiness.
+  // Declared before start() (CAF requirement), so the namespace is listed in
+  // RECEIVER_STATUS, which the sender uses as readiness.
   const options = new cast.framework.CastReceiverOptions();
   options.customNamespaces = {
     'urn:x-cast:com.porthorion.navis': cast.framework.system.MessageType.JSON,
   };
+  try {
+    context.addCustomMessageListener('urn:x-cast:com.porthorion.navis', (event) => {
+      const mediaInfo = applyNowPlaying(playerManager.getMediaInformation(), event.data);
+      // true = broadcast MEDIA_STATUS so every sender sees the new title too.
+      if (mediaInfo) playerManager.setMediaInformation(mediaInfo, true);
+    });
+  } catch (e) {
+    // Never block start(): without it the TV shows nothing and the phone waits.
+    console.error('Navis namespace listener failed', e);
+  }
   context.start(options);
 }

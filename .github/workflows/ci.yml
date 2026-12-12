@@ -109,7 +109,7 @@ jobs:
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
       - run: ./tool/test_shards_test.sh
       - run: ./tool/test_shards.sh --check 4
-      - run: node --test receiver/ # Cast receiver logic; runner Node, no npm deps
+      - run: node --test receiver/receiver_test.mjs # Cast receiver logic; runner Node, no npm deps
 
   # Format, committed generated code, analyze and dead-code gate.
   static:

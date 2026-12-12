@@ -19,6 +19,7 @@ navis/channels/dev/manifest.json      Cache-Control: no-cache
 navis/channels/staging/manifest.json  test channel; no shipped build reads it
 navis/releases/<tag>/<asset>          Cache-Control: public, max-age=31536000, immutable
 navis/releases/<tag>/SHA256SUMS      Cache-Control: no-cache (SHA256SUMS.<channel> off stable)
+navis/cast-receiver/{index.html,receiver.js}  Cache-Control: no-cache (tool/publish_cast_receiver.sh)
 ```
 
 Release files (everything except `SHA256SUMS`) are immutable: `tool/r2_publish.sh` refuses to replace an object
