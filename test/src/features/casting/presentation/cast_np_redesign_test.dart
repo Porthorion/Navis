@@ -232,7 +232,7 @@ void main() {
       await pump(tester, session: _casting());
       await tester.tap(pill);
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Cast to Device'), findsWidgets);
+      expect(find.byKey(const ValueKey('castDevicePicker')), findsWidgets);
     }, skip: !sqliteAvailable);
 
     testWidgets('radio keeps its top-bar pill and gains no second one', (
