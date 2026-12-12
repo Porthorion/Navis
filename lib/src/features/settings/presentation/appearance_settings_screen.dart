@@ -124,31 +124,40 @@ class _AppearanceRoot extends ConsumerWidget {
             l10n.appearanceShapeSubtitle,
           ),
         ];
+    final tiles = <Widget>[
+      for (final (page, highlight, icon, title, subtitle) in rows)
+        ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(subtitle),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (ref.watch(appearancePageHasNewOptionsProvider(highlight)))
+                const NewFeatureTag(),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+          onTap: () => NavService.openAppearancePage(context, ref, page),
+        ),
+    ];
     return SettingsPageWidth(
+      fill: settingsTwoColumns(context),
       child: ListView(
-        children: <Widget>[
-          for (final (page, highlight, icon, title, subtitle) in rows)
-            ListTile(
-              leading: Icon(icon),
-              title: Text(title),
-              subtitle: Text(subtitle),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (ref.watch(appearancePageHasNewOptionsProvider(highlight)))
-                    const NewFeatureTag(),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-              onTap: () => NavService.openAppearancePage(context, ref, page),
-            ),
-        ],
+        // Wide panes spread the rows like Sync: two columns (Colors and
+        // Layout, then Shape) or one each from three.
+        children: SettingsColumns.split(context, <Widget>[
+          tiles[0],
+          const SettingsColumnBreak(columns: <int>{3}),
+          tiles[1],
+          const SettingsColumnBreak(columns: <int>{2, 3}),
+          tiles[2],
+        ]),
       ),
     );
   }
 }
 
-/// Mini Player Style: Floating, Docked or Compact phone dock.
 class _MiniPlayerStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 

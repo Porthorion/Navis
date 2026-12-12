@@ -951,8 +951,9 @@ class MiniScreenPreviewStage extends ConsumerWidget {
   static const double _inset = 6;
   static const double _height = 134;
 
-  /// The tiles' height: their bottom part, where the caption sits.
-  static const double _tileHeight = 56;
+  /// The album tiles' side. A card's caption sits on its cover, so the whole
+  /// square fits the strip between the top and the mini player.
+  static const double _tile = 60;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1053,34 +1054,17 @@ class MiniScreenPreviewStage extends ConsumerWidget {
                           shape: ref.watch(coverArtShapeProvider),
                           child: _stillCaptions(
                             Row(
-                              spacing: NavisSpace.xs,
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: <Widget>[
                                 for (final (i, name) in const <String>[
                                   'Orchard',
                                   'Sundial',
                                 ].indexed)
-                                  // The caption sits at the bottom, so the top
-                                  // of the square tile is what gets cropped.
-                                  SizedBox(
-                                    width: _gridTile,
-                                    height: _tileHeight,
-                                    child: ClipRect(
-                                      child: OverflowBox(
-                                        alignment: Alignment.bottomCenter,
-                                        minHeight: 0,
-                                        maxHeight: double.infinity,
-                                        child: AlbumCardContent(
-                                          artwork: _SampleCover(
-                                            null,
-                                            null,
-                                            index: i,
-                                          ),
-                                          name: name,
-                                          artist: _sampleAlbumArtist,
-                                          extent: _gridTile,
-                                        ),
-                                      ),
-                                    ),
+                                  AlbumCardContent(
+                                    artwork: _SampleCover(null, null, index: i),
+                                    name: name,
+                                    artist: _sampleAlbumArtist,
+                                    extent: _tile,
                                   ),
                               ],
                             ),
