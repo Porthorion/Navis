@@ -97,8 +97,7 @@ While the session is not idle (flag on), `presentation/cast_availability.dart`
 is the single gate: `castActiveDeviceNameProvider`, `castActiveProvider` and
 `castFeatureUnavailableProvider(CastFeature)`, which is true only when casting
 and the receiver's `CastCapabilities` lacks the feature. Surfaces: the "Playing
-on {device}" Now Playing line and queue subtitle (`CastTitleWithStatus`), the
-phone mini-bar `CastButton(onlyWhileActive: true, showState: false)`, the desktop mini-window
+on {device}" Now Playing line and queue subtitle (`CastTitleWithStatus`), the desktop mini-window
 "Cast to Device" overflow entry, and the EQ/speed quick buttons (the desktop
 bar keeps an empty slot for each so the transport stays centred), the EQ,
 speed, crossfade and ReplayGain settings rows ("Not available while casting";

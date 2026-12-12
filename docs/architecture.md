@@ -2921,7 +2921,7 @@ at most 480 on the right) or the stack form (column `min(w - 64, 560)`).
 laid out first and the band takes what is left, fading into the backdrop over
 the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
-(five buttons on slots 0, 2, 3, 4, 6 of the slot grid) (the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
+(five buttons on slots 0, 2, 3, 4, 6 of the slot grid; cast shows the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
 down to the title, cropped at the sides. Cover First has no info chip (the cover stays unobstructed;
 its info lives in Track Info, opened by holding the title); only the cast

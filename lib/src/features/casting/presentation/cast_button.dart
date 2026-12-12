@@ -22,11 +22,7 @@ typedef CastButtonBuilder = Widget Function(
 /// Tapping opens the device picker anchored to this button. While a radio
 /// station plays and nothing is cast, it is disabled (radio cannot be cast).
 class CastButton extends ConsumerStatefulWidget {
-  const new({
-    this.builder,
-    this.onArt = false,
-    super.key,
-  });
+  const new({this.builder, this.onArt = false, super.key});
 
   /// Over the Cover First art: a white glyph (the casting glow keeps the
   /// accent).
