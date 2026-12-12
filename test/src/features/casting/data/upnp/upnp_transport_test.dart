@@ -1344,6 +1344,24 @@ void main() {
       expect(rig.r.currentUri, rig.u(2));
     });
 
+    rigTest('a skip during a user play retry loads within 0.6 s', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      unawaited(rig.t.pause());
+      rig.seconds(2);
+      refuse(rig, 'play', 40);
+      final before = rig.count('play');
+      unawaited(rig.t.play());
+      rig.pump(const Duration(milliseconds: 700));
+      expect(rig.count('play') - before, greaterThan(1));
+      final at = rig.async.elapsed;
+      unawaited(rig.t.load(rig.entry(2), null).catchError((_) {}));
+      rig.seconds(3);
+      final setUris = rig.r.callTimes['setUri']!;
+      expect(setUris, hasLength(2));
+      expect(setUris.last - at, lessThan(const Duration(milliseconds: 600)));
+    });
+
     rigTest('a skip during a recovery Play 701 retry loads within 0.6 s', (
       rig,
     ) {
