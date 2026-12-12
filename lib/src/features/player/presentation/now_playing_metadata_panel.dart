@@ -27,7 +27,6 @@ class _TrackInfo extends NowPlayingTitleBlock {
 class _NowPlayingInfoPanel extends ConsumerWidget {
   const new({
     super.key,
-    required this.vm,
     required this.song,
     required this.album,
     required this.playback,
@@ -36,7 +35,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
     this.onOpenQueue,
   });
 
-  final NowPlayingViewModel vm;
   final SongsTableData? song;
   final AlbumsTableData? album;
   final PlaybackSnapshot playback;
@@ -49,6 +47,11 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // While processing reaches the receiver through Navis, the next-track
+    // hint takes the chip's place (the board's info row).
+    if (ref.watch(castRenderedProvider) && !playback.isRadioMode) {
+      return const CastNextTrackHint(card: true);
+    }
     final l10n = AppLocalizations.of(context)!;
     final pages = _buildNowPlayingInfoPages(
       l10n: l10n,
@@ -60,7 +63,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
       adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
       replayGain: ref.watch(nowPlayingReplayGainProvider),
       untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
-      castDevice: vm.castDeviceName,
       castSpeedOk: !ref.watch(
         castFeatureUnavailableProvider(CastFeature.speed),
       ),
@@ -71,7 +73,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
     );
     final currentSongId = song?.id;
     return NowPlayingInfoChip(
-      vm: vm,
       pages: pages,
       rating: currentSongId == null
           ? null

@@ -30,7 +30,12 @@ class NowPlayingSeekBar extends StatefulWidget {
     required this.readHandler,
     this.inlineTimes = false,
     this.showRemaining = false,
+    this.unavailableReason,
   });
+
+  /// One line between the times saying why the slider cannot be used (a cast
+  /// receiver that cannot seek); null for a usable or a hidden bar.
+  final String? unavailableReason;
 
   final NowPlayingViewModel vm;
 
@@ -210,6 +215,15 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
     final trailing = widget.showRemaining && duration > Duration.zero
         ? '\u2212${formatDuration(left.isNegative ? Duration.zero : left)}'
         : formatDuration(duration);
+    final reason = widget.unavailableReason;
+    final bodySmall = Theme.of(context).textTheme.bodySmall;
+    // The minus is one char wider than the total: scale down at huge text
+    // instead of overflowing. LTR keeps the minus in front under RTL too.
+    final total = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerEnd,
+      child: Text(trailing, textDirection: TextDirection.ltr, style: bodySmall),
+    );
     return Column(
       children: <Widget>[
         slider,
@@ -218,21 +232,30 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(elapsed, style: Theme.of(context).textTheme.bodySmall),
-              // The minus is one char wider than the total: scale down at
-              // huge text instead of overflowing. LTR keeps the minus in
-              // front under RTL too.
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Text(
-                    trailing,
-                    textDirection: TextDirection.ltr,
-                    style: Theme.of(context).textTheme.bodySmall,
+              Text(elapsed, style: bodySmall),
+              if (reason == null)
+                Flexible(child: total)
+              else ...<Widget>[
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      reason,
+                      key: const ValueKey<String>('nowPlayingSeekReason'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 72),
+                  child: total,
+                ),
+              ],
             ],
           ),
         ),

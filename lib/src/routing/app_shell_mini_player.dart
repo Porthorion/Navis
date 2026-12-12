@@ -75,6 +75,8 @@ Widget _miniPlayerTrackText(
   required String? artist,
   required bool large,
   bool titleOnly = false,
+  String? castLine,
+  bool castConnecting = false,
 }) {
   final l10n = AppLocalizations.of(context)!;
   final textTheme = Theme.of(context).textTheme;
@@ -95,11 +97,45 @@ Widget _miniPlayerTrackText(
   if (titleOnly) {
     // The artist line is dropped visually at large text; screen readers keep it.
     return Semantics(
-      label: '$titleText, $artistText',
+      label: castLine == null
+          ? '$titleText, $artistText'
+          : '$titleText, $castLine',
       excludeSemantics: true,
       child: titleLine,
     );
   }
+  final secondStyle = (large ? textTheme.bodyMedium : textTheme.bodySmall)!;
+  // While casting the device replaces the artist, in the accent colour; the
+  // cast slot beside the play button carries the spinner while connecting.
+  final secondLine = castLine == null
+      ? MarqueeText(
+          artistText,
+          active: false,
+          style: secondStyle.copyWith(
+            color: cs.onSurface.withValues(alpha: large ? 0.58 : 0.6),
+          ),
+        )
+      : Row(
+          key: const ValueKey<String>('miniCastLine'),
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (!castConnecting) ...<Widget>[
+              Icon(Icons.cast_connected, size: 14, color: cs.primary),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                castLine,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: secondStyle.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        );
   return Column(
     mainAxisAlignment: large
         ? MainAxisAlignment.center
@@ -109,15 +145,28 @@ Widget _miniPlayerTrackText(
     children: <Widget>[
       titleLine,
       SizedBox(height: large ? 3 : 2),
-      MarqueeText(
-        artistText,
-        active: false,
-        style: (large ? textTheme.bodyMedium : textTheme.bodySmall)!.copyWith(
-          color: cs.onSurface.withValues(alpha: large ? 0.58 : 0.6),
-        ),
-      ),
+      secondLine,
     ],
   );
+}
+
+/// Line 2 of the strip while a cast session exists: "On {device}", or the
+/// connecting copy; null while playback is local.
+(String, bool)? _miniCastLine(BuildContext context, WidgetRef ref) {
+  if (!ref.watch(castingEnabledProvider)) return null;
+  final l10n = AppLocalizations.of(context)!;
+  final device = ref.watch(castActiveDeviceNameProvider);
+  if (device == null) return null;
+  // The device name is set from the first connect step; only a live session
+  // is "On {device}".
+  final status = ref.watch(castSessionProvider.select((s) => s.status));
+  return switch (status) {
+    CastStatus.casting => (l10n.castMiniOnDevice(device), false),
+    CastStatus.connecting ||
+    CastStatus.reconnecting => (l10n.loginConnecting, true),
+    // Handing back is the phone resuming: the normal artist line.
+    _ => null,
+  };
 }
 
 void _miniSkipPrevious(WidgetRef ref) {
@@ -354,6 +403,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
             start: dockedPhoneRing ? _kCoverRingOvershoot : 0,
           ),
         );
+    final castLine = _miniCastLine(context, ref);
     final isPlaying = playback.playing;
     // Without Previous before it, Play sits right against the text.
     final playFollowsText = !widget.showSkipButtons || isRadio;
@@ -447,6 +497,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                       title: songTitle,
                                       artist: songArtist,
                                       large: !widget.shortHeight,
+                                      castLine: castLine?.$1,
+                                      castConnecting: castLine?.$2 ?? false,
                                     ),
                                   ),
                                 ),
@@ -753,6 +805,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final playFollowsText = !widget.showSkipButtons || isRadio;
     final songTitle = widget.songTitle;
     final songArtist = widget.songArtist;
+    final castLine = _miniCastLine(context, ref);
     final coverArtId = widget.coverArtId;
     final coverArtUrl = widget.coverArtUrl;
     final radioArtUrl = widget.radioArtUrl;
@@ -852,6 +905,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                 artist: songArtist,
                 large: wide,
                 titleOnly: titleOnly,
+                castLine: castLine?.$1,
+                castConnecting: castLine?.$2 ?? false,
               ),
             ),
           ),

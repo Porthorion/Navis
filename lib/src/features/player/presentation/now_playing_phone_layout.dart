@@ -212,7 +212,8 @@ class NowPlayingPhoneLayout {
 
   /// Computes the layout for a body of [width] x [height] dp. With
   /// [actionsOnSafeArea] false (a tablet pane budgeting its cover) the pinned
-  /// controls keep a small gap at the bottom.
+  /// controls keep a small gap at the bottom. [castHint] budgets the info
+  /// slot for the cast next-track hint.
   // ignore: prefer_constructors_over_static_methods
   static NowPlayingPhoneLayout compute({
     required double width,
@@ -221,6 +222,7 @@ class NowPlayingPhoneLayout {
     bool isRadio = false,
     bool isExternalSource = false,
     bool actionsOnSafeArea = true,
+    bool castHint = false,
   }) {
     final tier = tierFor(height);
     // Radio keeps the artist/album pair on two lines (its artist can be
@@ -245,7 +247,14 @@ class NowPlayingPhoneLayout {
       titleBlock += _line(textScaler, 11, _labelSmallLine) + titleGap;
     }
     // Info line (Material insets 4 + 4); its page dots sit inline after it.
-    final infoBlock = 8 + _line(textScaler, 12, _bodySmallLine);
+    // While the cast "Applies from the next track" hint takes the chip's
+    // place it is a 48 dp card; at large text its Apply now wraps below.
+    final double infoBlock = castHint
+        ? 48.0 +
+              (textScaler.scale(1) > 1.15
+                  ? 8.0 + 2 * _line(textScaler, 12, _bodySmallLine)
+                  : 0)
+        : 8 + _line(textScaler, 12, _bodySmallLine);
     // Slider track area plus the position and duration labels.
     final seekBlock = 28 + _line(textScaler, 12, _bodySmallLine);
     final largeTransport = tall && width >= largeTransportMinWidth;
