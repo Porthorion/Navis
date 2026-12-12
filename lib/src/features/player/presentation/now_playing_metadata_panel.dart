@@ -53,31 +53,20 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
       return const CastNextTrackHint(card: true);
     }
     final l10n = AppLocalizations.of(context)!;
-    final pages = _buildNowPlayingInfoPages(
+    final info = nowPlayingInfoPagesFor(
+      ref,
       l10n: l10n,
       song: song,
       album: album,
       playback: playback,
-      currentMediaItem: currentMediaItem,
-      playbackSpeed: playbackSpeed,
-      adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
-      replayGain: ref.watch(nowPlayingReplayGainProvider),
-      untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
-      castSpeedOk: !ref.watch(
-        castFeatureUnavailableProvider(CastFeature.speed),
-      ),
-      includePitch: !ref.watch(castActiveProvider),
-      castReplayGainOk: !ref.watch(
-        castFeatureUnavailableProvider(CastFeature.replayGain),
-      ),
+      mediaItem: currentMediaItem,
+      speed: playbackSpeed,
     );
     final currentSongId = song?.id;
     return NowPlayingInfoChip(
-      pages: pages,
-      rating: currentSongId == null
-          ? null
-          : ref.watch(songRatingProvider(currentSongId)).asData?.value,
-      openFor: (page) => _infoPageOpen(
+      pages: info.pages,
+      rating: info.rating,
+      openFor: (page) => infoPageOpen(
         context,
         ref,
         page,
@@ -100,130 +89,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
             ),
     );
   }
-}
-
-/// What the Quality line (track info), the ReplayGain line (its settings
-/// section), the Queue line (the queue) and the Speed & Pitch line (its panel)
-/// open; null for the other pages, and for a line with nothing to open (a
-/// radio station, an empty queue).
-Future<void> Function()? _infoPageOpen(
-  BuildContext context,
-  WidgetRef ref,
-  NowPlayingInfoPage page, {
-  required bool canOpenTrackInfo,
-  required bool hasQueue,
-  VoidCallback? onOpenQueue,
-}) {
-  if (page.isCastPage) {
-    return () => showCastDevicePicker(context, ref);
-  }
-  if (page.isQualityPage) {
-    return canOpenTrackInfo
-        ? () => showMediaInfo(
-            context,
-            anchorContext: context,
-            onOpenQueue:
-                onOpenQueue ?? () => NavService.showQueue(context, ref),
-          )
-        : null;
-  }
-  if (page.isReplayGainPage) {
-    return () async => NavService.openPlaybackReplayGainSettings(context, ref);
-  }
-  if (page.isQueuePage) {
-    if (!hasQueue) return null;
-    return onOpenQueue != null
-        ? () async => onOpenQueue()
-        : () async => NavService.showQueue(context, ref);
-  }
-  if (page.isSpeedPitchPage) {
-    return hasQueue ? () => showPlaybackAdjustmentQuickPanel(context) : null;
-  }
-  return null;
-}
-
-/// Whether the untagged ReplayGain level follows the library (Automatic).
-final _untaggedAutomaticProvider = Provider<bool>(
-  (ref) => ref.watch(
-    appSettingsProvider.select((s) => s.value?.replayGainUntaggedDb == null),
-  ),
-);
-
-List<NowPlayingInfoPage> _buildNowPlayingInfoPages({
-  required AppLocalizations l10n,
-  required SongsTableData? song,
-  required AlbumsTableData? album,
-  required PlaybackSnapshot playback,
-  required MediaItem? currentMediaItem,
-  required double playbackSpeed,
-  PlaybackAdjustments? adjustments,
-  ReplayGainDecision? replayGain,
-  bool untaggedAutomatic = true,
-  String? castDevice,
-  bool castSpeedOk = true,
-  bool includePitch = true,
-  bool castReplayGainOk = true,
-}) {
-  final transcodingApplied =
-      currentMediaItem?.extras?['bridgeFormat'] != null ||
-      currentMediaItem?.extras?['transcodingApplied'] == true;
-  return <NowPlayingInfoPage>[
-    if (castDevice != null)
-      NowPlayingInfoPage(
-        icon: Icons.cast_connected,
-        semanticLabel: l10n.castPlayingOn(castDevice),
-        value: l10n.castPlayingOn(castDevice),
-        isCastPage: true,
-      ),
-    NowPlayingInfoPage(
-      icon: Icons.graphic_eq,
-      semanticLabel: l10n.nowPlayingAudioQuality,
-      value: _formatAudioQuality(song: song, mediaItem: currentMediaItem),
-      valueLeadingIcon: transcodingApplied ? Icons.transform : null,
-      valueLeadingIconSemanticLabel: transcodingApplied
-          ? l10n.nowPlayingTranscodedPlayback
-          : null,
-      isQualityPage: true,
-    ),
-    if (castReplayGainOk)
-      if (replayGain?.db case final db?)
-        NowPlayingInfoPage(
-          icon: replayGain!.boostDb > 0
-              ? Icons.volume_up_outlined
-              : Icons.volume_down_outlined,
-          semanticLabel: l10n.mediaInfoReplayGain,
-          value: _formatReplayGain(l10n, replayGain, db, untaggedAutomatic),
-          isReplayGainPage: true,
-        ),
-    NowPlayingInfoPage(
-      icon: Icons.queue_music_outlined,
-      semanticLabel: l10n.queueTitle,
-      value: _formatQueuePosition(l10n, playback),
-      isQueuePage: true,
-    ),
-    NowPlayingInfoPage(
-      icon: Icons.calendar_today_outlined,
-      semanticLabel: l10n.nowPlayingReleaseDate,
-      value: _formatReleaseDate(song, album),
-    ),
-    if (castSpeedOk)
-      NowPlayingInfoPage(
-        icon: Icons.speed_outlined,
-        semanticLabel: l10n.playbackSpeedPitchTitle,
-        value: formatPlaybackAdjustments(
-          l10n,
-          adjustments ?? PlaybackAdjustments(speed: playbackSpeed),
-          includePitch: includePitch,
-        ),
-        isSpeedPitchPage: true,
-      ),
-    NowPlayingInfoPage(
-      icon: Icons.star_border,
-      semanticLabel: l10n.ratingTitle,
-      value: _formatPreferenceSummary(l10n, song),
-      isRatingPage: true,
-    ),
-  ];
 }
 
 class _NowPlayingInfoGrid extends ConsumerWidget {
@@ -250,25 +115,17 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final pages = _buildNowPlayingInfoPages(
+    final info = nowPlayingInfoPagesFor(
+      ref,
       l10n: l10n,
       song: song,
       album: album,
       playback: playback,
-      currentMediaItem: currentMediaItem,
-      playbackSpeed: playbackSpeed,
-      adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
-      replayGain: ref.watch(nowPlayingReplayGainProvider),
-      untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
+      mediaItem: currentMediaItem,
+      speed: playbackSpeed,
       castDevice: ref.watch(castActiveDeviceNameProvider),
-      castSpeedOk: !ref.watch(
-        castFeatureUnavailableProvider(CastFeature.speed),
-      ),
-      includePitch: !ref.watch(castActiveProvider),
-      castReplayGainOk: !ref.watch(
-        castFeatureUnavailableProvider(CastFeature.replayGain),
-      ),
     );
+    final pages = info.pages;
     final infoPages = pages.where((page) => !page.isRatingPage).toList();
     NowPlayingInfoPage? ratingPage;
     for (final page in pages) {
@@ -285,16 +142,14 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
     final valueStyle = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: colors.onSurface, fontWeight: FontWeight.w500);
     final currentSongId = song?.id;
-    final currentRating = currentSongId == null
-        ? null
-        : ref.watch(songRatingProvider(currentSongId)).asData?.value;
+    final currentRating = info.rating;
     // A cell has nothing to cycle, so clicking or holding it opens what the
     // phone chip opens on hold.
     Widget cell(NowPlayingInfoPage page) => _NowPlayingInfoGridCell(
       page: page,
       labelStyle: labelStyle,
       valueStyle: valueStyle,
-      open: _infoPageOpen(
+      open: infoPageOpen(
         context,
         ref,
         page,
@@ -468,90 +323,4 @@ class _NowPlayingInfoGridCell extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatAudioQuality({
-  required SongsTableData? song,
-  required MediaItem? mediaItem,
-}) {
-  final extras = mediaItem?.extras;
-  final bridging = extras?['bridgeFormat'] != null;
-  final resolvedFormat =
-      ((extras?['bridgeFormat'] ?? extras?['resolvedFormat']) as String?)
-          ?.trim();
-  final formatLabel =
-      audioFormatLabel(resolvedFormat) ??
-      song?.suffix?.trim().toUpperCase() ??
-      inferAudioFormat(song?.contentType);
-  final bitRate =
-      (extras?['bridgeBitRate'] as int?) ??
-      (extras?['resolvedBitRate'] as int?) ??
-      song?.bitRate;
-  final sampleRate = bridging
-      ? null
-      : readSampleRateFromExtras(extras) ?? song?.sampleRate;
-
-  final parts = <String>[
-    if (formatLabel != null && formatLabel.isNotEmpty) formatLabel,
-    if (bitRate != null && bitRate > 0) formatBitRate(bitRate),
-    if (sampleRate != null && sampleRate > 0) formatSampleRate(sampleRate),
-  ];
-
-  if (parts.isEmpty) {
-    return '-';
-  }
-  return parts.join(' • ');
-}
-
-/// "−6.2 dB · album (Smart)" or "+6.2 dB · track": the dB ReplayGain applies
-/// and why. One decimal, a real minus sign, a plus sign for a boost, and never
-/// "−0.0".
-String _formatReplayGain(
-  AppLocalizations l10n,
-  ReplayGainDecision decision,
-  double db,
-  bool untaggedAutomatic,
-) {
-  final fixed = db.toStringAsFixed(1);
-  final shown = switch (fixed) {
-    '-0.0' || '0.0' => '0.0',
-    _ when db > 0 => '+$fixed',
-    _ => fixed.replaceFirst('-', '−'),
-  };
-  final smart = decision.mode == 'smart';
-  final isAlbum = decision.source == ReplayGainSource.album;
-  return l10n.nowPlayingReplayGainValue(shown, switch (decision.source) {
-    ReplayGainSource.untagged =>
-      untaggedAutomatic ? 'untaggedAutomatic' : 'untaggedFixed',
-    _ when smart => isAlbum ? 'smartAlbum' : 'smartTrack',
-    _ => isAlbum ? 'album' : 'track',
-  });
-}
-
-String _formatReleaseDate(SongsTableData? song, AlbumsTableData? album) {
-  final createdAt = song?.createdAt;
-  if (createdAt != null) {
-    return _formatDate(createdAt);
-  }
-  final year = album?.year;
-  if (year != null) {
-    return year.toString();
-  }
-  return '-';
-}
-
-String _formatQueuePosition(AppLocalizations l10n, PlaybackSnapshot playback) {
-  final total = playback.queueSongIds.length;
-  if (total <= 0) {
-    return '-';
-  }
-
-  final current = ((playback.currentIndex ?? 0) + 1).clamp(1, total);
-  return l10n.nowPlayingQueuePosition(current, total);
-}
-
-String _formatDate(DateTime date) {
-  final day = date.day.toString().padLeft(2, '0');
-  final month = date.month.toString().padLeft(2, '0');
-  return '$day/$month/${date.year}';
 }
