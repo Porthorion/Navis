@@ -412,6 +412,43 @@ void main() {
       expect((await targets(t, selfIsTrackInfo: true))['quality'], isFalse);
     });
 
+    testWidgets('trackInfoOpenFor: Queue, ReplayGain and Speed & Pitch open, '
+        'Quality, Release and Rating do not', (t) async {
+      final opens = <String, bool>{};
+      var queueOpened = 0;
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) {
+                final openFor = trackInfoOpenFor(
+                  context,
+                  ref,
+                  onOpenQueue: () => queueOpened++,
+                );
+                final pages = _build(
+                  castDevice: 'Kitchen',
+                  replayGain: _decision(),
+                );
+                for (final page in pages) {
+                  opens[_kind(page)] = openFor(page) != null;
+                }
+                unawaited(openFor(_page(pages, 'queue'))?.call());
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(opens['queue'], isTrue);
+      expect(opens['replayGain'], isTrue);
+      expect(opens['speed'], isTrue);
+      expect(opens['quality'], isFalse);
+      expect(opens['release'], isFalse);
+      expect(opens['rating'], isFalse);
+      expect(queueOpened, 1);
+    });
+
     testWidgets('Queue calls the embedded panel callback when given', (
       t,
     ) async {

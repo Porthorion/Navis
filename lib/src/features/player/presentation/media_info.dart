@@ -373,6 +373,13 @@ class _TrackInfoShortcuts extends ConsumerStatefulWidget {
 class _TrackInfoShortcutsState extends ConsumerState<_TrackInfoShortcuts> {
   bool _editing = false;
 
+  @override
+  void didUpdateWidget(_TrackInfoShortcuts oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The editor belongs to one song: a skip closes it.
+    if (oldWidget.song.id != widget.song.id) _editing = false;
+  }
+
   void _rate(int next) {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _editing = false);

@@ -6567,7 +6567,7 @@ once). Open it through `showMediaInfo` only. It is one merged sheet (NP-o3):
 header (cover, title, artist · album), a "Now playing" block (a Playing on row
 that opens the cast picker, only with casting enabled; then a Shortcuts card:
 Queue "n of m", Release Date, Speed & Pitch and Rating rows
-(`track_info_chip_section.dart`). A tap on Queue or Speed & Pitch pops the sheet
+(`track_info_chip_section.dart`). A tap on Queue, ReplayGain or Speed & Pitch pops the sheet
 and opens that Now Playing page through the caller's `openFor` closure
 (`trackInfoOpenFor`); Release Date is display-only; the Rating row shows
 inline stars whose tap rates (the same star clears) and a hold on the row opens
@@ -6583,7 +6583,7 @@ values span the width and are selectable). Hosts: a root bottom sheet on phones
 body key `desktopMediaInfoDialog`) on desktop and tablets when the caller
 passes its anchor (the quality line and the title hold do), and a `Dialog`
 on a desktop runtime without an anchor (the Settings row). `onOpenQueue` is a
-closure the caller builds from its own live ref; the Queue chip pops the
+closure the caller builds from its own live ref; a shortcut row pops the
 sheet, then calls it, so nothing touches the sheet's disposed ref (`openFor`
 does the same for the shortcut pages). Each file
 fact comes from one source: a remote track ignores the server's getSong

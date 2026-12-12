@@ -34,7 +34,7 @@ const double _editorStarIcon = 28;
 // The card's value text never takes more than this share of the row.
 const double _valueShare = 0.55;
 // From this text scale the value stacks under its label.
-const double _stackScale = 1.5;
+const double _stackScale = 1.25;
 
 /// Track Info's shortcut rows: the info lines (ReplayGain, Queue, Release
 /// Date, Speed & Pitch, Rating) as one list card, in the order of [pages]. A
@@ -275,7 +275,7 @@ class _RatingRow extends StatelessWidget {
     );
     return InkWell(
       // A tap closes the open editor; otherwise the row has nothing to do.
-      onTap: editing ? () => onEdit!(false) : null,
+      onTap: editing && onEdit != null ? () => onEdit!(false) : null,
       onLongPress: canEdit && !editing
           ? withLongPressHaptic(() => onEdit!(true))
           : null,

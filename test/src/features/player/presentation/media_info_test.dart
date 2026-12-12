@@ -1270,7 +1270,7 @@ void main() {
   });
 
   group('fit', () {
-    testWidgets('320x640 at 1.0 text with real insets does not scroll', (
+    testWidgets('320x640 at 1.0 text with real insets fits without overflow', (
       tester,
     ) async {
       await pump(
@@ -1293,7 +1293,6 @@ void main() {
       expectNoOverflow(tester);
       expect(find.text('Playing on Living Room'), findsOneWidget);
       expect(find.text('4 of 18'), findsOneWidget);
-      // The shortcut list is taller than the old chip row: the sheet scrolls.
     });
 
     // A two-line title is the worst case for the header; the stream detail
@@ -1303,8 +1302,8 @@ void main() {
       ('transcoded download', true, true),
       ('transcoded stream', false, true),
     ]) {
-      testWidgets('320x640 at 1.0 text, two-line title, $name: does not '
-          'scroll', (tester) async {
+      testWidgets('320x640 at 1.0 text, two-line title, $name: no '
+          'overflow', (tester) async {
         await pump(
           tester,
           song: downloadedFlac96.copyWith(
@@ -1329,8 +1328,12 @@ void main() {
       });
     }
 
-    for (final dark in <bool>[true, false]) {
-      testWidgets('320x640 at 2.0 text never overflows (dark: $dark)', (
+    for (final (scale, dark) in <(double, bool)>[
+      (1.4, true),
+      (2, true),
+      (2, false),
+    ]) {
+      testWidgets('320x640 at $scale text never overflows (dark: $dark)', (
         tester,
       ) async {
         await pump(
@@ -1339,7 +1342,7 @@ void main() {
           desktop: false,
           size: const Size(320, 640),
           padding: const EdgeInsets.only(top: 24, bottom: 48),
-          textScale: 2,
+          textScale: scale,
           dark: dark,
           castingEnabled: true,
           castSession: _castSession(),
