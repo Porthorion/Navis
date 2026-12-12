@@ -1129,6 +1129,40 @@ void main() {
       expect(rig.count('seek'), 1);
       expect(rig.r.calls, contains('seek:30'));
     });
+
+    // BE-30 (Samsung Odyssey G9): after SetAVTransportURI on a playing TV the
+    // renderer is TRANSITIONING and answers Play with 701 for a moment; a
+    // manual skip must not end the cast over it.
+    void skipWithPlayRefused(Rig rig, int refusals) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      rig.r.faults['play'] = [
+        for (var i = 0; i < refusals; i++)
+          _fault('Play', RendererErrorKind.transient, 701),
+      ];
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(2), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(3);
+      expect(error, isNull);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.count('play'), 2 + refusals);
+      expect(rig.r.currentUri, rig.u(2));
+      expect(rig.r.state, TransportState.playing);
+    }
+
+    rigTest(
+      'a skip whose Play is refused 701 once is retried (BE-30)',
+      (rig) => skipWithPlayRefused(rig, 1),
+    );
+
+    rigTest(
+      'a skip whose Play is refused 701 for ~1 s is retried (BE-30)',
+      (rig) => skipWithPlayRefused(rig, 2),
+    );
   });
 
   group('watchdog', () {
