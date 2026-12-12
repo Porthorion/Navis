@@ -1902,7 +1902,9 @@ target-selection rules.
     (`selectedLookId` null), pinned under the page by `AppearanceLookBarHost`
     on Colors, Layout and Shape, so it stays on screen however far the
     options scroll (the host also takes the mini-player dock slot while the
-    bar shows). It stands in for the Colors row's Save button, so the page
+    bar shows). It spans the page content width: label at the start and
+    actions at the end on one row from 640 dp inner width, stacked below that. It stands in
+    for the Colors row's Save button, so the page
     never has two. Modified from a Look: "{name}* Modified"
     (`appearanceLooksModifiedStatus`), Save to Look (saved Looks only),
     Revert (the existing confirmed Discard, wired to
