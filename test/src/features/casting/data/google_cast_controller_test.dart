@@ -823,6 +823,104 @@ void main() {
       h.pump(const Duration(seconds: 2));
       expect(pushes(h), hasLength(1));
     });
+
+    // A hung fetch per title, completed by the test in any order.
+    Map<String, Completer<File?>> pendingArt(H h) {
+      final fetches = <String, Completer<File?>>{};
+      h.r.radioArt = (item) =>
+          (fetches[item.title] = Completer<File?>()).future;
+      h.r.session.artUrlFor = (f) => Uri.parse('http://192.168.1.2:9${f.path}');
+      return fetches;
+    }
+
+    MediaItem withArt(String title) => station.copyWith(
+      title: title,
+      artUri: Uri.parse('https://radio.example/$title.jpg'),
+    );
+
+    pushTest('P8 art fetches finishing out of order keep the newest art '
+        'registered and sent', (h) {
+      final fetches = pendingArt(h);
+      h.r.nowItem = withArt('A');
+      h.discover();
+      unawaited(h.connect(const Duration(seconds: 1))); // under the 3 s art cap
+      h.pump();
+      h.r.nowPlaying.add(withArt('B'));
+      h.pump();
+      fetches['B']!.complete(File('/b.jpg'));
+      h.pump();
+      expect(pushes(h).last['title'], 'B');
+      expect(pushes(h).last['imageUrl'], 'http://192.168.1.2:9/b.jpg');
+      fetches['A']!.complete(File('/a.jpg'));
+      h.pump();
+      expect(h.r.session.unregistered, isEmpty, reason: "B's art is live");
+      expect(h.r.session.arts.map((f) => f.path), ['/b.jpg']);
+      expect(pushes(h).last['title'], 'B', reason: "A's late text is dropped");
+    });
+
+    pushTest('P9 a fetch finishing after the hand-back registers nothing and '
+        'throws nothing', (h) {
+      final fetches = pendingArt(h);
+      h.r.nowItem = withArt('A');
+      h.discover();
+      unawaited(h.connect(const Duration(seconds: 1))); // under the 3 s art cap
+      h.pump();
+      unawaited(h.disconnect()); // 1 s: still inside the art cap
+      fetches['A']!.complete(File('/a.jpg'));
+      h.pump(); // an uncaught async error would surface here
+      expect(h.r.session.arts, isEmpty);
+      expect(pushes(h), isEmpty);
+    });
+
+    pushTest('P10 a registration that throws still sends the text', (h) {
+      final fetches = pendingArt(h);
+      h.r.session.artUrlFor = (_) => throw StateError('refused');
+      h.r.nowItem = withArt('A');
+      h.discover();
+      unawaited(h.connect(const Duration(seconds: 1))); // under the 3 s art cap
+      h.pump();
+      fetches['A']!.complete(File('/a.jpg'));
+      h.pump();
+      expect(pushes(h).single['title'], 'A');
+      expect(pushes(h).single.containsKey('imageUrl'), isFalse);
+    });
+
+    pushTest('P11 after the hand-back a new title fetches nothing', (h) {
+      var fetched = 0;
+      h.r.radioArt = (item) async {
+        fetched++;
+        return File('/a.jpg');
+      };
+      h.r.nowItem = withArt('A');
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(fetched, 1);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 2));
+      h.r.nowPlaying.add(withArt('B'));
+      h.pump(const Duration(seconds: 2));
+      expect(fetched, 1, reason: 'the subscription is cancelled');
+    });
+
+    pushTest('P12 the Default Media Receiver: no art fetch, no registration', (
+      h,
+    ) {
+      var fetched = 0;
+      h.r.radioArt = (item) async {
+        fetched++;
+        return File('/a.jpg');
+      };
+      h.r.nowItem = withArt('A');
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      h.r.nowPlaying.add(withArt('B'));
+      h.pump(const Duration(seconds: 2));
+      expect(h.s.status, CastStatus.casting);
+      expect(fetched, 0);
+      expect(h.r.session.arts, isEmpty);
+    }, app: '');
   });
 
   group('BE-28 the Navis receiver app and its silent fallback', () {

@@ -1523,25 +1523,26 @@ class UpnpCastController implements CastController {
     if (source == null) return;
     String? artPath;
     Uri? artUrl;
-    Future<Uri?> serveArt(MediaItem item) async {
+    // [gen] is re-checked right after the fetch: a newer title, a released
+    // attempt or the hand-back (closed host) must not register or unregister.
+    Future<Uri?> serveArt(MediaItem item, int gen) async {
       final art = item.artUri;
       final fetch = _radioArt;
       if (host == null || fetch == null || art == null) return null;
       if (art.scheme != 'http' && art.scheme != 'https') return null;
-      final File? file;
       try {
-        file = await fetch(item).timeout(_radioArtCap);
+        final file = await fetch(item).timeout(_radioArtCap);
+        if (file == null || gen != _nowPlayingGen) return null;
+        if (file.path != artPath) {
+          if (artUrl case final old?) host.unregister(old);
+          artUrl = host.registerArt(file);
+          artPath = file.path;
+        }
+        return artUrl;
       } on Object catch (e) {
         AppLogger.debug('Cast radio art skipped: ${e.runtimeType}');
         return null;
       }
-      if (file == null) return null;
-      if (file.path != artPath) {
-        if (artUrl case final old?) host.unregister(old);
-        artUrl = host.registerArt(file);
-        artPath = file.path;
-      }
-      return artUrl;
     }
 
     _nowPlayingSub = source().listen((item) async {
@@ -1550,9 +1551,10 @@ class UpnpCastController implements CastController {
         transport.updateNowPlaying(null);
         return;
       }
-      final art = await serveArt(item);
+      final art = await serveArt(item, gen);
       if (gen != _nowPlayingGen) return;
       transport.updateNowPlaying((
+        id: item.id,
         title: item.title,
         artist: item.artist,
         art: art,

@@ -423,12 +423,15 @@ art file (`radioArt`, the shared `guardedSystemArtworkLoaderProvider`).
   (`CastReceiverSession.runsNavisReceiver`); never to the Default Media Receiver, never for songs. `CastTransport` sends
   with the exact served `contentId` of the LOAD, once the load is acknowledged (a title that arrives while the receiver
   still loads, for example the first one after a station switch, is held and sent at the ack), on each change, and again
-  after a silent rejoin (pushes during the link loss were dropped). Identical repeats are dropped. A non-station item
-  clears the held title.
+  after a silent rejoin (pushes during the link loss were dropped). Each message carries the station's `MediaItem.id` and
+  goes out only while that station is the held entry, so a title never leaves under another station's `contentId`; a
+  switch drops the old station's held title. Identical repeats are dropped. A non-station item clears the held title.
 - **Art:** the controller serves the art file through the phone proxy (`registerArt`), so the TV loads it from the same
   LAN origin as a track cover and the URL is always `http(s)`. Only `http(s)` art is fetched, at most 3 s; a refused,
-  failed or slow fetch sends the text without art. The previous art URL is unregistered when it changes; the media session
-  closing at hand-back releases the rest. The receiver keeps its previous image when a message carries none.
+  failed or slow fetch sends the text without art. The previous art URL is unregistered when it changes. A fetch that
+  returns after a newer title or after the hand-back registers and sends nothing (the generation is checked right after
+  the fetch), and a failing registration only drops the art; the media session closing at hand-back releases the rest.
+  The receiver keeps its previous image when a message carries none.
 - **Stops:** the subscription is cancelled at hand-back and when a Cast attempt is released, and the transport sends
   nothing once disposed or failed.
 

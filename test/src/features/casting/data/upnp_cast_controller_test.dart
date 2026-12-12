@@ -159,11 +159,18 @@ class FakeSession extends Fake implements CastMediaSession {
     return registerUrl;
   }
 
+  /// Every registerArt call, also the ones that threw.
   final arts = <File>[];
+
+  /// The URL each registered art gets (default: one shared URL).
+  Uri Function(File file)? artUrlFor;
   @override
   Uri registerArt(File file, {String mime = 'image/jpeg'}) {
     arts.add(file);
-    return Uri.parse('http://192.168.1.2:9/s/tok/art.jpg');
+    // The real host refuses a registration once closed.
+    if (closes > 0) throw StateError('Cast media session is closed');
+    return artUrlFor?.call(file) ??
+        Uri.parse('http://192.168.1.2:9/s/tok/art.jpg');
   }
 
   @override

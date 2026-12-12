@@ -38,8 +38,8 @@ String castContentType(Uri url, String mime) {
 }
 
 /// What the Navis receiver shows for a live station: the phone's merged title,
-/// artist and (LAN-served) art.
-typedef CastNowPlaying = ({String? title, String? artist, Uri? art});
+/// artist and (LAN-served) art, bound to the station's `MediaItem.id`.
+typedef CastNowPlaying = ({String id, String? title, String? artist, Uri? art});
 
 class _Ack {
   new() {
@@ -171,7 +171,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         advances++;
         final held = _held.where((h) => h.token == token).firstOrNull;
         if (held != null) {
-          _cur = held;
+          _setCur(held);
           _nxt = null; // the reducer and the player forget it too
           _livePaused = false;
           _prune();
@@ -506,10 +506,24 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     _pushNowPlaying(force: true);
   }
 
+  static String? _tagId(RemoteEntry? e) => switch (e?.source) {
+    IndexedAudioSource(tag: MediaItem(:final id)) => id,
+    _ => null,
+  };
+
+  /// A new current entry drops a held title that describes another station.
+  /// (The dedupe needs no reset: its JSON carries the contentId, and the ack
+  /// forces a push.)
+  void _setCur(RemoteEntry e) {
+    if (_nowPlaying?.id != _tagId(e)) _nowPlaying = null;
+    _cur = e;
+  }
+
   /// Sets what the Navis receiver shows for the live station (null clears).
   /// Sent only for a held live entry on a Navis receiver session, once its
-  /// load is acknowledged, using the exact contentId that was loaded; identical
-  /// repeats are dropped. Tracks and the Default Media Receiver never get one.
+  /// load is acknowledged, using the exact contentId that was loaded and only
+  /// when [meta] is for that entry (`MediaItem.id`); identical repeats are
+  /// dropped. Tracks and the Default Media Receiver never get one.
   void updateNowPlaying(CastNowPlaying? meta) {
     _nowPlaying = meta;
     _pushNowPlaying();
@@ -521,6 +535,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     if (meta == null ||
         cur == null ||
         !cur.media.live ||
+        meta.id != _tagId(cur) ||
         !_acked ||
         _silent ||
         _disposed ||
@@ -666,7 +681,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       rethrow;
     }
     if (cur == null || (next != null && nxt == null) || gen != _gen) return;
-    _cur = cur;
+    _setCur(cur);
     _nxt = nxt;
     _acked = false;
     _prune();

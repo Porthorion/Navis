@@ -1294,7 +1294,7 @@ void main() {
   });
 
   group('now playing push (BE-28 P3)', () {
-    const meta = (title: 'Song', artist: 'Artist', art: null);
+    const meta = (id: '1', title: 'Song', artist: 'Artist', art: null);
     Map<String, dynamic> frame(String id, String title) => {
       'v': 1,
       'type': 'NOW_PLAYING',
@@ -1318,6 +1318,7 @@ void main() {
     _t('N2 the art URL is sent when set, omitted when null', (t) {
       t.load(entry(1, live: true), null);
       t.transport.updateNowPlaying((
+        id: '1',
         title: 'S',
         artist: 'A',
         art: Uri.parse('http://lan/art1.jpg'),
@@ -1367,6 +1368,7 @@ void main() {
       };
       t.load(entry(2, live: true), null);
       t.transport.updateNowPlaying((
+        id: '2',
         title: 'First',
         artist: 'Artist',
         art: null,
@@ -1385,6 +1387,7 @@ void main() {
       t.transport.updateNowPlaying(meta);
       expect(t.pushes, hasLength(1));
       t.transport.updateNowPlaying((
+        id: '1',
         title: 'Next',
         artist: 'Artist',
         art: null,
@@ -1409,6 +1412,7 @@ void main() {
       expect(t.pushes, hasLength(1));
       t.run(t.transport.dispose());
       t.transport.updateNowPlaying((
+        id: '1',
         title: 'Late',
         artist: 'Artist',
         art: null,
@@ -1424,6 +1428,50 @@ void main() {
       media['metadata'] = {'title': 'Song', 'artist': 'Artist'};
       t.fake.push(echo);
       expect(t.marks, isEmpty);
+    }, navis: true);
+
+    _t("N11 station A's title never goes out under station B's contentId", (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      t.load(entry(2, live: true), null); // B's own title has not arrived
+      expect(t.pushes, [frame('http://lan/t1.mp3', 'Song')]);
+      // B's title, once it arrives, goes out under B's id and only then.
+      t.transport.updateNowPlaying((
+        id: '2',
+        title: 'BSong',
+        artist: 'Artist',
+        art: null,
+      ));
+      expect(t.pushes.last, frame('http://lan/t2.mp3', 'BSong'));
+      expect(t.pushes, hasLength(2));
+    }, navis: true);
+
+    _t("N12 station B's title never goes out under station A's contentId", (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      t.presentGate = Completer<void>();
+      t.load(entry(2, live: true), null); // still presenting: the held is A
+      t.transport.updateNowPlaying((
+        id: '2',
+        title: 'BSong',
+        artist: 'Artist',
+        art: null,
+      ));
+      expect(t.pushes, [frame('http://lan/t1.mp3', 'Song')]);
+      t.presentGate!.complete();
+      t.async.flushMicrotasks();
+      expect(t.pushes, [
+        frame('http://lan/t1.mp3', 'Song'),
+        frame('http://lan/t2.mp3', 'BSong'),
+      ]);
+    }, navis: true);
+
+    _t('N13 returning to a station does not replay its old title', (t) {
+      t.load(entry(1, live: true), null);
+      t.transport.updateNowPlaying(meta);
+      t.load(entry(2, live: true), null);
+      t.load(entry(1, live: true), null);
+      expect(t.pushes, [frame('http://lan/t1.mp3', 'Song')]);
     }, navis: true);
   });
 
