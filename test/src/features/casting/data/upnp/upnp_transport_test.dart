@@ -235,7 +235,13 @@ class Rig {
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
         if (servedDefault case final bytes?) served[url.toString()] = bytes;
-        return (url: url, didl: 'didl${entry.token}', art: null, served: null);
+        return (
+          url: url,
+          didl: 'didl${entry.token}',
+          art: null,
+          meta: null,
+          served: null,
+        );
       },
       unregister: unregistered.add,
       gena: withGena ? gena : null,
@@ -2004,6 +2010,84 @@ void main() {
         (await none(fileEntry(file, tag: tag))).didl,
         isNot(contains('albumArtURI')),
       );
+    });
+
+    test('the trackMeta resolver supplies meta; null, a throw or a stall '
+        'leave meta null and the load succeeds', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
+      const tag = MediaItem(id: 'song-1', title: 'T');
+      const meta = (
+        albumArtist: 'AA',
+        track: 3,
+        disc: 1,
+        year: 1999,
+        genre: 'Rock',
+      );
+      final sink = [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')];
+      final seen = <String>[];
+      final ok = await proxyPresenter(
+        session,
+        sink: sink,
+        trackMeta: (item) async {
+          seen.add(item.id);
+          return meta;
+        },
+      )(fileEntry(file, tag: tag));
+      expect(ok.meta, meta);
+      expect(seen, ['song-1']);
+      final missing = await proxyPresenter(
+        session,
+        sink: sink,
+        trackMeta: (item) async => null,
+      )(fileEntry(file, tag: tag));
+      expect(missing.meta, isNull);
+      final thrown = await proxyPresenter(
+        session,
+        sink: sink,
+        trackMeta: (item) async => throw StateError('db closed'),
+      )(fileEntry(file, tag: tag));
+      expect(thrown.meta, isNull);
+      expect(thrown.url.path, endsWith('.flac'));
+      final stalled = await proxyPresenter(
+        session,
+        sink: sink,
+        trackMeta: (item) => Completer<TrackMeta?>().future,
+      )(fileEntry(file, tag: tag)).timeout(const Duration(seconds: 5));
+      expect(stalled.meta, isNull);
+    });
+
+    test('the meta lookup and the cover lookup are both under way before '
+        'either answers', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
+      final art = File('${tmp.path}/c.jpg')..writeAsBytesSync([9]);
+      final artGate = Completer<File?>();
+      final metaGate = Completer<TrackMeta?>();
+      var artAsked = false;
+      var metaAsked = false;
+      final pending =
+          proxyPresenter(
+            session,
+            sink: [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')],
+            artFile: (item) {
+              artAsked = true;
+              return artGate.future;
+            },
+            trackMeta: (item) {
+              metaAsked = true;
+              return metaGate.future;
+            },
+          )(
+            fileEntry(
+              file,
+              tag: const MediaItem(id: 's', title: 'T'),
+            ),
+          );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(artAsked, isTrue, reason: 'cover asked while meta is pending');
+      expect(metaAsked, isTrue, reason: 'meta asked while cover is pending');
+      artGate.complete(art);
+      metaGate.complete(null);
+      await pending;
     });
 
     test('a format the renderer cannot play is refused', () async {

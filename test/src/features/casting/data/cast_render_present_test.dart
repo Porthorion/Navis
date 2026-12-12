@@ -237,9 +237,12 @@ void main() {
         plainProtocolInfo: false,
         mp3Url: (_) => null,
         directUrl: (item, {required mp3}) => Uri.parse('http://nas/song.flac'),
+        trackMeta: (item) async =>
+            (albumArtist: 'AA', track: 1, disc: null, year: null, genre: null),
         renderCache: cache,
       );
       final p = await b.present(rendered(1));
+      expect(p.meta?.albumArtist, 'AA', reason: 'passthrough keeps the meta');
       expect(p.served?.renderedFile, isNull);
       expect(p.url.host, 'nas');
       expect(cache.holds, 0);

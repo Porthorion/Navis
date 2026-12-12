@@ -1999,16 +1999,81 @@ void main() {
       expect(file?.existsSync(), isTrue);
     }, skip: noSystemArtCacheOnMacOS);
 
+    test('asks for the 1200 px cover first', () async {
+      final art = _RecordingArtworkService();
+      final file = await (await handlerWith(art)).castArt(item);
+      expect(file?.existsSync(), isTrue);
+      expect(Uri.parse(art.urls.first).queryParameters['size'], '1200');
+      expect(art.urls, hasLength(1), reason: 'no fallback fetch needed');
+    }, skip: noSystemArtCacheOnMacOS);
+
+    test('falls back to the 512 cover when the 1200 fetch fails', () async {
+      final art = _FailLargeArtworkService();
+      final file = await (await handlerWith(art)).castArt(item);
+      expect(file?.existsSync(), isTrue);
+      expect(art.urls.map((u) => Uri.parse(u).queryParameters['size']), [
+        '1200',
+        '512',
+      ]);
+    }, skip: noSystemArtCacheOnMacOS);
+
+    test('a file: or id-less art uri gives null', () async {
+      final handler = await handlerWith(JpegArtworkService());
+      expect(
+        await handler.castArt(
+          MediaItem(id: 's1', title: 'T', artUri: Uri.parse('file:///a.jpg')),
+        ),
+        isNull,
+      );
+      expect(
+        await handler.castArt(
+          MediaItem(
+            id: 's1',
+            title: 'T',
+            artUri: Uri.parse('https://srv/rest/getCoverArt.view'),
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        await handler.castArt(const MediaItem(id: 's1', title: 'T')),
+        isNull,
+      );
+    }, skip: noSystemArtCacheOnMacOS);
+
     test(
       'a stalled or failing cover fetch gives null within the cap',
       () async {
         final slow = await handlerWith(_StalledArtworkService());
         final watch = Stopwatch()..start();
         expect(await slow.castArt(item), isNull);
-        expect(watch.elapsed, lessThan(const Duration(seconds: 4)));
+        expect(watch.elapsed, lessThan(const Duration(milliseconds: 3000)));
       },
       skip: noSystemArtCacheOnMacOS,
     );
+
+    test('a stalled 1200 fetch leaves the fallback the rest of one 2 s budget; '
+        'a fast fallback still wins', () async {
+      final art = _StalledLargeArtworkService();
+      final watch = Stopwatch()..start();
+      final file = await (await handlerWith(art)).castArt(item);
+      expect(file?.existsSync(), isTrue);
+      expect(watch.elapsed, lessThan(const Duration(milliseconds: 3000)));
+      expect(art.urls.map((u) => Uri.parse(u).queryParameters['size']), [
+        '1200',
+        '512',
+      ]);
+    }, skip: noSystemArtCacheOnMacOS);
+
+    test('the 1200 cover is cached apart from the base cover', () async {
+      final handler = await handlerWith(_RecordingArtworkService());
+      expect(await handler.castArt(item), isNotNull);
+      expect(
+        handler.cachedSystemArtwork('c1'),
+        isNull,
+        reason: 'the 1200 file must not serve the 512/768 consumers',
+      );
+    }, skip: noSystemArtCacheOnMacOS);
   });
 
   test(
@@ -5533,6 +5598,28 @@ class _RecordingArtworkService extends JpegArtworkService {
   @override
   Future<FileServiceResponse> get(String url, {Map<String, String>? headers}) {
     urls.add(url);
+    return super.get(url, headers: headers);
+  }
+}
+
+class _StalledLargeArtworkService extends _RecordingArtworkService {
+  @override
+  Future<FileServiceResponse> get(String url, {Map<String, String>? headers}) {
+    if (Uri.parse(url).queryParameters['size'] == '1200') {
+      urls.add(url);
+      return Completer<FileServiceResponse>().future;
+    }
+    return super.get(url, headers: headers);
+  }
+}
+
+class _FailLargeArtworkService extends _RecordingArtworkService {
+  @override
+  Future<FileServiceResponse> get(String url, {Map<String, String>? headers}) {
+    if (Uri.parse(url).queryParameters['size'] == '1200') {
+      urls.add(url);
+      return Future.error(StateError('too big'));
+    }
     return super.get(url, headers: headers);
   }
 }

@@ -138,6 +138,7 @@ class UpnpSourceBridge {
     this.onIcyTitle,
     this.sonos,
     this.artFile,
+    this.trackMeta,
     this.renderCache,
   }) : _lan = session;
 
@@ -165,6 +166,9 @@ class UpnpSourceBridge {
 
   /// The local cover file of an item (proxy mode), null without one.
   final Future<File?> Function(MediaItem item)? artFile;
+
+  /// The library's [TrackMeta] of an item, null when unknown.
+  final Future<TrackMeta?> Function(MediaItem item)? trackMeta;
   final CastMediaSession? _lan;
 
   /// Proxy mode with rendering: holds a rendered entry's file while it is
@@ -178,6 +182,7 @@ class UpnpSourceBridge {
           sink: sink,
           plainProtocolInfo: plainProtocolInfo,
           artFile: artFile,
+          trackMeta: trackMeta,
           onIcyTitle: (entry, title) {
             // Only the latest live registration speaks: a replaced station's
             // late title must not reach the next one.
@@ -268,7 +273,13 @@ class UpnpSourceBridge {
     final p = await present(
       RemoteEntry(token: entry.token, source: entry.source, media: media),
     );
-    return (url: p.url, didl: p.didl, art: p.art, served: p.served ?? media);
+    return (
+      url: p.url,
+      didl: p.didl,
+      art: p.art,
+      meta: p.meta,
+      served: p.served ?? media,
+    );
   }
 
   /// The [UpnpPresenter].
@@ -288,7 +299,7 @@ class UpnpSourceBridge {
       return _present!(entry);
     }
     if (direct != null) {
-      return Future.sync(() => _presentDirect(entry, direct));
+      return _presentDirect(entry, direct);
     }
     final present = _present!;
     if (!_transcoded.contains(source)) return present(entry);
@@ -408,6 +419,7 @@ extension on UpnpSourceBridge {
           mime: presented.served?.mime ?? entry.media.mime,
         ),
         art: null,
+        meta: null,
         served: null,
       );
     } on StationNotCastable {
@@ -416,10 +428,10 @@ extension on UpnpSourceBridge {
     }
   }
 
-  UpnpPresentation _presentDirect(
+  Future<UpnpPresentation> _presentDirect(
     RemoteEntry entry,
     Uri? Function(MediaItem item, {required bool mp3}) direct,
-  ) {
+  ) async {
     final source = entry.source;
     final tag = source is IndexedAudioSource ? source.tag : null;
     final item = tag is MediaItem ? tag : null;
@@ -430,6 +442,7 @@ extension on UpnpSourceBridge {
     if (item == null || base == null) {
       throw UnsupportedError('No direct URL for this source');
     }
+    final meta = await resolveTrackMeta(trackMeta, item);
     final url = base.replace(
       queryParameters: {
         ...base.queryParameters,
@@ -439,6 +452,7 @@ extension on UpnpSourceBridge {
     return (
       url: url,
       art: art,
+      meta: meta,
       served: null,
       didl: buildTrackDidl(
         id: item.id,
@@ -479,6 +493,7 @@ class UpnpCastController implements CastController {
     this._radioNow,
     this._direct,
     this._artFile,
+    this._trackMeta,
     this._onActive,
     this._sonosIo,
     this._sonosPoll = const Duration(seconds: 5),
@@ -541,6 +556,7 @@ class UpnpCastController implements CastController {
   final bool Function()? _radioNow;
   final CastDirectAccess? _direct;
   final Future<File?> Function(MediaItem item)? _artFile;
+  final Future<TrackMeta?> Function(MediaItem item)? _trackMeta;
   final void Function()? _onActive;
   final bool _isIOS;
   final UpnpTransportFactory _transportFactory;
@@ -1122,6 +1138,7 @@ class UpnpCastController implements CastController {
         },
         sonos: link == null ? null : (s1: link.coordinatorIsS1),
         artFile: _artFile,
+        trackMeta: _trackMeta,
         renderCache: render,
       );
       final transport = _transportFactory(
@@ -1325,6 +1342,7 @@ class UpnpCastController implements CastController {
         if (!icy.isClosed) icy.add(title);
       },
       artFile: _artFile,
+      trackMeta: _trackMeta,
       cast: true,
       renderCache: render,
     );

@@ -4,13 +4,14 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:just_audio/just_audio.dart' show IndexedAudioSource;
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/features/casting/data/googlecast/cast_media_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_queue_reducer.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart'
     show castInt;
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
-    show UpnpPresenter;
+    show TrackMeta, UpnpPresenter;
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:navis/src/utils/app_logger.dart';
 
@@ -108,6 +109,11 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
 
   /// Cover URL per held entry (identity: a re-held token is a new entry).
   final _art = Map<RemoteEntry, Uri>.identity();
+  final _meta = Map<RemoteEntry, TrackMeta>.identity();
+
+  /// How many held entries still carry track metadata (a drop must clear it).
+  @visibleForTesting
+  int get metaEntryCount => _meta.length;
   final _statusIds = <int>{};
   final _rejoinWaiters = <Completer<bool>>[];
   Future<void> _lane = Future.value();
@@ -521,12 +527,14 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     );
     _held.add(held);
     if (presented.art case final art?) _art[held] = art;
+    if (presented.meta case final meta?) _meta[held] = meta;
     return held;
   }
 
   void _drop(RemoteEntry h) {
     _held.remove(h);
     _art.remove(h);
+    _meta.remove(h);
     _unregister(h.media.url);
   }
 
@@ -547,12 +555,17 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     final tag = source is IndexedAudioSource ? source.tag : null;
     final item = tag is MediaItem ? tag : null;
     final media = e.media;
+    final meta = _meta[e];
     return CastMediaChannel.buildMediaInformation(
       contentId: media.url.toString(),
       contentType: castContentType(media.url, media.mime),
       title: item?.title,
       artist: item?.artist,
       albumName: item?.album,
+      albumArtist: meta?.albumArtist,
+      trackNumber: meta?.track,
+      discNumber: meta?.disc,
+      releaseDate: meta?.year?.toString(),
       imageUrl: _art[e]?.toString(),
       duration: media.live || media.duration == null
           ? null

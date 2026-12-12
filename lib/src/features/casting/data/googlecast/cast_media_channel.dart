@@ -113,6 +113,10 @@ class CastMediaChannel {
     String? title,
     String? artist,
     String? albumName,
+    String? albumArtist,
+    int? trackNumber,
+    int? discNumber,
+    String? releaseDate,
     String? imageUrl,
     double? duration,
     String streamType = 'BUFFERED',
@@ -126,6 +130,10 @@ class CastMediaChannel {
       'title': ?title,
       'artist': ?artist,
       'albumName': ?albumName,
+      'albumArtist': ?albumArtist,
+      'trackNumber': ?trackNumber,
+      'discNumber': ?discNumber,
+      'releaseDate': ?releaseDate,
       if (imageUrl != null)
         'images': [
           {'url': imageUrl},
@@ -171,6 +179,9 @@ class CastMediaChannel {
     'requestId': ids.next(),
     'items': items,
     'startIndex': startIndex,
+    // Always OFF: the deck owns looping (loop-one re-queues the current
+    // track), so a receiver REPEAT_* would loop on top of it and replay a
+    // stale two-item window once the phone leaves.
     'repeatMode': 'REPEAT_OFF',
     'currentTime': ?currentTime,
   });

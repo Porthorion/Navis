@@ -434,6 +434,47 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   ignored, a foreign load still hands back) and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
   transitioning.
 
+## Track metadata and cover art
+
+Metadata is resolved when a track is presented, never at queue build, so the
+playback source order is untouched. Both are best effort: any miss leaves the
+load exactly as before.
+
+- **Track fields** (`TrackMeta`, `UpnpPresentation.meta`): `libraryTrackMeta`
+  (`casting_providers.dart`) reads the song and its album from the library by
+  `MediaItem.id`. Zero or negative numbers and an empty album artist count as
+  unknown, only the first genre is kept. A song with no row (an external track,
+  or a re-id'd song whose queue id is stale) gives null; a missing album row
+  only drops the album fields. `resolveTrackMeta` caps the lookup at 1 s and
+  turns any error or stall into null; the proxy presenter runs it beside the
+  cover lookup so the two never add up inside the serialized load. Stations
+  (Cast, UPnP and Sonos) present `meta: null`.
+
+  | Field | Source | Google Cast `MusicTrackMetadata` | UPnP DIDL |
+  |---|---|---|---|
+  | album artist | `albums.artistName` | `albumArtist` | not yet |
+  | track number | `songs.track` | `trackNumber` | not yet |
+  | disc number | `songs.discNumber` | `discNumber` | no standard element |
+  | year | `albums.year` | `releaseDate` (`'YYYY'`) | not yet |
+  | genre | `songs.genres[0]` | not sent | not yet |
+
+  Composer is not synced, so it is never sent.
+- **Cover size:** direct mode signs the cover at 1200 px for both protocols
+  (`coverArtUrl` in `casting_providers.dart`). In proxy mode `castArt` first
+  fetches `<coverArtId>@1200` (the variant key misses the permanent-artwork
+  index, so it comes from the server) within 1.5 s, then falls back to the
+  usual cover (permanent download art at 768 px, else the 512 px cache) within
+  2 s. A cold 1200 fetch keeps running and warms the cache for the next track,
+  so the first track of an album on a slow server may still show the smaller
+  cover. Cast sends one image without `width`/`height`; UPnP sends one
+  `albumArtURI`.
+- **No receiver repeat:** `QUEUE_LOAD` always sends `repeatMode: REPEAT_OFF`.
+  The deck owns looping (loop-one re-queues the current track), so a receiver
+  `REPEAT_*` would loop on top of it and replay a stale two-item window once the
+  phone leaves.
+- **Not on the TV:** live ICY song titles and radio art (the Default Media
+  Receiver has no metadata-only update).
+
 ## Google Cast sessions
 
 `UpnpCastController.connect` dispatches a `CastDeviceKind.cast` device to `_connectCast` right after the settings read,
@@ -573,8 +614,8 @@ member of the group may fetch a track right after a hand-over).
   keep the chunked answer), and the real body is shorter than the estimate, so
   whether a real speaker accepts that is the open hardware check (H6, a
   temp file with the exact length is the fallback); the seek bar
-  stays enabled on a transcoded track although seeks there are ignored; proxy
-  casting sends no cover art (`albumArtURI`) to any UPnP renderer yet; and a
+  stays enabled on a transcoded track although seeks there are ignored; the
+  cover goes out as `albumArtURI` (see "Track metadata and cover art"); and a
   regroup made in the Sonos app right after a load can leave the session
   casting while nothing plays (transport state is read from the old
   coordinator).

@@ -73,6 +73,7 @@ class Rig {
             url: url,
             didl: buildBroadcastDidl(title: 'Station', mime: entry.media.mime),
             art: null,
+            meta: null,
             served: null,
           );
         }
@@ -82,7 +83,13 @@ class Rig {
               : 'http://lan/t${entry.token}/${++_seq}',
         );
         (presented[entry.token] ??= []).add(url.toString());
-        return (url: url, didl: 'didl${entry.token}', art: null, served: null);
+        return (
+          url: url,
+          didl: 'didl${entry.token}',
+          art: null,
+          meta: null,
+          served: null,
+        );
       },
       unregister: (_) {},
       flags: const {'poll_only', 'plain_protocol_info'},

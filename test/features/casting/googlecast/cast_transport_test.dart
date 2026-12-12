@@ -9,6 +9,8 @@ import 'package:just_audio/just_audio.dart' show AudioSource;
 import 'package:navis/src/features/casting/data/googlecast/cast_message.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_transport.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show TrackMeta;
 import 'package:navis/src/features/player/data/remote_transport.dart';
 
 import 'cast_test_support.dart';
@@ -328,6 +330,7 @@ class T {
           ),
           didl: '',
           art: art,
+          meta: e.media.live ? null : meta,
           served: served?.call(e),
         );
       },
@@ -357,6 +360,9 @@ class T {
 
   /// The cover URL the presenter returns for every entry.
   Uri? art;
+
+  /// The track metadata the presenter returns for every non-live entry.
+  TrackMeta? meta;
 
   int get extraTimers => async.pendingTimers.length - base;
 
@@ -790,6 +796,16 @@ void main() {
   });
 
   group('remote control', () {
+    _t('a dropped entry takes its track metadata with it', (t) {
+      t.meta = (albumArtist: 'AA', track: 4, disc: 1, year: 1999, genre: null);
+      t.load(entry(1), entry(2));
+      for (var n = 3; n <= 7; n++) {
+        t.run(t.transport.setNext(entry(n)));
+      }
+      // current, next and the two newest replaced stay held.
+      expect(t.transport.metaEntryCount, 4);
+    });
+
     _t('5 remote PAUSE and QUEUE_NEXT are followed', (t) {
       t.load(entry(1), entry(2));
       t.fake.externalPause();
@@ -886,6 +902,65 @@ void main() {
           {'url': 'http://lan/art/1.jpg'},
         ],
       );
+    });
+  });
+
+  group('track metadata', () {
+    Map<dynamic, dynamic> metadata(Map<String, dynamic> media) =>
+        media['metadata'] as Map;
+
+    _t('M1 QUEUE_LOAD items carry the presented track fields', (t) {
+      t.meta = (
+        albumArtist: 'AA',
+        track: 4,
+        disc: 2,
+        year: 1999,
+        genre: 'Rock',
+      );
+      t.load(entry(1), entry(2));
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      for (final i in [0, 1]) {
+        final m = metadata(_item(frame, i)['media'] as Map<String, dynamic>);
+        expect(m['albumArtist'], 'AA');
+        expect(m['trackNumber'], 4);
+        expect(m['discNumber'], 2);
+        expect(m['releaseDate'], '1999');
+        expect(m.containsKey('genre'), isFalse);
+      }
+    });
+
+    _t('M2 the per-track LOAD carries them too', (t) {
+      t.meta = (
+        albumArtist: 'AA',
+        track: 4,
+        disc: null,
+        year: null,
+        genre: null,
+      );
+      t.fake.refuse['QUEUE_LOAD'] = 2;
+      t.load(entry(1), entry(2));
+      final m = metadata(
+        t.fake.of('LOAD').single['media'] as Map<String, dynamic>,
+      );
+      expect(m['albumArtist'], 'AA');
+      expect(m['trackNumber'], 4);
+      expect(m.containsKey('discNumber'), isFalse);
+      expect(m.containsKey('releaseDate'), isFalse);
+    });
+
+    _t('M3 no meta, or a LIVE entry, leaves the old map', (t) {
+      t.meta = (albumArtist: 'AA', track: 4, disc: 1, year: 1999, genre: null);
+      t.load(entry(1, live: true), null);
+      final live = metadata(
+        _item(t.fake.of('QUEUE_LOAD').single, 0)['media']
+            as Map<String, dynamic>,
+      );
+      expect(live.keys.toSet(), {
+        'metadataType',
+        'title',
+        'artist',
+        'albumName',
+      });
     });
   });
 
