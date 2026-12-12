@@ -1131,12 +1131,20 @@ class NavisAudioHandler extends BaseAudioHandler
         queryParameters: {...artUri.queryParameters, 'size': '1200'},
       ),
     );
+    // One 2 s budget for the call: the 1200 try gets at most 1.5 s of it and
+    // the fallback whatever is left (at least 0.5 s).
+    const budget = Duration(seconds: 2);
+    const floor = Duration(milliseconds: 500);
+    final clock = Stopwatch()..start();
     for (final (key, uri, cap) in [
       ('$id@1200', large, const Duration(milliseconds: 1500)),
-      (id, _onActiveAddress(artUri), const Duration(seconds: 2)),
+      (id, _onActiveAddress(artUri), null),
     ]) {
+      final left = budget - clock.elapsed;
       try {
-        final path = await cache.getOrFetch(key, uri).timeout(cap);
+        final path = await cache
+            .getOrFetch(key, uri)
+            .timeout(cap ?? (left < floor ? floor : left));
         if (path != null) return File(path);
       } on Object {
         // Fall through to the next size.

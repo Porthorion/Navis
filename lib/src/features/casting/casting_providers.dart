@@ -393,12 +393,13 @@ final castKnownDevicesProvider = StreamProvider<List<CastDevice>>(
 /// cast receiver's metadata. Null for a song it has no row for (an external
 /// track, or a re-id'd song whose queue id is stale); an album row that is
 /// missing only drops the album fields. Zero or negative numbers and an empty
-/// artist are "unknown", and only the first genre is kept.
+/// artist are "unknown"; only the first genre is kept, trimmed (blank: unknown).
 Future<TrackMeta?> libraryTrackMeta(LibraryDao dao, MediaItem item) async {
   final song = await dao.getSongById(item.id);
   if (song == null) return null;
   final albumId = song.albumId;
   final album = albumId == null ? null : await dao.getAlbumById(albumId);
+  final genre = song.genres?.firstOrNull?.trim();
   int? positive(int? n) => n == null || n <= 0 ? null : n;
   final artist = album?.artistName;
   return (
@@ -406,6 +407,6 @@ Future<TrackMeta?> libraryTrackMeta(LibraryDao dao, MediaItem item) async {
     track: positive(song.track),
     disc: positive(song.discNumber),
     year: positive(album?.year),
-    genre: song.genres?.firstOrNull,
+    genre: genre == null || genre.isEmpty ? null : genre,
   );
 }

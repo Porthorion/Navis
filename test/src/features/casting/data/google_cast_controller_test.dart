@@ -246,6 +246,28 @@ void _t(
 );
 
 void main() {
+  _t('the controller hands the library track meta to the Cast LOAD', (h) {
+    h.r.trackMeta = (item) => (
+      albumArtist: 'AA${item.id}',
+      track: 3,
+      disc: 1,
+      year: 1999,
+      genre: null,
+    );
+    h.discover();
+    unawaited(h.connect());
+    h.pump();
+    final metas = [
+      for (final i in h.items)
+        (i['media'] as Map<String, dynamic>)['metadata']
+            as Map<String, dynamic>,
+    ];
+    expect(metas.map((m) => m['albumArtist']), ['AA1', 'AA2']);
+    expect(metas.first['trackNumber'], 3);
+    expect(metas.first['discNumber'], 1);
+    expect(metas.first['releaseDate'], '1999');
+  });
+
   _t('C1 proxy connect: one LAUNCH then QUEUE_LOAD through the proxy', (h) {
     h.discover();
     unawaited(h.connect());

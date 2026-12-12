@@ -66,6 +66,29 @@ void main() {
     ));
   }, skip: !sqliteAvailable);
 
+  test(
+    'a blank first genre is trimmed to null, a padded one is trimmed',
+    () async {
+      await seed(genres: ['  ', 'Rock']);
+      expect(
+        (await libraryTrackMeta(db.libraryDao, item('s1')))?.genre,
+        isNull,
+      );
+      await db.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 's2',
+          title: 'Song',
+          genres: const Value([' Jazz ']),
+        ),
+      ]);
+      expect(
+        (await libraryTrackMeta(db.libraryDao, item('s2')))?.genre,
+        'Jazz',
+      );
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('a song without an album row still gives track and disc', () async {
     await seed(album: false);
     final meta = await libraryTrackMeta(db.libraryDao, item('s1'));

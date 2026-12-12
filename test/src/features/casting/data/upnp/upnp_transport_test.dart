@@ -2056,19 +2056,25 @@ void main() {
       expect(stalled.meta, isNull);
     });
 
-    test('the meta lookup runs beside the art lookup, not after it', () async {
+    test('the meta lookup and the cover lookup are both under way before '
+        'either answers', () async {
       final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
       final art = File('${tmp.path}/c.jpg')..writeAsBytesSync([9]);
       final artGate = Completer<File?>();
+      final metaGate = Completer<TrackMeta?>();
+      var artAsked = false;
       var metaAsked = false;
       final pending =
           proxyPresenter(
             session,
             sink: [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')],
-            artFile: (item) => artGate.future,
-            trackMeta: (item) async {
+            artFile: (item) {
+              artAsked = true;
+              return artGate.future;
+            },
+            trackMeta: (item) {
               metaAsked = true;
-              return null;
+              return metaGate.future;
             },
           )(
             fileEntry(
@@ -2077,8 +2083,10 @@ void main() {
             ),
           );
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(metaAsked, isTrue, reason: 'asked while the art is still pending');
+      expect(artAsked, isTrue, reason: 'cover asked while meta is pending');
+      expect(metaAsked, isTrue, reason: 'meta asked while cover is pending');
       artGate.complete(art);
+      metaGate.complete(null);
       await pending;
     });
 

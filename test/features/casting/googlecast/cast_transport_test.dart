@@ -796,6 +796,16 @@ void main() {
   });
 
   group('remote control', () {
+    _t('a dropped entry takes its track metadata with it', (t) {
+      t.meta = (albumArtist: 'AA', track: 4, disc: 1, year: 1999, genre: null);
+      t.load(entry(1), entry(2));
+      for (var n = 3; n <= 7; n++) {
+        t.run(t.transport.setNext(entry(n)));
+      }
+      // current, next and the two newest replaced stay held.
+      expect(t.transport.metaEntryCount, 4);
+    });
+
     _t('5 remote PAUSE and QUEUE_NEXT are followed', (t) {
       t.load(entry(1), entry(2));
       t.fake.externalPause();

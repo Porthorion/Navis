@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:just_audio/just_audio.dart' show IndexedAudioSource;
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/features/casting/data/googlecast/cast_media_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_queue_reducer.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart'
@@ -109,6 +110,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   /// Cover URL per held entry (identity: a re-held token is a new entry).
   final _art = Map<RemoteEntry, Uri>.identity();
   final _meta = Map<RemoteEntry, TrackMeta>.identity();
+
+  /// How many held entries still carry track metadata (a drop must clear it).
+  @visibleForTesting
+  int get metaEntryCount => _meta.length;
   final _statusIds = <int>{};
   final _rejoinWaiters = <Completer<bool>>[];
   Future<void> _lane = Future.value();

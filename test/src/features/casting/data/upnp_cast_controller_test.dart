@@ -29,7 +29,7 @@ import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
-    show UpnpPresenter;
+    show TrackMeta, UpnpPresenter;
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
@@ -369,6 +369,7 @@ class Rig {
         return stationNow;
       },
       artFile: (_) async => cover,
+      trackMeta: (item) async => trackMeta?.call(item),
       isIOS: isIOS,
       onActive: () => actives++,
       direct: CastDirectAccess(
@@ -521,6 +522,7 @@ class Rig {
   Uri Function(MediaItem item)? mp3Of;
   Uri Function(IndexedAudioSource source)? urlFor;
   File? cover;
+  TrackMeta? Function(MediaItem item)? trackMeta;
   List<AudioSource>? preload;
 
   /// True: the preloaded queue is sent to the renderer at once (a playing
@@ -1106,6 +1108,37 @@ void main() {
     );
     expect(r.session.arts.single.path, r.cover!.path);
   });
+
+  test(
+    'the controller hands the library track meta to the UPnP presenter',
+    () async {
+      final r = await make();
+      const meta = (
+        albumArtist: 'AA',
+        track: 3,
+        disc: 1,
+        year: 1999,
+        genre: 'Rock',
+      );
+      r.trackMeta = (item) => item.id == 's1' ? meta : null;
+      await r.connect();
+      final out = await r.lastPresent!(
+        RemoteEntry(
+          token: 1,
+          source: AudioSource.uri(
+            Uri.parse('https://srv/rest/stream?id=s1'),
+            tag: const MediaItem(id: 's1', title: 'T'),
+          ),
+          media: RemoteMedia(
+            url: Uri.parse('navis-source://queue/1'),
+            mime: 'audio/mpeg',
+            ranged: true,
+          ),
+        ),
+      );
+      expect(out.meta, meta);
+    },
+  );
 
   test(
     'connect with a transcode already current caps seek off at once',
