@@ -454,6 +454,29 @@ void main() {
       await cancelled.future.timeout(const Duration(seconds: 2));
     });
 
+    test('a source whose cancel throws never keeps the slot', () async {
+      await open();
+      final source = _FakeSource(
+        (start, end) async => StreamAudioResponse(
+          sourceLength: 100,
+          contentLength: 100,
+          offset: null,
+          stream: StreamController<List<int>>(
+            onCancel: () => throw StateError('boom'),
+          ).stream,
+          contentType: 'audio/mpeg',
+        ),
+      );
+      final url = session.registerSource(source, format: 'mp3');
+      for (var i = 0; i < 12; i++) {
+        final r = await _request(
+          url,
+          method: 'HEAD',
+        ).timeout(const Duration(seconds: 3));
+        expect(r.status, 200, reason: 'HEAD $i');
+      }
+    });
+
     test('a renderer hang-up completes requestCancellation', () async {
       await open();
       final seen = Completer<void>();

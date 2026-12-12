@@ -1381,12 +1381,20 @@ class CastMediaSession {
     } finally {
       entry.cutters.remove(cancel);
       cancel();
-      if (stream != null && body == null) {
-        await stream.listen(null).cancel();
+      try {
+        if (stream != null && body == null) {
+          await stream.listen(null).cancel();
+        }
+        await body?.cancel();
+        await peer.cancel();
+      } on Object catch (e) {
+        // A source whose cancel throws must never keep the connection slot.
+        AppLogger.warning(
+          'Cast media server: stream cancel failed ${e.runtimeType}',
+        );
+      } finally {
+        _detached.remove(socket);
       }
-      await body?.cancel();
-      await peer.cancel();
-      _detached.remove(socket);
     }
   }
 }
