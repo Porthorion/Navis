@@ -12761,13 +12761,14 @@ void main() {
         tester,
         const Size(1194, 834),
         desktop: false,
-        location: SettingsPage.sync.location,
+        location: SettingsPage.playback.location,
       );
+      // A page long enough to scroll at both sizes (Sync now fits a tablet).
       expect(indexField(), findsOneWidget);
-      final sync = tester.state(find.byType(SyncSettingsScreen));
+      final sync = tester.state(find.byType(PlaybackSettingsScreen));
       final scrollable = find
           .descendant(
-            of: find.byType(SyncSettingsScreen),
+            of: find.byType(PlaybackSettingsScreen),
             matching: find.byType(Scrollable),
           )
           .first;
@@ -12777,7 +12778,7 @@ void main() {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expect(indexField(), findsOneWidget, reason: '$size');
-        expect(tester.state(find.byType(SyncSettingsScreen)), same(sync));
+        expect(tester.state(find.byType(PlaybackSettingsScreen)), same(sync));
         expect(
           tester.state<ScrollableState>(scrollable).position.pixels,
           40,

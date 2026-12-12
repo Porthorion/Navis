@@ -8,6 +8,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -34,6 +35,7 @@ class _FakeLibrarySyncController extends LibrarySyncController {
   final void Function({required bool allowMeteredBroadOverride})? onSyncNow;
   final Future<bool> Function()? onDiscardRepairCandidate;
   int repairCalls = 0;
+  int cancelCalls = 0;
   HeldDeletionConfirmation? lastRepairConfirmation;
   bool? lastRepairMeteredOverride;
 
@@ -42,6 +44,9 @@ class _FakeLibrarySyncController extends LibrarySyncController {
 
   @override
   Future<LibrarySyncState> syncIfStale() async => stateValue;
+
+  @override
+  void cancelSync() => cancelCalls++;
 
   @override
   Future<LibrarySyncState> syncNow({
@@ -116,6 +121,8 @@ Future<void> _pumpSyncSettings(
   List<Override> extraOverrides = const <Override>[],
   GoRouter? router,
   AppNoticeController? notices,
+  // A running sync shows an endless spinner, which never settles.
+  bool settle = true,
 }) async {
   assert(
     (state == null) != (controller == null),
@@ -167,7 +174,27 @@ Future<void> _pumpSyncSettings(
             ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+}
+
+/// Opens the collapsed "Sync details" group (and scrolls it into view).
+Future<void> _openDetails(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.text('Sync details'),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.tap(find.text('Sync details'));
+  await tester.pump(const Duration(milliseconds: 600));
+  // Bring the opened group's rows into the built range.
+  await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+  await tester.pump();
 }
 
 void main() {
@@ -211,6 +238,7 @@ void main() {
       state: probe,
       server: (await repository.getActiveServer())!,
     );
+    await _openDetails(tester);
     expect(find.textContaining(' • Current'), findsOneWidget);
     expect(find.textContaining('Verification Pending'), findsNothing);
     expect(
@@ -285,6 +313,7 @@ void main() {
               : null,
         ),
       );
+      await _openDetails(tester);
       final catalogTile = find.ancestor(
         of: find.text('Last Catalog Update'),
         matching: find.byType(ListTile),
@@ -415,6 +444,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('HTTP 502 from a private server'), findsNothing);
+    await _openDetails(tester);
     expect(find.text('Sync Plan'), findsOneWidget);
     expect(find.text('Pending Work'), findsOneWidget);
     expect(find.text('Catalog Update'), findsOneWidget);
@@ -442,6 +472,7 @@ void main() {
           ),
         );
 
+        await _openDetails(tester);
         expect(find.text('Last sync failed'), silent ? findsNothing : findsOne);
         expect(find.text('Sync deferred'), silent ? findsOne : findsNothing);
         expect(
@@ -470,13 +501,15 @@ void main() {
           stage: LibrarySyncStage.fetchingArtists,
           failureCategory: 'databaseBusy',
         ),
+        settle: status != LibrarySyncStatus.running,
       );
 
+      await _openDetails(tester);
       expect(find.textContaining('Degraded domain'), findsNothing);
     });
   }
 
-  testWidgets('phone retains the stacked sync-status reading order', (
+  testWidgets('phone lists the plan and run facts as lines in Sync details', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -505,6 +538,8 @@ void main() {
       ),
     );
 
+    expect(find.text('49 resumable tasks pending'), findsNothing);
+    await _openDetails(tester);
     expect(
       find.text('Strategy: targeted hydration — resume targeted hydration'),
       findsOneWidget,
@@ -561,12 +596,9 @@ void main() {
     );
 
     expect(find.text('Sync Settings'), findsOneWidget);
-    expect(find.text('Next Automatic Check'), findsOneWidget);
-    expect(find.text('Scheduling…'), findsOneWidget);
-    expect(find.text('Automatic Retry After Failure'), findsOneWidget);
-    expect(find.text('Last Catalog Update'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('Scheduling…'), findsOneWidget);
+    expect(find.text('Automatic Retry After Failure'), findsNothing);
+    expect(find.text('Last Catalog Update'), findsNothing);
     expect(
       find.text('Background Sync Only on Unmetered Networks'),
       findsOneWidget,
@@ -644,8 +676,8 @@ void main() {
     final material = MaterialLocalizations.of(context);
     final local = DateTime.utc(2026, 2, 20, 12).toLocal();
     expect(
-      find.text(
-        '${material.formatFullDate(local)} '
+      find.textContaining(
+        'Next check ${local.year == DateTime.now().year ? material.formatShortMonthDay(local) : material.formatShortDate(local)} '
         '${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}',
       ),
       findsOneWidget,
@@ -700,6 +732,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Waiting for an unmetered network.'), findsOneWidget);
+    expect(find.text('Outcome: deferred policy'), findsNothing);
+    await _openDetails(tester);
+    expect(find.text('Last Android Attempt'), findsOneWidget);
     expect(find.text('Outcome: deferred policy'), findsOneWidget);
     await database.librarySyncDao.writeAndroidBackgroundStatus(
       serverId: serverId,
@@ -1031,7 +1066,13 @@ void main() {
     ) async {
       final database = createTestDatabase();
       addTearDown(database.close);
-      await _pumpSyncSettings(tester, database, state: state);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: state,
+        settle: !state.isRunning,
+      );
+      await _openDetails(tester);
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 1));
@@ -1109,6 +1150,398 @@ void main() {
       );
 
       expect(find.byKey(key), findsNothing);
+    });
+  });
+
+  group('redesigned page', () {
+    void phone(WidgetTester tester, [Size size = const Size(390, 844)]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+    }
+
+    Future<void> unmount(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+
+    _FakeLibrarySyncController controllerOf(WidgetTester tester) =>
+        ProviderScope.containerOf(
+              tester.element(find.byType(SyncSettingsScreen)),
+            ).read(librarySyncControllerProvider.notifier)
+            as _FakeLibrarySyncController;
+
+    testWidgets('idle: hero, Automatic Sync and Library; details stay shut', (
+      tester,
+    ) async {
+      phone(tester, const Size(390, 1100));
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+          lastSyncedAt: DateTime(2026, 2, 20, 9, 41),
+          lastCheckedAt: DateTime(2026, 2, 20, 9, 41),
+          nextAutomaticCheckAt: DateTime(2026, 2, 20, 10, 41),
+        ),
+      );
+
+      expect(find.text('Last sync succeeded'), findsOneWidget);
+      expect(find.textContaining('Last checked'), findsOneWidget);
+      expect(find.textContaining('Next check'), findsOneWidget);
+      expect(find.text('Sync Library Now'), findsOneWidget);
+      expect(find.text('Automatic Sync'), findsOneWidget);
+      expect(find.text('Auto-Sync Interval'), findsOneWidget);
+      expect(find.text('Every hour'), findsOneWidget);
+      expect(
+        find.text('Background Sync Only on Unmetered Networks'),
+        findsOneWidget,
+      );
+      expect(find.text('Library'), findsOneWidget);
+      expect(find.text('Repair Library'), findsOneWidget);
+      expect(find.text('Sync details'), findsOneWidget);
+      // Only what applies shows: no Retry, Cancel, Discard or Android row.
+      for (final text in [
+        'Retry',
+        'Cancel',
+        'Sync Using Mobile Data',
+        'Discard Repair Candidate',
+        'Android Background Sync',
+      ]) {
+        expect(find.text(text), findsNothing, reason: text);
+      }
+      // The old card chrome is gone and details start collapsed.
+      expect(find.text('Current Sync Status'), findsNothing);
+      expect(find.byType(Card), findsNothing);
+      expect(find.text('Last Catalog Update'), findsNothing);
+      expect(find.text('Starred and Playlist Headers'), findsNothing);
+      await _openDetails(tester);
+      expect(find.text('Last Catalog Update'), findsOneWidget);
+      expect(find.text('Starred and Playlist Headers'), findsOneWidget);
+      // Non-Android: no worker rows in the details either.
+      expect(find.text('Last Android Attempt'), findsNothing);
+
+      await unmount(tester);
+    });
+
+    testWidgets('the interval row opens a radio list and saves the pick', (
+      tester,
+    ) async {
+      phone(tester);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: const LibrarySyncState.idle(),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SyncSettingsScreen)),
+      );
+      expect(container.read(syncIntervalMinutesProvider), 60);
+
+      await tester.tap(find.text('Auto-Sync Interval'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'How often the library syncs automatically in the background.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(RadioListTile<int>), findsNWidgets(7));
+      expect(find.text('Every 15 minutes'), findsOneWidget);
+      expect(find.text('Manual Only'), findsOneWidget);
+
+      // Picking the current choice only closes the sheet.
+      await tester.tap(find.byKey(const ValueKey<String>('sync-interval-60')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RadioListTile<int>), findsNothing);
+      expect(container.read(syncIntervalMinutesProvider), 60);
+
+      await tester.tap(find.text('Auto-Sync Interval'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('sync-interval-360')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RadioListTile<int>), findsNothing);
+      expect(container.read(syncIntervalMinutesProvider), 360);
+      expect(find.text('Every 6 hours'), findsOneWidget);
+
+      await unmount(tester);
+    });
+
+    testWidgets('details show the automatic retry time once one is due', (
+      tester,
+    ) async {
+      phone(tester);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          errorMessage: 'HTTP 502',
+          nextRetryAt: DateTime(2026, 2, 20, 12),
+        ),
+      );
+      expect(find.text('Automatic Retry After Failure'), findsNothing);
+      await _openDetails(tester);
+      expect(find.text('Automatic Retry After Failure'), findsOneWidget);
+
+      await unmount(tester);
+    });
+
+    testWidgets('the interval popover opens next to its row on desktop', (
+      tester,
+    ) async {
+      phone(tester, const Size(1200, 900));
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: const LibrarySyncState.idle(),
+      );
+      final row = tester.getRect(
+        find.byKey(const ValueKey<String>('sync-settings-interval')),
+      );
+      await tester.tap(find.text('Auto-Sync Interval'));
+      await tester.pumpAndSettle();
+      final pop = tester.getRect(find.byType(RadioListTile<int>).first);
+      expect(
+        pop.top,
+        greaterThan(row.top),
+        reason: 'below the row, not pinned to the top',
+      );
+      expect(find.byType(RadioListTile<int>), findsNWidgets(7));
+
+      await unmount(tester);
+    });
+
+    testWidgets('running: Cancel replaces Sync Now and Repair is disabled', (
+      tester,
+    ) async {
+      phone(tester);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        controller: () => _FakeLibrarySyncController(
+          stateValue: const LibrarySyncState(
+            status: LibrarySyncStatus.running,
+            stage: LibrarySyncStage.fetchingArtists,
+          ),
+        ),
+        settle: false,
+      );
+
+      expect(find.text('Syncing library metadata...'), findsOneWidget);
+      expect(find.text('Sync Library Now'), findsNothing);
+      expect(find.text('Repairing library...'), findsOneWidget);
+      await tester.tap(find.text('Repairing library...'), warnIfMissed: false);
+      await tester.pump();
+      expect(controllerOf(tester).repairCalls, 0);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(controllerOf(tester).cancelCalls, 1);
+
+      await unmount(tester);
+    });
+
+    testWidgets('failed: Retry leads, Sync Library Now stays beside it', (
+      tester,
+    ) async {
+      phone(tester);
+      var syncs = 0;
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        controller: () => _FakeLibrarySyncController(
+          stateValue: LibrarySyncState(
+            status: LibrarySyncStatus.failed,
+            stage: LibrarySyncStage.completed,
+            errorMessage: 'HTTP 502',
+            lastCheckedAt: DateTime(2026, 2, 20, 9, 41),
+          ),
+          onSyncNow: ({required allowMeteredBroadOverride}) => syncs++,
+        ),
+      );
+
+      expect(find.text('Last sync failed'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Sync Library Now'), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      expect(syncs, 1);
+
+      await unmount(tester);
+    });
+
+    testWidgets('deletion pending: a card with Review, plus the Discard row', (
+      tester,
+    ) async {
+      phone(tester);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        controller: () => _FakeLibrarySyncController(
+          stateValue: const LibrarySyncState(
+            status: LibrarySyncStatus.partial,
+            stage: LibrarySyncStage.validatingCandidate,
+            candidateGeneration: 12,
+            candidateStatus: 'awaitingDeletionConfirmation',
+            deletionCandidateCount: 42,
+            deletionCandidateFingerprint: 'fp-42',
+          ),
+        ),
+        server: _defaultServer.copyWith(id: 7),
+      );
+
+      expect(find.text('Sync paused with work remaining'), findsOneWidget);
+      expect(find.byType(StatusCard), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(StatusCard),
+          matching: find.textContaining('42 items the server no longer has'),
+        ),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Discard Repair Candidate'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Discard Repair Candidate'), findsOneWidget);
+      // The card carries the message; the details do not repeat it.
+      await _openDetails(tester);
+      expect(
+        find.textContaining('42 items the server no longer has'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Prepared library update'), findsNothing);
+
+      // Review is the Repair flow's own confirmation.
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await tester.pump();
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Library Repair'), findsOneWidget);
+      await tester.tap(find.text('Apply Library Repair'));
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).repairCalls, 1);
+      expect(controllerOf(tester).lastRepairConfirmation?.count, 42);
+
+      await unmount(tester);
+    });
+
+    testWidgets('wide: the glyph leads, and the four metrics share a row', (
+      tester,
+    ) async {
+      phone(tester, const Size(1200, 900));
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        state: LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+          lastSyncedAt: DateTime(2026, 2, 20, 9, 41),
+          planKind: LibrarySyncPlanKind.fullRepair,
+          planReason: 'catalog snapshot',
+          pendingWorkCount: 3,
+          lastApplyDurationMs: 1234,
+          apiRequests: 128,
+          lastRunBytes: 4404019,
+        ),
+      );
+
+      final glyph = find.byIcon(Icons.check_circle_outline_rounded);
+      expect(glyph, findsOneWidget);
+      expect(
+        tester.getCenter(glyph).dx,
+        lessThan(tester.getTopLeft(find.text('Last sync succeeded')).dx),
+      );
+      expect(
+        tester.getTopLeft(find.text('Last sync succeeded')).dy,
+        lessThan(tester.getTopLeft(find.text('Sync Library Now')).dy),
+      );
+      await _openDetails(tester);
+      final tops = <double>{
+        for (final label in [
+          'Sync Plan',
+          'Pending Work',
+          'Catalog Update',
+          'Last Run',
+        ])
+          tester.getTopLeft(find.text(label)).dy,
+      };
+      expect(tops, hasLength(1), reason: 'one row of four');
+
+      await unmount(tester);
+    });
+
+    testWidgets('320 wide at 2x text: every state lays out without overflow', (
+      tester,
+    ) async {
+      phone(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _pumpSyncSettings(
+        tester,
+        database,
+        controller: () => _FakeLibrarySyncController(
+          stateValue: const LibrarySyncState(
+            status: LibrarySyncStatus.failed,
+            stage: LibrarySyncStage.completed,
+            errorMessage: 'HTTP 502',
+            updatesAvailable: true,
+            candidateStatus: 'awaitingDeletionConfirmation',
+            deletionCandidateCount: 42,
+            planKind: LibrarySyncPlanKind.fullRepair,
+            pendingWorkCount: 3,
+          ),
+        ),
+        policy: _meteredPolicy,
+        extraOverrides: [
+          androidBackgroundSyncAvailableProvider.overrideWith((_) => true),
+        ],
+      );
+      await tester.scrollUntilVisible(
+        find.text('Auto-Sync Interval'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Auto-Sync Interval'));
+      await tester.pump();
+      await tester.tap(find.text('Auto-Sync Interval'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RadioListTile<int>), findsNWidgets(7));
+      // The sheet scrolls: the last choice is reachable at 2x text.
+      final last = find.byKey(const ValueKey<String>('sync-interval-720'));
+      await tester.ensureVisible(last);
+      await tester.pump();
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(find.byType(RadioListTile<int>), findsNothing);
+      await _openDetails(tester);
+      expect(tester.takeException(), isNull);
+
+      await unmount(tester);
     });
   });
 

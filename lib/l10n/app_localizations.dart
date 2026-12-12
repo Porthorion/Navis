@@ -1558,17 +1558,59 @@ abstract class AppLocalizations {
   /// **'Sync Settings'**
   String get syncSettingsTitle;
 
-  /// No description provided for @syncSettingsStatusLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Current Sync Status'**
-  String get syncSettingsStatusLabel;
-
   /// No description provided for @syncSettingsNeverSynced.
   ///
   /// In en, this message translates to:
   /// **'Never synced'**
   String get syncSettingsNeverSynced;
+
+  /// No description provided for @syncSettingsAutomaticSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic Sync'**
+  String get syncSettingsAutomaticSection;
+
+  /// No description provided for @syncSettingsLibrarySection.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get syncSettingsLibrarySection;
+
+  /// No description provided for @syncSettingsDetailsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync details'**
+  String get syncSettingsDetailsTitle;
+
+  /// No description provided for @syncSettingsReviewAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get syncSettingsReviewAction;
+
+  /// No description provided for @syncSettingsHeroLastChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Last checked {when}'**
+  String syncSettingsHeroLastChecked(Object when);
+
+  /// No description provided for @syncSettingsHeroNeverChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Not checked yet'**
+  String get syncSettingsHeroNeverChecked;
+
+  /// No description provided for @syncSettingsHeroNextCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Next check {when}'**
+  String syncSettingsHeroNextCheck(Object when);
+
+  /// No description provided for @syncSettingsHeroManualOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual checks only'**
+  String get syncSettingsHeroManualOnly;
 
   /// No description provided for @syncSettingsStatusIdle.
   ///
@@ -1653,18 +1695,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{requests, plural, =1{1 request} other{{requests} requests}} • {bytes}'**
   String syncSettingsLastRunValue(int requests, String bytes);
-
-  /// No description provided for @syncSettingsLastCheckedLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Last Checked'**
-  String get syncSettingsLastCheckedLabel;
-
-  /// No description provided for @syncSettingsNextAutomaticCheckLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Next Automatic Check'**
-  String get syncSettingsNextAutomaticCheckLabel;
 
   /// No description provided for @syncSettingsNextAutomaticCheckScheduling.
   ///
@@ -3039,12 +3069,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No active server session. Sign in to manage server settings.'**
   String get serverSettingsNotAuthenticated;
-
-  /// No description provided for @serverSettingsCurrentConnection.
-  ///
-  /// In en, this message translates to:
-  /// **'Current Connection'**
-  String get serverSettingsCurrentConnection;
 
   /// No description provided for @serverSettingsAddressesSection.
   ///

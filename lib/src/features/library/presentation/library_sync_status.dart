@@ -182,6 +182,48 @@ class LibrarySyncRing extends ConsumerWidget {
   }
 }
 
+/// The glyph a sync summary leads with: the progress ring while a sync runs,
+/// the warning after a failure, the check after success. Null when there is
+/// no news to report (idle, paused, deferred, cancelled).
+Widget? librarySyncLead(BuildContext context, LibrarySyncState sync) {
+  final theme = Theme.of(context);
+  if (sync.isRunning) {
+    final progress = librarySyncProgress(sync);
+    return SizedBox.square(
+      dimension: 64,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          SizedBox.square(
+            dimension: 64,
+            child: LibrarySyncSpinner(size: 64, stroke: 4, value: progress),
+          ),
+          if (progress != null)
+            Text(
+              '${(progress * 100).round()}%',
+              style: theme.textTheme.labelLarge,
+            ),
+        ],
+      ),
+    );
+  }
+  if (sync.status == LibrarySyncStatus.failed && !sync.isSilentFailure) {
+    return Icon(
+      Icons.error_outline_rounded,
+      size: 48,
+      color: NavisTokens.of(context).quietWarningAccent,
+    );
+  }
+  if (sync.status == LibrarySyncStatus.succeeded) {
+    return Icon(
+      Icons.check_circle_outline_rounded,
+      size: 48,
+      color: theme.colorScheme.primary,
+    );
+  }
+  return null;
+}
+
 /// The live body of the sync details: running, failed, or the last result.
 class LibrarySyncDetails extends ConsumerWidget {
   const new({super.key});
@@ -196,7 +238,7 @@ class LibrarySyncDetails extends ConsumerWidget {
     final theme = Theme.of(context);
     final failed =
         sync.status == LibrarySyncStatus.failed && !sync.isSilentFailure;
-    Widget? lead;
+    final lead = librarySyncLead(context, sync);
     final String title;
     String? detail;
     final List<Widget> actions;
@@ -208,24 +250,6 @@ class LibrarySyncDetails extends ConsumerWidget {
       child: Text(l10n.syncSettingsTitle),
     );
     if (sync.isRunning) {
-      final progress = librarySyncProgress(sync);
-      lead = SizedBox.square(
-        dimension: 64,
-        child: Stack(
-          alignment: Alignment.center,
-          children: <Widget>[
-            SizedBox.square(
-              dimension: 64,
-              child: LibrarySyncSpinner(size: 64, stroke: 4, value: progress),
-            ),
-            if (progress != null)
-              Text(
-                '${(progress * 100).round()}%',
-                style: theme.textTheme.labelLarge,
-              ),
-          ],
-        ),
-      );
       title = l10n.librarySyncRunning;
       detail = librarySyncLabel(l10n, sync);
       actions = <Widget>[
@@ -239,11 +263,6 @@ class LibrarySyncDetails extends ConsumerWidget {
         settings,
       ];
     } else if (failed) {
-      lead = Icon(
-        Icons.error_outline_rounded,
-        size: 48,
-        color: NavisTokens.of(context).quietWarningAccent,
-      );
       title = l10n.syncSettingsStatusFailed;
       detail = sync.errorMessage ?? l10n.librarySyncFailureFallback;
       actions = <Widget>[
@@ -260,11 +279,6 @@ class LibrarySyncDetails extends ConsumerWidget {
       title = librarySyncStatusLabel(l10n, sync);
       actions = <Widget>[settings];
     } else {
-      lead = Icon(
-        Icons.check_circle_outline_rounded,
-        size: 48,
-        color: theme.colorScheme.primary,
-      );
       title = l10n.syncSettingsStatusSucceeded;
       actions = <Widget>[settings];
     }
