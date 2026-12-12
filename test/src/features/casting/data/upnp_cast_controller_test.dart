@@ -159,11 +159,18 @@ class FakeSession extends Fake implements CastMediaSession {
     return registerUrl;
   }
 
+  /// Every registerArt call, also the ones that threw.
   final arts = <File>[];
+
+  /// The URL each registered art gets (default: one shared URL).
+  Uri Function(File file)? artUrlFor;
   @override
   Uri registerArt(File file, {String mime = 'image/jpeg'}) {
     arts.add(file);
-    return Uri.parse('http://192.168.1.2:9/s/tok/art.jpg');
+    // The real host refuses a registration once closed.
+    if (closes > 0) throw StateError('Cast media session is closed');
+    return artUrlFor?.call(file) ??
+        Uri.parse('http://192.168.1.2:9/s/tok/art.jpg');
   }
 
   @override
@@ -370,6 +377,11 @@ class Rig {
         onRadioNow?.call();
         return stationNow;
       },
+      radioNowPlaying: () async* {
+        if (nowItem != null) yield nowItem;
+        yield* nowPlaying.stream;
+      },
+      radioArt: (item) async => radioArt?.call(item),
       artFile: (_) async => cover,
       trackMeta: (item) async => trackMeta?.call(item),
       isIOS: isIOS,
@@ -509,6 +521,12 @@ class Rig {
   final bool wifi;
   final radio = StreamController<bool>.broadcast();
   var stationNow = false;
+
+  /// The handler's merged now-playing item (current first, then changes) and
+  /// the policy-checked art file the provider would return for it.
+  final nowPlaying = StreamController<MediaItem?>.broadcast();
+  MediaItem? nowItem;
+  Future<File?> Function(MediaItem item)? radioArt;
   final switches = <Switch>[];
   final decks = <NavisPlayer>[];
   final opened = <Uri>[];

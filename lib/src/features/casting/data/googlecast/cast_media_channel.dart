@@ -106,6 +106,23 @@ class CastMediaChannel {
   int get _session =>
       mediaSessionId ?? (throw StateError('No media session yet'));
 
+  /// The Navis receiver's live now-playing message (custom namespace, no
+  /// request id: the page never answers). [contentId] must equal the served id
+  /// of the loaded item, or the receiver ignores it. Null fields are omitted.
+  static String buildNowPlaying({
+    required String contentId,
+    String? title,
+    String? artist,
+    String? imageUrl,
+  }) => jsonEncode({
+    'v': 1,
+    'type': 'NOW_PLAYING',
+    'contentId': contentId,
+    'title': ?title,
+    'artist': ?artist,
+    'imageUrl': ?imageUrl,
+  });
+
   /// `MediaInformation` for one audio track (`MusicTrackMetadata`).
   static Map<String, dynamic> buildMediaInformation({
     required String contentId,

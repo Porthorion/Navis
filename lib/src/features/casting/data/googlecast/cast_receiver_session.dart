@@ -266,13 +266,20 @@ class CastReceiverSession {
     _joined = true;
   }
 
-  /// Sends [json] on the media namespace to our transport. False when there is
-  /// no transport or the socket is dead (a reconnect has then started).
-  bool sendMedia(String json) {
+  /// Sends [json] on [namespace] to our transport. False when there is no
+  /// transport or the socket is dead (a reconnect has then started).
+  bool sendOn(String namespace, String json) {
     final transport = _transportId;
     if (!_joined || transport == null) return false;
-    return _send(json, CastMediaChannel.mediaNamespace, transport);
+    return _send(json, namespace, transport);
   }
+
+  bool sendMedia(String json) => sendOn(CastMediaChannel.mediaNamespace, json);
+
+  /// Whether this session runs the Navis receiver (the Default Media Receiver
+  /// takes no custom messages).
+  bool get runsNavisReceiver =>
+      requiredNamespace == CastReceiverChannel.navisNamespace;
 
   /// Sets the receiver volume ([level] is clamped to 0-1) and/or mute. False
   /// when the receiver refused it (INVALID_REQUEST) or never answered.
