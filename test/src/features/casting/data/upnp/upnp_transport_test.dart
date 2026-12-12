@@ -1163,6 +1163,182 @@ void main() {
       'a skip whose Play is refused 701 for ~1 s is retried (BE-30)',
       (rig) => skipWithPlayRefused(rig, 2),
     );
+
+    void refuse(Rig rig, String name, int times, [int code = 701]) {
+      rig.r.faults[name] = [
+        for (var i = 0; i < times; i++)
+          _fault(name, RendererErrorKind.transient, code),
+      ];
+    }
+
+    rigTest('a 701 that outlasts the budget still hands back (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      refuse(rig, 'play', 40);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(2), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(8);
+      expect(error, isA<RendererException>());
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      // 1 earlier Play + a resend every 0.5 s for 5 s.
+      expect(rig.count('play'), inInclusiveRange(1 + 10, 1 + 11));
+    });
+
+    rigTest('a skip during the 701 retry takes over (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      refuse(rig, 'play', 4);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(2), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump(const Duration(milliseconds: 700));
+      unawaited(
+        rig.t.load(rig.entry(3), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(5);
+      expect(error, isNull);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      // Entry 2: Play at 0 and 0.5 s, none after the skip; entry 3 eats the
+      // two refusals left, then plays.
+      expect(rig.count('play'), 1 + 2 + 3);
+      expect(rig.r.currentUri, rig.u(3));
+      expect(rig.r.state, TransportState.playing);
+    });
+
+    rigTest('stop() during the 701 retry ends it quietly (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      refuse(rig, 'play', 40);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(2), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(1);
+      unawaited(rig.t.stop());
+      rig.seconds(8);
+      expect(error, isNull);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(
+        rig.cmds.lastIndexOf('play'),
+        lessThan(rig.cmds.lastIndexOf('stop')),
+      );
+    });
+
+    rigTest('dispose during the 701 retry sends no more Plays (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      refuse(rig, 'play', 40);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(2), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(1);
+      rig.done();
+      final plays = rig.count('play');
+      rig.seconds(8);
+      expect(error, isNull);
+      expect(rig.count('play'), plays);
+    });
+
+    rigTest('a track end with Play refused 701 still advances (BE-30)', (rig) {
+      rig.load(1);
+      rig.seconds(3);
+      refuse(rig, 'play', 2);
+      rig.endTrack();
+      rig.seconds(4);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.count('play'), 1 + 3);
+      expect(rig.r.state, TransportState.playing);
+    }, gapless: false);
+
+    for (final (code, kind) in [
+      (714, RendererErrorKind.rejected),
+      (501, RendererErrorKind.transient),
+    ]) {
+      rigTest('Play refused $code fails at once, no resend (BE-30)', (rig) {
+        rig.load(1, next: null);
+        rig.seconds(3);
+        final before = rig.count('play');
+        rig.r.faults['play'] = [_fault('Play', kind, code)];
+        Object? error;
+        unawaited(
+          rig.t.load(rig.entry(2), null).catchError((Object e) {
+            error = e;
+          }),
+        );
+        rig.seconds(3);
+        expect(error, isA<RendererException>());
+        expect(rig.count('play'), before + 1);
+      });
+    }
+
+    rigTest('pause refused 701 once is resent (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      refuse(rig, 'pause', 1);
+      unawaited(rig.t.pause());
+      rig.seconds(2);
+      expect(rig.count('pause'), 2);
+      expect(rig.r.state, TransportState.pausedPlayback);
+    });
+
+    rigTest('pause refused 501 is sent once (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      refuse(rig, 'pause', 1, 501);
+      unawaited(rig.t.pause());
+      rig.seconds(2);
+      expect(rig.count('pause'), 1);
+    });
+
+    rigTest('start paused at 1:30 with Pause refused 701 resends it (BE-30)', (
+      rig,
+    ) {
+      refuse(rig, 'pause', 1);
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 90),
+        play: false,
+      );
+      rig.seconds(2);
+      expect(rig.cmds, [
+        'setUri:${rig.u(1)}',
+        'setNext:',
+        'play',
+        'seek:90',
+        'pause',
+        'pause',
+      ]);
+      expect(rig.r.state, TransportState.pausedPlayback);
+    });
+
+    rigTest('play() refused 701 once is resent (BE-30)', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      unawaited(rig.t.pause());
+      rig.seconds(2);
+      refuse(rig, 'play', 1);
+      final before = rig.count('play');
+      unawaited(rig.t.play());
+      rig.seconds(2);
+      expect(rig.count('play'), before + 2);
+      expect(rig.r.state, TransportState.playing);
+    });
   });
 
   group('watchdog', () {

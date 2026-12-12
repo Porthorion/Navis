@@ -26,6 +26,9 @@ const _stallAfterLoad = Duration(seconds: 15);
 const _stall = Duration(seconds: 10);
 const _noPlayingAfter = Duration(seconds: 15);
 const _playingWait = Duration(seconds: 5);
+
+/// The 701 retry budget of a user Play or Pause (the deck cuts calls at 3 s).
+const _userRetry = Duration(milliseconds: 2500);
 const _recoveryForgiven = Duration(seconds: 30);
 
 /// The pause after a Stop or Pause this transport sent, before the next
@@ -355,6 +358,35 @@ class UpnpTransport implements RemoteTransport {
     }
   }
 
+  /// [call] (Play or Pause), resent every 0.5 s while the renderer answers 701
+  /// (TRANSITIONING, right after a SetAVTransportURI on a playing TV) until
+  /// [budget] has passed, then the last 701 is rethrown (logged when [quiet]). Other faults (501,
+  /// 714...) are not retried. Ends quietly when disposed or [stale].
+  Future<void> _retry701(
+    Future<void> Function() call, {
+    bool Function()? stale,
+    Duration budget = _playingWait,
+    bool quiet = false,
+  }) async {
+    final end = _now() + budget;
+    for (var n = 0; ; n++) {
+      try {
+        await _c(call());
+        if (n > 0) AppLogger.warning('UPnP 701 retried $n times');
+        return;
+      } on RendererException catch (e) {
+        if (e.code == 701 && _now() < end) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (_disposed || (stale?.call() ?? false)) return;
+          continue;
+        }
+        if (!quiet) rethrow;
+        AppLogger.warning('UPnP transport: $e');
+        return;
+      }
+    }
+  }
+
   /// SetURI, then an empty SetNext before any Play: renderers like gmrender
   /// keep their NextURI across SetURI and controller sessions, and a stale one
   /// from an earlier session would take over at the end. Skipped with gapless
@@ -426,11 +458,15 @@ class UpnpTransport implements RemoteTransport {
   }
 
   /// Stop or Pause, stamped for [_settle].
-  Future<void> _sendStop() => _stamped(_client.stop());
-  Future<void> _sendPause() => _stamped(_client.pause());
+  Future<void> _sendStop() => _stamped(_quiet(_client.stop()));
+  Future<void> _sendPause() => _stamped(_pause());
+
+  /// A user Pause rides the deck's 3 s call cap, so it retries for less.
+  Future<void> _pause() =>
+      _retry701(_client.pause, budget: _userRetry, quiet: true);
 
   Future<void> _stamped(Future<void> call) async {
-    await _quiet(call);
+    await call;
     _stoppedAt = _now();
   }
 
@@ -588,8 +624,8 @@ class UpnpTransport implements RemoteTransport {
       if (mine != _superseding) return; // a later load or stop owns it now
       if (start > Duration.zero) {
         // Seeking needs a playing renderer: Play, wait, Seek, then Pause.
-        await _c(_client.play());
-        if (_disposed) return;
+        await _retry701(_client.play, stale: () => mine != _superseding);
+        if (_disposed || mine != _superseding) return;
         if (await _waitPlaying()) {
           _seen();
           _reducer.seek(start, now: _now());
@@ -600,9 +636,10 @@ class UpnpTransport implements RemoteTransport {
         // Deliberately not _sendPause(): this Pause is unstamped, so nothing
         // waits a settle after it (plan BE-17 item 3 stamps only pause(),
         // stop(), _attempt and stop_before_load).
-        if (!play) await _quiet(_client.pause());
+        if (!play) await _retry701(_client.pause, quiet: true);
       } else if (play) {
-        await _c(_client.play());
+        await _retry701(_client.play, stale: () => mine != _superseding);
+        if (_disposed || mine != _superseding) return;
       }
       _resetWatchdog();
       _lastLiveAt = _now();
@@ -677,7 +714,7 @@ class UpnpTransport implements RemoteTransport {
     }
     await _settle();
     if (_disposed) return;
-    await _quiet(_client.play());
+    await _retry701(_client.play, budget: _userRetry, quiet: true);
   });
 
   @override
@@ -889,7 +926,11 @@ class UpnpTransport implements RemoteTransport {
         // A load, stop or dispose during SetURI or the clear owns the renderer
         // now; a deck load or stop queued behind this item has not run yet.
         if (loads != _loads || !_active || mine != _superseding) return;
-        await _c(_client.play());
+        await _retry701(
+          _client.play,
+          stale: () => loads != _loads || !_active || mine != _superseding,
+        );
+        if (loads != _loads || !_active || mine != _superseding) return;
         _playingDueSince = _now();
       } on RendererException catch (e) {
         if (next.entry.media.renderedFile == null ||
@@ -1247,8 +1288,9 @@ class UpnpTransport implements RemoteTransport {
       if (_disposed) return true;
       await _setUri(cur);
       if (_disposed) return true;
-      await _c(_client.play());
-      if (!await _waitPlaying()) return _disposed;
+      await _retry701(_client.play);
+      if (_disposed) return true;
+      if (!await _waitPlaying()) return false;
       _seen();
       if (at > Duration.zero && cur.entry.media.ranged) {
         _reducer.seek(at, now: _now());

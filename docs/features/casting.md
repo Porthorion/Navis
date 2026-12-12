@@ -292,6 +292,9 @@ offers Add, which opens the address field in the footer. Every block keeps the A
   get 20 s (`rendererLoadTimeout`: a TV fetches the proxied URL before it answers; Sonos keeps 3 s). The deck caps
   control calls (play, pause, seek, setNext, stop) at 3 s and a load at 45 s (a backstop, logged), and a skip, stop or
   retry stops waiting for a running load at once; a play, pause, seek or setNext queued before it is dropped.
+  A Play or Pause answered 701 (TRANSITIONING, e.g. a Samsung TV right after a skip's SetAVTransportURI) is resent
+  every 0.5 s: up to 5 s for a load, track-end advance and recovery, 2.5 s for a user play or pause (under the deck's
+  3 s cap); other faults (501, 714) are not retried. A skip or stop ends the retry. Log: `UPnP 701 retried N times`.
 - **Device settings** (Playback settings > Cast Devices): gapless, volume step,
   stream mode and the compatibility flags `poll_only`, `stop_before_load`,
   `plain_protocol_info`, `always_transcode_mp3`, `no_volume`.
