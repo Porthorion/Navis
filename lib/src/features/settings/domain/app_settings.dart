@@ -452,7 +452,12 @@ class AppSettingsModel {
   ];
 
   /// Mini player styles, default first.
-  static const miniPlayerStyles = ['floating', 'docked', 'compact'];
+  static const miniPlayerStyles = [
+    'floating',
+    'docked',
+    'compact',
+    'dockedCompact',
+  ];
 
   /// Mini player progress displays, default first: Ring around Play, Edge
   /// Line, Fill, Cover Ring, Off.

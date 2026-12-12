@@ -281,6 +281,14 @@ void main() {
     },
   );
 
+  test('a Look keeps compact and accepts dockedCompact', () {
+    for (final key in ['compact', 'dockedCompact']) {
+      expect(AppearanceSnapshot.fromJson({'miniPlayerStyle': key}).toJson(), {
+        'miniPlayerStyle': key,
+      });
+    }
+  });
+
   test('Now Playing keys decode leniently and stay optional', () {
     for (final raw in <Object?>['Classic', 'compact', 1, null]) {
       expect(

@@ -2766,21 +2766,28 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
-  no heart, 48 px hit targets), Docked today's full-width strip. The card
+  no heart, 48 px hit targets), Docked today's full-width 64 px strip. Compact
+  is a switch on either placement (Settings shows Floating | Docked plus a
+  Compact switch); the stored key encodes the pair in the one text column:
+  `floating`, `compact` (Floating + Compact), `docked`, `dockedCompact`
+  (Docked + Compact, a 52 px strip with a 40 px cover; the rail's Docked strip
+  ignores Compact and stays 64). `MiniDockStyle.isDocked`, `isCompact` and
+  `MiniDockStyle.of(docked:, compact:)` read and build the pair; never compare
+  against a single value. An older build reads `dockedCompact` as Floating. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Mini
-  Player Art Shape and stays concentric. Floating and Compact have a slot (76 / 68 px)
-  instead of Docked's 64 px reserve; with no navigation bar below (Android
+  Player Art Shape and stays concentric. Floating cards have a slot (76 / 68 px with
+  Compact) instead of Docked's reserve (64 px, 52 with Compact); with no navigation bar below (Android
   side-strip layouts) the card also clears the system gesture area
   (`gestureFloor`, at least 24 px, less the view padding so the keyboard never
   changes the slot).
-  - **Pages scroll under the card.** Floating and Compact (phone dock, a player
+  - **Pages scroll under the card.** Floating, with or without Compact (phone dock, a player
     showing) add no reserve row (`bottomNavPlayerReserve` stays 0): the page
     area runs to the navigation bar and `_ScrollUnderInset` reports the slot as
     `MediaQuery` bottom padding (padding and viewPadding), which does not
     animate and follows `showPlayer`, not the sheet progress. A paint-only
     `_DockVeil` (page colour, fading to the page colour from the top of the
     slot, absorbing taps in the card's gaps) sits above the page and below the
-    player sheet. Docked and desktop keep padding 0 and today's reserve,
+    player sheet. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
     byte-identical.
   - **Tablets (S2c).** Bottom-nav tablets (600-839) and the touch rail (>= 840,
     compact-wide landscape excluded) get the same card and scroll-under. The

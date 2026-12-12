@@ -2617,7 +2617,7 @@
   "appearanceMiniPlayerStyleDocked": "Docked",
   "appearanceMiniPlayerStyleDockedSub": "A full-width strip, sitting on the navigation bar.",
   "appearanceMiniPlayerStyleCompact": "Compact",
-  "appearanceMiniPlayerStyleCompactSub": "A slimmer card with the cover, title and play.",
+  "appearanceMiniPlayerStyleCompactSub": "A slimmer player: cover, title and play.",
   "appearanceMiniPlayerProgressLabel": "Mini Player Progress",
   "appearanceMiniPlayerProgressSub": "Where the song position shows. Radio never shows one.",
   "appearanceMiniPlayerProgressRing": "Ring around Play",

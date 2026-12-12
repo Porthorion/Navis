@@ -347,11 +347,21 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         !isRadio &&
         !widget.wide &&
         !flattenWideStyle;
+    // The phone Docked + Compact strip (the rail Docked one ignores Compact).
+    final dockedCompact = widget.dockStyle.isCompact && !flattenWideStyle;
     // The strip's background runs edge to edge; its buttons stay clear of a
     // right system strip. The Cover Ring's outer edge sits at the 12 page
     // margin: its box overshoots the cover by [_kCoverRingOvershoot].
     final dockedPadding =
-        EdgeInsets.fromLTRB(12, 7, 4 + rightSystemInsetFor(context), 6).add(
+        EdgeInsets.fromLTRB(
+          12,
+          // Compact: 1 + the 48 px row + the 3 px bar or spacer = the 52 px
+          // reserve (the top border paints over the first px, it takes no
+          // room).
+          dockedCompact ? 1 : 7,
+          4 + rightSystemInsetFor(context),
+          dockedCompact ? 0 : 6,
+        ).add(
           EdgeInsetsDirectional.only(
             start: dockedPhoneRing ? _kCoverRingOvershoot : 0,
           ),
@@ -554,7 +564,10 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                               children: <Widget>[
                                 Padding(
                                   padding: dockedPadding,
-                                  child: _portraitRow(context, compact: false),
+                                  child: _portraitRow(
+                                    context,
+                                    compact: dockedCompact,
+                                  ),
                                 ),
                                 if (!flattenWideStyle &&
                                     widget.progressStyle ==
@@ -563,7 +576,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                     playback: playback,
                                     isRadio: isRadio,
                                   ),
-                                // Keeps the strip 64 tall without a bar.
+                                // Keeps the strip 64 (Compact 52) tall without
+                                // a bar.
                                 if (!flattenWideStyle &&
                                     widget.progressStyle !=
                                         MiniProgressStyle.edgeLine)
@@ -583,7 +597,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
   bool get _isCard =>
       !widget.compactWideLandscapeMode &&
       !widget.flattenWideStyle &&
-      widget.dockStyle != MiniDockStyle.docked;
+      !widget.dockStyle.isDocked;
 
   @override
   Widget build(BuildContext context) {
@@ -633,7 +647,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final direction = Directionality.of(context);
     // Only the docked dark strip needs a solid edge to stay visible.
     final opaqueEdge =
-        widget.dockStyle == MiniDockStyle.docked &&
+        widget.dockStyle.isDocked &&
         Theme.of(context).brightness == Brightness.dark;
     return _MiniProgressPaint(
       playback: widget.playback,
@@ -679,7 +693,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
 
   /// The floating and compact card around the control row.
   Widget _dockCard(BuildContext context, MiniDockGeometry g) {
-    final compact = widget.dockStyle == MiniDockStyle.compact;
+    final compact = widget.dockStyle.isCompact;
     // Fixed height: the slot pages and the sheet reserve never grows. Large
     // text drops the artist line instead (see [_portraitRow]).
     return SizedBox(
