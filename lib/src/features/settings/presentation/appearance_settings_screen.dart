@@ -427,20 +427,16 @@ class _AppearancePageBody extends ConsumerWidget {
         // The preview column takes the whole page column.
         fill: true,
         child: AppearanceLookBarHost(
-          child: SectionPreviewScrollView(
-            sections: sections,
-            // A search result opens at its row: build every section to find it.
-            extraBodyHeight:
-                ref.watch(
-                  appearanceLooksControllerProvider.select(
-                    appearanceLookBarShown,
-                  ),
-                )
-                ? kAppearanceLookBarReserve
-                : 0,
-            scrollCacheExtent: focus != null
-                ? const ScrollCacheExtent.pixels(20000)
-                : null,
+          child: Builder(
+            builder: (context) => SectionPreviewScrollView(
+              sections: sections,
+              // The band is decided as if the Look bar were absent.
+              extraBodyHeight: AppearanceLookBarReserve.of(context),
+              // A search result opens at its row: build every section to find it.
+              scrollCacheExtent: focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
+            ),
           ),
         ),
       ),

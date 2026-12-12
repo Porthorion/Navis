@@ -198,10 +198,22 @@ bool appearanceLookBarShown(AppearanceLooksState state) =>
     state.selectedLookId == null &&
     !(state.atInstallDefaults && state.originLookId == null);
 
-/// About the bar's height at normal text size: the section preview band is
-/// decided as if the page had this much more room, so a phone keeps its band
-/// when the bar appears.
-const double kAppearanceLookBarReserve = 100;
+/// How tall the Look bar under the page is right now (0 with none), read by
+/// the page so the preview band is decided as if the bar were absent.
+class AppearanceLookBarReserve extends InheritedWidget {
+  const new({required this.height, required super.child, super.key});
+
+  final double height;
+
+  static double of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<AppearanceLookBarReserve>()
+          ?.height ??
+      0;
+
+  @override
+  bool updateShouldNotify(AppearanceLookBarReserve old) => height != old.height;
+}
 
 /// The inner width from which the Look bar puts its label and actions on one
 /// row.
@@ -357,37 +369,48 @@ class AppearanceLookBarHost extends ConsumerWidget {
     );
     final media = MediaQuery.of(context);
     final gutter = AppearanceLayout.gutterOf(context);
-    return Column(
-      children: <Widget>[
-        Expanded(
-          child: MediaQuery(
-            data: shown
-                ? media.copyWith(padding: media.padding.copyWith(bottom: 0))
-                : media,
-            child: child,
-          ),
-        ),
-        if (shown)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: settingsInPane(context)
-                    ? kSettingsPageMeasure
-                    : double.infinity,
-              ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  NavisSpace.xs,
-                  gutter,
-                  NavisSpace.xs + media.padding.bottom,
+    return LayoutBuilder(
+      builder: (context, outer) => Column(
+        children: <Widget>[
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, inner) => AppearanceLookBarReserve(
+                height: shown && outer.hasBoundedHeight
+                    ? outer.maxHeight - inner.maxHeight
+                    : 0,
+                child: MediaQuery(
+                  data: shown
+                      ? media.copyWith(
+                          padding: media.padding.copyWith(bottom: 0),
+                        )
+                      : media,
+                  child: child,
                 ),
-                child: const AppearanceLookStatusBar(),
               ),
             ),
           ),
-      ],
+          if (shown)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: settingsInPane(context)
+                      ? kSettingsPageMeasure
+                      : double.infinity,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    NavisSpace.xs,
+                    gutter,
+                    NavisSpace.xs + media.padding.bottom,
+                  ),
+                  child: const AppearanceLookStatusBar(),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
