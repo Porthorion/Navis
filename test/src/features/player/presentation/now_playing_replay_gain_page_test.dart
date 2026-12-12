@@ -113,6 +113,8 @@ void main() {
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
                 replayGainUntaggedDb: fixedUntaggedDb,
+                // The info chip these tests tap is Classic's.
+                nowPlayingLayout: 'classic',
               ),
             ),
           ),
