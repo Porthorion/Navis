@@ -22,7 +22,7 @@ void main() {
   final database = createTestDatabase();
   tearDownAll(database.close);
 
-  const base = const AppSettingsModel.defaults();
+  const base = AppSettingsModel.defaults();
   final bars = <String, AppSettingsModel>{
     // On a saved Look: no bar.
     'none': withMatchingAppearanceLook(base),
