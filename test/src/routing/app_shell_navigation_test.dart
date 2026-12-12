@@ -28,6 +28,7 @@ import 'package:flutter/semantics.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
+import 'package:navis/src/common_widgets/desktop/desktop_context_menu.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -10314,6 +10315,91 @@ void main() {
       expect(container.read(queueOverlayVisibleProvider), isFalse);
     },
   );
+
+  testWidgets('escape closes a desktop context menu without leaving the page', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+
+    final router = container.read(appRouterProvider);
+    router.go('/settings/cache');
+    await tester.pumpAndSettle();
+    final page = find.text('Storage & Cache');
+    expect(page, findsWidgets);
+
+    unawaited(
+      showDesktopContextMenu<String>(
+        context: tester.element(page.first),
+        anchor: const Offset(600, 400),
+        items: const [PopupMenuItem(value: 'one', child: Text('Menu item'))],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Menu item'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Menu item'), findsNothing);
+    expect(page, findsWidgets);
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      '/settings/cache',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('escape closes a dialog without leaving the page', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+
+    final router = container.read(appRouterProvider);
+    router.go('/settings/cache');
+    await tester.pumpAndSettle();
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.text('Storage & Cache').first),
+        builder: (_) => const AlertDialog(content: Text('Dialog body')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Dialog body'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dialog body'), findsNothing);
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      '/settings/cache',
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('escape closes collapsed queue and does not reopen now playing', (
     tester,
