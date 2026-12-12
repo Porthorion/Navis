@@ -46,7 +46,7 @@ for development.
 
 `NAVIS_CAST_RECEIVER_APP_ID` in `tool/release.env` is the app id of the Navis Cast Web Receiver from the Google Cast
 SDK Developer Console. It is not a credential (Cast app ids travel in the clear on the LAN), but it stays out of the
-repository: `tool/release.sh` and `tool/dev_app.sh` pass it to every build as `--dart-define=NAVIS_CAST_RECEIVER_APP_ID`, including
+repository: `tool/release.sh`, `tool/play_release.sh` and `tool/dev_app.sh` pass it to every build as `--dart-define=NAVIS_CAST_RECEIVER_APP_ID`, including
 the remote Linux and Windows builders (`--cast-receiver-app-id`) and `dev_app.sh linux-release`; an empty value is not
 passed.
 Leave it unset to build without the receiver (Cast devices then use the Default Media Receiver); `release.sh` warns when a
