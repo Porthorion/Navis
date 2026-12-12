@@ -1493,8 +1493,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             l10n.homeSectionJumpBackIn,
             _HomeSectionTemplate.carousel,
             <AlbumsTableData>[card],
-            (context, albums) =>
-                HomeJumpBackInCard(album: albums.single, horizontalPadding: 0),
+            (context, albums) => HomeJumpBackInCard(
+              album: albums.single,
+              horizontalPadding: 0,
+              maxWidth: double.infinity,
+            ),
             left: false,
           ),
         ),

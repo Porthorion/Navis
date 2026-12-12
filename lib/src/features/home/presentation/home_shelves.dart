@@ -43,10 +43,19 @@ String? homePlayedAgo(AppLocalizations l10n, DateTime playedAt, DateTime now) {
 /// Jump Back In: the welcome-back card, one album with a Play pill. A close
 /// button or a swipe dismisses it for an hour.
 class HomeJumpBackInCard extends ConsumerWidget {
-  const new({required this.album, required this.horizontalPadding, super.key});
+  const new({
+    required this.album,
+    required this.horizontalPadding,
+    this.maxWidth = 560,
+    super.key,
+  });
 
   final AlbumsTableData album;
   final double horizontalPadding;
+
+  /// The widest the card stretches; the wide Recently Played pair passes
+  /// infinity so the card fills its half of the row.
+  final double maxWidth;
 
   /// The art slot is this wide and the card at least this tall: square at
   /// the default text size.
@@ -66,7 +75,7 @@ class HomeJumpBackInCard extends ConsumerWidget {
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: BoxConstraints(maxWidth: maxWidth),
           child: Dismissible(
             key: const ValueKey<String>('homeJumpBackInSwipe'),
             onDismissed: (_) =>

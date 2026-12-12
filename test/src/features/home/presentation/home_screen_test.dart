@@ -8237,6 +8237,65 @@ void main() {
       expectPairGap(tester);
     });
 
+    testWidgets('the desktop Jump Back In card fills its half at 1920', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.recentlyPlayed,
+        ],
+        size: const Size(1920, 1200),
+        played: playedAlbums(5),
+        wrapHome: (context, home) => AdaptiveContextScope(
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: true,
+            viewportSize: MediaQuery.sizeOf(context),
+            safePadding: EdgeInsets.zero,
+          ),
+          child: home,
+        ),
+        overrides: <Override>[
+          homeAlbumLastPlayedAtProvider.overrideWith(
+            (ref, albumId) => Stream.value(pairNow),
+          ),
+        ],
+      );
+      final pair = tester.getRect(find.byKey(pairKey));
+      final card = tester.getRect(
+        find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+      );
+      // The card runs to the same inset from the pair's right edge as the
+      // list does from the left, well past the old 560 cap.
+      final row = tester.getRect(
+        find.byKey(const ValueKey<String>('homeRecentlyPlayedRow-a2')),
+      );
+      expect(pair.right - card.right, row.left - pair.left);
+      expect(card.width, greaterThan(560));
+      // The Play pill keeps its natural width.
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey<String>('homeJumpBackInPlay')))
+            .width,
+        lessThan(240),
+      );
+    });
+
+    testWidgets('the phone Jump Back In card keeps its width', (tester) async {
+      await pumpPair(
+        tester,
+        played: playedAlbums(5),
+        size: const Size(390, 1800),
+      );
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey<String>('homeJumpBackInCard')))
+            .width,
+        390 - 32,
+      );
+    });
+
     testWidgets('wide Home draws Recently Played and Jump Back In as one row', (
       tester,
     ) async {
