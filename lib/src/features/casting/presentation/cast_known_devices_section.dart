@@ -141,7 +141,12 @@ class _KnownDeviceRow extends ConsumerWidget {
       contentPadding: EdgeInsets.zero,
       leading: Icon(castDeviceIcon(device)),
       title: Text(device.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: device.manual ? Text(l10n.castDeviceAddedManually) : null,
+      subtitle: Text(
+        [
+          castDeviceKindLabel(l10n, device),
+          if (device.manual) l10n.castDeviceAddedManually,
+        ].join(' · '),
+      ),
       trailing: IconButton(
         icon: const Icon(Icons.delete_outline),
         tooltip: l10n.castForgetDeviceTooltip(device.name),
