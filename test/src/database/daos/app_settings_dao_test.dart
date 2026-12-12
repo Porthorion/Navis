@@ -60,7 +60,7 @@ void main() {
       test('each update round-trips and leaves the others untouched', () async {
         final dao = database.appSettingsDao;
         expect(await snapshot(), [
-          'classic',
+          'coverFirst',
           'floating',
           'ring',
           false,
@@ -419,7 +419,7 @@ void main() {
       () async {
         final dao = database.appSettingsDao;
         final initial = (await dao.getSettings())!;
-        expect(initial.nowPlayingBackground, 'tinted');
+        expect(initial.nowPlayingBackground, 'artwork');
         expect(initial.homeDensity, 'comfortable');
         for (final value in ['artwork', 'plain', 'tinted']) {
           await dao.updateNowPlayingBackground(value);
@@ -428,7 +428,7 @@ void main() {
           expect(row.themeMode, initial.themeMode);
         }
         await dao.updateNowPlayingBackground('unknown');
-        expect((await dao.getSettings())!.nowPlayingBackground, 'tinted');
+        expect((await dao.getSettings())!.nowPlayingBackground, 'artwork');
         await dao.updateNowPlayingBackground('plain');
         expect((await dao.getSettings())!.nowPlayingBackground, 'plain');
         await dao.updateNowPlayingBackground('tinted');

@@ -14,6 +14,8 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/features/cache/data/cache_system_upgrade_service.dart';
+import 'package:navis/src/features/settings/data/settings_repository.dart';
+import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 
@@ -715,6 +717,153 @@ void main() {
           (await database.appSettingsDao.getSettings())!.homeSectionOrder,
           customOrder,
         );
+      }, skip: !sqliteAvailable);
+    }
+  });
+
+  group('1.6 Now Playing defaults', () {
+    CacheSystemUpgradeService serviceFor(NavisDatabase database) =>
+        CacheSystemUpgradeService(
+          database: database,
+          cacheResetService: LibraryCacheResetService(database: database),
+          triggerFullLibraryScan: () async => true,
+          currentEpoch: () async => 1006,
+          hasCommittedCatalog: () async => true,
+        );
+
+    Future<int?> marker(NavisDatabase database) => database.cacheSystemStateDao
+        .getVersion(id: CacheSystemStateDao.npDefaultsId);
+
+    Future<NavisDatabase> install({
+      required String layout,
+      required String background,
+      String? lookId,
+    }) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await database.appSettingsDao.completeOnboarding(1);
+      await database.appSettingsDao.updateNowPlayingLayout(layout);
+      await database.appSettingsDao.updateNowPlayingBackground(background);
+      if (lookId != null) {
+        await database.appSettingsDao.updateAppearanceLooks(
+          selectedLookId: lookId,
+        );
+      }
+      return database;
+    }
+
+    Future<(String, String)> values(NavisDatabase database) async {
+      final row = (await database.appSettingsDao.getSettings())!;
+      return (row.nowPlayingLayout, row.nowPlayingBackground);
+    }
+
+    test('fresh installs default to Cover First and Artwork', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      expect(await values(database), ('coverFirst', 'artwork'));
+      await serviceFor(database).applyNowPlayingDefaultsOnce();
+      expect(await values(database), ('coverFirst', 'artwork'));
+      expect(await marker(database), 1006);
+    }, skip: !sqliteAvailable);
+
+    test('classic + tinted with no Look moves once', () async {
+      final database = await install(layout: 'classic', background: 'tinted');
+      final service = serviceFor(database);
+      await service.applyNowPlayingDefaultsOnce();
+      expect(await values(database), ('coverFirst', 'artwork'));
+      expect(await marker(database), 1006);
+      // Once only: a later deliberate return to the old pair stays.
+      await database.appSettingsDao.updateNowPlayingLayout('classic');
+      await database.appSettingsDao.updateNowPlayingBackground('tinted');
+      await service.applyNowPlayingDefaultsOnce();
+      expect(await values(database), ('classic', 'tinted'));
+    }, skip: !sqliteAvailable);
+
+    for (final (layout, background) in [
+      ('classic', 'plain'),
+      ('classic', 'artwork'),
+      ('upNext', 'tinted'),
+      ('justTheMusic', 'tinted'),
+      ('coverFirst', 'tinted'),
+    ]) {
+      test('$layout + $background is kept', () async {
+        final database = await install(layout: layout, background: background);
+        await serviceFor(database).applyNowPlayingDefaultsOnce();
+        expect(await values(database), (layout, background));
+        expect(await marker(database), 1006);
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final lookId in ['starter.navis', 'starter.evening']) {
+      test('$lookId selected keeps classic + tinted, no save bar', () async {
+        final database = await install(
+          layout: 'classic',
+          background: 'tinted',
+          lookId: lookId,
+        );
+        await serviceFor(database).applyNowPlayingDefaultsOnce();
+        expect(await values(database), ('classic', 'tinted'));
+        final settings = await SettingsRepository(database.appSettingsDao)
+            .getSettings();
+        expect(isAppearanceLookModified(settings), isFalse);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('failure leaves the marker unset and the values untouched', () async {
+      final database = await install(layout: 'classic', background: 'tinted');
+      await database.customStatement(
+        'CREATE TRIGGER fail_marker BEFORE INSERT ON cache_system_state '
+        "WHEN NEW.id = 3 BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      );
+      final service = serviceFor(database);
+      await expectLater(
+        service.applyNowPlayingDefaultsOnce(),
+        throwsA(anything),
+      );
+      expect(await values(database), ('classic', 'tinted'));
+      expect(await marker(database), isNull);
+      await database.customStatement('DROP TRIGGER fail_marker');
+      await service.applyNowPlayingDefaultsOnce();
+      expect(await values(database), ('coverFirst', 'artwork'));
+    }, skip: !sqliteAvailable);
+
+    test('the provider applies it before Home, then never again', () async {
+      final database = await install(layout: 'classic', background: 'tinted');
+      await _saveProfile(database);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData(_profile),
+            ),
+            packageInfoProvider.overrideWith((ref) async => _package),
+          ],
+        ),
+      );
+      addTearDown(container.dispose);
+      await container.read(cacheSystemUpgradeNeededProvider.future);
+      expect(await values(database), ('coverFirst', 'artwork'));
+      expect(await marker(database), 1006);
+    }, skip: !sqliteAvailable);
+
+    for (final path in ['manual cache reset', 'sign-out wipe']) {
+      test('marker survives $path', () async {
+        final database = await install(layout: 'classic', background: 'tinted');
+        final service = serviceFor(database);
+        await service.applyNowPlayingDefaultsOnce();
+        if (path == 'manual cache reset') {
+          await LibraryCacheResetService(database: database).reset();
+        } else {
+          await ServerDataResetService(database: database)
+              .reset(fenceSync: true);
+        }
+        expect(await marker(database), 1006);
+        await database.appSettingsDao.updateNowPlayingLayout('classic');
+        await database.appSettingsDao.updateNowPlayingBackground('tinted');
+        await service.applyNowPlayingDefaultsOnce();
+        expect(await values(database), ('classic', 'tinted'));
       }, skip: !sqliteAvailable);
     }
   });

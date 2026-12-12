@@ -15,6 +15,10 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// Nothing clears it: cache resets never touch this table.
   static const int homeDefaultsId = 2;
 
+  /// Row holding the one-time "1.6 Now Playing defaults applied" marker
+  /// (value 1006). Same lifetime as [homeDefaultsId].
+  static const int npDefaultsId = 3;
+
   Future<int?> getVersion({int id = singletonId}) async {
     final row =
         await (select(cacheSystemStateTable)

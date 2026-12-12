@@ -209,9 +209,10 @@ class AppSettingsTable extends Table {
   /// Chrome corners: rounded, soft or square.
   TextColumn get cornerStyle => text().withDefault(const Constant('rounded'))();
 
-  /// Now Playing background: tinted, artwork or plain.
+  /// Now Playing background: tinted, artwork or plain. Default 'artwork'
+  /// (1.6; before that 'tinted', moved once by `applyNowPlayingDefaultsOnce`).
   TextColumn get nowPlayingBackground =>
-      text().withDefault(const Constant('tinted'))();
+      text().withDefault(const Constant('artwork'))();
 
   /// Legacy: 1.5.2 dev builds only (match_now_playing, album_color or theme).
   /// Unused since G3; `from115To116` still reads it once. Kept in the
@@ -500,9 +501,11 @@ class AppSettingsTable extends Table {
       boolean().withDefault(const Constant(false))();
 
   /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
-  /// What's Next) or 'justTheMusic'. Default 'classic'.
+  /// What's Next) or 'justTheMusic'. Default 'coverFirst' (1.6; before that
+  /// 'classic'). `from123To124` pins 'classic' for upgraders, then
+  /// `applyNowPlayingDefaultsOnce` decides.
   TextColumn get nowPlayingLayout =>
-      text().withDefault(const Constant('classic'))();
+      text().withDefault(const Constant('coverFirst'))();
 
   /// Mini player style: 'floating', 'docked' or 'compact'. Default
   /// 'floating', for upgraders too.

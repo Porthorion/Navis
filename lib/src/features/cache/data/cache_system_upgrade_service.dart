@@ -60,6 +60,28 @@ class CacheSystemUpgradeService {
     await state.markVersion(1006, id: CacheSystemStateDao.homeDefaultsId);
   });
 
+  /// Once per installation, moves an unchanged old Now Playing pair (Classic
+  /// layout + Tinted background, no Look selected) to the 1.6 defaults, Cover
+  /// First + Artwork. Anyone who changed either value, or has a Look
+  /// selected, keeps theirs. Fresh installs already hold the new defaults, so
+  /// the value check makes this a no-op that only records the marker. Move
+  /// and marker commit together.
+  Future<void> applyNowPlayingDefaultsOnce() => database.transaction(() async {
+    final state = database.cacheSystemStateDao;
+    if (await state.getVersion(id: CacheSystemStateDao.npDefaultsId) != null) {
+      return;
+    }
+    final settings = await database.appSettingsDao.getSettings();
+    if (settings != null &&
+        settings.nowPlayingLayout == 'classic' &&
+        settings.nowPlayingBackground == 'tinted' &&
+        settings.selectedAppearanceLookId == null) {
+      await database.appSettingsDao.updateNowPlayingLayout('coverFirst');
+      await database.appSettingsDao.updateNowPlayingBackground('artwork');
+    }
+    await state.markVersion(1006, id: CacheSystemStateDao.npDefaultsId);
+  });
+
   Future<void> resetRecoverableCache() => cacheResetService.reset();
 
   Future<void> markCurrentVersionAfterSuccessfulScan() async {

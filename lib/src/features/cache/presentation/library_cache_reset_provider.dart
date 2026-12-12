@@ -73,6 +73,13 @@ final cacheSystemUpgradeNeededProvider = FutureProvider<bool>((ref) async {
   } on Object catch (error) {
     AppLogger.warning('Home defaults reset skipped: ${error.runtimeType}.');
   }
+  try {
+    await service.applyNowPlayingDefaultsOnce();
+  } on Object catch (error) {
+    AppLogger.warning(
+      'Now Playing defaults move skipped: ${error.runtimeType}.',
+    );
+  }
   return await service.needsReset();
 });
 

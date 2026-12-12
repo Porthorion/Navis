@@ -2886,8 +2886,8 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
-Cover with What's Next, `justTheMusic` to Just the Music and every other value
-(`classic`, garbage) to Classic. The desktop stage renders the stored layout
+Cover with What's Next, `classic` to Classic and every other value (garbage)
+to Cover First, the default. The desktop stage renders the stored layout
 as its four forms (see the desktop stage section); the desktop Mini Player
 window, legacy desktop paths and the compact-wide landscape strip stay Classic.
 The settings row is visible on every platform; on desktop its Classic, Cover
@@ -3390,6 +3390,14 @@ untouched by every cache reset. With the marker absent, an install that has
 completed onboarding gets `home_section_order` and `home_sections_hidden`
 reset to NULL (the defaults) in one transaction with the marker; a fresh
 install only records the marker. A failure is logged and retried next launch.
+
+It then runs `applyNowPlayingDefaultsOnce` (row 3, value 1006, same lifetime).
+In one transaction with the marker, a settings row that still holds
+`now_playing_layout = 'classic'` and `now_playing_background = 'tinted'` with
+no selected Look moves to `coverFirst` and `artwork`; any other combination,
+or a selected Look, is kept. The column defaults are `coverFirst` and
+`artwork`; `from123To124` pins `'classic'` for 1.5.x upgraders so this step is
+the only place that decides who moves.
 
 Setup update highlights live in `features/onboarding/domain/setup_highlights.dart`
 and `presentation/setup_highlights_provider.dart`. The registry selects the

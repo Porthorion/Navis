@@ -56,14 +56,14 @@ void main() {
       'redesign layout settings default, round-trip and normalise',
       () async {
         final initial = await repository.getSettings();
-        expect(initial.nowPlayingLayout, 'classic');
+        expect(initial.nowPlayingLayout, 'coverFirst');
         expect(initial.miniPlayerStyle, 'floating');
         expect(initial.miniPlayerProgress, 'ring');
         expect(initial.desktopSidePanelOpen, isFalse);
         expect(initial.desktopSidePanelTab, 'queue');
         expect(initial.miniPlayerArtShape, 'rounded');
         // The first declared choice is the default.
-        expect(AppSettingsModel.nowPlayingLayouts.first, 'classic');
+        expect(AppSettingsModel.nowPlayingLayouts.first, 'coverFirst');
         expect(AppSettingsModel.miniPlayerStyles.first, 'floating');
         expect(AppSettingsModel.miniPlayerProgressStyles.first, 'ring');
         expect(AppSettingsModel.desktopSidePanelTabs.first, 'queue');
@@ -90,7 +90,7 @@ void main() {
           "now_playing_title_align = 'left'",
         );
         final unknown = await repository.getSettings();
-        expect(unknown.nowPlayingLayout, 'classic');
+        expect(unknown.nowPlayingLayout, 'coverFirst');
         expect(unknown.miniPlayerStyle, 'floating');
         expect(unknown.miniPlayerProgress, 'ring');
         expect(unknown.desktopSidePanelTab, 'queue');
@@ -682,7 +682,7 @@ void main() {
 
     test('background and density map, save and watch', () async {
       final defaults = await repository.getSettings();
-      expect(defaults.nowPlayingBackground, NowPlayingBackground.tinted);
+      expect(defaults.nowPlayingBackground, NowPlayingBackground.artwork);
       expect(defaults.density, NavisDensity.comfortable);
       await database.appSettingsDao.updateNowPlayingBackground('artwork');
       await database.appSettingsDao.updateDensity(NavisDensity.compact);
@@ -709,7 +709,7 @@ void main() {
         "UPDATE app_settings SET now_playing_background = 'unknown', art_tinted_now_playing = 0, home_density = 'unknown'",
       );
       final unknown = await repository.getSettings();
-      expect(unknown.nowPlayingBackground, NowPlayingBackground.tinted);
+      expect(unknown.nowPlayingBackground, NowPlayingBackground.artwork);
       expect(unknown.density, NavisDensity.comfortable);
     }, skip: !sqliteAvailable);
 

@@ -792,13 +792,18 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final stored = ref.watch(
       appSettingsProvider.select(
-        (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+        (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
       ),
     );
     final layout =
-        const <String>{'coverFirst', 'upNext', 'justTheMusic'}.contains(stored)
+        const <String>{
+          'classic',
+          'coverFirst',
+          'upNext',
+          'justTheMusic',
+        }.contains(stored)
         ? stored
-        : 'classic';
+        : 'coverFirst';
     final background = ref.watch(nowPlayingBackgroundProvider);
     return _Stage(
       children: <Widget>[

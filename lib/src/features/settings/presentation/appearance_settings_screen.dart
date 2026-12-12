@@ -288,7 +288,9 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final desktop = resolveAdaptiveContextFor(context).desktopRuntime;
-    final shown = _builtNowPlayingLayouts.contains(value) ? value : 'classic';
+    final shown = _builtNowPlayingLayouts.contains(value)
+        ? value
+        : 'coverFirst';
     // Four layouts do not fit as segments on a phone (long names clip), so a
     // radio list, like Mini Player Progress, with each layout's own sub.
     final copy = <String, (String, String)>{
@@ -675,7 +677,7 @@ class _AppearancePageBody extends ConsumerWidget {
             child: _NowPlayingLayoutOption(
               value: ref.watch(
                 appSettingsProvider.select(
-                  (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+                  (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
                 ),
               ),
               onChanged: dao.updateNowPlayingLayout,

@@ -102,7 +102,7 @@ class AppSettingsModel {
     required this.crossfadeEnabled,
     required this.crossfadeDurationSeconds,
     required this.crossfadeType,
-    this.nowPlayingBackground = NowPlayingBackground.tinted,
+    this.nowPlayingBackground = NowPlayingBackground.artwork,
     this.keepTitleVersionVisible = true,
     this.cornerStyle = NavisCornerStyle.rounded,
     required this.dynamicAlbumColorEnabled,
@@ -140,7 +140,7 @@ class AppSettingsModel {
     required this.libraryPageOrder,
     this.desktopNavbarStyle = 'compact',
     this.desktopNavbarAutohide = false,
-    this.nowPlayingLayout = 'classic',
+    this.nowPlayingLayout = 'coverFirst',
     this.miniPlayerStyle = 'floating',
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
@@ -222,7 +222,7 @@ class AppSettingsModel {
       crossfadeEnabled = false,
       crossfadeDurationSeconds = 5,
       crossfadeType = 'normal',
-      nowPlayingBackground = NowPlayingBackground.tinted,
+      nowPlayingBackground = NowPlayingBackground.artwork,
       keepTitleVersionVisible = true,
       cornerStyle = NavisCornerStyle.rounded,
       dynamicAlbumColorEnabled = false,
@@ -259,7 +259,7 @@ class AppSettingsModel {
       libraryPageOrder = null,
       desktopNavbarStyle = 'compact',
       desktopNavbarAutohide = false,
-      nowPlayingLayout = 'classic',
+      nowPlayingLayout = 'coverFirst',
       miniPlayerStyle = 'floating',
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
@@ -441,12 +441,12 @@ class AppSettingsModel {
   /// When true on desktop, the navigation sidebar autohides.
   final bool desktopNavbarAutohide;
 
-  /// Now Playing layouts, default first: Classic, Cover First, Cover with
+  /// Now Playing layouts, default first: Cover First, Classic, Cover with
   /// What's Next, Just the Music. Strings, not an enum, until a screen
   /// switches on them.
   static const nowPlayingLayouts = [
-    'classic',
     'coverFirst',
+    'classic',
     'upNext',
     'justTheMusic',
   ];

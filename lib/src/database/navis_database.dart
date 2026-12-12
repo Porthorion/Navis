@@ -659,7 +659,10 @@ class NavisDatabase extends _$NavisDatabase {
   /// Redesign layout settings: five `app_settings` columns (Now Playing
   /// layout, mini player style and progress, desktop side panel open flag
   /// and tab). No backfill: each column default is the upgrade value, so
-  /// upgraders get the floating mini player along with fresh profiles.
+  /// upgraders get the floating mini player along with fresh profiles. The
+  /// layout is the exception: its default became Cover First in 1.6, so the
+  /// step pins the historical 'classic' and `applyNowPlayingDefaultsOnce` is
+  /// the single place that decides who moves.
   Future<void> from123To124(Migrator migrator) async {
     for (final (name, column) in [
       ('now_playing_layout', appSettingsTable.nowPlayingLayout),
@@ -670,6 +673,11 @@ class NavisDatabase extends _$NavisDatabase {
     ]) {
       if (!await _columnExists('app_settings', name)) {
         await migrator.addColumn(appSettingsTable, column);
+        if (name == 'now_playing_layout') {
+          await customStatement(
+            "UPDATE app_settings SET now_playing_layout = 'classic'",
+          );
+        }
       }
     }
   }
