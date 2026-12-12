@@ -58,6 +58,7 @@ import 'package:navis/src/features/casting/presentation/cast_device_settings_scr
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -317,6 +318,20 @@ ProviderContainer _createContainerWithDatabase({
     await database.close();
   });
   return container;
+}
+
+/// Pins the pre-1.6 Now Playing look (Classic, Tinted) for fixtures and
+/// goldens that predate the Cover First + Artwork defaults (TI1-a).
+Future<void> _pinClassicNowPlaying(ProviderContainer container) async {
+  final dao = container.read(navisDatabaseProvider).appSettingsDao;
+  await dao.updateNowPlayingLayout('classic');
+  await dao.updateNowPlayingBackground('tinted');
+  // Without the marker the shell's one-time mover would turn the pair back
+  // into Cover First + Artwork on its first read.
+  await container
+      .read(navisDatabaseProvider)
+      .cacheSystemStateDao
+      .markVersion(1006, id: CacheSystemStateDao.npDefaultsId);
 }
 
 /// Settles at 60 Hz. `pumpAndSettle` steps by 100 ms, which skips the tiny
@@ -977,6 +992,7 @@ void main() {
                 showRadioPageProvider.overrideWithValue(true),
               ],
             );
+            await _pinClassicNowPlaying(container);
             for (var height = 640; height <= 1100; height += 4) {
               tester.view.physicalSize = Size(1280, height.toDouble());
               await tester.pumpWidget(
@@ -4735,6 +4751,7 @@ void main() {
           ...extra,
         ],
       );
+      await _pinClassicNowPlaying(container);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -5838,6 +5855,8 @@ void main() {
                 miniPlayerProgress: progress,
                 miniPlayerArtShape: shape,
                 nowPlayingArtShape: nowPlayingShape,
+                nowPlayingLayout: 'classic',
+                nowPlayingBackground: NowPlayingBackground.tinted,
               ),
             ),
           ),
@@ -15605,9 +15624,11 @@ void main() {
       final container = _createContainerWithDatabase(
         overrides: _authenticatedShellOverrides(playback: playback),
       );
+      await _pinClassicNowPlaying(container);
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
+      await _pinClassicNowPlaying(container);
       await tester.pumpAndSettle();
       container.read(playerOverlayStackProvider.notifier).expand();
       await tester.pumpAndSettle();
@@ -15774,6 +15795,7 @@ void main() {
           ],
         ],
       );
+      await _pinClassicNowPlaying(container);
       if (open != null || tab != null) {
         await container
             .read(navisDatabaseProvider)
