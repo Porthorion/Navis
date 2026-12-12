@@ -1,4 +1,5 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1058,6 +1059,143 @@ void main() {
       await tester.tap(find.text('Album'));
       await tester.tap(find.text('Artist'));
       expect(taps, <String>['album', 'artist']);
+    });
+
+    group('script-aligned lines (Title Align: Aligned)', () {
+      // The glyph extent of [text] in global coordinates: the Text box can be
+      // wider than its glyphs.
+      (double, double) glyphs(WidgetTester tester, String text) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(text).first,
+        );
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: text.length),
+        );
+        final left = boxes.map((b) => b.left).reduce((a, b) => a < b ? a : b);
+        final right = boxes.map((b) => b.right).reduce((a, b) => a > b ? a : b);
+        return (
+          paragraph.localToGlobal(Offset(left, 0)).dx,
+          paragraph.localToGlobal(Offset(right, 0)).dx,
+        );
+      }
+
+      Future<(double, double)> pumpBlock(
+        WidgetTester tester, {
+        required String title,
+        required String artist,
+        required String album,
+        bool script = true,
+        bool aligned = true,
+        double height = 844,
+        TextDirection appDirection = TextDirection.ltr,
+      }) async {
+        await tester.pumpWidget(
+          _app(
+            Directionality(
+              textDirection: appDirection,
+              child: SizedBox(
+                width: 300,
+                child: NowPlayingTitleBlock(
+                  title: title,
+                  artist: artist,
+                  album: album,
+                  phone: NowPlayingPhoneLayout.compute(
+                    width: 390,
+                    height: height,
+                    textScaler: TextScaler.noScaling,
+                  ),
+                  startAligned: aligned,
+                  scriptAligned: script,
+                ),
+              ),
+            ),
+          ),
+        );
+        final box = tester.getRect(find.byType(SizedBox).first);
+        return (box.left, box.right);
+      }
+
+      testWidgets('an LTR title is left and an RTL artist line is right', (
+        tester,
+      ) async {
+        final (left, right) = await pumpBlock(
+          tester,
+          title: 'Midnight Drive',
+          artist: 'فيروز',
+          album: 'City Lights',
+        );
+        expect(glyphs(tester, 'Midnight Drive').$1, closeTo(left, 1));
+        expect(glyphs(tester, 'فيروز').$2, closeTo(right, 1));
+        // The album line is its own line: LTR, so left.
+        expect(glyphs(tester, 'City Lights').$1, closeTo(left, 1));
+      });
+
+      testWidgets('an RTL title is right and an LTR artist line is left', (
+        tester,
+      ) async {
+        final (left, right) = await pumpBlock(
+          tester,
+          title: 'ليلة',
+          artist: 'The Night Owls',
+          album: 'City Lights',
+        );
+        expect(glyphs(tester, 'ليلة').$2, closeTo(right, 1));
+        expect(glyphs(tester, 'The Night Owls').$1, closeTo(left, 1));
+      });
+
+      testWidgets('an RTL app locale with an LTR title still aligns left', (
+        tester,
+      ) async {
+        final (left, _) = await pumpBlock(
+          tester,
+          title: 'Midnight Drive',
+          artist: 'The Night Owls',
+          album: 'City Lights',
+          appDirection: TextDirection.rtl,
+        );
+        expect(glyphs(tester, 'Midnight Drive').$1, closeTo(left, 1));
+        expect(glyphs(tester, 'The Night Owls').$1, closeTo(left, 1));
+      });
+
+      testWidgets('the folded Artist · Album line follows its first strong '
+          'character', (tester) async {
+        var (left, right) = await pumpBlock(
+          tester,
+          title: 'Midnight Drive',
+          artist: 'The Night Owls',
+          album: 'ألبوم',
+          height: 560,
+        );
+        expect(glyphs(tester, 'The Night Owls').$1, closeTo(left, 1));
+        (left, right) = await pumpBlock(
+          tester,
+          title: 'Midnight Drive',
+          artist: 'فيروز',
+          album: 'City Lights',
+          height: 560,
+        );
+        expect(glyphs(tester, 'فيروز').$2, closeTo(right, 1));
+        expect(
+          glyphs(tester, 'City Lights').$2,
+          lessThan(glyphs(tester, 'فيروز').$1),
+        );
+      });
+
+      testWidgets('Centered stays centred whatever the script', (tester) async {
+        final (left, right) = await pumpBlock(
+          tester,
+          title: 'Midnight Drive',
+          artist: 'فيروز',
+          album: 'City Lights',
+          script: false,
+          aligned: false,
+        );
+        final centre = (left + right) / 2;
+        for (final text in <String>['Midnight Drive', 'فيروز']) {
+          final (a, b) = glyphs(tester, text);
+          expect((a + b) / 2, closeTo(centre, 1), reason: text);
+        }
+      });
     });
 
     testWidgets('phone titles are plain text; others keep the accent', (

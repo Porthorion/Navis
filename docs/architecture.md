@@ -2895,9 +2895,13 @@ own sub per tile), not segments: four names clip on phones. Looks capture the
 setting (NPL1; starters do not carry it).
 
 `AppSettings.nowPlayingTitleAlign` (`now_playing_title_align`; Appearance › Layout,
-Title Alignment, a Centred / Left segmented control right under the layout list)
-left-aligns the title block on the phone body in all four layouts: the phone
-`buildTrackInfo` calls in `now_playing_screen.dart` pass `startAligned` and wrap
+Title Alignment, a Centred / Aligned segmented control right under the layout list)
+aligns the title block on the phone body in all four layouts: Aligned puts each
+line at the edge of its own script (`NowPlayingTitleBlock.scriptAligned`: the
+title, the artist line and the album line, or the folded "Artist · Album" line,
+each by `firstStrongDirection` of its text, so an Arabic artist sits right under
+an English title, whatever the app locale; the tap target hugs the glyphs). The
+phone `buildTrackInfo` calls in `now_playing_screen.dart` pass `startAligned` and wrap
 the block in a full-width `SizedBox` (the switcher's `Stack` would otherwise centre
 a shrink-wrapped block). Just the Music's phone title stays full width. Tablet,
 the desktop stage (which already starts its lyrics-mode title at the cover edge),

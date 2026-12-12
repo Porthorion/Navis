@@ -8586,7 +8586,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingTitleAlignStart.
   ///
   /// In en, this message translates to:
-  /// **'Left'**
+  /// **'Aligned'**
   String get appearanceNowPlayingTitleAlignStart;
 
   /// No description provided for @appearanceLyricsModeStyleLabel.

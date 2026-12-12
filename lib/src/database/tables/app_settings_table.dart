@@ -533,7 +533,7 @@ class AppSettingsTable extends Table {
   TextColumn get lyricsModeStyle =>
       text().withDefault(const Constant('coverStays'))();
 
-  /// Phone Now Playing title alignment: 'center' or 'start' (left in LTR).
+  /// Phone Now Playing title alignment: 'center' or 'start' (Aligned).
   TextColumn get nowPlayingTitleAlign =>
       text().withDefault(const Constant('center'))();
 

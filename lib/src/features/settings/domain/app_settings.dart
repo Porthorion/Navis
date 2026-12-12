@@ -476,8 +476,8 @@ class AppSettingsModel {
   /// lyrics, or the lyrics fill the stage over the artwork.
   static const lyricsModeStyles = ['coverStays', 'immersive'];
 
-  /// Phone Now Playing title alignment, default first: centred, or at the
-  /// start edge (left in left-to-right languages).
+  /// Phone Now Playing title alignment, default first: centred, or 'start'
+  /// (shown as Aligned: each line at the edge of its own script).
   static const nowPlayingTitleAligns = ['center', 'start'];
 
   /// One of [nowPlayingLayouts].

@@ -4984,7 +4984,7 @@ class AppSettingsTableData extends DataClass
   /// cover moves aside) or 'immersive' (lyrics over the artwork).
   final String lyricsModeStyle;
 
-  /// Phone Now Playing title alignment: 'center' or 'start' (left in LTR).
+  /// Phone Now Playing title alignment: 'center' or 'start' (Aligned).
   final String nowPlayingTitleAlign;
   final DateTime updatedAt;
   const AppSettingsTableData({
