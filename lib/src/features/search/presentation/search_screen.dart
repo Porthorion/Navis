@@ -432,9 +432,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   child: Stack(
                     children: <Widget>[
                       Positioned.fill(
-                        child: MediaQuery.removePadding(
-                          context: context,
-                          removeBottom: true,
+                        // 32 px clears the veil edge over the list end.
+                        child: MediaQuery(
+                          data: MediaQuery.of(context).copyWith(
+                            padding: MediaQuery.paddingOf(context)
+                                .copyWith(bottom: 32),
+                          ),
                           child: hasQuery
                               ? _buildResults()
                               : _buildRecentSearches(bottomUp: true),

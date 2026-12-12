@@ -105,7 +105,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       controller: _scrollController,
                       padding: EdgeInsets.only(
                         top: 12,
-                        bottom: portraitPhone ? 8 : 0,
+                        // Clears the 32 px veil edge over the list end.
+                        bottom: portraitPhone ? 32 : 0,
                       ),
                       children: <Widget>[
                         // Landscape has no room for a bottom field with the

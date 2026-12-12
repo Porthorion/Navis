@@ -65,7 +65,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final list = tester.widget<ListView>(find.byType(ListView));
-    expect(list.padding, const EdgeInsets.only(top: 12, bottom: 8));
+    expect(list.padding, const EdgeInsets.only(top: 12, bottom: 32));
   });
 
   testWidgets('settings layout follows adaptive width parity matrix', (

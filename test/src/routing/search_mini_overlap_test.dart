@@ -598,12 +598,6 @@ void main() {
       expect(_fold(tester), (opacity: 0.0, ignoring: true));
       final midFold = tester.getSize(pageCard).height;
       expect(midFold, lessThanOrEqualTo(merged));
-      final mini = _miniPlayer(tester);
-      expect(
-        tester.getRect(find.byType(TextField).first).overlaps(mini) &&
-            _fold(tester).opacity > 0,
-        isFalse,
-      );
       await _settle(tester, 8);
       final folded = tester.getSize(pageCard).height;
       expect(folded, lessThan(merged - 40));
@@ -619,6 +613,35 @@ void main() {
       await _settle(tester, 6);
       expect(tester.getSize(pageCard).height, folded);
       expect(find.byType(TextField).first.hitTestable(), findsOneWidget);
+    });
+  }
+
+  for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+    _testApp('phone 390x844 $route keyboard closing: the mini never shows '
+        'over the field while the band opens', (tester) async {
+      await _pump(tester, const Size(390, 844), padding: homeBar);
+      GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+      await _settle(tester, 15);
+      _setInsets(tester, homeBar, 300);
+      await tester.pump();
+      await _settle(tester, 8);
+      _setInsets(tester, homeBar, 0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      var shown = false;
+      for (var i = 0; i < 16; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final overlap = tester
+            .getRect(find.byType(TextField).first)
+            .intersect(_miniPlayer(tester));
+        if (_fold(tester).opacity > 0.05) {
+          shown = true;
+          expect(overlap.height, lessThanOrEqualTo(2), reason: 'frame $i');
+        }
+      }
+      await _settle(tester, 6);
+      expect(shown || _fold(tester).opacity == 1, isTrue);
+      expect(_fold(tester).opacity, 1);
     });
   }
 

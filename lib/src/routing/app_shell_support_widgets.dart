@@ -315,11 +315,17 @@ class _KeyboardFold extends StatelessWidget {
     return AnimatedOpacity(
       key: const ValueKey<String>('miniKeyboardFold'),
       opacity: folded ? 0 : 1,
-      // Instant only while folding: unfolding fades in so the mini never
-      // paints over a page field before its band has grown.
-      duration: instant && folded
-          ? Duration.zero
+      // Instant only while folding. On a merged route the unfold fades in over
+      // the band's 260 ms growth, only in its last quarter, so the mini never
+      // paints over the field while the band is still opening.
+      duration: instant
+          ? (folded || MotionPolicy.of(context).reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 260))
           : MotionPolicy.of(context).tint,
+      curve: instant && !folded
+          ? const Interval(0.75, 1, curve: Curves.easeIn)
+          : Curves.linear,
       child: IgnorePointer(
         ignoring: folded,
         child: ExcludeSemantics(
