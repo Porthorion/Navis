@@ -67,8 +67,13 @@ trap cleanup EXIT
 
 echo "==> Building release Android App Bundle"
 export NAVIS_SELF_UPDATE=false
-flutter build appbundle --release --flavor play \
-  --dart-define=NAVIS_SELF_UPDATE=false
+PLAY_DEFINE_ARGS=(--dart-define=NAVIS_SELF_UPDATE=false)
+if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
+  PLAY_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
+else
+  echo "Warning: NAVIS_CAST_RECEIVER_APP_ID is unset; this build casts through the Default Media Receiver."
+fi
+flutter build appbundle --release --flavor play "${PLAY_DEFINE_ARGS[@]}"
 AAB_PATH="build/app/outputs/bundle/playRelease/app-play-release.aab"
 if [[ ! -f "${AAB_PATH}" ]]; then
   echo "AAB not found at ${AAB_PATH}" >&2

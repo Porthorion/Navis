@@ -27,6 +27,7 @@ class CastApp {
     required this.sessionId,
     required this.transportId,
     this.isIdleScreen = false,
+    this.namespaces = const {},
   });
 
   /// The receiver's idle screen (e.g. Backdrop), not a user-launched app.
@@ -37,6 +38,10 @@ class CastApp {
 
   /// The destination of media commands and of the virtual connection.
   final String transportId;
+
+  /// The namespaces the running app registered (a custom receiver lists its
+  /// own once its page has started).
+  final Set<String> namespaces;
 }
 
 /// The receiver's volume (device volume; `controlType` `fixed` means the
@@ -85,6 +90,9 @@ class CastReceiverChannel {
 
   /// Default Media Receiver app ID.
   static const defaultMediaReceiverAppId = 'CC1AD845';
+
+  /// The Navis receiver's custom message namespace.
+  static const navisNamespace = 'urn:x-cast:com.porthorion.navis';
 
   final CastRequestIds ids;
 
@@ -145,6 +153,11 @@ class CastReceiverChannel {
                 sessionId: app['sessionId'] as String,
                 transportId: app['transportId'] as String,
                 isIdleScreen: app['isIdleScreen'] == true,
+                namespaces: {
+                  if (app['namespaces'] case final List<Object?> list)
+                    for (final n in list)
+                      if (n is Map && n['name'] is String) n['name'] as String,
+                },
               ),
       ],
       volume: switch (volume) {

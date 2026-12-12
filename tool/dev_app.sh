@@ -51,6 +51,10 @@ DART_DEFINE_ARGS=(
   "--dart-define=NAVIS_CASTING=true"
 )
 export NAVIS_SELF_UPDATE=true
+# The Navis Cast receiver's app id (tool/release.env); unset = Default Media Receiver.
+if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
+  DART_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
+fi
 
 if [[ "${MODE}" != "linux-release" ]]; then
   echo "==> Dev app identity"
@@ -210,6 +214,9 @@ case "${MODE}" in
     # The build the desktop launcher runs: the app's own identity and profile
     # on the stable update channel, with the same defines as tool/release.sh.
     RELEASE_DEFINE_ARGS=("--dart-define=NAVIS_UPDATE_CHANNEL=stable")
+    if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
+      RELEASE_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
+    fi
     echo "==> Building the Linux release bundle (update channel: stable)"
     flutter build linux --release "${RELEASE_DEFINE_ARGS[@]}" "$@"
     echo "==> Installing user-level desktop entry for Wayland icon support"

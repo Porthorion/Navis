@@ -42,6 +42,17 @@ any `NAVIS_LASTFM_API_KEY` line from `tool/release.env`; it is ignored. The only
 way to bake a key in is a local `flutter run --dart-define=NAVIS_LASTFM_API_KEY=...`
 for development.
 
+## Cast receiver app id
+
+`NAVIS_CAST_RECEIVER_APP_ID` in `tool/release.env` is the app id of the Navis Cast Web Receiver from the Google Cast
+SDK Developer Console. It is not a credential (Cast app ids travel in the clear on the LAN), but it stays out of the
+repository: `tool/release.sh`, `tool/play_release.sh` and `tool/dev_app.sh` pass it to every build as `--dart-define=NAVIS_CAST_RECEIVER_APP_ID`, including
+the remote Linux and Windows builders (`--cast-receiver-app-id`) and `dev_app.sh linux-release`; an empty value is not
+passed.
+Leave it unset to build without the receiver (Cast devices then use the Default Media Receiver); `release.sh` warns when a
+stable build has none. While the app is unpublished only registered test devices can launch it; every other device falls
+back to the Default Media Receiver on its own (expected; to be verified on a device).
+
 ## Update signing key and R2 keys
 
 Every release publishes to Cloudflare R2 with a signed update manifest; see

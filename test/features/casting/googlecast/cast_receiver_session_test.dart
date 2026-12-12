@@ -10,10 +10,13 @@ import 'cast_test_support.dart';
 const _s = Duration(seconds: 1);
 
 class Harness {
-  new(this.async, {String? remembered}) : rig = Rig(async) {
+  new(this.async, {String? remembered, String? appId, String? ns})
+    : rig = Rig(async) {
     session = CastReceiverSession(
       dial: rig.dial,
       rememberedSessionId: remembered,
+      appId: appId ?? castDmr,
+      requiredNamespace: ns,
     );
     session.events.listen(events.add);
   }
@@ -42,11 +45,22 @@ class Harness {
   }
 }
 
-void _t(String name, void Function(Harness h) body, {String? remembered}) =>
-    test(
-      name,
-      () => fakeAsync((async) => body(Harness(async, remembered: remembered))),
-    );
+void _t(
+  String name,
+  void Function(Harness h) body, {
+  String? remembered,
+  String? appId,
+  String? ns,
+}) => test(
+  name,
+  () => fakeAsync(
+    (async) =>
+        body(Harness(async, remembered: remembered, appId: appId, ns: ns)),
+  ),
+);
+
+const _navApp = 'NAVIS1';
+const _navNs = 'urn:x-cast:com.porthorion.navis';
 
 void main() {
   group('open', () {
@@ -163,6 +177,106 @@ void main() {
       expect((h.openError! as CastLaunchFailed).reason, 'NOT_FOUND');
       expect(h.async.pendingTimers, isEmpty);
     });
+  });
+
+  group('a custom receiver app (BE-28)', () {
+    void custom(
+      String name,
+      void Function(Harness h) body, {
+      String? remembered,
+    }) => _t(name, body, appId: _navApp, ns: _navNs, remembered: remembered);
+
+    custom(
+      'LAUNCH carries the app id; opens once the app lists the namespace',
+      (h) {
+        h.rig.appNamespaces[_navApp] = [
+          _navNs,
+          'urn:x-cast:com.google.cast.media',
+        ];
+        h.open();
+        expect(h.opened, isTrue);
+        expect(h.rig.launches, [_navApp]);
+        expect(h.session.sessionId, 's1');
+      },
+    );
+
+    custom(
+      'the app listed without the namespace is not ready: times out at 10 s'
+      ' and names the session',
+      (h) {
+        h.open();
+        h.elapse(const Duration(seconds: 9));
+        expect(h.opened, isFalse);
+        expect(h.openError, isNull);
+        h.elapse(_s);
+        final e = h.openError! as CastLaunchTimeout;
+        expect(e.listedSessionId, 's1');
+        expect(h.async.pendingTimers, isEmpty);
+      },
+    );
+
+    custom('a broadcast that adds the namespace later completes the open', (h) {
+      h.open();
+      h.elapse(const Duration(seconds: 2));
+      expect(h.opened, isFalse);
+      h.rig.apps = [
+        castApp('s1', _navApp, [_navNs]),
+      ];
+      h.rig.channels.single.push(castRecvNs, h.rig.status(0));
+      h.async.flushMicrotasks();
+      expect(h.opened, isTrue);
+    });
+
+    custom('listed without the namespace: a best-effort STOP of that session '
+        'goes out before the error', (h) {
+      h.open();
+      h.elapse(const Duration(seconds: 10));
+      expect(h.openError, isA<CastLaunchTimeout>());
+      final stops = h.rig.channels.single.sent.where(
+        (m) => m.namespace == castRecvNs && m.json!['type'] == 'STOP',
+      );
+      expect(stops.map((m) => m.json!['sessionId']), ['s1']);
+    });
+
+    custom('never listed: a plain timeout, no session, no STOP', (h) {
+      h.rig.launch = 'silent';
+      h.open();
+      h.elapse(const Duration(seconds: 10));
+      final e = h.openError! as CastLaunchTimeout;
+      expect(e.listedSessionId, isNull);
+      expect(h.rig.channels.single.types, isNot(contains('STOP')));
+    });
+
+    custom('LAUNCH_ERROR is CastLaunchFailed', (h) {
+      h.rig.launch = 'error';
+      h.open();
+      expect(h.openError, isA<CastLaunchFailed>());
+    });
+
+    custom('a remembered session of another app id is not joined', (h) {
+      h.rig.apps = [castApp('s1')]; // the Default Media Receiver
+      h.open();
+      expect(h.rig.launches, [_navApp]);
+    }, remembered: 's1');
+
+    custom(
+      'a remembered session of the app without the namespace is not joined',
+      (h) {
+        h.rig.apps = [castApp('s1', _navApp)];
+        h.open();
+        expect(h.rig.launches, [_navApp]);
+      },
+      remembered: 's1',
+    );
+
+    _t('the Default Media Receiver ignores namespaces and joins as before', (
+      h,
+    ) {
+      h.rig.apps = [castApp('s1')];
+      h.open();
+      expect(h.opened, isTrue);
+      expect(h.rig.launches, isEmpty);
+    }, remembered: 's1');
   });
 
   group('heartbeat', () {

@@ -73,6 +73,8 @@ class H {
     this.store,
     bool isIOS = false,
     bool rejected = false,
+    String receiverApp = '',
+    DateTime Function()? now,
   }) {
     mdns = up.FakeCastMdns();
     cast = cs.Rig(async);
@@ -82,6 +84,8 @@ class H {
       isIOS: isIOS,
       keyCheck: rejected ? ApiKeyCheck.rejected : ApiKeyCheck.ok,
       castStore: store,
+      castReceiverAppId: receiverApp,
+      now: now,
       castDiscovery: CastDiscovery(
         io: mdns,
         lookup: (h) async => [InternetAddress(h)],
@@ -228,6 +232,8 @@ void _t(
   bool gated = false,
   bool isIOS = false,
   bool rejected = false,
+  String receiverApp = '',
+  DateTime Function()? now,
 }) => test(
   name,
   () => fakeAsync((async) {
@@ -237,6 +243,8 @@ void _t(
       store: gated ? up.GatedStore() : null,
       isIOS: isIOS,
       rejected: rejected,
+      receiverApp: receiverApp,
+      now: now,
     );
     addTearDown(h.r.controller.dispose);
     body(h);
@@ -646,6 +654,227 @@ void main() {
         isEmpty,
         reason: 'only the app stop and the close follow',
       );
+    });
+  });
+
+  group('BE-28 the Navis receiver app and its silent fallback', () {
+    const nav = 'NAVIS1';
+    const dmr = cs.castDmr;
+    const ns = 'urn:x-cast:com.porthorion.navis';
+    var clock = DateTime(2026, 12, 1);
+    DateTime nowFn() => clock;
+
+    void navTest(
+      String name,
+      void Function(H h) body, {
+      String app = nav,
+      bool ready = false,
+    }) {
+      _t(
+        name,
+        (h) {
+          clock = DateTime(2026, 12, 1);
+          if (ready) h.cast.appNamespaces[nav] = [ns];
+          body(h);
+        },
+        receiverApp: app,
+        now: nowFn,
+      );
+    }
+
+    // The custom app opened: one LAUNCH, casting, no notice.
+    navTest('the custom app that lists its namespace is the session', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(h.cast.launches, [nav]);
+      expect(h.s.status, CastStatus.casting);
+      expect(h.r.notices, isEmpty);
+    }, ready: true);
+
+    navTest('an empty define launches the Default Media Receiver only', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(h.cast.launches, [dmr]);
+      expect(h.s.status, CastStatus.casting);
+    }, app: '');
+
+    navTest('a whitespace-only define is not set: Default Media Receiver '
+        'only', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(h.cast.launches, [dmr]);
+      expect(h.s.status, CastStatus.casting);
+    }, app: ' \r\n');
+
+    navTest(
+      r'a define with a trailing \r launches the trimmed app id',
+      (h) {
+        h.discover();
+        unawaited(h.connect());
+        h.pump();
+        expect(h.cast.launches, [nav]);
+        expect(h.s.status, CastStatus.casting);
+      },
+      app: '$nav\r',
+      ready: true,
+    );
+
+    navTest('custom LAUNCH_ERROR: Default Media Receiver, no notice, latched '
+        'for good', (h) {
+      h.cast.launchModes[nav] = 'error';
+      h.discover();
+      unawaited(h.connect());
+      h.pump();
+      expect(h.cast.launches, [nav, dmr]);
+      expect(h.s.status, CastStatus.casting);
+      expect(h.s.device?.kind, CastDeviceKind.cast);
+      expect(h.r.notices, isEmpty);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 2));
+      // Far beyond the timeout latch: a failed launch stays latched.
+      clock = clock.add(const Duration(days: 30));
+      unawaited(h.connect());
+      h.pump();
+      expect(h.cast.launches, [nav, dmr, dmr]);
+      expect(h.s.status, CastStatus.casting);
+    });
+
+    navTest('custom timeout with the app listed: STOP it, then the Default '
+        'Media Receiver; not UPnP', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 15));
+      expect(h.cast.launches, [nav, dmr]);
+      expect(h.s.status, CastStatus.casting);
+      expect(h.r.notices, isEmpty);
+      expect(h.r.opened, isEmpty, reason: 'no UPnP renderer opened');
+      // The first channel carried the best-effort STOP, then closed.
+      final first = h.cast.channels.first;
+      expect(first.types, contains('STOP'));
+      expect(first.closeCalls, greaterThanOrEqualTo(1));
+    });
+
+    navTest('the timeout latch expires after 30 minutes', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 15));
+      expect(h.cast.launches, [nav, dmr]);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 2));
+      clock = clock.add(const Duration(minutes: 29));
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.cast.launches, [nav, dmr, dmr], reason: 'still latched');
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 2));
+      clock = clock.add(const Duration(minutes: 2));
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 15));
+      expect(h.cast.launches, [nav, dmr, dmr, nav, dmr]);
+      expect(h.s.status, CastStatus.casting);
+    });
+
+    navTest('the app never listed: unreachable at once, no DMR retry', (h) {
+      h.cast.launchModes[nav] = 'silent';
+      h.discover();
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 12));
+      expect(h.cast.launches, [nav]);
+      expect(h.s.status, CastStatus.idle);
+      expect(h.r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
+    });
+
+    navTest('a refused dial is one attempt and sets no latch', (h) {
+      h.cast
+        ..dialFails = true
+        ..dialError = const SocketException('refused');
+      h.discover();
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.cast.dialTimes, hasLength(1));
+      expect(h.cast.launches, isEmpty);
+      expect(h.s.status, CastStatus.idle);
+      h.cast.dialFails = false;
+      h.cast.appNamespaces[nav] = [ns];
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.cast.launches, [nav], reason: 'custom app tried again');
+      expect(h.s.status, CastStatus.casting);
+    });
+
+    navTest('an overtaken open sets no latch', (h) {
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 2));
+      expect(h.cast.launches, [nav]);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 30));
+      unawaited(f);
+      expect(h.cast.launches, [nav], reason: 'no DMR retry once overtaken');
+      expect(h.s.status, CastStatus.idle);
+      h.cast.appNamespaces[nav] = [ns];
+      unawaited(h.connect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.cast.launches, [nav, nav], reason: 'not latched');
+      expect(h.s.status, CastStatus.casting);
+    });
+
+    navTest('a hand-back while a refused custom launch closes: no Default '
+        'Media Receiver on the TV', (h) {
+      final gate = Completer<void>();
+      h.cast
+        ..launchModes[nav] = 'error'
+        ..nextCloseGate = gate;
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 1));
+      expect(h.cast.launches, [nav]);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 1));
+      gate.complete();
+      h.pump(const Duration(seconds: 30));
+      unawaited(f);
+      expect(h.cast.launches, [nav], reason: 'no DMR once handed back');
+      expect(h.cast.channels, hasLength(1));
+      expect(h.s.status, CastStatus.idle);
+    });
+
+    navTest('a hand-back while the STOP of the listed app is unanswered: no '
+        'second dial', (h) {
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 1));
+      expect(h.cast.launches, [nav]);
+      h.cast.blackhole = true; // the STOP will get no reply
+      h.pump(const Duration(seconds: 10));
+      expect(h.cast.channels.first.types, contains('STOP'));
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 30));
+      unawaited(f);
+      expect(h.cast.dialTimes, hasLength(1), reason: 'no dial after hand-back');
+      expect(h.cast.launches, [nav]);
+      expect(h.s.status, CastStatus.idle);
+    });
+
+    navTest('a hand-back during the Default Media Receiver attempt disposes '
+        'that session', (h) {
+      h.cast.launchModes[dmr] = 'silent'; // attempt two stays mid-open
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 10, milliseconds: 500));
+      expect(h.cast.launches, [nav, dmr]);
+      expect(h.cast.channels, hasLength(2));
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 30));
+      unawaited(f);
+      expect(h.s.status, CastStatus.idle);
+      for (final c in h.cast.channels) {
+        expect(c.closeCalls, greaterThanOrEqualTo(1));
+      }
+      expect(h.async.pendingTimers, hasLength(h.baseTimers));
     });
   });
 

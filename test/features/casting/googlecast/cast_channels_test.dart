@@ -263,6 +263,36 @@ void main() {
       expect(CastMediaChannel.parseItems({'type': 'ITEMS'}), isEmpty);
     });
 
+    test('RECEIVER_STATUS keeps the app namespaces; junk reads as none', () {
+      final s = CastReceiverChannel.parseReceiverStatus({
+        'status': {
+          'applications': [
+            {
+              'appId': 'A',
+              'sessionId': 'a',
+              'transportId': 'a',
+              'namespaces': [
+                {'name': 'urn:x-cast:one'},
+                {'name': 7},
+                'junk',
+                {'other': 'x'},
+              ],
+            },
+            {
+              'appId': 'B',
+              'sessionId': 'b',
+              'transportId': 'b',
+              'namespaces': 'not a list',
+            },
+            {'appId': 'C', 'sessionId': 'c', 'transportId': 'c'},
+          ],
+        },
+      })!;
+      expect(s.applications[0].namespaces, {'urn:x-cast:one'});
+      expect(s.applications[1].namespaces, isEmpty);
+      expect(s.applications[2].namespaces, isEmpty);
+    });
+
     test('RECEIVER_STATUS golden', () async {
       final s = CastReceiverChannel.parseReceiverStatus(
         await _golden('receiver_status'),

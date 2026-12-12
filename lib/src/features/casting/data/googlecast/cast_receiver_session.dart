@@ -11,9 +11,12 @@ sealed class CastSessionError implements Exception {
   const new();
 }
 
-/// The receiver did not report the launched app within the launch timeout.
+/// The receiver did not report the launched app (ready) within the launch
+/// timeout. [listedSessionId] is set when the app was listed but never got
+/// ready (a custom receiver without its namespace); null when it never showed.
 class CastLaunchTimeout extends CastSessionError {
-  const new();
+  const new({this.listedSessionId});
+  final String? listedSessionId;
 }
 
 /// LAUNCH_ERROR, or a launch reply without the app.
@@ -81,7 +84,8 @@ class _Stale implements Exception {
 }
 
 /// One connection to one Cast receiver and its app session: connect, launch or
-/// join the Default Media Receiver, heartbeat, silent reconnect. Media
+/// join a receiver app (the Default Media Receiver, or a custom one named by
+/// [appId]), heartbeat, silent reconnect. Media
 /// semantics live above ([sendMedia] / [mediaInbound]).
 ///
 /// Time comes from [Timer] only, so `fakeAsync` drives it.
@@ -93,8 +97,15 @@ class _Stale implements Exception {
 class CastReceiverSession {
   /// [dial] opens a connection (prod: `CastV2Channel.connect`); a reconnect
   /// calls it again. [rememberedSessionId] is joined instead of launching when
-  /// the receiver still runs it.
-  new({required this.dial, this.rememberedSessionId});
+  /// the receiver still runs it. [appId] is the app to launch; with a
+  /// [requiredNamespace] the app only counts as launched once it lists it (a
+  /// custom receiver is not ready before its page registered the namespace).
+  new({
+    required this.dial,
+    this.rememberedSessionId,
+    this.appId = CastReceiverChannel.defaultMediaReceiverAppId,
+    this.requiredNamespace,
+  });
 
   static const heartbeatInterval = Duration(seconds: 5);
   static const silenceLimit = Duration(seconds: 15);
@@ -112,6 +123,8 @@ class CastReceiverSession {
 
   final Future<CastChannel> Function() dial;
   final String? rememberedSessionId;
+  final String appId;
+  final String? requiredNamespace;
 
   final _ids = CastRequestIds();
   late final _builders = CastReceiverChannel(ids: _ids);
@@ -126,6 +139,8 @@ class CastReceiverSession {
   Future<void>? _reconnecting;
   Completer<void>? _expiry;
   Completer<CastApp>? _launched;
+  // The session id of our app while it is listed but not ready (see _launch).
+  String? _listedSessionId;
   // Bumped whenever a link is dropped: a late dial/handshake of an older
   // attempt sees the mismatch and discards itself.
   int _gen = 0;
@@ -172,13 +187,18 @@ class CastReceiverSession {
       var app = remembered == null
           ? null
           : info.applications
-                .where(
-                  (a) =>
-                      a.sessionId == remembered &&
-                      a.appId == CastReceiverChannel.defaultMediaReceiverAppId,
-                )
+                .where((a) => a.sessionId == remembered && _isReady(a))
                 .firstOrNull;
-      app ??= await _launch();
+      if (app == null) {
+        try {
+          app = await _launch();
+        } on CastLaunchTimeout catch (e) {
+          // Our app runs but never got ready: end it before the caller
+          // launches another app over it.
+          if (e.listedSessionId case final id?) await _stopListed(id);
+          rethrow;
+        }
+      }
       _adopt(app);
       _opened = true;
     } on Object {
@@ -187,15 +207,31 @@ class CastReceiverSession {
     }
   }
 
+  bool _isReady(CastApp a) =>
+      a.appId == appId &&
+      (requiredNamespace == null || a.namespaces.contains(requiredNamespace));
+
+  /// Best-effort STOP of [sessionId] (no answer is fine).
+  Future<void> _stopListed(String sessionId) async {
+    try {
+      await _request(() => _builders.buildStop(sessionId));
+    } on CastSessionError {
+      // The receiver moves on anyway when the next app launches.
+    }
+  }
+
   /// LAUNCH, then waits (reply or broadcast) for a status listing the app
-  /// until [launchTimeout]; LAUNCH_ERROR fails at once.
+  /// (ready, see [_isReady]) until [launchTimeout]; LAUNCH_ERROR fails at once.
   Future<CastApp> _launch() {
     final found = _launched = Completer<CastApp>();
+    _listedSessionId = null;
+    CastLaunchTimeout timeout() =>
+        CastLaunchTimeout(listedSessionId: _listedSessionId);
     final timer = Timer(launchTimeout, () {
-      if (!found.isCompleted) found.completeError(const CastLaunchTimeout());
+      if (!found.isCompleted) found.completeError(timeout());
     });
     unawaited(
-      _request(_builders.buildLaunch, timeout: launchTimeout).then(
+      _request(() => _builders.buildLaunch(appId), timeout: launchTimeout).then(
         (reply) {
           if (CastMediaChannel.parseError(reply) case final error?) {
             if (!found.isCompleted) {
@@ -205,9 +241,7 @@ class CastReceiverSession {
         },
         onError: (Object e) {
           if (!found.isCompleted) {
-            found.completeError(
-              e is CastRequestTimeout ? const CastLaunchTimeout() : e,
-            );
+            found.completeError(e is CastRequestTimeout ? timeout() : e);
           }
         },
       ),
@@ -492,8 +526,14 @@ class CastReceiverSession {
     final info = CastReceiverChannel.parseReceiverStatus(json);
     if (info == null) return;
     if (_launched case final waiting? when !waiting.isCompleted) {
-      final launched = info.app(CastReceiverChannel.defaultMediaReceiverAppId);
-      if (launched != null) waiting.complete(launched);
+      final launched = info.app(appId);
+      if (launched != null) {
+        if (_isReady(launched)) {
+          waiting.complete(launched);
+        } else {
+          _listedSessionId = launched.sessionId;
+        }
+      }
     }
     _setVolume(info.volume);
     if (!_joined || _ended) return;

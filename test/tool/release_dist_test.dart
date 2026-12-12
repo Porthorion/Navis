@@ -103,8 +103,15 @@ void main() {
     expect(sums.exitCode, 0, reason: sums.stderr.toString());
   }
 
-  Future<void> build({List<String> extra = const [], bool apple = true}) async {
-    final result = await run([...buildArgs, ...extra]);
+  Future<void> build({
+    List<String> extra = const [],
+    bool apple = true,
+    Map<String, String> environment = const {},
+  }) async {
+    final result = await run([
+      ...buildArgs,
+      ...extra,
+    ], environment: environment);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     if (apple) await stageAppleAssets();
   }
@@ -489,6 +496,51 @@ fi
       expect(builds.any((line) => line.contains('LASTFM')), isFalse);
     },
   );
+
+  test(
+    'the Cast receiver app id reaches every builder, empty reaches none',
+    () async {
+      await build(environment: {'NAVIS_CAST_RECEIVER_APP_ID': 'NAVIS1'});
+      var calls = await log();
+      for (final prefix in ['flutter', 'linux', 'windows']) {
+        final lines = calls.where((line) => line.startsWith('$prefix:'));
+        expect(lines, isNotEmpty);
+        final define = prefix == 'windows'
+            ? '--cast-receiver-app-id=NAVIS1'
+            : '--dart-define=NAVIS_CAST_RECEIVER_APP_ID=NAVIS1';
+        expect(
+          lines.every((line) => line.contains(define)),
+          isTrue,
+          reason: '$prefix: $lines',
+        );
+      }
+      await write('log', '');
+      await Directory(p.join(fixture.path, 'dist')).delete(recursive: true);
+      await build();
+      calls = await log();
+      expect(
+        calls.any((line) => line.contains('NAVIS_CAST_RECEIVER_APP_ID')),
+        isFalse,
+      );
+      expect(
+        calls.singleWhere((line) => line.startsWith('windows:')),
+        contains('--cast-receiver-app-id= '),
+      );
+    },
+  );
+
+  for (final script in ['remote_build_linux', 'remote_build_windows']) {
+    test('$script rejects an app id that is not shell-safe', () async {
+      final result = await Process.run('/bin/bash', [
+        'tool/$script.sh',
+        '--ssh=fixture@builder',
+        '--version=v1.5.0',
+        '--cast-receiver-app-id=a;touch x',
+      ]);
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('letters, digits'));
+    });
+  }
 
   test(
     'publish-from uses staged bytes and notes without any builder',
