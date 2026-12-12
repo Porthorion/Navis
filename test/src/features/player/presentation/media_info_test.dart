@@ -862,10 +862,7 @@ void main() {
         await pump(tester, desktop: false, rating: 4);
         expect(filled, findsNWidgets(4));
         expect(outlined, findsOneWidget);
-        expect(
-          find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')),
-          findsOneWidget,
-        );
+        expect(find.bySemanticsLabel(RegExp('^Rating: .*4/5')), findsOneWidget);
         handle.dispose();
       });
 
@@ -919,12 +916,13 @@ void main() {
 
       testWidgets('a failed save shows the existing notice', (tester) async {
         final db = createTestDatabase();
-        await db.close();
+        addTearDown(db.close);
+        await tester.runAsync(() => db.customStatement('DROP TABLE songs'));
         final notices = AppNoticeController();
         addTearDown(notices.dispose);
         await pump(tester, desktop: false, database: db, notices: notices);
         await tester.tap(find.bySemanticsLabel('Rate 2 stars'));
-        // The closed database fails on real I/O time, not on the fake clock.
+        // The failing write runs on real I/O time, not on the fake clock.
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 200)),
         );
@@ -1360,6 +1358,78 @@ void main() {
     }
   });
 
+  group('goldens', () {
+    Future<void> shot(
+      WidgetTester tester,
+      String name, {
+      required Size size,
+      bool desktop = false,
+      bool anchored = false,
+      bool rtl = false,
+      double textScale = 1,
+    }) async {
+      await pump(
+        tester,
+        desktop: desktop,
+        anchored: anchored,
+        size: size,
+        rtl: rtl,
+        textScale: textScale,
+        rating: 4,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('phone sheet 412', (tester) async {
+      await shot(
+        tester,
+        'track_info_phone_412x860',
+        size: const Size(412, 860),
+      );
+    });
+
+    testWidgets('desktop popover 834', (tester) async {
+      await shot(
+        tester,
+        'track_info_popover_834x800',
+        size: const Size(834, 800),
+        desktop: true,
+        anchored: true,
+      );
+    });
+
+    testWidgets('desktop dialog 1280', (tester) async {
+      await shot(
+        tester,
+        'track_info_dialog_1280x800',
+        size: const Size(1280, 800),
+        desktop: true,
+      );
+    });
+
+    testWidgets('phone sheet RTL', (tester) async {
+      await shot(
+        tester,
+        'track_info_phone_412x860_rtl',
+        size: const Size(412, 860),
+        rtl: true,
+      );
+    });
+
+    testWidgets('phone sheet text 2.0', (tester) async {
+      await shot(
+        tester,
+        'track_info_phone_412x860_text2',
+        size: const Size(412, 860),
+        textScale: 2,
+      );
+    });
+  });
+
   group('hosts', () {
     testWidgets('phone: the bottom sheet, no close button', (tester) async {
       await pump(tester, desktop: false, size: const Size(390, 844));
@@ -1491,7 +1561,7 @@ void main() {
         );
       }
       expect(find.bySemanticsLabel('Queue: 4 of 18'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Rating: .*4/5')), findsOneWidget);
       expect(find.bySemanticsLabel('Size: 30.0 MB'), findsOneWidget);
       expect(find.bySemanticsLabel('Play count: 12'), findsOneWidget);
       handle.dispose();

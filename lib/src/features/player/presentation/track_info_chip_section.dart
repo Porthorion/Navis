@@ -58,7 +58,7 @@ class TrackInfoChipSection extends StatelessWidget {
   /// The song's rating, for the stars.
   final int? rating;
 
-  /// What tapping [page] does; null leaves the row display-only (no chevron).
+  /// What tapping `page` does; null leaves the row display-only (no chevron).
   final VoidCallback? Function(NowPlayingInfoPage page) onTap;
 
   /// Opens (true) or closes (false) the rating editor: a hold on the rating
