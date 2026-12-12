@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
@@ -169,7 +170,8 @@ void main() {
     CastDeviceKind kind = CastDeviceKind.upnp,
     String deviceId = 'tv',
     bool canCreate = true,
-    Size size = const Size(390, 844),
+    // Tall: the radio rows push the later sections below a phone screen.
+    Size size = const Size(390, 1600),
     TextScaler? textScaler,
   }) async {
     fake = _KeyFake()
@@ -207,6 +209,25 @@ void main() {
 
   Finder key(String k) => find.byKey(ValueKey<String>(k));
 
+  /// The stream mode radio group's current value, built or not.
+  CastStreamMode? streamMode(WidgetTester tester) => tester
+      .widget<RadioGroup<CastStreamMode>>(
+        find.byKey(
+          const ValueKey<String>('castStreamMode'),
+          skipOffstage: false,
+        ),
+      )
+      .groupValue;
+
+  bool modeEnabled(WidgetTester tester, CastStreamMode mode) => tester
+      .widget<RadioListTile<CastStreamMode>>(
+        find.byKey(
+          ValueKey<String>('castStreamMode-${mode.name}'),
+          skipOffstage: false,
+        ),
+      )
+      .enabled!;
+
   group('settings', () {
     testWidgets('loads from the store and shows the device name', (
       tester,
@@ -228,17 +249,7 @@ void main() {
         tester.widget<SegmentedButton<int>>(key('castVolumeStep')).selected,
         {10},
       );
-      expect(
-        tester
-            .widget<SegmentedButton<CastStreamMode>>(
-              find.byKey(
-                const ValueKey<String>('castStreamMode'),
-                skipOffstage: false,
-              ),
-            )
-            .selected,
-        {CastStreamMode.directToken},
-      );
+      expect(streamMode(tester), CastStreamMode.directToken);
       expect(
         tester
             .widget<Switch>(
@@ -978,16 +989,8 @@ void main() {
         "Sonos plays through Navis, so password token mode isn't available.";
     Finder flagSwitches() =>
         find.byWidgetPredicate((w) => w.key.toString().contains('castFlag-'));
-    bool tokenEnabled(WidgetTester tester) => tester
-        .widget<SegmentedButton<CastStreamMode>>(
-          find.byKey(
-            const ValueKey<String>('castStreamMode'),
-            skipOffstage: false,
-          ),
-        )
-        .segments
-        .singleWhere((s) => s.value == CastStreamMode.directToken)
-        .enabled;
+    bool tokenEnabled(WidgetTester tester) =>
+        modeEnabled(tester, CastStreamMode.directToken);
 
     testWidgets('a Sonos room has two flags, the beta note and no token mode', (
       tester,
@@ -1031,17 +1034,7 @@ void main() {
           discovered: true,
           kind: CastDeviceKind.sonos,
         );
-        expect(
-          tester
-              .widget<SegmentedButton<CastStreamMode>>(
-                find.byKey(
-                  const ValueKey<String>('castStreamMode'),
-                  skipOffstage: false,
-                ),
-              )
-              .selected,
-          {CastStreamMode.proxy},
-        );
+        expect(streamMode(tester), CastStreamMode.proxy);
       },
     );
 
@@ -1069,5 +1062,151 @@ void main() {
       expect(find.text(tokenNote), findsNothing);
       expect(tokenEnabled(tester), isTrue);
     });
+  });
+
+  group('board layout', () {
+    double top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
+
+    testWidgets('sections run Playback, Streaming, Compatibility, processing', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(390, 1600),
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: _flags,
+        ),
+      );
+      final titles = [
+        'Playback',
+        'Streaming',
+        'Compatibility',
+        'Navis audio processing',
+      ];
+      for (final t in titles) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+      final ys = [for (final t in titles) top(tester, find.text(t))];
+      expect(ys, [...ys]..sort());
+      // Gapless and Volume Step belong to Playback; the rest follow.
+      expect(top(tester, key('castGaplessSwitch')), greaterThan(ys[0]));
+      expect(top(tester, key('castVolumeStep')), lessThan(ys[1]));
+      // Section headings use the large title style, not a compact one.
+      final style = tester.widget<Text>(find.text('Streaming')).style;
+      expect(
+        style?.fontSize,
+        Theme.of(tester.element(find.text('Streaming')))
+            .textTheme
+            .titleLarge
+            ?.fontSize,
+      );
+    });
+
+    testWidgets('stream mode is three 48 dp radio rows', (tester) async {
+      await pump(tester, size: const Size(390, 1600));
+      expect(find.byType(SegmentedButton<CastStreamMode>), findsNothing);
+      for (final mode in CastStreamMode.values) {
+        final row = key('castStreamMode-${mode.name}');
+        expect(row, findsOneWidget);
+        expect(
+          tester.getSize(row).height,
+          greaterThanOrEqualTo(kMinInteractiveDimension),
+        );
+      }
+      expect(streamMode(tester), CastStreamMode.proxy);
+      await tester.tap(find.text('Direct (API Key)'));
+      await tester.pumpAndSettle();
+      expect(streamMode(tester), CastStreamMode.proxy);
+    });
+
+    testWidgets('the Sonos beta note is a status card at the top', (
+      tester,
+    ) async {
+      await pump(tester, discovered: true, kind: CastDeviceKind.sonos);
+      final card = find.ancestor(
+        of: find.text(
+          "Sonos support is in beta and hasn't been tested on every speaker "
+          "yet. If something doesn't work, please tell us.",
+        ),
+        matching: find.byType(StatusCard),
+      );
+      expect(card, findsOneWidget);
+      expect(key('castSonosBetaNote'), findsOneWidget);
+      expect(top(tester, card), lessThan(top(tester, find.text('Playback'))));
+    });
+
+    testWidgets('no key yet: Create Key spans the width above field and Save', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(390, 1600),
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          streamMode: CastStreamMode.directApiKey,
+        ),
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      final create = tester.getSize(key('castApiKeyCreate'));
+      final field = tester.getSize(key('castApiKeyField'));
+      final save = tester.getSize(key('castApiKeySave'));
+      // Create Key fills the row (field + gap + Save).
+      expect(create.width, closeTo(field.width + 8 + save.width, 1.0));
+      expect(create.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+      expect(save.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+    });
+
+    testWidgets('a failed key call puts the error under the field', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(390, 1600),
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          streamMode: CastStreamMode.directApiKey,
+        ),
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      fake.failCalls = true;
+      await tester.enterText(key('castApiKeyField'), 'abc');
+      await tester.tap(key('castApiKeySave'));
+      await tester.pumpAndSettle();
+      expect(key('castApiKeyError'), findsOneWidget);
+      expect(
+        top(tester, key('castApiKeyError')),
+        greaterThan(top(tester, key('castApiKeyField'))),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final size in const [Size(320, 640), Size(390, 844)]) {
+      testWidgets('fits ${size.width.toInt()} wide at text scale 2.0', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          size: size,
+          textScaler: const TextScaler.linear(2),
+          kind: CastDeviceKind.sonos,
+          discovered: true,
+          settings: const CastDeviceSettings(
+            deviceId: 'tv',
+            streamMode: CastStreamMode.directApiKey,
+            availableFlags: kSonosCompatibilityFlags,
+          ),
+          keyState: CastApiKeyState.rejected,
+        );
+        final scroll = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          key('castApiKeySave'),
+          300,
+          scrollable: scroll,
+        );
+        expect(key('castApiKeySave'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

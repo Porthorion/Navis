@@ -12343,6 +12343,18 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save that change.'**
   String get castDeviceSettingsSaveError;
 
+  /// No description provided for @castPlaybackHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get castPlaybackHeader;
+
+  /// No description provided for @castStreamingHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Streaming'**
+  String get castStreamingHeader;
+
   /// No description provided for @castGaplessTitle.
   ///
   /// In en, this message translates to:

@@ -7722,6 +7722,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castDeviceSettingsSaveError => 'Couldn\'t save that change.';
 
   @override
+  String get castPlaybackHeader => 'Playback';
+
+  @override
+  String get castStreamingHeader => 'Streaming';
+
+  @override
   String get castGaplessTitle => 'Gapless Playback';
 
   @override
