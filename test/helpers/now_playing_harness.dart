@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -31,6 +35,11 @@ ProviderContainer createNowPlayingContainer({
   List<Override> overrides = const <Override>[],
 }) {
   final database = createTestDatabase();
+  // These suites predate the 1.6 Cover First + Artwork defaults (TI1-a): pin
+  // the old Classic + Tinted look and set the one-time mover's marker so the
+  // shell cannot undo it. Drift runs queries in order, so this lands before
+  // any query a test makes.
+  unawaited(_pinClassicTinted(database));
   final container = ProviderContainer(
     overrides: withTestDatabase(
       database,
@@ -47,6 +56,15 @@ ProviderContainer createNowPlayingContainer({
     await database.close();
   });
   return container;
+}
+
+Future<void> _pinClassicTinted(NavisDatabase database) async {
+  await database.appSettingsDao.updateNowPlayingLayout('classic');
+  await database.appSettingsDao.updateNowPlayingBackground('tinted');
+  await database.cacheSystemStateDao.markVersion(
+    1006,
+    id: CacheSystemStateDao.npDefaultsId,
+  );
 }
 
 /// Publishes [snapshot] as the current playback state. Callers decide whether

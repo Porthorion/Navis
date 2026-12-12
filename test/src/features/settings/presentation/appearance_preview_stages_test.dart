@@ -549,10 +549,10 @@ void main() {
       expect(sampleCover(), findsOneWidget);
     });
 
-    testWidgets('an unknown stored layout draws Classic', (tester) async {
+    testWidgets('an unknown stored layout draws Cover First', (tester) async {
       await pumpLayout(tester, layout: 'sideways');
-      expect(find.text('Classic'), findsOneWidget);
-      expect(schematic('classic'), findsOneWidget);
+      expect(find.text('Cover First'), findsOneWidget);
+      expect(schematic('coverFirst'), findsOneWidget);
     });
 
     testWidgets('the backdrop follows Now Playing Background', (tester) async {

@@ -96,7 +96,7 @@ part 'now_playing_desktop_stage.dart';
 part 'now_playing_settings_items.dart';
 part 'now_playing_quick_toggles.dart';
 
-/// The Now Playing layouts that are built; any other stored value is Classic.
+/// The Now Playing layouts that are built; any other stored value is Cover First.
 enum _NpLayout {
   classic,
   coverFirst,
@@ -107,7 +107,8 @@ enum _NpLayout {
     'coverFirst' => coverFirst,
     'upNext' => upNext,
     'justTheMusic' => justTheMusic,
-    _ => classic,
+    'classic' => classic,
+    _ => coverFirst,
   };
 }
 
@@ -540,7 +541,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         );
     final layoutSetting = ref.watch(
       appSettingsProvider.select(
-        (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+        (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
       ),
     );
     // The Mini Player window and compact-wide landscape always render

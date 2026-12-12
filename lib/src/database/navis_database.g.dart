@@ -1601,7 +1601,7 @@ class $AppSettingsTableTable extends AppSettingsTable
         false,
         type: DriftSqlType.string,
         requiredDuringInsert: false,
-        defaultValue: const Constant('tinted'),
+        defaultValue: const Constant('artwork'),
       );
   static const VerificationMeta _sheetStyleMeta = const VerificationMeta(
     'sheetStyle',
@@ -2475,7 +2475,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('classic'),
+    defaultValue: const Constant('coverFirst'),
   );
   static const VerificationMeta _miniPlayerStyleMeta = const VerificationMeta(
     'miniPlayerStyle',
@@ -4718,7 +4718,8 @@ class AppSettingsTableData extends DataClass
   /// Chrome corners: rounded, soft or square.
   final String cornerStyle;
 
-  /// Now Playing background: tinted, artwork or plain.
+  /// Now Playing background: tinted, artwork or plain. Default 'artwork'
+  /// (1.6; before that 'tinted', moved once by `applyNowPlayingDefaultsOnce`).
   final String nowPlayingBackground;
 
   /// Legacy: 1.5.2 dev builds only (match_now_playing, album_color or theme).
@@ -4958,7 +4959,9 @@ class AppSettingsTableData extends DataClass
   final bool castKeyNoteShown;
 
   /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
-  /// What's Next) or 'justTheMusic'. Default 'classic'.
+  /// What's Next) or 'justTheMusic'. Default 'coverFirst' (1.6; before that
+  /// 'classic'). `from123To124` pins 'classic' for upgraders, then
+  /// `applyNowPlayingDefaultsOnce` decides.
   final String nowPlayingLayout;
 
   /// Mini player style: 'floating', 'docked' or 'compact'. Default

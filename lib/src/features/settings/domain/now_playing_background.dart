@@ -9,11 +9,11 @@ enum NowPlayingBackground {
   /// Value persisted in `app_settings.now_playing_background`.
   final String storageKey;
 
-  /// Resolves a stored value, falling back to [tinted] for unknown values.
+  /// Resolves a stored value, falling back to [artwork] for unknown values.
   static NowPlayingBackground parse(String? value) {
     for (final option in values) {
       if (option.storageKey == value) return option;
     }
-    return tinted;
+    return artwork;
   }
 }

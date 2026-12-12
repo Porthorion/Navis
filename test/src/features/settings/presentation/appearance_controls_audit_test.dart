@@ -936,6 +936,10 @@ void main() {
         writers: {'updateNowPlayingBackground'},
         columns: {'nowPlayingBackground'},
         fields: {'nowPlayingBackground'},
+        // Artwork is the default, so start from Plain to see a write.
+        seed: name == 'artwork'
+            ? (db) => db.appSettingsDao.updateNowPlayingBackground('plain')
+            : null,
         act: (t) => tap(t, inSelector('nowPlayingBackgroundSelector', label)),
         effect: (c) =>
             expect(c.read(nowPlayingBackgroundProvider).storageKey, name),
@@ -960,7 +964,10 @@ void main() {
     ),
 
     for (final (name, label) in <(String, String)>[
+      ('classic', l10n.appearanceNowPlayingLayoutClassic),
       ('coverFirst', l10n.appearanceNowPlayingLayoutCoverFirst),
+      ('upNext', l10n.appearanceNowPlayingLayoutUpNext),
+      ('justTheMusic', l10n.appearanceNowPlayingLayoutJustTheMusic),
     ])
       _Control(
         search: SettingsSearchItem.nowPlayingLayout,
@@ -969,6 +976,10 @@ void main() {
         writers: {'updateNowPlayingLayout'},
         columns: {'nowPlayingLayout'},
         fields: {'nowPlayingLayout'},
+        // Cover First is the default, so start from Classic to see a write.
+        seed: name == 'coverFirst'
+            ? (db) => db.appSettingsDao.updateNowPlayingLayout('classic')
+            : null,
         act: (t) => tap(t, inSelector('nowPlayingLayoutSelector', label)),
         effect: (c) => expect(
           c.read(appSettingsProvider).asData?.value.nowPlayingLayout,

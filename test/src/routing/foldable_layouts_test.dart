@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -310,6 +311,14 @@ Future<NavisDatabase> _seed() async {
           ),
         );
   }
+  // Pre-1.6 look: these fixtures predate the Cover First + Artwork defaults (TI1-a).
+  await db.appSettingsDao.updateNowPlayingLayout('classic');
+  await db.appSettingsDao.updateNowPlayingBackground('tinted');
+  // Marker set: the one-time mover would otherwise undo the pin on first read.
+  await db.cacheSystemStateDao.markVersion(
+    1006,
+    id: CacheSystemStateDao.npDefaultsId,
+  );
   return db;
 }
 

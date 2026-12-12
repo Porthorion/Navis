@@ -34,7 +34,7 @@ void main() {
         }
         expect(
           container.read(nowPlayingBackgroundProvider),
-          NowPlayingBackground.tinted,
+          NowPlayingBackground.artwork,
         );
         expect(container.read(densityProvider), NavisDensity.comfortable);
         expect(container.read(flatAreasProvider), const FlatAreas());

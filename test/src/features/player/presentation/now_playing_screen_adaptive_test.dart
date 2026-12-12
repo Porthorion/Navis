@@ -3568,17 +3568,18 @@ void main() {
       expect(byKey('compactWideNowPlayingArtLyricsSwitcher'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
-    for (final value in const <String>['upNext', 'garbage']) {
-      testWidgets('(h) stored "$value" renders Classic', (tester) async {
-        await pump(tester, const Size(390, 844), layout: value);
-        expect(band, findsNothing);
-        // Classic's framed cover, not an edge-to-edge one.
-        expect(
-          tester.getSize(find.byType(NowPlayingCover)).width,
-          lessThan(390),
-        );
-      }, skip: !sqliteAvailable);
-    }
+    testWidgets('(h) stored "upNext" renders Classic', (tester) async {
+      await pump(tester, const Size(390, 844), layout: 'upNext');
+      expect(band, findsNothing);
+      // Classic's framed cover, not an edge-to-edge one.
+      expect(tester.getSize(find.byType(NowPlayingCover)).width, lessThan(390));
+    }, skip: !sqliteAvailable);
+
+    // An unknown stored value falls back to the 1.6 default, Cover First.
+    testWidgets('(h) stored "garbage" renders Cover First', (tester) async {
+      await pump(tester, const Size(390, 844), layout: 'garbage');
+      expect(band, findsOneWidget);
+    }, skip: !sqliteAvailable);
 
     testWidgets('(i) lyrics swap inside the band, clear of the controls', (
       tester,

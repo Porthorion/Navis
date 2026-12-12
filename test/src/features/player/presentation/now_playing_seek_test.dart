@@ -12,6 +12,8 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
@@ -138,6 +140,17 @@ Future<_Rig> _pump(
             duration: 210,
             isProvisional: false,
             isExternal: false,
+          ),
+        ),
+      ),
+      // These tests predate Cover First: settle on Classic in the first frame,
+      // so the seek bar does not remount (and miss the streams) when the
+      // pinned database row loads.
+      appSettingsProvider.overrideWithValue(
+        AsyncData(
+          AppSettingsModel.defaults().copyWith(
+            nowPlayingLayout: 'classic',
+            nowPlayingBackground: NowPlayingBackground.tinted,
           ),
         ),
       ),

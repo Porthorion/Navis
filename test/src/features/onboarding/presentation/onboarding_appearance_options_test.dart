@@ -243,7 +243,8 @@ void main() {
     await h.tap(find.text('Night Schedule'));
     await h.tap(find.text('Flat Surfaces'));
     await h.tap(find.text('Square'));
-    await h.tap(find.text('Artwork'));
+    // Artwork is the 1.6 default, so pick Plain to prove the change saves.
+    await h.tap(find.text('Plain'));
     await h.tap(find.text('Compact'));
     expect(find.byType(ActionChip), findsNWidgets(2));
 
@@ -253,7 +254,7 @@ void main() {
     expect(row.nightScheduleEnabled, isFalse);
     expect(row.flatSurfaces, isFalse);
     expect(row.cornerStyle, 'rounded');
-    expect(row.nowPlayingBackground, 'tinted');
+    expect(row.nowPlayingBackground, 'artwork');
     expect(row.homeDensity, 'comfortable');
 
     await h.finish();
@@ -263,7 +264,7 @@ void main() {
     expect(row.nightScheduleStartMinutes, 1320);
     expect(row.flatSurfaces, isTrue);
     expect(row.cornerStyle, 'square');
-    expect(row.nowPlayingBackground, 'artwork');
+    expect(row.nowPlayingBackground, 'plain');
     expect(row.homeDensity, 'compact');
     expect(row.setupHighlightsSeenRelease, '1.5.0');
   });

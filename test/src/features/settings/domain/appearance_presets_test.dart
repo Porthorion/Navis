@@ -175,7 +175,7 @@ void main() {
       miniPlayerProgress: 'fill',
     ),
     'nowPlayingLayout': const AppSettingsModel.defaults().copyWith(
-      nowPlayingLayout: 'coverFirst',
+      nowPlayingLayout: 'classic',
     ),
     'nowPlayingTitleAlign': const AppSettingsModel.defaults().copyWith(
       nowPlayingTitleAlign: 'start',
@@ -195,7 +195,7 @@ void main() {
     'albumGridDensity': 6,
     'miniPlayerStyle': 'compact',
     'miniPlayerProgress': 'fill',
-    'nowPlayingLayout': 'coverFirst',
+    'nowPlayingLayout': 'classic',
     'nowPlayingTitleAlign': 'start',
     'lyricsModeStyle': 'immersive',
   };

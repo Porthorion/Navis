@@ -237,6 +237,14 @@ const List<ChangelogVersion> changelogs = [
         'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
+        'The player opens in Cover First with an Artwork background on new '
+        'installs. If you never changed the player layout or background, '
+        'updating moves you to them once; change either in Settings, '
+        'Appearance. Anyone who picked their own, or has a Look selected, '
+        'keeps it.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Home sections return to the new default order once after updating '
         'to 1.6; rearrange or hide them again in Settings, Home & Library.',
         type: ChangelogEntryType.improvement,

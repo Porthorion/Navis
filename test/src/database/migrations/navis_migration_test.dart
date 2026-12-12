@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/cache/data/cache_system_upgrade_service.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -2189,7 +2191,7 @@ void main() {
         final fresh = await (upgraded.select(
           upgraded.appSettingsTable,
         )..where((t) => t.id.equals(2))).getSingle();
-        expect(fresh.nowPlayingBackground, 'tinted');
+        expect(fresh.nowPlayingBackground, 'artwork');
         await upgraded.appSettingsDao.updateNowPlayingBackground('artwork');
         for (var run = 0; run < 2; run++) {
           await upgraded.from97To98(Migrator(upgraded));
@@ -4328,8 +4330,11 @@ CREATE TABLE scrobble_queue (
       return file;
     }
 
-    void expectDefaults(AppSettingsTableData settings) {
-      expect(settings.nowPlayingLayout, 'classic');
+    void expectDefaults(
+      AppSettingsTableData settings, {
+      String layout = 'classic',
+    }) {
+      expect(settings.nowPlayingLayout, layout);
       expect(settings.miniPlayerStyle, 'floating');
       expect(settings.miniPlayerProgress, 'ring');
       expect(settings.desktopSidePanelOpen, isFalse);
@@ -4343,7 +4348,41 @@ CREATE TABLE scrobble_queue (
     test('fresh profiles get the layout defaults', () async {
       final db = createTestDatabase();
       addTearDown(db.close);
-      expectDefaults((await db.appSettingsDao.getSettings())!);
+      expectDefaults(
+        (await db.appSettingsDao.getSettings())!,
+        layout: 'coverFirst',
+      );
+    });
+
+    test('a 1.5.x profile is pinned to classic, then moved once', () async {
+      final file = await fixture123();
+      final seed = sqlite3.open(file.path);
+      try {
+        seed.execute(
+          "UPDATE app_settings SET now_playing_background = 'tinted'",
+        );
+      } finally {
+        seed.close();
+      }
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      var row = (await db.appSettingsDao.getSettings())!;
+      expect(
+        (row.nowPlayingLayout, row.nowPlayingBackground),
+        ('classic', 'tinted'),
+      );
+      await CacheSystemUpgradeService(
+        database: db,
+        cacheResetService: LibraryCacheResetService(database: db),
+        triggerFullLibraryScan: () async => true,
+        currentEpoch: () async => 1006,
+        hasCommittedCatalog: () async => true,
+      ).applyNowPlayingDefaultsOnce();
+      row = (await db.appSettingsDao.getSettings())!;
+      expect(
+        (row.nowPlayingLayout, row.nowPlayingBackground),
+        ('coverFirst', 'artwork'),
+      );
     });
 
     test(
@@ -4393,7 +4432,10 @@ CREATE TABLE scrobble_queue (
     test('a settings row created after the upgrade has the defaults', () async {
       final db = createTestDatabase(file: await fixture123(noRow: true));
       addTearDown(db.close);
-      expectDefaults((await db.appSettingsDao.getSettings())!);
+      expectDefaults(
+        (await db.appSettingsDao.getSettings())!,
+        layout: 'coverFirst',
+      );
     });
   }, skip: !sqliteAvailable);
   group('124 to 125 side panel style', () {

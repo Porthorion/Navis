@@ -8,9 +8,9 @@ void main() {
     for (final background in NowPlayingBackground.values) {
       expect(NowPlayingBackground.parse(background.storageKey), background);
     }
-    expect(NowPlayingBackground.parse(null), NowPlayingBackground.tinted);
-    expect(NowPlayingBackground.parse(''), NowPlayingBackground.tinted);
-    expect(NowPlayingBackground.parse('unknown'), NowPlayingBackground.tinted);
+    expect(NowPlayingBackground.parse(null), NowPlayingBackground.artwork);
+    expect(NowPlayingBackground.parse(''), NowPlayingBackground.artwork);
+    expect(NowPlayingBackground.parse('unknown'), NowPlayingBackground.artwork);
   });
 
   test(
