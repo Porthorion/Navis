@@ -18,7 +18,7 @@ const _s = Duration(seconds: 1);
 /// A render cache whose close is scripted: the window the between-legs
 /// teardown awaits in.
 class _SlowCache extends Fake implements RenderCache {
-  _SlowCache(this.onClose);
+  new(this.onClose);
   final Future<void> Function() onClose;
   @override
   Future<void> sweepStale() async {}
