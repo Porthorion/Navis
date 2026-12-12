@@ -241,14 +241,42 @@ void main() {
       tester.getTopLeft(find.text('Living Room TV')).dy,
       lessThan(tester.getTopLeft(find.text('Soundbar')).dy),
     );
-    expect(find.text('Added manually'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('castKnownDevice-bar')),
-        matching: find.text('Added manually'),
+        matching: find.text('UPnP · Added manually'),
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('each row names its protocol, manual adds "Added manually"', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      devices: [
+        _device('c', 'Shield', kind: CastDeviceKind.cast),
+        _device('u', 'SHIELD'),
+        _device('s', 'Kitchen', kind: CastDeviceKind.sonos),
+        _device('m', 'Soundbar', manual: true),
+      ],
+    );
+    for (final (id, text) in [
+      ('c', 'Google Cast'),
+      ('u', 'UPnP'),
+      ('s', 'Sonos'),
+      ('m', 'UPnP · Added manually'),
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('castKnownDevice-$id')),
+          matching: find.text(text),
+        ),
+        findsOneWidget,
+        reason: id,
+      );
+    }
   });
 
   testWidgets("tapping a row opens that device's settings", (tester) async {

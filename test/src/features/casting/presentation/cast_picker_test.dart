@@ -164,6 +164,9 @@ class _RefusedGroupFake extends _VolumeLogFake {
       Future<void>.error(StateError('refused'));
 }
 
+/// The merged Shield row's key: the fixture's merge host, not either id.
+const _shieldRowKey = 'castDevice-192.168.1.50';
+
 /// The scanning bar and spinners animate forever, so never `pumpAndSettle`.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
@@ -1152,18 +1155,83 @@ void main() {
           ),
         );
         await openPicker(tester);
-        expect(
-          find.byKey(
-            const ValueKey('castDevice-${FakeCastController.castShield}'),
-          ),
-          findsNothing,
-        );
+        expect(find.byKey(const ValueKey(_shieldRowKey)), findsNothing);
         expect(
           find.byKey(ValueKey('castDevice-${FakeCastController.castTv}')),
           findsOneWidget,
         );
       });
     }
+  });
+
+  group('Dual-protocol row label', () {
+    testWidgets('one row, keyed by its rowKey, says both protocols', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester);
+      fake.addCastFixtures();
+      await openPicker(tester);
+      final row = find.byKey(const ValueKey(_shieldRowKey));
+      expect(row, findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey('castDevice-${FakeCastController.castShield}'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('Google Cast · UPnP')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(row).label,
+        contains('Living Room Shield, Google Cast · UPnP'),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a single-protocol row has no protocol subtitle', (
+      tester,
+    ) async {
+      await pump(tester);
+      fake.addCastFixtures();
+      await openPicker(tester);
+      final row = find.byKey(
+        ValueKey('castDevice-${FakeCastController.castTv}'),
+      );
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('Google Cast')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the casting header names both protocols', (tester) async {
+      await pump(tester);
+      fake.addCastFixtures();
+      fake.forceSession(
+        _session(
+          CastStatus.casting,
+          device: fake.discovery.devices.firstWhere(
+            (d) => d.id == FakeCastController.castShield,
+          ),
+        ),
+      );
+      await openPicker(tester);
+      expect(find.text('Google Cast · UPnP'), findsOneWidget);
+    });
+
+    testWidgets('320 dp at text scale 2 does not overflow', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester);
+      setAdaptiveTestViewport(tester, const Size(320, 640));
+      fake.addCastFixtures();
+      await openPicker(tester);
+      expect(find.byKey(const ValueKey(_shieldRowKey)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('connecting via the UPnP id spins on the merged row', (
@@ -1185,9 +1253,7 @@ void main() {
     await openPicker(tester);
     expect(
       find.descendant(
-        of: find.byKey(
-          const ValueKey('castDevice-${FakeCastController.castShield}'),
-        ),
+        of: find.byKey(const ValueKey(_shieldRowKey)),
         matching: find.byType(CastBusyIndicator),
       ),
       findsOneWidget,

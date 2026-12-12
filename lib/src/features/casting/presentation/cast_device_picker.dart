@@ -64,12 +64,6 @@ Future<void> _openAppSettings() async {
   }
 }
 
-String _kindLabel(AppLocalizations l10n, CastDeviceKind kind) => switch (kind) {
-  CastDeviceKind.upnp => l10n.castDeviceKindUpnp,
-  CastDeviceKind.cast => l10n.castDeviceKindCast,
-  CastDeviceKind.sonos => l10n.castDeviceKindSonos,
-};
-
 /// A receiver's kind icon on a round tile; tinted with the accent for the
 /// device being cast to.
 class _KindBadge extends StatelessWidget {
@@ -430,7 +424,7 @@ class _CastingHeader extends ConsumerWidget {
                         if (device != null)
                           Text(
                             [
-                              _kindLabel(l10n, device.kind),
+                              castDeviceKindLabel(l10n, device),
                               if (device.manual) l10n.castDeviceAddedManually,
                             ].join(' · '),
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -597,7 +591,7 @@ class _DeviceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final kind = _kindLabel(l10n, device.kind);
+    final kind = castDeviceKindLabel(l10n, device);
     final sonos = device.kind == CastDeviceKind.sonos;
     // A room with UPnP off cannot be cast to until the user acts.
     final tappable = enabled && device.issue == null;
@@ -610,6 +604,8 @@ class _DeviceRow extends StatelessWidget {
       _ when device.manual => l10n.castDeviceAddedManually,
       _ => null,
     };
+    // A merged row also shows its protocols; the semantics label has them.
+    final shown = subtitle ?? (device.alt == null ? null : kind);
     final row = connecting
         ? l10n.castDeviceRowConnectingLabel(device.name, kind)
         : l10n.castDeviceRowLabel(device.name, kind);
@@ -624,10 +620,10 @@ class _DeviceRow extends StatelessWidget {
       ].join(', '),
       onTap: tappable ? onTap : null,
       child: ListTile(
-        key: ValueKey<String>('castDevice-${device.id}'),
+        key: ValueKey<String>('castDevice-${device.rowKey}'),
         leading: _KindBadge(castDeviceIcon(device)),
         title: Text(device.name),
-        subtitle: subtitle == null ? null : Text(subtitle),
+        subtitle: shown == null ? null : Text(shown),
         trailing: connecting
             ? CastBusyIndicator(
                 semanticsLabel: l10n.castConnectingTo(device.name),

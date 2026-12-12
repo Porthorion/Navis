@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -19,6 +20,22 @@ IconData castDeviceIcon(CastDevice d) => switch (d.kind) {
   CastDeviceKind.sonos =>
     (d.group?.memberIds.length ?? 0) > 1 ? Icons.speaker_group : Icons.speaker,
 };
+
+/// A receiver's protocol: "Google Cast · UPnP" (Cast first) for a row merged
+/// over both, else its one kind.
+String castDeviceKindLabel(AppLocalizations l10n, CastDevice d) {
+  String one(CastDeviceKind kind) => switch (kind) {
+    CastDeviceKind.upnp => l10n.castDeviceKindUpnp,
+    CastDeviceKind.cast => l10n.castDeviceKindCast,
+    CastDeviceKind.sonos => l10n.castDeviceKindSonos,
+  };
+  final alt = d.alt;
+  if (alt == null) return one(d.kind);
+  final (first, second) = d.kind == CastDeviceKind.cast
+      ? (d.kind, alt.kind)
+      : (alt.kind, d.kind);
+  return '${one(first)} · ${one(second)}';
+}
 
 /// The device Navis is casting to (or connecting to), null when the flag is
 /// off or playback is local. A casting group reads "Living Room + 1". Surfaces
