@@ -205,7 +205,7 @@ const double kAppearanceLookBarReserve = 100;
 
 /// The inner width from which the Look bar puts its label and actions on one
 /// row.
-const double _kLookBarRowWidth = 560;
+const double _kLookBarRowWidth = 640;
 
 /// What to do about values that are on no Look: "`Look`* Modified" with Save
 /// to Look (saved Looks), Save (a starter: a named copy), Save as New Look and

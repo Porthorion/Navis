@@ -969,6 +969,32 @@ void main() {
       );
     }
 
+    testWidgets('the Modified bar keeps its three actions on one row beside '
+        'the label when wide', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.layout,
+        size: const Size(1280, 900),
+      );
+      await saveLook(tester, 'Night Out');
+      await change(tester, [
+        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+      ]);
+      final rect = tester.getRect(bar);
+      expect(rect.height, lessThan(90));
+      final label = tester.getRect(
+        find.descendant(of: bar, matching: find.text('Night Out* Modified')),
+      );
+      expect(label.left, lessThan(rect.left + 40));
+      final ys = <double>[
+        for (final button in <Finder>[saveToLook, saveAsNew, revert])
+          tester.getCenter(button).dy,
+      ];
+      expect(ys.every((y) => (y - ys.first).abs() < 1), isTrue);
+      expect(tester.getRect(revert).right, closeTo(rect.right - 12, 12));
+    });
+
     testWidgets('a starter edited outside the keys it carries shows the bar '
         'without Save to Look; Save as New works', (tester) async {
       await pump(
