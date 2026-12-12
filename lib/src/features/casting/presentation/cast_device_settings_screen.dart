@@ -373,7 +373,11 @@ class _CastDeviceSettingsScreenState
         label: l10n.castStreamModeTitle,
         child: RadioGroup<CastStreamMode>(
           key: const ValueKey<String>('castStreamMode'),
-          groupValue: mode,
+          // A disabled selected row would make the group unfocusable; show none
+          // selected so Proxy stays reachable (nothing is written by rendering).
+          groupValue: keyUnsupported && mode == CastStreamMode.directApiKey
+              ? null
+              : mode,
           onChanged: (v) {
             if (v != null) unawaited(_save(_copy(s, streamMode: v)));
           },

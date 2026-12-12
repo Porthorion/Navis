@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -712,6 +713,35 @@ void main() {
       await tester.tap(find.text('Proxy'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Direct (API Key)'));
+      await tester.pumpAndSettle();
+      expect((await stored()).streamMode, CastStreamMode.proxy);
+    });
+
+    testWidgets('a disabled stored mode keeps the rows keyboard-reachable', (
+      tester,
+    ) async {
+      await pump(tester, settings: directKey);
+      expect(find.text("This server doesn't support API keys."), findsOne);
+      // Tab until a stream-mode row has focus (bounded).
+      bool inModeGroup() {
+        final focus = FocusManager.instance.primaryFocus?.context;
+        return focus != null &&
+            find
+                .descendant(
+                  of: key('castStreamMode'),
+                  matching: find.byWidget(focus.widget),
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+
+      for (var i = 0; i < 40 && !inModeGroup(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(inModeGroup(), isTrue, reason: 'no stream-mode row got focus');
+      // Proxy is the first enabled row, so it takes the focus.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
       expect((await stored()).streamMode, CastStreamMode.proxy);
     });
