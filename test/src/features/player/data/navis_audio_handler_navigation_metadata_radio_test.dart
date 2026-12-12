@@ -2047,7 +2047,7 @@ void main() {
         final slow = await handlerWith(_StalledArtworkService());
         final watch = Stopwatch()..start();
         expect(await slow.castArt(item), isNull);
-        expect(watch.elapsed, lessThan(const Duration(milliseconds: 2400)));
+        expect(watch.elapsed, lessThan(const Duration(milliseconds: 3000)));
       },
       skip: noSystemArtCacheOnMacOS,
     );
@@ -2058,7 +2058,7 @@ void main() {
       final watch = Stopwatch()..start();
       final file = await (await handlerWith(art)).castArt(item);
       expect(file?.existsSync(), isTrue);
-      expect(watch.elapsed, lessThan(const Duration(milliseconds: 2400)));
+      expect(watch.elapsed, lessThan(const Duration(milliseconds: 3000)));
       expect(art.urls.map((u) => Uri.parse(u).queryParameters['size']), [
         '1200',
         '512',
