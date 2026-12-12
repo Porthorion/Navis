@@ -504,21 +504,6 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                       size: 28,
                                     ),
                                   ),
-                                CastButton(
-                                  onlyWhileActive: true,
-                                  showState: false,
-                                  builder:
-                                      (
-                                        context, {
-                                        required tooltip,
-                                        required icon,
-                                        required onPressed,
-                                      }) => IconButton(
-                                        tooltip: tooltip,
-                                        onPressed: onPressed,
-                                        icon: icon,
-                                      ),
-                                ),
                                 if (!isRadio)
                                   _remoteLikeSemantics(
                                     playback.currentSongId,
@@ -917,27 +902,6 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
               icon: const Icon(Icons.stop_rounded, size: 20),
             ),
           ),
-        _ArrivalRise(
-          start: 120,
-          rise: 12,
-          child: CastButton(
-            onlyWhileActive: true,
-            showState: false,
-            builder:
-                (
-                  context, {
-                  required tooltip,
-                  required icon,
-                  required onPressed,
-                }) => IconButton(
-                  tooltip: tooltip,
-                  constraints: BoxConstraints(minWidth: tap, minHeight: tap),
-                  padding: EdgeInsets.zero,
-                  onPressed: onPressed,
-                  icon: icon,
-                ),
-          ),
-        ),
         if (!isRadio && !compact)
           _ArrivalRise(
             name: wide ? null : 'end',

@@ -616,18 +616,6 @@ void main() {
         isNotNull,
       );
     });
-
-    testWidgets('onlyWhileActive renders nothing while idle', (tester) async {
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      await tester.pumpWidget(
-        _app(_container(fake), const CastButton(onlyWhileActive: true)),
-      );
-      expect(find.byType(IconButton), findsNothing);
-      fake.forceSession(_casting());
-      await tester.pump();
-      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
-    });
   });
 
   group('CastButton casting look (UX-26)', () {
@@ -659,20 +647,6 @@ void main() {
       final icon = tester.widget<Icon>(glow);
       expect(icon.color, Colors.white);
       expect(icon.shadows, isNotEmpty);
-    });
-
-    testWidgets('showState false keeps the idle icon while casting', (
-      tester,
-    ) async {
-      await pumpCasting(tester, const CastButton(showState: false));
-      expect(glow, findsNothing);
-      expect(find.byIcon(Icons.cast_connected), findsNothing);
-      expect(find.byIcon(Icons.cast), findsOneWidget);
-      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
-      expect(
-        tester.widget<IconButton>(find.byType(IconButton)).onPressed,
-        isNotNull,
-      );
     });
   });
 

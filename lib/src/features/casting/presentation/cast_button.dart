@@ -24,20 +24,9 @@ typedef CastButtonBuilder = Widget Function(
 class CastButton extends ConsumerStatefulWidget {
   const new({
     this.builder,
-    this.onlyWhileActive = false,
-    this.showState = true,
     this.onArt = false,
     super.key,
   });
-
-  /// Renders nothing while idle, for surfaces (the phone mini bar) that show
-  /// the button only once a session exists.
-  final bool onlyWhileActive;
-
-  /// False for surfaces that must not reveal a session (the mini player): the
-  /// plain idle icon in every state; the tooltip and picker still follow the
-  /// session.
-  final bool showState;
 
   /// Over the Cover First art: a white glyph (the casting glow keeps the
   /// accent).
@@ -77,9 +66,6 @@ class _CastButtonState extends ConsumerState<CastButton> {
     final l10n = AppLocalizations.of(context)!;
     final primary = Theme.of(context).colorScheme.primary;
     final session = ref.watch(castSessionProvider);
-    if (widget.onlyWhileActive && session.status == CastStatus.idle) {
-      return const SizedBox.shrink();
-    }
     final blocked = ref.watch(castRadioBlockedProvider);
     final device =
         ref.watch(castActiveDeviceNameProvider) ?? session.device?.name ?? '';
@@ -112,13 +98,12 @@ class _CastButtonState extends ConsumerState<CastButton> {
       ),
     };
     final casting = session.status == CastStatus.casting;
-    final plain = widget.showState ? state : const Icon(Icons.cast);
-    final icon = widget.onArt && !(casting)
+    final icon = widget.onArt && !casting
         ? ColorFiltered(
             colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
-            child: plain,
+            child: state,
           )
-        : plain;
+        : state;
     final onPressed = blocked
         ? null
         : () => unawaited(showCastDevicePicker(context, ref));

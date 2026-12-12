@@ -11938,7 +11938,7 @@ void main() {
 
     for (final enabled in <bool>[false, true]) {
       testWidgets(
-        'phone mini player cast button: flag ${enabled ? 'on' : 'off'}',
+        'phone mini player has no cast button: flag ${enabled ? 'on' : 'off'}',
         (tester) async {
           final fake = FakeCastController();
           addTearDown(fake.dispose);
@@ -11956,16 +11956,14 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          // Idle strip is unchanged: no cast button even with the flag on.
+          // The strip never carries a cast button, in any state, flag on or off.
           expect(find.byTooltip('Cast to Device'), findsNothing);
           expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
 
           fake.forceSession(casting());
           await tester.pumpAndSettle();
-          expect(
-            find.byTooltip('Casting to Living Room TV'),
-            enabled ? findsOneWidget : findsNothing,
-          );
+          expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
+          expect(find.byType(CastButton), findsNothing);
 
           fake.forceSession(const CastSessionState.idle());
           await tester.pumpAndSettle();
@@ -11977,7 +11975,7 @@ void main() {
 
     // UX-26: the phone strip carries no casting content in any session state:
     // the same lines as when not casting (line 2 stays the artist), no device
-    // name, no connected glyph, no spinner; the button keeps its idle look.
+    // name, no connected glyph, no spinner and no cast button at all.
     for (final (width, scale, status) in const <(double, double, CastStatus)>[
       (390.0, 1.0, CastStatus.casting),
       (320.0, 1.0, CastStatus.casting),
@@ -12056,10 +12054,15 @@ void main() {
           findsNothing,
         );
         expect(
-          find.descendant(of: strip, matching: find.byIcon(Icons.cast)),
-          findsOneWidget,
-          reason: 'the button keeps its idle look',
+          find.descendant(of: strip, matching: find.byType(CastButton)),
+          findsNothing,
         );
+        expect(
+          find.descendant(of: strip, matching: find.byIcon(Icons.cast)),
+          findsNothing,
+        );
+        expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
+        expect(find.byTooltip('Cast to Device'), findsNothing);
         // The heart stays at every width.
         expect(
           find.descendant(
@@ -12072,16 +12075,16 @@ void main() {
       });
     }
 
-    // Docked at 2x text: the strip must stay inside its 64 px reserve and
-    // the cast button must not be squeezed out by the title.
+    // Docked at 2x text: the strip stays inside its 64 px reserve while
+    // casting, with no cast button.
     for (final (style, scale) in <(String, double)>[
       ('floating', 1.0),
       ('docked', 1.0),
       ('docked', 2.0),
       ('compact', 1.0),
     ]) {
-      testWidgets('phone $style dock at text $scale shows a tappable cast '
-          'button', (tester) async {
+      testWidgets('phone $style dock at text $scale has no cast button '
+          'while casting', (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 844);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -12111,23 +12114,22 @@ void main() {
         await tester.pumpAndSettle();
         fake.forceSession(casting());
         await tester.pumpAndSettle();
-        final cast = find.byTooltip('Casting to Living Room TV');
-        expect(cast, findsOneWidget);
+        expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
         final strip = find.byKey(
           const ValueKey<String>('miniPlayerSwipeSemantics'),
         );
-        expect(tester.getRect(strip).contains(tester.getCenter(cast)), isTrue);
-        expect(tester.getSize(cast).shortestSide, greaterThanOrEqualTo(40));
+        expect(
+          find.descendant(of: strip, matching: find.byType(CastButton)),
+          findsNothing,
+        );
         if (style == 'docked') {
           expect(tester.getSize(strip).height, 64);
         }
-        await tester.tap(cast); // fails when another widget covers it
-        await tester.pump();
         expect(tester.takeException(), isNull);
       });
     }
 
-    testWidgets('compact radio with an active cast at 360 px: no overflow, '
+    testWidgets('compact radio while casting at 360 px: no overflow, '
         'title keeps 100 px', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 780);
@@ -12173,7 +12175,7 @@ void main() {
       fake.forceSession(casting());
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
       expect(find.byTooltip('Stop Radio'), findsOneWidget);
       expect(tester.takeException(), isNull);
       final title = find.descendant(
@@ -12181,8 +12183,7 @@ void main() {
         matching: find.byType(MarqueeText),
       );
       final width = tester.getSize(title.first).width;
-      // Measured 116 px: just under the 120 px floor of the plain compact
-      // card (cast + stop take the room). Reported, not redesigned.
+      // The plain compact card's room: the mini carries no cast button.
       expect(width, greaterThanOrEqualTo(100));
     });
 

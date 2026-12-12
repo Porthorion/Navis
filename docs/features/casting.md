@@ -104,9 +104,9 @@ bar keeps an empty slot for each so the transport stays centred), the EQ,
 speed, crossfade and ReplayGain settings rows ("Not available while casting";
 the ReplayGain coverage block is hidden), the Speed & Pitch and ReplayGain info
 lines, mini-window Speed & Pitch (disabled, with the reason as its subtitle),
-and seek bars and lyrics tap-to-seek. The mini-bar shows no casting content (no device line, no connected icon or
-spinner: the strip reads as when not casting, and its button keeps the plain
-idle icon), while every other `CastButton` (Now Playing, desktop bar) glows in
+and seek bars and lyrics tap-to-seek. The phone mini-bar shows no casting content at all (no device line, no
+connected icon or spinner and no cast button: the strip reads exactly as when
+not casting; the picker opens from Now Playing), while every other `CastButton` (Now Playing, desktop bar) glows in
 the accent while casting and never shows the device name next to it; the
 tooltip and semantics still say "Casting to {device}". `CastButton` is disabled with "This
 station can't be cast" while an HLS or playlist station (or any station on iOS) plays and
