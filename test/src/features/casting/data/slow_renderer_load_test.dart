@@ -110,6 +110,7 @@ UpnpTransport _upnp(FakeAsync async, CappedRenderer renderer) {
       url: Uri.parse('http://lan/${entry.token}'),
       didl: 'didl${entry.token}',
       art: null,
+      meta: null,
       served: null,
     ),
     unregister: (_) {},

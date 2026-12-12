@@ -1121,14 +1121,28 @@ class NavisAudioHandler extends BaseAudioHandler
     if (artUri == null || artUri.scheme == 'file' || id == null || id.isEmpty) {
       return null;
     }
-    try {
-      final path = await _artCache
-          ?.getOrFetch(id, _onActiveAddress(artUri))
-          .timeout(const Duration(seconds: 2));
-      return path == null ? null : File(path);
-    } on Object {
-      return null;
+    final cache = _artCache;
+    if (cache == null) return null;
+    // A TV shows the cover large: try 1200 px first. The variant key misses the
+    // permanent-artwork index, so it is fetched from the server; a cold fetch
+    // keeps running after the cap and warms the cache for the next track.
+    final large = _onActiveAddress(
+      artUri.replace(
+        queryParameters: {...artUri.queryParameters, 'size': '1200'},
+      ),
+    );
+    for (final (key, uri, cap) in [
+      ('$id@1200', large, const Duration(milliseconds: 1500)),
+      (id, _onActiveAddress(artUri), const Duration(seconds: 2)),
+    ]) {
+      try {
+        final path = await cache.getOrFetch(key, uri).timeout(cap);
+        if (path != null) return File(path);
+      } on Object {
+        // Fall through to the next size.
+      }
     }
+    return null;
   }
 
   /// A cover URI minted on the server's other address, re-signed onto the

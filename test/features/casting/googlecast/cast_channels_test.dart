@@ -97,6 +97,35 @@ void main() {
       });
     });
 
+    test('track fields are sent when given, as strings and ints', () {
+      final info = CastMediaChannel.buildMediaInformation(
+        contentId: 'u',
+        contentType: 'audio/flac',
+        title: 'T',
+        albumArtist: 'AA',
+        trackNumber: 3,
+        discNumber: 2,
+        releaseDate: '1999',
+      );
+      expect(info['metadata'], {
+        'metadataType': 3,
+        'title': 'T',
+        'albumArtist': 'AA',
+        'trackNumber': 3,
+        'discNumber': 2,
+        'releaseDate': '1999',
+      });
+    });
+
+    test('without track fields the metadata map is unchanged', () {
+      final info = CastMediaChannel.buildMediaInformation(
+        contentId: 'u',
+        contentType: 'audio/flac',
+        title: 'T',
+      );
+      expect(info['metadata'], {'metadataType': 3, 'title': 'T'});
+    });
+
     test('live info has no duration', () {
       final info = CastMediaChannel.buildMediaInformation(
         contentId: 'u',

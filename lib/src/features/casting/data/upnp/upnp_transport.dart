@@ -46,13 +46,42 @@ const _slowCall = Duration(seconds: 3);
 ///
 /// `served` is what the renderer is actually given when that differs from the
 /// entry (a rendered WAV, or the passthrough after a fallback); null: the
-/// entry's own media.
+/// entry's own media. `meta` is the library's track data Google Cast sends as
+/// metadata, null for stations and songs the library does not know.
 typedef UpnpPresentation = ({
   Uri url,
   String didl,
   Uri? art,
+  TrackMeta? meta,
   RemoteMedia? served,
 });
+
+/// The library fields of a song a renderer shows beyond title/artist/album;
+/// each null when the library has no usable value.
+typedef TrackMeta = ({
+  String? albumArtist,
+  int? track,
+  int? disc,
+  int? year,
+  String? genre,
+});
+
+/// Looks up [item]'s [TrackMeta]. Never throws and never holds a load for
+/// long: an error or a stall past [_metaBudget] gives null (the load goes on
+/// with the plain title/artist/album).
+Future<TrackMeta?> resolveTrackMeta(
+  Future<TrackMeta?> Function(MediaItem item)? resolver,
+  MediaItem? item,
+) async {
+  if (resolver == null || item == null) return null;
+  try {
+    return await resolver(item).timeout(_metaBudget);
+  } on Object {
+    return null;
+  }
+}
+
+const _metaBudget = Duration(seconds: 1);
 
 /// Registers [entry] where the renderer can fetch it (the cast media proxy, or
 /// a direct URL) and returns its [UpnpPresentation]. May throw when the
@@ -1334,6 +1363,7 @@ UpnpPresenter proxyPresenter(
   bool plainProtocolInfo = false,
   void Function(RemoteEntry entry, String title)? onIcyTitle,
   Future<File?> Function(MediaItem item)? artFile,
+  Future<TrackMeta?> Function(MediaItem item)? trackMeta,
 }) {
   final art = <String, Uri>{};
   return (entry) async {
@@ -1371,6 +1401,7 @@ UpnpPresenter proxyPresenter(
       return (
         url: url,
         art: null,
+        meta: null,
         served: entry.media.copyWith(mime: mime),
         didl: buildTrackDidl(
           id: item?.id ?? '${entry.token}',
@@ -1402,13 +1433,12 @@ UpnpPresenter proxyPresenter(
       if (match.transcode) {
         throw UnsupportedError('The renderer does not accept this format');
       }
-      // A queue's tag never carries `artCacheFile`: the resolver finds the cover.
-      final extra = item?.extras?['artCacheFile'];
-      final file = extra is String && extra.isNotEmpty
-          ? File(extra)
-          : item == null
-          ? null
-          : await artFile?.call(item);
+      // The cover and the library lookup run side by side, so a cold cover
+      // fetch and the DB never add up inside the serialized load.
+      // (The lookup never throws, so a failing cover cannot orphan an error.)
+      final metaLookup = resolveTrackMeta(trackMeta, item);
+      final file = await _coverFile(item, artFile);
+      final meta = await metaLookup;
       Uri? artUri;
       if (file != null) {
         // ignore: avoid_slow_async_io, once per cover, off the UI path.
@@ -1428,6 +1458,7 @@ UpnpPresenter proxyPresenter(
       return (
         url: url,
         art: artUri,
+        meta: meta,
         served: rendered == null
             ? null
             : entry.media.copyWith(url: url, mime: 'audio/wav', ranged: true),
@@ -1449,4 +1480,14 @@ UpnpPresenter proxyPresenter(
       rethrow;
     }
   };
+}
+
+/// A queue's tag never carries `artCacheFile`: the resolver finds the cover.
+Future<File?> _coverFile(
+  MediaItem? item,
+  Future<File?> Function(MediaItem item)? artFile,
+) async {
+  final extra = item?.extras?['artCacheFile'];
+  if (extra is String && extra.isNotEmpty) return File(extra);
+  return item == null ? null : await artFile?.call(item);
 }

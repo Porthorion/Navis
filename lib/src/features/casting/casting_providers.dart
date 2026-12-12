@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart'
     show SessionTransition, sessionTransitionProvider;
+import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/android_cast_route.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
@@ -19,6 +21,8 @@ import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.da
 import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show TrackMeta;
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
@@ -235,7 +239,7 @@ final castControllerProvider = Provider<CastController>((ref) {
         if (id == null || id.isEmpty) return null;
         return ref
             .read(subsonicApiProvider)
-            ?.getCoverArtUrl(id: id, size: 512, apiKey: apiKey);
+            ?.getCoverArtUrl(id: id, size: 1200, apiKey: apiKey);
       },
     ),
     artFile: (item) async {
@@ -244,6 +248,8 @@ final castControllerProvider = Provider<CastController>((ref) {
           ? (handler as OutputSwitchingHandler).castArt(item)
           : null;
     },
+    trackMeta: (item) =>
+        libraryTrackMeta(ref.read(navisDatabaseProvider).libraryDao, item),
     radioNow: () =>
         ref.read(audioHandlerProvider)?.snapshot.isRadioMode ?? false,
     radioMode: () async* {
@@ -382,3 +388,24 @@ final castMediaServerProvider = Provider<CastMediaServerHost>((ref) {
 final castKnownDevicesProvider = StreamProvider<List<CastDevice>>(
   (ref) => ref.watch(castDeviceSettingsStoreProvider).watchKnownDevices(),
 );
+
+/// What the library knows of [item]'s song beyond title/artist/album, for the
+/// cast receiver's metadata. Null for a song it has no row for (an external
+/// track, or a re-id'd song whose queue id is stale); an album row that is
+/// missing only drops the album fields. Zero or negative numbers and an empty
+/// artist are "unknown", and only the first genre is kept.
+Future<TrackMeta?> libraryTrackMeta(LibraryDao dao, MediaItem item) async {
+  final song = await dao.getSongById(item.id);
+  if (song == null) return null;
+  final albumId = song.albumId;
+  final album = albumId == null ? null : await dao.getAlbumById(albumId);
+  int? positive(int? n) => n == null || n <= 0 ? null : n;
+  final artist = album?.artistName;
+  return (
+    albumArtist: artist == null || artist.isEmpty ? null : artist,
+    track: positive(song.track),
+    disc: positive(song.discNumber),
+    year: positive(album?.year),
+    genre: song.genres?.firstOrNull,
+  );
+}

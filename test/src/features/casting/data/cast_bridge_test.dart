@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show TrackMeta;
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
@@ -55,6 +57,7 @@ UpnpSourceBridge _bridge({
   FakeSession? session,
   Uri? Function(MediaItem)? directArt,
   Future<File?> Function(MediaItem)? artFile,
+  Future<TrackMeta?> Function(MediaItem)? trackMeta,
   bool direct = false,
 }) => UpnpSourceBridge(
   session: direct ? null : session ?? FakeSession(),
@@ -67,6 +70,7 @@ UpnpSourceBridge _bridge({
       : null,
   directArt: directArt,
   artFile: artFile,
+  trackMeta: trackMeta,
   cast: cast,
 );
 
@@ -183,6 +187,41 @@ void main() {
       expect(calls, 1);
     });
 
+    test(
+      'direct: the resolver meta rides the presentation; a throw is null',
+      () async {
+        const meta = (
+          albumArtist: 'AA',
+          track: 2,
+          disc: null,
+          year: 2001,
+          genre: null,
+        );
+        final asked = <String>[];
+        final b = _bridge(
+          direct: true,
+          trackMeta: (item) async {
+            asked.add(item.id);
+            return meta;
+          },
+        );
+        final item = _item(format: 'flac');
+        expect((await b.present(entry(b, item))).meta, meta);
+        expect(asked, [item.id]);
+        final bad = _bridge(
+          direct: true,
+          trackMeta: (_) async => throw StateError('db'),
+        );
+        final p = await bad.present(entry(bad, item));
+        expect(p.meta, isNull);
+        expect(p.url.host, 'srv', reason: 'the load still goes through');
+        expect(
+          (await _bridge(direct: true).present(entry(b, item))).meta,
+          isNull,
+        );
+      },
+    );
+
     test('station: null', () async {
       final b = _bridge(session: _ArtSession());
       final source = AudioSource.uri(
@@ -206,6 +245,7 @@ void main() {
         ),
       );
       expect(p.art, isNull);
+      expect(p.meta, isNull);
     });
   });
 }
