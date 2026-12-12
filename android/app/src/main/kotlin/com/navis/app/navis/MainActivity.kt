@@ -156,6 +156,14 @@ class MainActivity : AudioServiceActivity() {
                         result.error("POWER_ERROR", e.message, null)
                     }
                 }
+                "openWifiSettings" -> {
+                    try {
+                        openWifiSettings()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("WIFI_SETTINGS_ERROR", e.message, null)
+                    }
+                }
                 "acquireCastWifiLock" -> {
                     try {
                         result.success(acquireCastWifiLock())
@@ -1034,6 +1042,14 @@ class MainActivity : AudioServiceActivity() {
 
         startActivity(
             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
+    private fun openWifiSettings() {
+        startActivity(
+            Intent(Settings.ACTION_WIFI_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         )

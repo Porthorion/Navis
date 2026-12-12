@@ -7852,7 +7852,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castButtonTooltip => 'Cast to Device';
 
   @override
-  String get castPickerTitle => 'Cast to Device';
+  String get castPickerTitle => 'Cast to';
 
   @override
   String castConnectingTo(String device) {
@@ -7873,7 +7873,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castVolume => 'Volume';
 
   @override
-  String get castStopCasting => 'Stop Casting';
+  String get castThisPhone => 'This phone';
+
+  @override
+  String get castThisPhoneSubtitle => 'Stop casting and play here';
 
   @override
   String get castLookingForDevices => 'Looking for devices on your network…';
@@ -8132,7 +8135,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String castNoticeFirstCastKey(String device) {
-    return '$device plays with a cast key. Devices on your network can read the stream link while it plays, and the key is revoked when casting stops.';
+    return '$device plays with a cast key. Others on your network can see the stream link until casting stops.';
   }
 
   @override

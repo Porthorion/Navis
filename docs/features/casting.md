@@ -227,6 +227,14 @@ and never reads as "no key"; clone runs keep keys in memory only.
 `CastController` when `NAVIS_CASTING` is on (`castControllerProvider`); with the
 flag off the fake is used and nothing opens a socket. Building it does no I/O.
 
+The device picker (`presentation/cast_device_picker.dart`, title "Cast to") shows a header card while
+casting (kind icon, "Playing on {device}", volume row, Device Settings); a receiver with a fixed volume
+keeps the row disabled with "Volume is set on {device}". Hand-back is the "This phone" row at the top of
+the list (it calls `disconnect()`; there is no Stop Casting button). A discovery block shows a status card:
+no Wi-Fi offers Settings on Android only (`openWifiSettings` on the `com.navis.app/power` channel; iOS has
+no public Wi-Fi settings link), local network denied offers Settings (`app-settings:`), multicast hidden
+offers Add, which opens the address field in the footer. Every block keeps the Add by Address footer.
+
 - **Discovery** (`data/upnp/upnp_discovery.dart`): periodic multicast SSDP
   M-SEARCH plus alive/byebye, a manual add by IP, `host[:port]` (the SSDP port,
   default 1900) or description URL (`addManualDevice`; local addresses only, the
