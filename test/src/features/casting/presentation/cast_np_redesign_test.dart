@@ -67,11 +67,12 @@ const _song = SongsTableData(
 
 CastSessionState _casting({
   CastCapabilities caps = const CastCapabilities(seek: true, volume: true),
+  String name = 'Living Room TV',
 }) => CastSessionState(
   status: CastStatus.casting,
   device: CastDevice(
     id: 'tv',
-    name: 'Living Room TV',
+    name: name,
     kind: CastDeviceKind.upnp,
     lastSeen: DateTime(2026),
   ),
@@ -432,6 +433,32 @@ void main() {
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
+
+    testWidgets('casting: a long device name ellipsizes, the % stays whole', (
+      tester,
+    ) async {
+      const long =
+          'The Very Long Named Living Room Soundbar And Subwoofer Receiver';
+      await pump(
+        tester,
+        size: const Size(320, 640),
+        scale: 2,
+        session: _casting(name: long),
+      );
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      final name = find.descendant(of: header, matching: find.text(long));
+      final percent = find.descendant(
+        of: header,
+        matching: find.textContaining('%'),
+      );
+      expect(
+        tester.getRect(name).right,
+        lessThan(tester.getRect(percent).left),
+      );
+      expect(tester.getRect(percent).right, lessThanOrEqualTo(320 - 16 + 0.5));
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
 
     testWidgets('fixed receiver volume: the slider is disabled', (
       tester,

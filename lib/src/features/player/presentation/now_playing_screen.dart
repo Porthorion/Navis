@@ -1052,7 +1052,7 @@ void _showNowPlayingSettingsSheet(
                                   : volume.volume < 0.5
                                   ? Icons.volume_down_rounded
                                   : Icons.volume_up_rounded,
-                              size: 24,
+                              size: 22,
                               color: Theme.of(context)
                                   .colorScheme
                                   .onSurfaceVariant,
