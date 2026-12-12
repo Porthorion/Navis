@@ -642,11 +642,17 @@ bool desktopCommandBlockedByFocusedControl({FocusNode? shellFocusNode}) {
   if (focusNode == null || focusNode == shellFocusNode) {
     return false;
   }
-  final focusContext = focusNode.context;
-  if (focusContext != null && ModalRoute.of(focusContext) is PopupRoute) {
+  if (desktopFocusInPopupRoute()) {
     return true;
   }
   return focusNode is! FocusScopeNode;
+}
+
+/// Whether primary focus sits in a popup route (menu, dialog, sheet). Such a
+/// route closes itself on Escape, so the shell must not pop for it as well.
+bool desktopFocusInPopupRoute() {
+  final focusContext = FocusManager.instance.primaryFocus?.context;
+  return focusContext != null && ModalRoute.of(focusContext) is PopupRoute;
 }
 
 /// Whether the given action should be suppressed when a text field has focus.

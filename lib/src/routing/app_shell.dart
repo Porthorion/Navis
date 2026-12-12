@@ -1801,6 +1801,11 @@ class _AppShellState extends ConsumerState<AppShell> {
           await toggleSidePanel('queue');
           return;
         case DesktopCommandAction.toggleNowPlaying:
+          // A focused popup route (menu, dialog, sheet) closes itself on
+          // Escape; popping here too would also leave the page beneath it.
+          if (desktopFocusInPopupRoute()) {
+            return;
+          }
           // A modal above the stage, quick search or queue (settings sheet,
           // dialog) takes this Escape itself and closes alone; nothing
           // beneath it is dismissed.
