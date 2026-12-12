@@ -169,8 +169,11 @@ class NowPlayingTitleBlock extends StatelessWidget {
         ),
         SizedBox(height: titleGap),
         if (isExternalSource) ...<Widget>[
-          const RemoteSourceIndicator(
-            variant: RemoteSourceIndicatorVariant.inline,
+          lineOf(
+            title,
+            const RemoteSourceIndicator(
+              variant: RemoteSourceIndicatorVariant.inline,
+            ),
           ),
           SizedBox(height: titleGap),
         ],
@@ -199,27 +202,30 @@ class NowPlayingTitleBlock extends StatelessWidget {
             ),
           )
         else if (links != null && links.isNotEmpty)
-          Wrap(
-            alignment: startAligned
-                ? WrapAlignment.start
-                : WrapAlignment.center,
-            spacing: 0,
-            runSpacing: 0,
-            children: [
-              for (final (i, link) in links.indexed) ...<Widget>[
-                if (i > 0)
-                  Text(', ', style: artistStyle, strutStyle: artistStrut),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: link.onTap,
-                  child: Text(
-                    link.name,
-                    style: artistStyle,
-                    strutStyle: artistStrut,
+          lineOf(
+            links.map((l) => l.name).join(', '),
+            Wrap(
+              alignment: startAligned
+                  ? WrapAlignment.start
+                  : WrapAlignment.center,
+              spacing: 0,
+              runSpacing: 0,
+              children: [
+                for (final (i, link) in links.indexed) ...<Widget>[
+                  if (i > 0)
+                    Text(', ', style: artistStyle, strutStyle: artistStrut),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: link.onTap,
+                    child: Text(
+                      link.name,
+                      style: artistStyle,
+                      strutStyle: artistStrut,
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           )
         else if (foldAlbum)
           // One "Artist · Album" line; each part keeps its own tap target and

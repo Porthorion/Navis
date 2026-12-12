@@ -181,7 +181,8 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   }
 }
 
-/// Title Alignment (phone Now Playing): Centred or Left.
+/// Title Alignment (phone Now Playing): Centred or Aligned (each line at the
+/// edge of its own script).
 class _NowPlayingTitleAlignOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
