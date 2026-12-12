@@ -306,8 +306,8 @@ class _TopSubtitle extends StatelessWidget {
 
   final _TopView view;
 
-  /// A narrow tile moves the Remote label under the subtitle when the two do
-  /// not fit side by side.
+  /// A narrow tile or hero (large text) moves the Remote label under the
+  /// subtitle when the two do not fit side by side.
   final bool wraps;
 
   @override
@@ -454,7 +454,7 @@ class _TopHero extends ConsumerWidget {
                               style: theme.textTheme.titleLarge,
                             ),
                             const SizedBox(height: 4),
-                            _TopSubtitle(view: view),
+                            _TopSubtitle(view: view, wraps: true),
                           ],
                         ),
                       ),
