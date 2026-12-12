@@ -703,12 +703,6 @@ void main() {
       value: 'Playing 2 of 5',
       isQueuePage: true,
     );
-    const cast = NowPlayingInfoPage(
-      icon: Icons.cast_connected,
-      semanticLabel: 'Playing on TV',
-      value: 'Playing on TV',
-      isCastPage: true,
-    );
     const rating = NowPlayingInfoPage(
       icon: Icons.star_border,
       semanticLabel: 'Rating',
