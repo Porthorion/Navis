@@ -160,9 +160,13 @@ Widget _miniPlayerTrackText(
   // The device name is set from the first connect step; only a live session
   // is "On {device}".
   final status = ref.watch(castSessionProvider.select((s) => s.status));
-  return status == CastStatus.casting
-      ? (l10n.castMiniOnDevice(device), false)
-      : (l10n.loginConnecting, true);
+  return switch (status) {
+    CastStatus.casting => (l10n.castMiniOnDevice(device), false),
+    CastStatus.connecting ||
+    CastStatus.reconnecting => (l10n.loginConnecting, true),
+    // Handing back is the phone resuming: the normal artist line.
+    _ => null,
+  };
 }
 
 void _miniSkipPrevious(WidgetRef ref) {

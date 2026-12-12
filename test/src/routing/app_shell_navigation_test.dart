@@ -11824,6 +11824,8 @@ void main() {
       (320.0, 1.0, CastStatus.casting),
       (390.0, 2.0, CastStatus.casting),
       (390.0, 1.0, CastStatus.connecting),
+      (390.0, 1.0, CastStatus.reconnecting),
+      (390.0, 1.0, CastStatus.handingBack),
     ]) {
       testWidgets('phone strip line 2 at $width text x$scale while '
           '${status.name}', (tester) async {
@@ -11869,9 +11871,9 @@ void main() {
           of: strip,
           matching: find.byKey(const ValueKey<String>('miniCastLine')),
         );
-        if (scale > 1.15) {
+        if (scale > 1.15 || status == CastStatus.handingBack) {
           // The fixed-height strip keeps the title only; screen readers
-          // keep the device.
+          // keep the device. Handing back shows the normal artist line.
           expect(line, findsNothing);
         } else {
           expect(line, findsOneWidget);

@@ -11,6 +11,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
@@ -89,6 +90,9 @@ void main() {
     double scale = 1,
     CastSessionState? session,
     PlaybackSnapshot playback = _playback,
+    String layout = 'classic',
+    // A connecting session animates for ever.
+    bool settle = true,
   }) async {
     setAdaptiveTestViewport(tester, size);
     final fake = FakeCastController();
@@ -107,6 +111,10 @@ void main() {
       ],
     );
     container.read(nowPlayingTestPlaybackProvider.notifier).state = playback;
+    await container
+        .read(navisDatabaseProvider)
+        .appSettingsDao
+        .updateNowPlayingLayout(layout);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -123,7 +131,11 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump(const Duration(milliseconds: 600));
+    }
     return fake;
   }
 
@@ -159,6 +171,51 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    for (final size in const <Size>[Size(390, 844), Size(320, 640)]) {
+      for (final layout in const <String>[
+        'classic',
+        'coverFirst',
+        'justTheMusic',
+        'upNext',
+      ]) {
+        testWidgets('$layout at ${size.width.toInt()}x${size.height.toInt()}: '
+            'the drag handle sits above the pill', (tester) async {
+          await pump(tester, size: size, session: _casting(), layout: layout);
+          final handle = tester.getRect(
+            find.byKey(const ValueKey('nowPlayingHandle')),
+          );
+          final box = tester.getRect(pill);
+          expect(handle.bottom, lessThan(box.top));
+          expect(tester.takeException(), isNull);
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    for (final status in const <CastStatus>[
+      CastStatus.connecting,
+      CastStatus.reconnecting,
+      CastStatus.handingBack,
+    ]) {
+      testWidgets('${status.name}: no "Playing on" pill', (tester) async {
+        final session = _casting();
+        await pump(
+          tester,
+          settle: false,
+          session: CastSessionState(
+            status: status,
+            device: session.device,
+            capabilities: session.capabilities,
+            volume: session.volume,
+            volumeStep: session.volumeStep,
+            streamMode: session.streamMode,
+            queueOnReceiver: false,
+          ),
+        );
+        expect(pill, findsNothing);
+        expect(find.textContaining('Playing on'), findsNothing);
+      }, skip: !sqliteAvailable);
+    }
+
     testWidgets('the pill opens the picker', (tester) async {
       await pump(tester, session: _casting());
       await tester.tap(pill);
@@ -184,6 +241,17 @@ void main() {
       );
       expect(find.text("This device can't seek"), findsOneWidget);
       expect(tester.widget<Slider>(seekSlider).onChanged, isNull);
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the seek reason fits 320x640 at text x2', (tester) async {
+      await pump(
+        tester,
+        size: const Size(320, 640),
+        scale: 2,
+        session: _casting(caps: const CastCapabilities(volume: true)),
+      );
+      expect(reason, findsOneWidget);
       expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
 
@@ -278,6 +346,31 @@ void main() {
       await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(sheetSlider).onChanged, isNull);
+      // Touch users see the reason, not only a tooltip.
+      expect(find.text('Volume is set on Living Room TV'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the sheet carries no next-track hint', (tester) async {
+      await pump(
+        tester,
+        session: _casting(
+          caps: const CastCapabilities(
+            seek: true,
+            volume: true,
+            rendered: true,
+            applyNow: true,
+          ),
+        ),
+      );
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('nowPlayingSettingsSheet')),
+          matching: find.byType(CastNextTrackHint),
+        ),
+        findsNothing,
+      );
     }, skip: !sqliteAvailable);
   });
 }

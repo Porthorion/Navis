@@ -933,7 +933,7 @@ void main() {
       fake.forceSession(_casting(caps: const CastCapabilities(seek: true)));
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(slider).onChanged, isNull);
-      expect(find.byTooltip('Volume is set on Living Room TV'), findsOneWidget);
+      expect(find.text('Volume is set on Living Room TV'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
     testWidgets('flag off never shows the line', (tester) async {

@@ -6,6 +6,7 @@ export 'now_playing_artwork_background.dart'
 
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
@@ -533,6 +534,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
     final showCast = ref.watch(castingEnabledProvider);
     final castDeviceName = ref.watch(castActiveDeviceNameProvider);
+    // "Playing on" only for a live session, not while connecting, reconnecting
+    // or handing back.
+    final castLive =
+        castDeviceName != null &&
+        ref.watch(
+          castSessionProvider.select((s) => s.status == CastStatus.casting),
+        );
     final layoutSetting = ref.watch(
       appSettingsProvider.select(
         (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
@@ -696,7 +704,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   phoneBody &&
                                   !playback.isRadioMode &&
                                   !_stageLyricsOn &&
-                                  castDeviceName != null,
+                                  castLive,
                               chevronAtStart: chevronAtStart,
                               castDeviceName: castDeviceName,
                               onArt: !_stageLyricsOn,
@@ -730,9 +738,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                     widget.desktopStage) &&
                                 !(phoneBody && !playback.isRadioMode),
                             showPill:
-                                phoneBody &&
-                                !playback.isRadioMode &&
-                                castDeviceName != null,
+                                phoneBody && !playback.isRadioMode && castLive,
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
@@ -854,9 +860,9 @@ class _NowPlayingTopBar extends StatelessWidget {
               child: handleOverStartHalf
                   ? SizedBox(
                       width: box.maxWidth / 2,
-                      child: _NowPlayingHandle(onArt: onArt),
+                      child: _NowPlayingHandle(onArt: onArt, hug: showPill),
                     )
-                  : _NowPlayingHandle(onArt: onArt),
+                  : _NowPlayingHandle(onArt: onArt, hug: showPill),
             ),
           if (showPill)
             const Align(
@@ -905,9 +911,12 @@ class _NowPlayingTopBar extends StatelessWidget {
 }
 
 class _NowPlayingHandle extends StatelessWidget {
-  const new({this.onArt = false});
+  const new({this.onArt = false, this.hug = false});
 
   final bool onArt;
+
+  /// The handle hugs the top (a pill sits below it) instead of centring.
+  final bool hug;
 
   @override
   Widget build(BuildContext context) {
@@ -915,7 +924,7 @@ class _NowPlayingHandle extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8, bottom: 6),
       // Over the art the handle hugs the top; Classic keeps its centring.
       child: Center(
-        heightFactor: onArt ? 1 : null,
+        heightFactor: onArt || hug ? 1 : null,
         child: Container(
           key: const ValueKey('nowPlayingHandle'),
           width: 36,
@@ -1067,7 +1076,7 @@ void _showNowPlayingSettingsSheet(
                               : null,
                         );
                         final reason = volume.disabledReason;
-                        return Row(
+                        final row = Row(
                           children: <Widget>[
                             Icon(
                               volume.volume <= 0.01
@@ -1081,12 +1090,34 @@ void _showNowPlayingSettingsSheet(
                                   .onSurfaceVariant,
                             ),
                             const SizedBox(width: 8),
-                            Expanded(
-                              child: reason == null
-                                  ? slider
-                                  : Tooltip(message: reason, child: slider),
-                            ),
+                            Expanded(child: slider),
                             _VolumePercentLabel(volume: volume.volume),
+                          ],
+                        );
+                        if (reason == null) return row;
+                        // Touch users have no tooltip: say why it is fixed.
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            row,
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 30,
+                              ),
+                              child: Text(
+                                reason,
+                                key: const ValueKey<String>(
+                                  'nowPlayingSheetVolumeReason',
+                                ),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
                           ],
                         );
                       },
@@ -1138,11 +1169,6 @@ void _showNowPlayingSettingsSheet(
                   beforeNavigate: () => Navigator.of(sheetContext).pop(),
                   beforeAction: () => Navigator.of(sheetContext).pop(),
                 ),
-                if (castDevice != null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 24),
-                    child: CastNextTrackHint(),
-                  ),
               ],
             ),
           ),
