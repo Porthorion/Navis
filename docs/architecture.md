@@ -2145,16 +2145,12 @@ target-selection rules.
     player's radio and remote art, empty artwork slots) call
     `artworkBorderRadius` with their own size. Full-bleed headers and the
     full-screen cover viewer stay unshaped. Art inside a rounded, clipping
-    container (Quick Picks, Jump Back In, Top Results) is square and flush to
+    container (Quick Picks, Jump Back In) is square and flush to
     the container's start, top and bottom edges (the container's clip draws
     the outer corners, the inner edge stays square), as a start slot as tall
     as the container and as wide as a fixed cap. The art is square at the
-    default text size (Quick Picks, Jump Back In, the Top Result hero and a
-    plain Top Result tile) and centre-cropped when larger text makes the
-    container taller; a remote tile is taller (its Remote label) and crops
-    too; a desktop tile stretched to the hero's height has an art slot of
-    min(its height, half its width) (`FlushArtRow`, or Quick Picks' slot);
-    standalone art follows Artwork
+    default text size (Quick Picks, Jump Back In) and centre-cropped when larger text makes the
+    container taller (`FlushArtRow`, or Quick Picks' slot); standalone art follows Artwork
     Shape or Artist Card Shape. Before 1.4.1 most rows, the
     queue, the players and Now Playing song covers ignored these settings.
 - `motion_policy.dart`: owns every duration, including the reduced-motion
@@ -3909,7 +3905,7 @@ List mode (`library_list_rows.dart`) is 64 dp two-line rows on touch, two
 columns from 900 dp, and a table on desktop whose Title, Artist and Year headers
 map to the existing album sort orders. The Artists mode persists in
 `artistViewMode`; the Albums mode is session-only. Search Top Results
-use the three-across row only in a section at least 560 dp wide, and the album
+put the relatives beside the hero only in a section at least 560 dp wide, and the album
 hero takes its width from the page, not the screen. `ExpandablePlayerSheet`
 sets an expanded start value before it listens, so mounting expanded reports
 its progress after the frame instead of during build.
@@ -5660,22 +5656,19 @@ measure the cap. The Search screen draws Top Results in
 `search_top_results.dart`: the first is a hero card (large cover, Play, Shuffle or
 Like, More; a flat tint from the cover colour through `artworkSeedColorProvider`, which
 shares `DynamicAccentColorCache` with the player's album colour), the others are
-tiles; on desktop all share one row at 2 : 1 : 1, on mobile the tiles sit under the
-hero. A tap anywhere on the card (hero or tile) does what the result row's tap does (the
+plain list rows (48 px art, title and subtitle wrap); on desktop the rows are a column
+beside the card (3 : 2), on mobile they sit under it. A tap anywhere on the card or a row does what the result row's tap does (the
 buttons on the hero keep their own action); the hero's More and a long-press or
-right-click on a hero or tile open the artist, album or song menu (album rows have no
+right-click on a hero or row open the artist, album or song menu (album rows have no
 menu of their own); Play and Shuffle on an album go through `playAlbumById`, which
 fetches an album the library has not stored yet. The tint shares the player's colour
 cache but reads the cover at the size the card shows (so the image cache serves it), only
 where the next-song prefetch rule (`nextSongPrefetchAllowed`) allows; a cover that
-failed is asked for again when the card is shown again. The art is flush square (the
-card's clip draws the outer corners, so it follows neither Artwork Shape nor Artist Card
-Shape, artists included): a start slot as tall as the card and 120 px wide in the hero, 72 px in a
-tile (`FlushArtRow`). It is square at the default text size (hero and plain tile: a tile's
-title and subtitle are one line each); a remote tile keeps its Remote label, so it may be
-taller and its art crops; larger text also crops. On desktop the tiles take the hero's
-height and their art slot is min(tile height, tile width / 2) wide; it asks for
-`kCoverArtStandardSize`. Cards follow Corner Style.
+failed is asked for again when the card is shown again. The hero art is inset 16 px in the
+card with its own shape, set by `CoverArtImage.shape`: round for an artist (Artist Card
+Shape), rounded for an album or song (Artwork Shape), 104 px for artist and album, 72 px
+for a song and 64 px at text scale 2 or more; the rows' art follows the same settings at
+48 px. The hero art asks for `kCoverArtStandardSize`. Cards follow Corner Style.
 
 ## Update Checker
 

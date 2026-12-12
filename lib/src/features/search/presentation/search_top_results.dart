@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +9,6 @@ import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/artist_playback_action.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
-import 'package:navis/src/common_widgets/flush_art_row.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -23,43 +21,45 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
 /// The best matches across artists, albums and songs under one header: the
-/// first is a hero card with Play, a second action and More, the others are
-/// tiles. On desktop all of them share one row (2 : 1 : 1), on mobile the
-/// tiles sit side by side under the hero.
+/// first is a hero card (art inset in its own shape, Play, a second action and
+/// More), the others are plain rows with 48 px art. On mobile the rows sit
+/// under the card, on desktop they are a column beside it (3 : 2); a hero
+/// alone fills the width.
 class SearchTopResultsSection extends StatelessWidget {
   const new({required this.topResults, super.key, this.desktopMode = false});
 
   final List<SearchTopResult> topResults;
   final bool desktopMode;
 
-  static const double _gap = 12;
+  static const double _gap = 16;
 
-  /// Narrower than this the hero (two flex shares) cannot hold its art, a
-  /// one-line title and its actions. Measured: see the I27b foldable tests.
+  /// Narrower than this (the section's content width) the card and the
+  /// relatives column do not fit side by side.
   static const double _rowLayoutMinWidth = 560;
+
+  /// A lone hero at least this wide puts Play, the second action and More
+  /// beside the title; narrower, they sit under it.
+  static const double _inlineHeroMinWidth = 880;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final hero = KeyedSubtree(
+    Widget hero({bool inline = false}) => KeyedSubtree(
       key: const ValueKey<String>('search-top-result-0'),
-      child: _TopHero(result: topResults.first),
+      child: _TopHero(result: topResults.first, inline: inline),
     );
-    // Missing tiles leave empty space, so the hero keeps its width.
-    List<Widget> tiles({required bool stretched}) => <Widget>[
-      for (var i = 1; i <= 2; i++)
-        if (i < topResults.length)
-          KeyedSubtree(
-            key: ValueKey<String>('search-top-result-$i'),
-            child: _TopTile(result: topResults[i], stretched: stretched),
-          )
-        else
-          const SizedBox.shrink(),
+    final rows = <Widget>[
+      for (var i = 1; i < topResults.length && i <= 2; i++)
+        KeyedSubtree(
+          key: ValueKey<String>('search-top-result-$i'),
+          child: _TopRow(result: topResults[i]),
+        ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -69,66 +69,42 @@ class SearchTopResultsSection extends StatelessWidget {
           compact: true,
           padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          // The row is picked by the section's own width: a tablet pane
-          // beside a rail is desktopMode but too narrow for it.
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              if (desktopMode && constraints.maxWidth >= _rowLayoutMinWidth) {
-                return _heroRow(
-                  constraints.maxWidth,
-                  hero,
-                  tiles(stretched: true),
-                );
-              }
-              final phoneTiles = tiles(stretched: false);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  hero,
-                  if (topResults.length > 1) ...<Widget>[
-                    const SizedBox(height: _gap),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          Expanded(child: phoneTiles[0]),
-                          const SizedBox(width: _gap),
-                          Expanded(child: phoneTiles[1]),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
+        // The layout is picked by the section's own width: a tablet pane
+        // beside a rail is desktopMode but too narrow for the row.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const padding = EdgeInsetsDirectional.fromSTEB(16, 4, 16, 8);
+            final inner = constraints.maxWidth - padding.horizontal;
+            // A lone hero has no relatives to share the row with: it fills it.
+            if (desktopMode && rows.isEmpty) {
+              return Padding(
+                padding: padding,
+                child: hero(inline: inner >= _inlineHeroMinWidth),
               );
-            },
-          ),
+            }
+            if (desktopMode && inner >= _rowLayoutMinWidth) {
+              return Padding(
+                padding: padding,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(flex: 3, child: hero()),
+                    const SizedBox(width: _gap),
+                    Expanded(flex: 2, child: Column(children: rows)),
+                  ],
+                ),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(padding: padding, child: hero()),
+                ...rows,
+              ],
+            );
+          },
         ),
       ],
-    );
-  }
-
-  /// Hero and tiles at 2 : 1 : 1 in one row; the tiles take the hero's height.
-  /// Stacked rather than an IntrinsicHeight row, because a tile's art slot
-  /// measures its own height (a LayoutBuilder has no intrinsic size).
-  static Widget _heroRow(double width, Widget hero, List<Widget> tiles) {
-    final tileWidth = (width - 2 * _gap) / 4;
-    return SizedBox(
-      width: width,
-      child: Stack(
-        children: <Widget>[
-          SizedBox(width: tileWidth * 2, child: hero),
-          for (var i = 0; i < tiles.length; i++)
-            PositionedDirectional(
-              start: tileWidth * 2 + (i + 1) * _gap + i * tileWidth,
-              width: tileWidth,
-              top: 0,
-              bottom: 0,
-              child: tiles[i],
-            ),
-        ],
-      ),
     );
   }
 }
@@ -150,9 +126,9 @@ class _TopView {
   final String? coverArtId;
   final bool isRemote;
 
-  /// The art, square and filling its slot: the card's own clip draws the
-  /// outer corners.
-  final Widget Function() cover;
+  /// The art, `extent` square, clipped in the shape its setting gives (round
+  /// for an artist, rounded for an album or song).
+  final Widget Function(double extent) cover;
 
   /// What a screen reader says: the indicator in the subtitle is not read.
   String semanticLabel(BuildContext context) => isRemote
@@ -184,10 +160,12 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
             : l10n.searchTopArtist,
         coverArtId: coverArt,
         isRemote: isRemote,
-        cover: () => CoverArtImage(
+        cover: (extent) => CoverArtImage(
           coverArtId: coverArt,
-          size: kCoverArtStandardSize,
-          borderRadius: BorderRadius.zero,
+          size: _artSize(extent),
+          width: extent,
+          height: extent,
+          shape: ArtworkShapeRole.artist,
           placeholderIcon: Icons.person_outline,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
@@ -221,10 +199,12 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
             : l10n.searchTopAlbum,
         coverArtId: coverArt,
         isRemote: isRemote,
-        cover: () => CoverArtImage(
+        cover: (extent) => CoverArtImage(
           coverArtId: coverArt,
-          size: kCoverArtStandardSize,
-          borderRadius: BorderRadius.zero,
+          size: _artSize(extent),
+          width: extent,
+          height: extent,
+          shape: ArtworkShapeRole.cover,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
         ),
@@ -257,10 +237,12 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         },
         coverArtId: song.coverArt,
         isRemote: isRemote,
-        cover: () => CoverArtImage(
+        cover: (extent) => CoverArtImage(
           coverArtId: song.coverArt,
-          size: kCoverArtStandardSize,
-          borderRadius: BorderRadius.zero,
+          size: _artSize(extent),
+          width: extent,
+          height: extent,
+          shape: ArtworkShapeRole.cover,
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
         ),
@@ -294,6 +276,9 @@ String? _coverArtOf(
   return isRemote ? id : null;
 }
 
+/// Decode size for art [extent] wide: the hero's is the one its tint reads.
+int _artSize(double extent) => extent > 48 ? kCoverArtStandardSize : 80;
+
 Offset? _centerOf(BuildContext context) {
   final box = context.findRenderObject();
   return box is RenderBox
@@ -306,7 +291,7 @@ class _TopSubtitle extends StatelessWidget {
 
   final _TopView view;
 
-  /// A narrow tile or hero (large text) moves the Remote label under the
+  /// A narrow row or hero (large text) moves the Remote label under the
   /// subtitle when the two do not fit side by side.
   final bool wraps;
 
@@ -315,8 +300,6 @@ class _TopSubtitle extends StatelessWidget {
     final theme = Theme.of(context);
     final metadata = Text(
       view.subtitle,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       ),
@@ -328,7 +311,7 @@ class _TopSubtitle extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: <Widget>[
           metadata,
-          // Scales down rather than overflow a very narrow tile.
+          // Scales down rather than overflow a very narrow row.
           const FittedBox(
             fit: BoxFit.scaleDown,
             child: RemoteSourceIndicator(
@@ -347,13 +330,22 @@ class _TopSubtitle extends StatelessWidget {
 }
 
 class _TopHero extends ConsumerWidget {
-  const new({required this.result});
+  const new({required this.result, this.inline = false});
 
   final SearchTopResult result;
 
-  /// The art slot is this wide and the header at least this tall: square at
-  /// the default text size.
-  static const double _artWidth = 120;
+  /// A card wide enough (a hero alone on a desktop) puts the actions beside
+  /// the title instead of under it, so Play is not one stretched bar.
+  final bool inline;
+
+  /// The art is this square inset in the card; at text scale 2 or more it
+  /// gives the text the room.
+  double _art(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1) >= 2
+      ? 64
+      : result is TopSongResult
+      ? 72
+      : 104;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -419,90 +411,107 @@ class _TopHero extends ConsumerWidget {
             ),
             onSecondaryTapDown: (details) =>
                 view.menu(details.globalPosition, cardContext),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Semantics(
-                  button: true,
-                  container: true,
-                  excludeSemantics: true,
-                  label: view.semanticLabel(context),
-                  onTap: view.open,
-                  onLongPress: () => view.menu(null, cardContext),
-                  child: FlushArtRow(
-                    artKey: const ValueKey<String>('search-top-art'),
-                    art: view.cover(),
-                    artWidth: _artWidth,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        16,
-                        8,
-                        16,
-                        8,
-                      ),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              view.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 4),
-                            _TopSubtitle(view: view, wraps: true),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // A long press or right-click on a button is the button's own;
-                // the card's menu gestures reach only the space around them.
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 16),
-                  child: _OwnGestures(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Builder(
+                builder: (context) {
+                  final header = Semantics(
+                    button: true,
+                    container: true,
+                    excludeSemantics: true,
+                    label: view.semanticLabel(context),
+                    onTap: view.open,
+                    onLongPress: () => view.menu(null, cardContext),
+                    child: Row(
                       children: <Widget>[
-                        FilledButton.icon(
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(l10n.albumDetailPlayAction),
-                          onPressed: () => _play(context, ref, view),
+                        KeyedSubtree(
+                          key: const ValueKey<String>('search-top-art'),
+                          child: view.cover(_art(context)),
                         ),
-                        secondary,
-                        Builder(
-                          builder: (buttonContext) => IconButton(
-                            key: result is TopSongResult
-                                ? ValueKey<String>(
-                                    'search-top-song-menu-'
-                                    '${(result as TopSongResult).song.id}',
-                                  )
-                                : const ValueKey<String>('search-top-menu'),
-                            tooltip: l10n.actionMore,
-                            icon: const Icon(Icons.more_horiz_rounded),
-                            // On touch the song menu anchors to the button instead.
-                            onPressed: () => view.menu(
-                              result is TopSongResult &&
-                                      !resolveAdaptiveContextFor(buttonContext)
-                                          .desktopRuntime
-                                  ? null
-                                  : _centerOf(buttonContext),
-                              buttonContext,
-                            ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                view.title,
+                                style: theme.textTheme.titleLarge,
+                              ),
+                              const SizedBox(height: 4),
+                              _TopSubtitle(view: view, wraps: true),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
+                  );
+                  final play = FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(64, 48),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: Text(l10n.albumDetailPlayAction),
+                    onPressed: () => _play(context, ref, view),
+                  );
+                  final more = Builder(
+                    builder: (buttonContext) => IconButton(
+                      key: result is TopSongResult
+                          ? ValueKey<String>(
+                              'search-top-song-menu-'
+                              '${(result as TopSongResult).song.id}',
+                            )
+                          : const ValueKey<String>('search-top-menu'),
+                      tooltip: l10n.actionMore,
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      // On touch the song menu anchors to the button instead.
+                      onPressed: () => view.menu(
+                        result is TopSongResult &&
+                                !resolveAdaptiveContextFor(buttonContext)
+                                    .desktopRuntime
+                            ? null
+                            : _centerOf(buttonContext),
+                        buttonContext,
+                      ),
+                    ),
+                  );
+                  // A long press or right-click on a button is the button's
+                  // own; the card's menu gestures reach only the space around
+                  // them.
+                  Widget actions({required bool stretchPlay}) => _OwnGestures(
+                    child: Row(
+                      mainAxisSize: stretchPlay
+                          ? MainAxisSize.max
+                          : MainAxisSize.min,
+                      children: <Widget>[
+                        if (stretchPlay) Expanded(child: play) else play,
+                        const SizedBox(width: 8),
+                        secondary,
+                        const SizedBox(width: 8),
+                        more,
+                      ],
+                    ),
+                  );
+                  if (inline) {
+                    return Row(
+                      children: <Widget>[
+                        Expanded(child: header),
+                        const SizedBox(width: 16),
+                        actions(stretchPlay: false),
+                      ],
+                    );
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      header,
+                      const SizedBox(height: 16),
+                      actions(stretchPlay: true),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -544,92 +553,40 @@ class _OwnGestures extends StatelessWidget {
   );
 }
 
-class _TopTile extends ConsumerWidget {
-  const new({required this.result, this.stretched = false});
+/// A relative of the hero: an ordinary list row, 48 px art, title and subtitle
+/// wrapping instead of truncating.
+class _TopRow extends ConsumerWidget {
+  const new({required this.result});
 
   final SearchTopResult result;
 
-  /// The tile has the hero's height (desktop row): its art slot widens to a
-  /// square, at most half the tile. Otherwise it keeps [_artwork] and the
-  /// tile is as tall as its text.
-  final bool stretched;
-
-  static const double _artwork = 72;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final view = _viewOf(context, ref, result);
-    final shape = NavisShapeData.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainer,
-      shape: shape.lgShape,
-      clipBehavior: Clip.antiAlias,
-      child: Builder(
-        builder: (cardContext) => Semantics(
+    return Builder(
+      builder: (rowContext) => GestureDetector(
+        onSecondaryTapDown: (details) =>
+            view.menu(details.globalPosition, rowContext),
+        child: Semantics(
           button: true,
           container: true,
           excludeSemantics: true,
           label: view.semanticLabel(context),
           onTap: view.open,
-          onLongPress: () => view.menu(null, cardContext),
-          child: InkWell(
+          onLongPress: () => view.menu(null, rowContext),
+          child: ListTile(
+            leading: KeyedSubtree(
+              key: const ValueKey<String>('search-top-art'),
+              child: view.cover(48),
+            ),
+            title: Text(view.title),
+            subtitle: _TopSubtitle(view: view, wraps: true),
             onTap: view.open,
             enableFeedback: false,
-            onLongPress: withLongPressHaptic(
-              () => view.menu(null, cardContext),
-            ),
-            onSecondaryTapDown: (details) =>
-                view.menu(details.globalPosition, cardContext),
-            child: _maybeSquare(
-              (artWidth) => FlushArtRow(
-                artKey: const ValueKey<String>('search-top-art'),
-                art: view.cover(),
-                artWidth: artWidth,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        // One line keeps the art square; the tooltip
-                        // shows the full title on hover.
-                        Tooltip(
-                          message: view.title,
-                          excludeFromSemantics: true,
-                          child: Text(
-                            view.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        _TopSubtitle(view: view, wraps: true),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            onLongPress: withLongPressHaptic(() => view.menu(null, rowContext)),
           ),
         ),
       ),
     );
   }
-
-  // A LayoutBuilder has no intrinsic size, so only a tile that is not under
-  // the phone row's IntrinsicHeight uses one.
-  Widget _maybeSquare(Widget Function(double artWidth) build) => stretched
-      ? LayoutBuilder(
-          builder: (context, constraints) => build(
-            math.max(
-              _artwork,
-              math.min(constraints.maxHeight, constraints.maxWidth / 2),
-            ),
-          ),
-        )
-      : build(_artwork);
 }

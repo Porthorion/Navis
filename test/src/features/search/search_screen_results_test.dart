@@ -301,7 +301,7 @@ void main() {
         expect(find.byKey(ValueKey('search-top-result-$i')), findsOneWidget);
       }
       expect(find.byKey(const ValueKey('search-top-result-3')), findsNothing);
-      // The header leads the list, then the hero and its tiles in order.
+      // The header leads the list, then the hero and its relative rows in order.
       final header = tester.getTopLeft(find.text('Top Results')).dy;
       final hero = tester.getTopLeft(
         find.byKey(const ValueKey('search-top-result-0')),
@@ -313,8 +313,8 @@ void main() {
         find.byKey(const ValueKey('search-top-result-2')),
       );
       expect(header, lessThan(hero.dy));
-      expect(hero.dx, lessThan(tile.dx));
-      expect(tile.dx, lessThan(lastTile.dx));
+      expect(hero.dy, lessThanOrEqualTo(tile.dy));
+      expect(tile.dy, lessThan(lastTile.dy));
     });
   });
 
