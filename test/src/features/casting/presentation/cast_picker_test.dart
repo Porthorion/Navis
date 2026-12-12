@@ -1131,6 +1131,40 @@ void main() {
     });
   });
 
+  group('Dual-protocol rows', () {
+    for (final (label, activeId) in [
+      ('Cast', FakeCastController.castShield),
+      ('UPnP fallback', FakeCastController.upnpShield),
+    ]) {
+      testWidgets('casting via $label hides the merged row', (tester) async {
+        await pump(tester);
+        fake.addCastFixtures();
+        fake.forceSession(
+          _session(
+            CastStatus.casting,
+            device: CastDevice(
+              id: activeId,
+              name: 'Living Room Shield',
+              kind: CastDeviceKind.upnp,
+              lastSeen: DateTime(2026),
+            ),
+          ),
+        );
+        await openPicker(tester);
+        expect(
+          find.byKey(
+            const ValueKey('castDevice-${FakeCastController.castShield}'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(ValueKey('castDevice-${FakeCastController.castTv}')),
+          findsOneWidget,
+        );
+      });
+    }
+  });
+
   group('Sonos rows', () {
     final livingRow = find.byKey(
       ValueKey('castDevice-${FakeCastController.sonosLiving}'),

@@ -210,7 +210,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     final devices = [
       for (final d in discovery.devices)
         if (!casting ||
-            (d.id != session.device?.id &&
+            (!(session.device != null && d.matches(session.device!.id)) &&
                 !session.members.any((m) => m.deviceId == d.id)))
           d,
     ];
@@ -313,7 +313,10 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
             _DeviceRow(
               device: device,
               groupedWith: _groupedWith(device, discovery.devices),
-              connecting: connectingNow && session.device?.id == device.id,
+              connecting:
+                  connectingNow &&
+                  session.device != null &&
+                  device.matches(session.device!.id),
               enabled: !busy,
               onTap: () => unawaited(_connect(device.id)),
               // Another room can join the group being cast to.
