@@ -6565,8 +6565,13 @@ and album alive, one request per song, cancelled on skip, deferred
 while offline or reconciling, never auto-retried (opening asks again
 once). Open it through `showMediaInfo` only. It is one merged sheet (NP-o3):
 header (cover, title, artist · album), a "Now playing" block (a Playing on row
-that opens the cast picker, only with casting enabled; then Queue "n of m",
-Speed and Rating chips, the Queue chip being the only one that acts), then a
+that opens the cast picker, only with casting enabled; then a Shortcuts card:
+Queue "n of m", Release Date, Speed & Pitch and Rating rows
+(`track_info_chip_section.dart`). A tap on Queue or Speed & Pitch pops the sheet
+and opens that Now Playing page through the caller's `openFor` closure
+(`trackInfoOpenFor`); Release Date is display-only; the Rating row shows
+inline stars whose tap rates (the same star clears) and a hold on the row opens
+a larger editor; stars wrap below the label when the row is narrow), then a
 file block titled Downloaded, Server or Remote file: a hero line of format ·
 bit depth · sample rate, a bitrate · source-note line, and Size, Play count
 and ReplayGain (track, album) below, then a closed-by-default More Details
@@ -6579,7 +6584,8 @@ body key `desktopMediaInfoDialog`) on desktop and tablets when the caller
 passes its anchor (the quality line and the title hold do), and a `Dialog`
 on a desktop runtime without an anchor (the Settings row). `onOpenQueue` is a
 closure the caller builds from its own live ref; the Queue chip pops the
-sheet, then calls it, so nothing touches the sheet's disposed ref. Each file
+sheet, then calls it, so nothing touches the sheet's disposed ref (`openFor`
+does the same for the shortcut pages). Each file
 fact comes from one source: a remote track ignores the server's getSong
 answer, a transcode or a download stored at another quality shows the
 streamed quality on the detail line, and bit depth shows only for lossless
