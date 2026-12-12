@@ -170,16 +170,29 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    for (final size in const <Size>[Size(390, 844), Size(320, 640)]) {
+    for (final (size, scale) in const <(Size, double)>[
+      (Size(390, 844), 1.0),
+      (Size(320, 640), 1.0),
+      (Size(320, 640), 1.3),
+      (Size(320, 640), 2.0),
+    ]) {
       for (final layout in const <String>[
         'classic',
         'coverFirst',
         'justTheMusic',
         'upNext',
       ]) {
-        testWidgets('$layout at ${size.width.toInt()}x${size.height.toInt()}: '
-            'the drag handle sits above the pill', (tester) async {
-          await pump(tester, size: size, session: _casting(), layout: layout);
+        testWidgets('$layout at ${size.width.toInt()}x${size.height.toInt()} '
+            'text x$scale: the drag handle sits above the pill', (
+          tester,
+        ) async {
+          await pump(
+            tester,
+            size: size,
+            scale: scale,
+            session: _casting(),
+            layout: layout,
+          );
           final handle = tester.getRect(
             find.byKey(const ValueKey('nowPlayingHandle')),
           );

@@ -921,7 +921,8 @@ class _NowPlayingHandle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 6),
+      // Above the pill the handle sits higher: a 1.3x pill grows to its top.
+      padding: EdgeInsets.only(top: hug ? 4 : 8, bottom: 6),
       // Over the art the handle hugs the top; Classic keeps its centring.
       child: Center(
         heightFactor: onArt || hug ? 1 : null,
@@ -1102,8 +1103,9 @@ void _showNowPlayingSettingsSheet(
                           children: <Widget>[
                             row,
                             Padding(
+                              // Under the slider: 24 dp icon + 8 dp gap.
                               padding: const EdgeInsetsDirectional.only(
-                                start: 30,
+                                start: 32,
                               ),
                               child: Text(
                                 reason,
