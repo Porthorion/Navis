@@ -15,6 +15,7 @@ import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider
 import 'package:navis/src/features/settings/data/battery_optimization_service.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -631,7 +632,7 @@ class _DeviceRow extends StatelessWidget {
             : sonos
             ? DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: NavisRadius.pillAll,
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 ),
                 child: Padding(
