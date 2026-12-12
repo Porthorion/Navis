@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
@@ -91,7 +93,6 @@ class TrackInfoChipSection extends StatelessWidget {
                   page: pages[i],
                   rating: rating,
                   width: box.maxWidth,
-                  textScale: textScale,
                   editing: editingRating && onRate != null,
                   onEdit: onEditRating,
                   onRate: onRate,
@@ -202,7 +203,6 @@ class _RatingRow extends StatelessWidget {
     required this.page,
     required this.rating,
     required this.width,
-    required this.textScale,
     required this.editing,
     required this.onEdit,
     required this.onRate,
@@ -211,7 +211,6 @@ class _RatingRow extends StatelessWidget {
   final NowPlayingInfoPage page;
   final int? rating;
   final double width;
-  final double textScale;
   final bool editing;
   final ValueChanged<bool>? onEdit;
   final ValueChanged<int>? onRate;
@@ -221,10 +220,21 @@ class _RatingRow extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final canEdit = onEdit != null && onRate != null;
-    // What is left for the label once the icon and the inline stars are in.
+    // The stars sit inline only when the label and the value both stay on one
+    // line beside them; otherwise they move under the text.
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(color: muted);
+    double oneLine(String text, TextStyle? style) => (TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout()).width;
     final inline =
         !editing &&
-        width - 2 * _gutter - _iconSlot - _inlineStarsWidth >= 72 * textScale;
+        width - 2 * _gutter - _iconSlot - _inlineStarsWidth >=
+            math.max(
+              oneLine(page.semanticLabel, theme.textTheme.bodyLarge),
+              oneLine(page.value, valueStyle),
+            );
     final text = Semantics(
       container: true,
       label: '${page.semanticLabel}: ${page.value}',
@@ -241,7 +251,7 @@ class _RatingRow extends StatelessWidget {
           ),
           Text(
             page.value,
-            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+            style: valueStyle,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),

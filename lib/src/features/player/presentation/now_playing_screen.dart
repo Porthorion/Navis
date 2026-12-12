@@ -2134,11 +2134,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         ? ref.watch(albumProvider(song.albumId!)).asData?.value?.album
         : null;
     final currentMediaItem = ref.watch(currentMediaItemProvider).asData?.value;
-    final playbackSpeed = ref.watch(
-      appSettingsProvider.select(
-        (settings) => settings.asData?.value.playbackSpeed ?? 1,
-      ),
-    );
     // The Title Alignment setting applies to the phone layouts only.
     final titleStart = ref.watch(
       appSettingsProvider.select(
@@ -2586,7 +2581,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           album: albumDetails,
                           playback: playback,
                           currentMediaItem: currentMediaItem,
-                          playbackSpeed: playbackSpeed,
                           onOpenQueue: _showQueuePanel,
                         ),
                       ],
@@ -3012,7 +3006,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 album: albumDetails,
                 playback: playback,
                 currentMediaItem: currentMediaItem,
-                playbackSpeed: playbackSpeed,
                 onOpenQueue: supportsSplitPanelOverlay
                     ? openWidePanelAction(_WideNowPlayingPanel.queue)
                     : classicWide
@@ -4025,7 +4018,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               album: albumDetails,
               playback: playback,
               currentMediaItem: currentMediaItem,
-              playbackSpeed: playbackSpeed,
               onOpenQueue: supportsSplitPanelOverlay
                   ? openWidePanelAction(_WideNowPlayingPanel.queue)
                   : null,

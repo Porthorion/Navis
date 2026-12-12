@@ -80,7 +80,6 @@ List<NowPlayingInfoPage> _build({
   album: album,
   playback: playback,
   currentMediaItem: mediaItem,
-  playbackSpeed: 1,
   adjustments: adjustments,
   replayGain: replayGain,
   untaggedAutomatic: untaggedAutomatic,
@@ -280,7 +279,6 @@ void main() {
                   album: null,
                   playback: _playback,
                   mediaItem: null,
-                  speed: 1,
                   castDevice: castDevice,
                 );
                 return const SizedBox();
