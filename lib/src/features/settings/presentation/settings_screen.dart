@@ -910,18 +910,25 @@ class _IndexRow extends StatelessWidget {
         ),
       );
     } else {
-      row = ListTile(
-        selected: selected,
-        selectedTileColor: colors.surfaceContainerHighest,
-        shape: RoundedRectangleBorder(borderRadius: shape.mdAll),
-        leading: icon,
-        title: Text(
-          entry.title,
-          style: selected ? const TextStyle(fontWeight: FontWeight.w600) : null,
+      // Its own Material keeps the tile's Ink inside the list viewport (the
+      // one above the list also covers the status-bar inset).
+      row = Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          selected: selected,
+          selectedTileColor: colors.surfaceContainerHighest,
+          shape: RoundedRectangleBorder(borderRadius: shape.mdAll),
+          leading: icon,
+          title: Text(
+            entry.title,
+            style: selected
+                ? const TextStyle(fontWeight: FontWeight.w600)
+                : null,
+          ),
+          subtitle: entry.subtitle == null ? null : Text(entry.subtitle!),
+          trailing: entry.adornment,
+          onTap: onTap,
         ),
-        subtitle: entry.subtitle == null ? null : Text(entry.subtitle!),
-        trailing: entry.adornment,
-        onTap: onTap,
       );
     }
     // ListTile reports its own selected state.

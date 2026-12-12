@@ -518,6 +518,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                 child: Padding(
                   padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
                   child: AdaptiveTrackHeader(
+                    // Editable desktop rows end in a 48 px reorder handle.
+                    handleExtent: desktopMode && _canEdit && !plainList
+                        ? 48
+                        : 0,
                     actionExtent: desktopMode
                         ? null
                         : (plainList ||

@@ -6513,6 +6513,43 @@ void main() {
       });
     });
 
+    // RF1-b: with every column on screen the tiles fill the phone gutters
+    // (16 on both sides); with more columns than fit they stay 164 wide and
+    // the next column peeks.
+    testWidgets('phone Quick Picks that all fit fill the width', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(4),
+        order: const <String>[qp],
+        size: const Size(412, 915),
+      );
+      expect(tester.takeException(), isNull);
+      expect(anyPick(), findsNWidgets(4));
+      final rects = <Rect>[
+        for (final id in <String>['a1', 'a2', 'a3', 'a4'])
+          tester.getRect(pick('album', id)),
+      ];
+      expect(rects.map((r) => r.left).reduce(math.min), 16);
+      expect(
+        rects.map((r) => r.right).reduce(math.max),
+        moreOrLessEquals(412 - 16),
+      );
+    });
+
+    testWidgets('phone Quick Picks that overflow keep 164 wide tiles', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        size: const Size(412, 915),
+      );
+      expect(tester.getSize(pick('album', 'a1')).width, 164);
+    });
+
     testWidgets('Quick Picks fit at text scale 1.3', (tester) async {
       await pump(
         tester,
