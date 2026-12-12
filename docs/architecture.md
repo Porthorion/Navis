@@ -2070,7 +2070,9 @@ target-selection rules.
     above and otherwise a pinned column beside the options, its top level with
     the first option row (`kSectionPreviewColumnTop`); options are at most 720
     wide and the column follows them, so slack falls on the end side. Playback,
-    Integrations, Sync and Storage & Cache split into fixed 560 wide columns
+    Integrations, Sync, Storage & Cache, Server Information (identity and
+    addresses, then Account) and the Appearance root (Colors and Layout, then
+    Shape; one row per column from three) split into fixed 560 wide columns
     (`kSettingsColumnWidth`, `kSettingsColumnGap` 48, start-aligned) from an area
     (page column - 48) of 1168 (two) and `kSettingsThreeColumnsMin` 1900
     (three): `settingsColumnCount`. `SettingsColumns.split` turns the children

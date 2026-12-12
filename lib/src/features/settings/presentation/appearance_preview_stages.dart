@@ -951,8 +951,9 @@ class MiniScreenPreviewStage extends ConsumerWidget {
   static const double _inset = 6;
   static const double _height = 134;
 
-  /// The tiles' height: their bottom part, where the caption sits.
-  static const double _tileHeight = 56;
+  /// The album tiles' side. A card's caption sits on its cover, so the whole
+  /// square fits the strip between the top and the mini player.
+  static const double _tile = 60;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -977,134 +978,134 @@ class MiniScreenPreviewStage extends ConsumerWidget {
         ref.watch(nowPlayingBackgroundProvider) == NowPlayingBackground.plain;
     return _Stage(
       children: <Widget>[
-        DecoratedBox(
-          key: const ValueKey<String>('miniScreenSurface'),
-          decoration: BoxDecoration(
-            color: theme.scaffoldBackgroundColor,
-            borderRadius: NavisRadius.mdAll,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(_inset),
-            child: SizedBox(
-              width: _card + _inset + _strip,
-              height: _height,
-              child: Row(
-                spacing: _inset,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  SizedBox(
-                    width: _card,
-                    child: ClipRRect(
-                      borderRadius: NavisRadius.smAll,
-                      child: NowPlayingBackdrop(
-                        hasActivePlayback: false,
-                        previewTint: plain ? null : _sampleTint,
-                        coverArtId: null,
-                        coverArtRevision: 0,
-                        artUrl: null,
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 3,
-                            children: <Widget>[
-                              _cover(56, ArtworkShapeRole.nowPlaying),
-                              Text(
-                                _sampleAlbum,
-                                key: const ValueKey<String>('miniScreenTitle'),
-                                maxLines: 1,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                _sampleAlbumArtist,
-                                maxLines: 1,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              DecoratedBox(
-                                key: const ValueKey<String>('miniScreenPlay'),
-                                decoration: BoxDecoration(
-                                  color: scheme.primary,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: SizedBox.square(
-                                  dimension: 24,
-                                  child: Icon(
-                                    Icons.play_arrow,
-                                    size: 16,
-                                    color: scheme.onPrimary,
+        // Inside the stage's text-scale clamp, so Flat text over artwork
+        // measures its caption at the size it is drawn.
+        Builder(
+          builder: (context) {
+            // Flat text over artwork stacks the caption under the cover.
+            final captions = albumCardExtraHeight(context);
+            return DecoratedBox(
+              key: const ValueKey<String>('miniScreenSurface'),
+              decoration: BoxDecoration(
+                color: theme.scaffoldBackgroundColor,
+                borderRadius: NavisRadius.mdAll,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(_inset),
+                child: SizedBox(
+                  width: _card + _inset + _strip,
+                  height: _height + captions,
+                  child: Row(
+                    spacing: _inset,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      SizedBox(
+                        width: _card,
+                        child: ClipRRect(
+                          borderRadius: NavisRadius.smAll,
+                          child: NowPlayingBackdrop(
+                            hasActivePlayback: false,
+                            previewTint: plain ? null : _sampleTint,
+                            coverArtId: null,
+                            coverArtRevision: 0,
+                            artUrl: null,
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 3,
+                                children: <Widget>[
+                                  _cover(56, ArtworkShapeRole.nowPlaying),
+                                  Text(
+                                    _sampleAlbum,
+                                    key: const ValueKey<String>(
+                                      'miniScreenTitle',
+                                    ),
+                                    maxLines: 1,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: _strip,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        _ShapeSwitcher(
-                          shape: ref.watch(coverArtShapeProvider),
-                          child: _stillCaptions(
-                            Row(
-                              spacing: NavisSpace.xs,
-                              children: <Widget>[
-                                for (final (i, name) in const <String>[
-                                  'Orchard',
-                                  'Sundial',
-                                ].indexed)
-                                  // The caption sits at the bottom, so the top
-                                  // of the square tile is what gets cropped.
-                                  SizedBox(
-                                    width: _gridTile,
-                                    height: _tileHeight,
-                                    child: ClipRect(
-                                      child: OverflowBox(
-                                        alignment: Alignment.bottomCenter,
-                                        minHeight: 0,
-                                        maxHeight: double.infinity,
-                                        child: AlbumCardContent(
-                                          artwork: _SampleCover(
-                                            null,
-                                            null,
-                                            index: i,
-                                          ),
-                                          name: name,
-                                          artist: _sampleAlbumArtist,
-                                          extent: _gridTile,
-                                        ),
+                                  Text(
+                                    _sampleAlbumArtist,
+                                    maxLines: 1,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  DecoratedBox(
+                                    key: const ValueKey<String>(
+                                      'miniScreenPlay',
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: scheme.primary,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: SizedBox.square(
+                                      dimension: 24,
+                                      child: Icon(
+                                        Icons.play_arrow,
+                                        size: 16,
+                                        color: scheme.onPrimary,
                                       ),
                                     ),
                                   ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                        // The sample is drawn at 200 px; scaled to the strip.
-                        FittedBox(
-                          child: _ShapeSwitcher(
-                            shape: '${style.name}-${progress.name}-$shape',
-                            child: _MiniPlayerSample(
-                              shape: shape,
-                              style: style,
-                              progress: progress,
+                      ),
+                      SizedBox(
+                        width: _strip,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            _ShapeSwitcher(
+                              shape: ref.watch(coverArtShapeProvider),
+                              child: _stillCaptions(
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceEvenly,
+                                  children: <Widget>[
+                                    for (final (i, name) in const <String>[
+                                      'Orchard',
+                                      'Sundial',
+                                    ].indexed)
+                                      AlbumCardContent(
+                                        artwork: _SampleCover(
+                                          null,
+                                          null,
+                                          index: i,
+                                        ),
+                                        name: name,
+                                        artist: _sampleAlbumArtist,
+                                        extent: _tile,
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
+                            // The sample is drawn at 200 px; scaled to the strip.
+                            FittedBox(
+                              child: _ShapeSwitcher(
+                                shape: '${style.name}-${progress.name}-$shape',
+                                child: _MiniPlayerSample(
+                                  shape: shape,
+                                  style: style,
+                                  progress: progress,
+                                ),
+                              ),
+                            ),
+                            _navRow(scheme, active: 0),
+                          ],
                         ),
-                        _navRow(scheme, active: 0),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     );

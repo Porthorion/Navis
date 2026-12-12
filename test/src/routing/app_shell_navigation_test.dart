@@ -13756,18 +13756,25 @@ void main() {
         },
       );
 
-      testWidgets('Server stays one column at 1920', (tester) async {
+      testWidgets('Server splits into two columns at 1920 (F4)', (
+        tester,
+      ) async {
         await pumpSettings(
           tester,
           const Size(1920, 1080),
           location: SettingsPage.server.location,
         );
-        expect(find.byType(SettingsColumns), findsNothing);
+        expect(find.byType(SettingsColumns), findsOneWidget);
         // The identity block (name, Test Connection, addresses) is the target.
         final card = tester.getRect(
           target(SettingsSearchItem.serverConnection),
         );
-        expect(card.width, lessThanOrEqualTo(kSettingsPageMeasure));
+        expect(card.width, lessThanOrEqualTo(kSettingsColumnWidth));
+        // Account starts the second column.
+        expect(
+          tester.getTopLeft(find.text(en.serverSettingsAccountSection)).dx,
+          greaterThanOrEqualTo(card.left + kSettingsColumnWidth),
+        );
         final button = tester.getRect(
           find.ancestor(
             of: find.text(en.serverSettingsTestConnection),
@@ -13783,7 +13790,7 @@ void main() {
       testWidgets(
         'single-column pages keep the 720 measure at 1920 (Downloads has its own 1200)',
         (tester) async {
-          final container = await pumpSettings(
+          await pumpSettings(
             tester,
             const Size(1920, 1080),
             location: SettingsPage.interface.location,
@@ -13799,9 +13806,6 @@ void main() {
             );
           }
 
-          expectMeasure();
-          container.read(appRouterProvider).go(SettingsPage.server.location);
-          await tester.pumpAndSettle();
           expectMeasure();
           await tester.pump(const Duration(seconds: 10));
         },

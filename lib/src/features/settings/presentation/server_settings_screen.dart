@@ -140,6 +140,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
             child: SafeArea(
               bottom: false,
               child: SettingsPageWidth(
+                fill: settingsTwoColumns(context),
                 child: DockInsetBuilder(
                   builder: (context, dockInset) => SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(
@@ -150,7 +151,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
+                      children: SettingsColumns.split(context, <Widget>[
                         SettingsSearchTarget(
                           item: SettingsSearchItem.serverConnection,
                           child: Column(
@@ -272,6 +273,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                             ],
                           ),
                         ),
+                        const SettingsColumnBreak(),
                         // ── Account
                         AppearanceHeading(
                           title: l10n.serverSettingsAccountSection,
@@ -307,7 +309,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                           padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
                           child: signOutAction,
                         ),
-                      ],
+                      ]),
                     ),
                   ),
                 ),
