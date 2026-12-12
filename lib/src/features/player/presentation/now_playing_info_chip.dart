@@ -294,6 +294,21 @@ class NowPlayingInfoPage {
 
   /// "Playing on {device}"; opens the device picker.
   final bool isCastPage;
+
+  /// This page with another [value] (a host that has the room to say less).
+  NowPlayingInfoPage withValue(String value) => NowPlayingInfoPage(
+    icon: icon,
+    semanticLabel: semanticLabel,
+    value: value,
+    valueLeadingIcon: valueLeadingIcon,
+    valueLeadingIconSemanticLabel: valueLeadingIconSemanticLabel,
+    isRatingPage: isRatingPage,
+    isQualityPage: isQualityPage,
+    isReplayGainPage: isReplayGainPage,
+    isQueuePage: isQueuePage,
+    isSpeedPitchPage: isSpeedPitchPage,
+    isCastPage: isCastPage,
+  );
 }
 
 /// A page's value text, with its leading icon (transcoding) when it has one.

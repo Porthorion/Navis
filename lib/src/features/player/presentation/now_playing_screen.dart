@@ -2328,9 +2328,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 showMediaInfo(
                   context,
                   anchorContext: context,
-                  onOpenQueue: () =>
-                      (widget.onShowQueue ??
-                      () => NavService.showQueue(context, ref))(),
+                  openFor: trackInfoOpenFor(
+                    context,
+                    ref,
+                    onOpenQueue: widget.onShowQueue,
+                  ),
                 ),
               );
             }

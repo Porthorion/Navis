@@ -15,10 +15,13 @@ class RatingWidget extends StatefulWidget {
     this.iconSize = 18,
     this.compact = false,
     this.dense = false,
+    this.starPitch,
   });
 
   final int? rating;
-  final ValueChanged<int> onChanged;
+
+  /// Null draws the stars read-only: no tap target, no button semantics.
+  final ValueChanged<int>? onChanged;
   final int maxRating;
   final double iconSize;
   final bool compact;
@@ -26,6 +29,11 @@ class RatingWidget extends StatefulWidget {
   /// Icon-sized stars with no extra hit area, for the Now Playing info chip,
   /// which has no room to grow.
   final bool dense;
+
+  /// Draws the stars this far apart (start to start) with each hit area still
+  /// [kMinInteractiveDimension] wide: neighbouring hit areas overlap, the later
+  /// star winning the overlap. Null spaces them by their own width.
+  final double? starPitch;
 
   @override
   State<RatingWidget> createState() => _RatingWidgetState();
@@ -64,8 +72,16 @@ class _RatingWidgetState extends State<RatingWidget>
     final dense = widget.dense;
     final compact = widget.compact;
     final iconSize = widget.iconSize;
-    final stars = <Widget>[];
-    for (var i = 1; i <= widget.maxRating; i++) {
+    final pitch = widget.starPitch;
+    final onChanged = widget.onChanged;
+    final hitWidth = pitch != null
+        ? kMinInteractiveDimension
+        : dense
+        ? iconSize
+        : (compact ? 28.0 : kMinInteractiveDimension);
+    final hitHeight = dense ? iconSize : kMinInteractiveDimension;
+
+    Widget starAt(int i) {
       final filled = i <= effectiveRating;
       void onTap() {
         NavisHaptics.tick(HapticCategory.likesAndAlerts);
@@ -73,7 +89,7 @@ class _RatingWidgetState extends State<RatingWidget>
         if (i != effectiveRating) {
           _bounceStar(i);
         }
-        widget.onChanged(i == effectiveRating ? 0 : i);
+        onChanged!(i == effectiveRating ? 0 : i);
       }
 
       final star = Icon(
@@ -83,41 +99,57 @@ class _RatingWidgetState extends State<RatingWidget>
             ? Theme.of(context).colorScheme.secondary
             : Theme.of(context).colorScheme.onSurfaceVariant,
       );
-
-      stars.add(
-        Flexible(
-          child: Semantics(
-            button: true,
-            selected: filled,
-            label: l10n.ratingStarLabel(i),
-            excludeSemantics: true,
-            onTap: onTap,
-            child: InkResponse(
-              onTap: onTap,
-              radius: compact ? 16 : 20,
-              child: SizedBox(
-                // The icon stays small; the hit area is 48 px tall. Stars share
-                // the row's width, so a narrow parent (a dialog at 320 dp) never
-                // overflows; compact list-tile rows prefer narrower stars.
-                width: dense
-                    ? iconSize
-                    : (compact ? 28 : kMinInteractiveDimension),
-                height: dense ? iconSize : kMinInteractiveDimension,
-                // Paint-only scale: the dense chip's layout stays put.
-                child: i == _bouncedStar && _bounceScale != null
-                    ? ScaleTransition(
-                        key: const ValueKey<String>('ratingStarBounce'),
-                        scale: _bounceScale!,
-                        child: star,
-                      )
-                    : star,
-              ),
-            ),
-          ),
+      // The icon stays small; the hit area is 48 px tall. Paint-only scale: the
+      // dense chip's layout stays put.
+      final box = SizedBox(
+        width: hitWidth,
+        height: hitHeight,
+        child: Center(
+          child: i == _bouncedStar && _bounceScale != null
+              ? ScaleTransition(
+                  key: const ValueKey<String>('ratingStarBounce'),
+                  scale: _bounceScale!,
+                  child: star,
+                )
+              : star,
         ),
+      );
+      if (onChanged == null) return ExcludeSemantics(child: box);
+      return Semantics(
+        button: true,
+        selected: filled,
+        label: l10n.ratingStarLabel(i),
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkResponse(onTap: onTap, radius: compact ? 16 : 20, child: box),
       );
     }
 
-    return Row(mainAxisSize: MainAxisSize.min, children: stars);
+    if (pitch != null) {
+      return SizedBox(
+        width: (widget.maxRating - 1) * pitch + hitWidth,
+        height: hitHeight,
+        child: Stack(
+          children: <Widget>[
+            for (var i = 1; i <= widget.maxRating; i++)
+              PositionedDirectional(
+                start: (i - 1) * pitch,
+                top: 0,
+                width: hitWidth,
+                height: hitHeight,
+                child: starAt(i),
+              ),
+          ],
+        ),
+      );
+    }
+    // Stars share the row's width, so a narrow parent (a dialog at 320 dp)
+    // never overflows; compact list-tile rows prefer narrower stars.
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        for (var i = 1; i <= widget.maxRating; i++) Flexible(child: starAt(i)),
+      ],
+    );
   }
 }

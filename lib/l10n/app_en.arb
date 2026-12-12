@@ -3614,6 +3614,7 @@
   "mediaInfoDetailsUnavailable": "Server details unavailable",
   "mediaInfoNoTrack": "No track information",
   "mediaInfoNowPlaying": "Now playing",
+  "mediaInfoShortcuts": "Shortcuts",
   "mediaInfoSourceDownloadedNote": "Plays from this device",
   "mediaInfoSourceServerNote": "Streamed from your server",
   "mediaInfoSourceTranscodedNote": "Converted by the server while streaming",

@@ -7668,6 +7668,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mediaInfoNowPlaying => 'Now playing';
 
   @override
+  String get mediaInfoShortcuts => 'Shortcuts';
+
+  @override
   String get mediaInfoSourceDownloadedNote => 'Plays from this device';
 
   @override
