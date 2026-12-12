@@ -205,6 +205,8 @@ class _CastDeviceSettingsScreenState
     if (session.device?.id == widget.deviceId) return session.device;
     for (final d in ref.watch(castDiscoveryProvider).devices) {
       if (d.id == widget.deviceId) return d;
+      // A merged dual-protocol row keeps the other protocol in alt.
+      if (d.alt?.id == widget.deviceId) return d.alt;
     }
     for (final d
         in ref.watch(castKnownDevicesProvider).value ?? const <CastDevice>[]) {

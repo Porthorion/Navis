@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/settings/data/battery_optimization_service.dart';
@@ -1163,6 +1164,34 @@ void main() {
         );
       });
     }
+  });
+
+  testWidgets('connecting via the UPnP id spins on the merged row', (
+    tester,
+  ) async {
+    await pump(tester);
+    fake.addCastFixtures();
+    fake.forceSession(
+      _session(
+        CastStatus.connecting,
+        device: CastDevice(
+          id: FakeCastController.upnpShield,
+          name: 'Living Room Shield',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      ),
+    );
+    await openPicker(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey('castDevice-${FakeCastController.castShield}'),
+        ),
+        matching: find.byType(CastBusyIndicator),
+      ),
+      findsOneWidget,
+    );
   });
 
   group('Sonos rows', () {
