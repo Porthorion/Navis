@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show TrackMeta;
 import 'package:xml/xml.dart';
 
 const _flac = FormatMatch(mime: 'audio/x-flac', dlnaProfile: null);
@@ -18,13 +20,16 @@ String build({
   String uri = 'http://192.168.1.2:8000/s/abc?x=1&y=2',
   String? art = 'http://192.168.1.2:8000/a/abc?x=1&y=2',
   String id = '7',
+  TrackMeta? meta,
+  Duration? duration = const Duration(minutes: 3, seconds: 5),
 }) => buildTrackDidl(
+  meta: meta,
   id: id,
   uri: uri,
   title: title,
   artist: artist,
   album: 'Album',
-  duration: const Duration(minutes: 3, seconds: 5),
+  duration: duration,
   artUri: art,
   format: format,
   ranged: ranged,
@@ -278,6 +283,97 @@ void main() {
           throwsA(isA<StationNotCastable>()),
         );
       }
+    });
+  });
+
+  group('track metadata and leanDidl', () {
+    const full = (
+      albumArtist: 'Various',
+      track: 4,
+      disc: 2,
+      year: 1999,
+      genre: 'Rock',
+    );
+
+    test('adds the elements after upnp:album, before albumArtURI', () {
+      final didl = build(meta: full);
+      expect(
+        didl,
+        contains(
+          '<upnp:artist>Artist</upnp:artist>'
+          '<upnp:album>Album</upnp:album>'
+          '<upnp:artist role="AlbumArtist">Various</upnp:artist>'
+          '<upnp:originalTrackNumber>4</upnp:originalTrackNumber>'
+          '<upnp:genre>Rock</upnp:genre>'
+          '<dc:date>1999-01-01</dc:date>'
+          '<upnp:albumArtURI>',
+        ),
+      );
+    });
+
+    test('no meta, or an empty one: byte-identical to today', () {
+      final plain = build();
+      const empty = (
+        albumArtist: null,
+        track: null,
+        disc: null,
+        year: null,
+        genre: null,
+      );
+      expect(build(meta: empty), plain);
+      const zeros = (albumArtist: ' ', track: 0, disc: 1, year: 0, genre: '');
+      expect(build(meta: zeros), plain);
+    });
+
+    test('no AlbumArtist role when it equals the track artist', () {
+      final didl = build(
+        meta: (
+          albumArtist: 'Artist',
+          track: 1,
+          disc: null,
+          year: null,
+          genre: null,
+        ),
+      );
+      expect(didl, isNot(contains('role=')));
+      expect(didl, contains('<upnp:originalTrackNumber>1<'));
+    });
+
+    test('escapes and ASCII-encodes new values', () {
+      final didl = build(
+        meta: (
+          albumArtist: 'A&B <\u00c9>',
+          track: null,
+          disc: null,
+          year: null,
+          genre: 'R&B "soul" ]]> \u00e9',
+        ),
+      );
+      expect(didl, matches(RegExp(r'^[\x00-\x7F]*$')));
+      final doc = XmlDocument.parse(didl);
+      expect(doc.findAllElements('upnp:artist').last.innerText, 'A&B <\u00c9>');
+      expect(
+        doc.findAllElements('upnp:genre').single.innerText,
+        'R&B "soul" ]]> \u00e9',
+      );
+      expect(didl, isNot(contains(']]>')));
+    });
+
+    test('live DIDL is unchanged: no meta elements', () {
+      expect(
+        build(duration: null, meta: null),
+        isNot(contains('originalTrackNumber')),
+      );
+      expect(leanDidl(build(duration: null)), build(duration: null));
+    });
+
+    test('leanDidl strips exactly the additions and is a no-op otherwise', () {
+      expect(leanDidl(build(meta: full)), build());
+      expect(leanDidl(build(meta: full, format: _mp3)), build(format: _mp3));
+      final plain = build();
+      expect(leanDidl(plain), plain);
+      expect(leanDidl(''), '');
+      expect(leanDidl('didl1'), 'didl1');
     });
   });
 }

@@ -465,6 +465,7 @@ extension on UpnpSourceBridge {
         format: matchFormat(sink, entry.media.mime),
         ranged: entry.media.ranged,
         plainProtocolInfo: plainProtocolInfo,
+        meta: meta,
       ),
     );
   }

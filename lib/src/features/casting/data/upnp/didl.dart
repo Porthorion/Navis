@@ -1,6 +1,8 @@
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart'
     show StationNotCastable;
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show TrackMeta;
 import 'package:upnp_client/didl.dart' show MusicTrack;
 import 'package:xml/xml.dart';
 
@@ -42,7 +44,10 @@ String dlnaFeatures(
 /// references so renderers with a Latin-1 default cannot mangle it. A null
 /// [duration] is a live station: `audioBroadcast`, no `duration`, and the
 /// caller passes `ranged: false` (`OP=00`; the pinned flags carry no byte or
-/// time seek).
+/// time seek). A [meta] with values adds, after `upnp:album`, an
+/// `upnp:artist role="AlbumArtist"` (only when it differs from [artist]),
+/// `upnp:originalTrackNumber`, `upnp:genre` and `dc:date` (`YYYY-01-01`);
+/// without it the output is exactly the plain track. [leanDidl] strips them.
 String buildTrackDidl({
   required String id,
   required String uri,
@@ -54,6 +59,7 @@ String buildTrackDidl({
   required FormatMatch format,
   required bool ranged,
   bool plainProtocolInfo = false,
+  TrackMeta? meta,
 }) {
   final info = plainProtocolInfo
       ? '*'
@@ -69,12 +75,20 @@ String buildTrackDidl({
     artUri: optional(artUri),
     protocolInfo: 'http-get:*:${format.mime}:$info',
   ).toXml();
-  if (duration == null) {
+  final extra = _metaElements(meta, artist: optional(artist));
+  if (duration == null || extra.isNotEmpty) {
     // MusicTrack always writes both: edit the parsed tree, not the text.
     final doc = XmlDocument.parse(xml);
-    doc.findAllElements('res').single.removeAttribute('duration');
-    doc.findAllElements('upnp:class').single.innerText =
-        'object.item.audioItem.audioBroadcast';
+    if (duration == null) {
+      doc.findAllElements('res').single.removeAttribute('duration');
+      doc.findAllElements('upnp:class').single.innerText =
+          'object.item.audioItem.audioBroadcast';
+    }
+    if (extra.isNotEmpty) {
+      final album = doc.findAllElements('upnp:album').single;
+      final parent = album.parent! as XmlElement;
+      parent.children.insertAll(parent.children.indexOf(album) + 1, extra);
+    }
     xml = doc.toXmlString();
   }
   return _asciiXml(
@@ -86,6 +100,50 @@ String buildTrackDidl({
         .replaceAll(']]>', ']]&gt;'),
   );
 }
+
+/// The enrichment elements of [meta] (empty when it has nothing usable).
+/// Values go through [_clean]; the tree serialiser escapes them.
+List<XmlElement> _metaElements(TrackMeta? meta, {required String? artist}) {
+  if (meta == null) return const [];
+  XmlElement el(
+    String name,
+    String text, [
+    Map<String, String> attrs = const {},
+  ]) => XmlElement(
+    XmlName.qualified(name),
+    [
+      for (final a in attrs.entries)
+        XmlAttribute(XmlName.qualified(a.key), a.value),
+    ],
+    [XmlText(text)],
+  );
+  String? text(String? s) => _clean(s).trim().isEmpty ? null : _clean(s).trim();
+  final albumArtist = text(meta.albumArtist);
+  final genre = text(meta.genre);
+  final track = meta.track;
+  final year = meta.year;
+  return [
+    if (albumArtist != null && albumArtist != artist)
+      el('upnp:artist', albumArtist, {'role': 'AlbumArtist'}),
+    if (track != null && track > 0) el('upnp:originalTrackNumber', '$track'),
+    if (genre != null) el('upnp:genre', genre),
+    if (year != null && year > 0)
+      el('dc:date', '${year.toString().padLeft(4, '0')}-01-01'),
+  ];
+}
+
+// The four elements [_metaElements] adds, as the serialiser writes them.
+final _richElements = RegExp(
+  '<upnp:artist role="AlbumArtist">[^<]*</upnp:artist>'
+  '|<upnp:originalTrackNumber>[^<]*</upnp:originalTrackNumber>'
+  '|<upnp:genre>[^<]*</upnp:genre>'
+  '|<dc:date>[^<]*</dc:date>',
+);
+
+/// [didl] without the enrichment [buildTrackDidl] adds for a `meta`: the
+/// fallback for a renderer that rejects the richer DIDL. A no-op (same
+/// string) on DIDL built without it.
+String leanDidl(String didl) => didl.replaceAll(_richElements, '');
 
 /// Non-ASCII as numeric character references (see [buildTrackDidl]).
 String _asciiXml(String xml) {

@@ -452,13 +452,26 @@ load exactly as before.
 
   | Field | Source | Google Cast `MusicTrackMetadata` | UPnP DIDL |
   |---|---|---|---|
-  | album artist | `albums.artistName` | `albumArtist` | not yet |
-  | track number | `songs.track` | `trackNumber` | not yet |
+  | album artist | `albums.artistName` | `albumArtist` | `upnp:artist role="AlbumArtist"` (only when it differs from the track artist) |
+  | track number | `songs.track` | `trackNumber` | `upnp:originalTrackNumber` |
   | disc number | `songs.discNumber` | `discNumber` | no standard element |
-  | year | `albums.year` | `releaseDate` (`'YYYY'`) | not yet |
-  | genre | `songs.genres[0]` | not sent | not yet |
+  | year | `albums.year` | `releaseDate` (`'YYYY'`) | `dc:date` (`YYYY-01-01`) |
+  | genre | `songs.genres[0]` | not sent | `upnp:genre` |
 
   Composer is not synced, so it is never sent.
+- **Lean-DIDL retry (UPnP and Sonos):** `buildTrackDidl(meta:)` inserts the four
+  elements after `upnp:album`; without `meta` the DIDL is byte-identical to
+  before, and stations never carry them. A renderer that cannot parse the
+  richer DIDL answers a SOAP fault, so `UpnpTransport._withLeanRetry` (used by
+  `SetAVTransportURI`, the manual-advance load and `SetNextAVTransportURI`)
+  retries a `rejected` answer once with `leanDidl` (the same DIDL without the
+  four elements). If the lean call works, the session stays lean; if it is
+  rejected too the DIDL was not the cause, so retries stop for the session and
+  the original error takes the usual path (rendered-WAV refusal, load failure,
+  or SetNext disabled). Timeouts and IO errors never retry. It is silent: no
+  notice. Sonos goes through the same transport, so one retry covers it (a
+  Sonos SetNext behind a station is rejected by design and costs one extra
+  local throw before it latches the retry off).
 - **Cover size:** direct mode signs the cover at 1200 px for both protocols
   (`coverArtUrl` in `casting_providers.dart`). In proxy mode `castArt` first
   fetches `<coverArtId>@1200` (the variant key misses the permanent-artwork

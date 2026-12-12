@@ -7,6 +7,7 @@ import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart
 import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
+import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
@@ -251,6 +252,37 @@ void main() {
       expect(media.currentUri, 'http://lan/a');
       expect(media.nextUri, '');
     });
+
+    test(
+      'an enriched track DIDL reaches EnqueuedURIMetaData verbatim',
+      () async {
+        final client = SonosRendererClient(
+          coordinator: _c,
+          speaker: (_) => rig.c.client(),
+        );
+        final didl = buildTrackDidl(
+          id: '1',
+          uri: 'http://lan/a',
+          title: 'T',
+          artist: 'A',
+          album: 'B',
+          duration: const Duration(minutes: 3),
+          artUri: null,
+          format: const FormatMatch(mime: 'audio/mpeg', dlnaProfile: 'MP3'),
+          ranged: true,
+          meta: (
+            albumArtist: 'V',
+            track: 3,
+            disc: null,
+            year: 2001,
+            genre: 'G',
+          ),
+        );
+        await client.setUri('http://lan/a', didl);
+        expect(didl, contains('originalTrackNumber'));
+        expect(rig.c.bodies['AddURIToQueue']!['EnqueuedURIMetaData'], didl);
+      },
+    );
 
     test('seek is REL_TIME on the coordinator', () async {
       await rig.playing();
