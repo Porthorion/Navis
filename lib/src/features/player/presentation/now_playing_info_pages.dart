@@ -47,7 +47,6 @@ NowPlayingInfoPagesData nowPlayingInfoPagesFor(
   required AlbumsTableData? album,
   required PlaybackSnapshot playback,
   required MediaItem? mediaItem,
-  required double speed,
   String? castDevice,
 }) {
   final songId = song?.id;
@@ -62,7 +61,6 @@ NowPlayingInfoPagesData nowPlayingInfoPagesFor(
       album: album,
       playback: playback,
       currentMediaItem: mediaItem,
-      playbackSpeed: speed,
       adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
       replayGain: ref.watch(nowPlayingReplayGainProvider),
       untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
@@ -148,7 +146,6 @@ List<NowPlayingInfoPage> buildNowPlayingInfoPages({
   required AlbumsTableData? album,
   required PlaybackSnapshot playback,
   required MediaItem? currentMediaItem,
-  required double playbackSpeed,
   PlaybackAdjustments? adjustments,
   ReplayGainDecision? replayGain,
   bool untaggedAutomatic = true,
@@ -204,11 +201,14 @@ List<NowPlayingInfoPage> buildNowPlayingInfoPages({
       NowPlayingInfoPage(
         icon: Icons.speed_outlined,
         semanticLabel: l10n.playbackSpeedPitchTitle,
-        value: formatPlaybackAdjustments(
-          l10n,
-          adjustments ?? PlaybackAdjustments(speed: playbackSpeed),
-          includePitch: includePitch,
-        ),
+        // No value until the adjustments load: never a made-up 1.00×.
+        value: adjustments == null
+            ? ''
+            : formatPlaybackAdjustments(
+                l10n,
+                adjustments,
+                includePitch: includePitch,
+              ),
         isSpeedPitchPage: true,
       ),
     NowPlayingInfoPage(

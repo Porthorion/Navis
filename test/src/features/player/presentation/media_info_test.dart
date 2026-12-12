@@ -151,6 +151,13 @@ class _Adjusted extends PlaybackAdjustmentController {
       PlaybackAdjustmentState(values: values);
 }
 
+/// Adjustments that never load: the Speed row has nothing to show yet.
+class _AdjustmentsLoading extends PlaybackAdjustmentController {
+  @override
+  Future<PlaybackAdjustmentState> build() =>
+      Completer<PlaybackAdjustmentState>().future;
+}
+
 void main() {
   setUpAll(() async {
     // Real Inter metrics: the default test font is wider than the app's.
@@ -179,6 +186,7 @@ void main() {
     bool castingEnabled = false,
     CastSessionState? castSession,
     PlaybackAdjustments adjustments = const PlaybackAdjustments(),
+    bool adjustmentsLoading = false,
     VoidCallback? onOpenQueue,
     Future<void> Function()? Function(NowPlayingInfoPage page)? openFor,
     ReplayGainDecision? replayGain,
@@ -241,7 +249,9 @@ void main() {
           ),
           songRatingProvider.overrideWith((ref, id) => Stream.value(rating)),
           playbackAdjustmentsProvider.overrideWith(
-            () => _Adjusted(adjustments),
+            () => adjustmentsLoading
+                ? _AdjustmentsLoading()
+                : _Adjusted(adjustments),
           ),
           castingEnabledProvider.overrideWithValue(castingEnabled),
           castControllerProvider.overrideWithValue(fake),
@@ -820,6 +830,14 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('Speed & Pitch row: no value until the adjustments load', (
+      tester,
+    ) async {
+      await pump(tester, desktop: false, adjustmentsLoading: true);
+      expect(find.text('Speed & Pitch'), findsOneWidget);
+      expect(find.textContaining('×'), findsNothing);
+    });
+
     testWidgets('casting: speed row hidden when the receiver cannot change '
         'speed, ReplayGain hidden when it cannot apply it', (tester) async {
       await pump(
@@ -894,9 +912,29 @@ void main() {
           expect(size.width, greaterThanOrEqualTo(48), reason: 'star $i');
           expect(size.height, greaterThanOrEqualTo(48), reason: 'star $i');
         }
-        // 412: the stars share the label's line.
+        // "Not Liked • No Rating" does not fit beside the stars at 412: they
+        // stack under the text.
         expect(
-          tester.getCenter(targets.first).dy,
+          tester.getTopLeft(targets.first).dy,
+          greaterThan(tester.getBottomLeft(find.text('Rating')).dy),
+        );
+      });
+
+      testWidgets('412: a short value keeps the stars on the label line', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          desktop: false,
+          size: const Size(412, 915),
+          song: _song.copyWith(starred: Value(DateTime(2026))),
+          rating: 4,
+        );
+        expect(find.textContaining('Liked • 4/5'), findsOneWidget);
+        expect(
+          tester
+              .getCenter(find.byKey(const ValueKey('trackInfoRatingStars')))
+              .dy,
           closeTo(tester.getCenter(find.text('Rating')).dy, 24),
         );
       });
@@ -1003,6 +1041,38 @@ void main() {
           tester.getTopLeft(find.text('4 of 18')).dx,
           closeTo(tester.getTopLeft(find.text('Queue')).dx, 1),
         );
+      });
+
+      testWidgets('412 wide: the rating value never wraps beside the stars', (
+        tester,
+      ) async {
+        for (final scale in <double>[1, 1.15, 1.3, 1.5, 2]) {
+          await pump(
+            tester,
+            desktop: false,
+            size: const Size(412, 915),
+            textScale: scale,
+            rating: 4,
+          );
+          expectNoOverflow(tester);
+          final value = find.textContaining('4/5');
+          expect(
+            tester.getSize(value).height,
+            lessThan(tester.getSize(find.text('Rating')).height * 1.6),
+            reason: 'one line at text scale $scale',
+          );
+          final stars = tester.getRect(
+            find.byKey(const ValueKey('trackInfoRatingStars')),
+          );
+          expect(stars.height, greaterThanOrEqualTo(48));
+          // Beside the text only if it all fits; else under the value.
+          expect(
+            stars.top >= tester.getBottomLeft(value).dy - 1 ||
+                tester.getTopRight(value).dx <= stars.left,
+            isTrue,
+            reason: 'stars neither under nor beside the value at $scale',
+          );
+        }
       });
 
       testWidgets('360 wide: no overflow, the stars wrap under the label', (

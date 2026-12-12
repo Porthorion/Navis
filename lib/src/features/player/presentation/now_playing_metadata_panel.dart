@@ -31,7 +31,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
     required this.album,
     required this.playback,
     required this.currentMediaItem,
-    required this.playbackSpeed,
     this.onOpenQueue,
   });
 
@@ -39,7 +38,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
   final AlbumsTableData? album;
   final PlaybackSnapshot playback;
   final MediaItem? currentMediaItem;
-  final double playbackSpeed;
 
   /// What the Queue line opens: the screen's embedded queue panel, as the
   /// Queue button does there; null opens the shell queue.
@@ -60,7 +58,6 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
       album: album,
       playback: playback,
       mediaItem: currentMediaItem,
-      speed: playbackSpeed,
     );
     final currentSongId = song?.id;
     return NowPlayingInfoChip(
@@ -98,7 +95,6 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
     required this.album,
     required this.playback,
     required this.currentMediaItem,
-    required this.playbackSpeed,
     this.onOpenQueue,
   });
 
@@ -106,7 +102,6 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
   final AlbumsTableData? album;
   final PlaybackSnapshot playback;
   final MediaItem? currentMediaItem;
-  final double playbackSpeed;
 
   /// What the Queue line opens: the screen's embedded queue panel, as the
   /// Queue button does there; null opens the shell queue.
@@ -122,7 +117,6 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
       album: album,
       playback: playback,
       mediaItem: currentMediaItem,
-      speed: playbackSpeed,
       castDevice: ref.watch(castActiveDeviceNameProvider),
     );
     final pages = info.pages;
@@ -252,11 +246,6 @@ class NowPlayingInfoSidePanel extends ConsumerWidget {
           album: album,
           playback: playback,
           currentMediaItem: ref.watch(currentMediaItemProvider).asData?.value,
-          playbackSpeed: ref.watch(
-            appSettingsProvider.select(
-              (settings) => settings.asData?.value.playbackSpeed ?? 1,
-            ),
-          ),
           onOpenQueue: onOpenQueue,
         ),
       ],

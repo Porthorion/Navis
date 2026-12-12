@@ -419,7 +419,6 @@ class _TrackInfoShortcutsState extends ConsumerState<_TrackInfoShortcuts> {
         currentIndex: index,
       ),
       mediaItem: ref.watch(currentMediaItemProvider).asData?.value,
-      speed: 1,
     );
     // The hero line shows the format already; a radio station or an empty
     // queue has no Queue row, and the row's label says what "4 of 18" counts.
