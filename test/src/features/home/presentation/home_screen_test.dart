@@ -68,6 +68,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_density_scope.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -969,6 +970,7 @@ Future<void> _pumpHomeWithAppSettings(
   AppNoticeController? notices,
   Widget Function(BuildContext context, Widget home)? wrapHome,
   Duration lastPlayedAgo = const Duration(hours: 3),
+  NavisShapeData? shape,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -1036,7 +1038,9 @@ Future<void> _pumpHomeWithAppSettings(
         ],
       ),
       child: MaterialApp(
-        theme: testTheme(),
+        theme: testTheme(
+          ThemeData(extensions: <ThemeExtension<dynamic>>[?shape]),
+        ),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (ctx, child) => MediaQuery(
@@ -6138,12 +6142,14 @@ void main() {
       List<Override> overrides = const <Override>[],
       Duration lastPlayedAgo = const Duration(hours: 3),
       TextDirection? direction,
+      NavisShapeData? shape,
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
         lastPlayedAgo: lastPlayedAgo,
+        shape: shape,
         wrapHome: direction == null
             ? null
             : (context, home) =>
@@ -6194,6 +6200,30 @@ void main() {
         database.albumsTable,
       )..where((row) => row.id.equals('jbi-1'))).go();
     });
+
+    for (final shape in <NavisShapeData>[
+      NavisShapeData.square,
+      NavisShapeData.soft,
+    ]) {
+      testWidgets('Jump Back In and Quick Pick tiles follow Corner Style '
+          '(${shape.style.name})', (tester) async {
+        await pump(
+          tester,
+          played: albums(9),
+          order: const <String>[jbi, qp],
+          shape: shape,
+        );
+
+        expect(
+          tester.widget<Material>(find.byKey(card)).borderRadius,
+          shape.lgAll,
+        );
+        expect(
+          tester.widget<Material>(pick('album', 'a2')).borderRadius,
+          shape.mdAll,
+        );
+      });
+    }
 
     testWidgets('Jump Back In shows the last played album and Play queues it', (
       tester,
@@ -7058,6 +7088,39 @@ void main() {
           (widget.key! as ValueKey<String>).value.startsWith('homeGenre-'),
     );
 
+    for (final shape in <NavisShapeData>[
+      NavisShapeData.square,
+      NavisShapeData.soft,
+    ]) {
+      testWidgets('genre tiles follow Corner Style (${shape.style.name})', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          played: const <AlbumsTableData>[],
+          order: const <String>[genresId],
+          genres: <GenreSummary>[genre('g0', 10)],
+          shape: shape,
+        );
+
+        expect(
+          tester.widget<ClipRRect>(genreTile('g0')).borderRadius,
+          shape.mdAll,
+        );
+        expect(
+          tester
+              .widget<InkWell>(
+                find.descendant(
+                  of: genreTile('g0'),
+                  matching: find.byType(InkWell),
+                ),
+              )
+              .borderRadius,
+          shape.mdAll,
+        );
+      });
+    }
+
     testWidgets('genre tiles are 72 tall with white text on a gradient', (
       tester,
     ) async {
@@ -7461,12 +7524,14 @@ void main() {
       List<Override> overrides = const <Override>[],
       Widget Function(BuildContext context, Widget home)? wrapHome,
       Duration lastPlayedAgo = const Duration(hours: 3),
+      NavisShapeData? shape,
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
         lastPlayedAgo: lastPlayedAgo,
+        shape: shape,
         appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
           homeSectionOrder: order,
           homeSectionsHidden: _hiddenExcept(order),
@@ -7834,6 +7899,32 @@ void main() {
       expect(handler.startedId, 'a');
       expect(handler.startedUrl, 'https://radio.example/a');
     });
+
+    for (final shape in <NavisShapeData>[
+      NavisShapeData.square,
+      NavisShapeData.soft,
+    ]) {
+      testWidgets('Radio tiles follow Corner Style (${shape.style.name})', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          order: const <String>[radio],
+          server: <InternetRadioStation>[station('a')],
+          shape: shape,
+        );
+
+        final tile = find.byKey(const ValueKey<String>('homeRadioStation-a'));
+        expect(
+          tester
+              .widget<ClipRRect>(
+                find.descendant(of: tile, matching: find.byType(ClipRRect)),
+              )
+              .borderRadius,
+          shape.lgAll,
+        );
+      });
+    }
 
     testWidgets('the Radio LIVE badge sits at the bottom-start of the tile', (
       tester,

@@ -24,7 +24,7 @@ import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
-import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 
 /// "Played 2 hours ago" for [playedAt]; null once it is over five weeks old.
 // ponytail: computed at build, not ticking; the next Home rebuild refreshes it.
@@ -74,7 +74,7 @@ class HomeJumpBackInCard extends ConsumerWidget {
             child: Material(
               key: const ValueKey<String>('homeJumpBackInCard'),
               color: colors.surfaceContainer,
-              borderRadius: NavisRadius.lgAll,
+              borderRadius: NavisShapeData.of(context).lgAll,
               clipBehavior: Clip.antiAlias,
               child: Stack(
                 children: <Widget>[
@@ -266,7 +266,7 @@ class _QuickPickTile extends ConsumerWidget {
     return Material(
       key: ValueKey<String>('homeQuickPick-${pick.kind.name}-${pick.id}'),
       color: colors.surfaceContainerHigh,
-      borderRadius: NavisRadius.mdAll,
+      borderRadius: NavisShapeData.of(context).mdAll,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => switch (pick.kind) {
@@ -441,13 +441,13 @@ class _GenreTile extends ConsumerWidget {
     // escape the scroll viewport.
     return ClipRRect(
       key: ValueKey<String>('homeGenre-${genre.key}'),
-      borderRadius: NavisRadius.mdAll,
+      borderRadius: NavisShapeData.of(context).mdAll,
       child: DecoratedBox(
         decoration: BoxDecoration(gradient: homeTileGradient(genre.key)),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: NavisRadius.mdAll,
+            borderRadius: NavisShapeData.of(context).mdAll,
             onTap: () => NavService.openGenreDetail(context, ref, genre.key),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -688,7 +688,7 @@ class _RadioTile extends StatelessWidget {
                 dimension: extent,
                 // Own clipped Material: Ink would escape the scroll clip.
                 child: ClipRRect(
-                  borderRadius: NavisRadius.lgAll,
+                  borderRadius: NavisShapeData.of(context).lgAll,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: homeTileGradient(
@@ -698,7 +698,7 @@ class _RadioTile extends StatelessWidget {
                     child: Material(
                       type: MaterialType.transparency,
                       child: InkWell(
-                        borderRadius: NavisRadius.lgAll,
+                        borderRadius: NavisShapeData.of(context).lgAll,
                         onTap: onTap,
                         child: Stack(
                           children: <Widget>[
@@ -715,7 +715,8 @@ class _RadioTile extends StatelessWidget {
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
                                   color: Colors.black.withValues(alpha: 0.45),
-                                  borderRadius: NavisRadius.smAll,
+                                  borderRadius: NavisShapeData.of(context)
+                                      .smAll,
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
