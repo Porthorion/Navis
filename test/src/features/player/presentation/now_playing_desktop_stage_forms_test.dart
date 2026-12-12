@@ -460,10 +460,17 @@ void main() {
         await tester.tap(mute);
         await tester.pump();
         expect(fake.session.volume, 0);
-        // The device caption lives in the top bar's cast pill, not the row.
+        // The top bar's cast icon glows and names no device; the row has none.
         expect(castInRow, findsNothing);
         expect(
-          find.descendant(of: castAction, matching: find.text('Living Room')),
+          find.descendant(of: castAction, matching: find.byType(Text)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: castAction,
+            matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+          ),
           findsOneWidget,
         );
       }, skip: !sqliteAvailable);

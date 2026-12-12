@@ -44,7 +44,6 @@ NowPlayingViewModel _vm({
   bool isLiked = false,
   AudioServiceRepeatMode repeatMode = AudioServiceRepeatMode.none,
   bool showCastButton = false,
-  String? castDeviceName,
 }) => NowPlayingViewModel(
   songId: 'song-1',
   queueIndex: 0,
@@ -58,7 +57,6 @@ NowPlayingViewModel _vm({
   likeUnavailableRemote: likeUnavailableRemote,
   shuffleOn: false,
   showCastButton: showCastButton,
-  castDeviceName: castDeviceName,
 );
 
 NowPlayingProgress _progress(int seconds) => (
@@ -284,7 +282,6 @@ void main() {
       WidgetTester tester,
       NowPlayingViewModel vm, {
       bool onSlotGrid = false,
-      bool castCaption = false,
       double width = 400,
       Widget? trailing,
     }) async {
@@ -305,7 +302,6 @@ void main() {
                 child: NowPlayingActionRow(
                   vm: vm,
                   onSlotGrid: onSlotGrid,
-                  castCaption: castCaption,
                   trailing: trailing,
                   showLyrics: false,
                   onQueue: () => calls.add('queue'),
@@ -526,38 +522,19 @@ void main() {
       }
     }
 
-    // UX-22 anchor: the cast button's long-press label (and the casting
-    // caption) sit on screen, not clipped, with Cast on the first slot.
+    // UX-22 anchor: the cast button's long-press label sits on screen, not
+    // clipped, with Cast on the first slot.
     for (final width in <double>[360, 1280]) {
-      testWidgets('Cast on the first slot: its tooltip and caption stay on '
-          'screen at ${width.toInt()}', (tester) async {
+      testWidgets('Cast on the first slot: its tooltip stays on screen at '
+          '${width.toInt()}', (tester) async {
         tester.view.physicalSize = Size(width + 200, 800);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         await pumpRow(
           tester,
-          _vm(showCastButton: true, castDeviceName: 'Living Room'),
+          _vm(showCastButton: true),
           onSlotGrid: true,
-          castCaption: true,
           width: width,
-        );
-        final caption = find.text('Living Room');
-        // The caption may overhang the row, never the screen, and no
-        // ancestor inside the row clips it.
-        expect(tester.getRect(caption).left, greaterThanOrEqualTo(0));
-        expect(
-          find.descendant(
-            of: find.byType(NowPlayingActionRow),
-            matching: find.byType(ClipRect),
-          ),
-          findsNothing,
-        );
-        // Ahem overflows any name, so "not ellipsized short" is the default
-        // 72 px caption box rather than the slot's 48.
-        expect(
-          tester.getSize(caption).width,
-          closeTo(72, 0.5),
-          reason: 'caption box is the default 72 px',
         );
         await tester.longPress(find.byType(CastButton));
         await tester.pump(const Duration(milliseconds: 600));
@@ -673,20 +650,6 @@ void main() {
         greaterThanOrEqualTo(tester.getRect(queue).bottom),
       );
       expect(tester.getRect(trailingFinder).width, closeTo(407, 1));
-    }, skip: !sqliteAvailable);
-
-    testWidgets('castCaption shows the device name below the 48 px row', (
-      tester,
-    ) async {
-      await pumpRow(
-        tester,
-        _vm(showCastButton: true, castDeviceName: 'Living Room'),
-        onSlotGrid: true,
-        castCaption: true,
-        width: 360,
-      );
-      expect(find.text('Living Room'), findsOneWidget);
-      expect(tester.getSize(find.byType(NowPlayingActionRow)).height, 48);
     }, skip: !sqliteAvailable);
   });
 
@@ -1601,7 +1564,6 @@ void main() {
               child: NowPlayingActionRow(
                 quiet: quiet,
                 includeCast: true,
-                castCaption: true,
                 vm: vm,
                 onQueue: () {},
                 onLike: () {},
@@ -1655,50 +1617,6 @@ void main() {
         );
       }
     }
-
-    testWidgets(
-      '(c) quiet row while casting: the device name sits under the cast '
-      'glyph (caption by identity, not slot 4)',
-      (tester) async {
-        await pumpRow(
-          tester,
-          _vm(showCastButton: true, castDeviceName: 'Living Room'),
-          quiet: true,
-        );
-        final caption = find.text('Living Room');
-        expect(caption, findsOneWidget);
-        final cast = find.byType(CastButton);
-        expect(
-          tester.getCenter(caption).dx,
-          closeTo(tester.getCenter(cast).dx, 1),
-        );
-        expect(
-          tester.getCenter(caption).dy,
-          greaterThan(tester.getRect(cast).bottom - 8),
-        );
-      },
-      skip: !sqliteAvailable,
-    );
-
-    testWidgets(
-      '(d) Classic row (not quiet) still captions the cast button, which '
-      'is first',
-      (tester) async {
-        await pumpRow(
-          tester,
-          _vm(showCastButton: true, castDeviceName: 'Living Room'),
-          quiet: false,
-        );
-        expect(byKey('nowPlayingLikeAction'), findsOneWidget);
-        final caption = find.text('Living Room');
-        expect(caption, findsOneWidget);
-        expect(
-          tester.getCenter(caption).dx,
-          closeTo(tester.getCenter(find.byType(CastButton)).dx, 1),
-        );
-      },
-      skip: !sqliteAvailable,
-    );
 
     group('(e) title long press', () {
       Future<List<String>> pumpTitle(

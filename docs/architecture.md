@@ -2735,8 +2735,9 @@ keeps the split and standard forms.
 On phone and tablet (not the desktop runtime or compact-wide) a top bar sits
 above the body: the drag handle at the centre, the cast button at the end, and
 on the rail host the collapse chevron at the start (mirrored in right-to-left).
-While casting the cast button is a pill with the device name
-(`NowPlayingCastAction`, reusing `CastButton`). The bar is 56 dp tall when it
+While casting the cast button is the same icon button with an accent glow and
+no device name (`NowPlayingCastAction`, reusing `CastButton`; the name lives in
+the "Playing on" pill and the tooltip). The bar is 56 dp tall when it
 holds the cast button or chevron and 18 dp otherwise. Cast leaves the action
 row wherever the top bar shows it; compact-wide and the desktop layouts keep it
 in the row.
@@ -2920,8 +2921,7 @@ at most 480 on the right) or the stack form (column `min(w - 64, 560)`).
 laid out first and the band takes what is left, fading into the backdrop over
 the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
-(five buttons on slots 0, 2, 3, 4, 6 of the slot grid) with the device name under
-it while casting; radio has no action row, so cast stays in the top bar. On the
+(five buttons on slots 0, 2, 3, 4, 6 of the slot grid) (the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
 down to the title, cropped at the sides. Cover First has no info chip (the cover stays unobstructed;
 its info lives in Track Info, opened by holding the title); only the cast
@@ -2939,8 +2939,7 @@ grid is centred on the body's axis, so with Cast present Like sits under Play (t
 outer buttons: the transport row measures the distance after layout
 (`NowPlayingTransport.outerHalfSpan`, published like `quickActionsShown`) and
 the row reads it (Just the Music's quiet transport has no outer buttons and
-uses an outer inset of 48). The step is 56-73 dp, so the cast device name shows
-under the glyph only from a 64 dp step (390 dp yes, 320 dp no). Cast moves out
+uses an outer inset of 48). The step is 56-73 dp. Cast moves out
 of the phone top bar for songs (it stays there for radio). The row ends on the
 safe area; in Cover with What's Next it ends 14 dp above the peek, which
 becomes header-only (and drops the info line) when the body is under 700 dp or
@@ -2998,8 +2997,8 @@ the other layouts are unchanged. The quiet transport is Previous, a large Play
 (88/96) and Next; radio is Play and a Stop button. The quiet row is Cast,
 Queue, Lyrics and Settings on tablets (Like sits beside the title), laid out centred (radio: Cast, then
 Equalizer, only when supported and not cast-blocked), and Cast, hidden from the top bar in this layout
-on touch, shows the device name under its glyph. On the desktop stage the row
-holds no Cast (the top bar's pill shows the device) and `NowPlayingActionRow`'s
+on touch, glows while casting. On the desktop stage the row
+holds no Cast (the top bar's icon glows) and `NowPlayingActionRow`'s
 `trailing` volume ends the cluster (radio: Equalizer if supported, then the
 volume).
 The phone's Just the Music body is its own column (cover centred in the room

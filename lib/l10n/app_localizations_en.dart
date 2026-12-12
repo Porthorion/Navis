@@ -8023,11 +8023,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castApplyNowHint => 'Restarts this track with the new settings';
 
   @override
-  String castMiniOnDevice(String device) {
-    return 'On $device';
-  }
-
-  @override
   String get castSeekUnsupported => 'This device can\'t seek';
 
   @override

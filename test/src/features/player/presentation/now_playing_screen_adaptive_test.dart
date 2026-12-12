@@ -3031,7 +3031,7 @@ void main() {
     // radio has no row and keeps the pill top-end.
     for (final size in const <Size>[Size(1280, 800), Size(390, 844)]) {
       testWidgets('(e) ${size.width.toInt()}x${size.height.toInt()}: casting '
-          'shows the device pill top-end, not in the action row', (
+          'glows top-end with no device name, not in the action row', (
         tester,
       ) async {
         await pump(
@@ -3046,8 +3046,19 @@ void main() {
         expect(rect.right, lessThanOrEqualTo(size.width));
         expect(rect.top, lessThan(60));
         expect(
-          find.descendant(of: castAction, matching: find.text('Living Room')),
-          findsOneWidget,
+          find.descendant(of: castAction, matching: find.byType(Text)),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<Icon>(
+                find.descendant(
+                  of: castAction,
+                  matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+                ),
+              )
+              .shadows,
+          isNotEmpty,
         );
         final row = find.byType(NowPlayingActionRow);
         expect(
@@ -3079,7 +3090,7 @@ void main() {
       expect(tester.getRect(castAction).left, lessThanOrEqualTo(9));
     }, skip: !sqliteAvailable);
 
-    testWidgets('(e) a two-member group reads "+ 1", ellipsized inside 160', (
+    testWidgets('(e) a two-member group shows no name in the cast action', (
       tester,
     ) async {
       await pump(
@@ -3089,12 +3100,11 @@ void main() {
         playback: radio,
         casting: session('Living Room Speakers And Soundbar', members: 2),
       );
-      final text = find.descendant(
-        of: castAction,
-        matching: find.textContaining('+ 1'),
+      expect(
+        find.descendant(of: castAction, matching: find.byType(Text)),
+        findsNothing,
       );
-      expect(text, findsOneWidget);
-      expect(tester.getSize(text).width, lessThanOrEqualTo(160.5));
+      expect(tester.getSize(castAction).width, lessThanOrEqualTo(48.5));
     }, skip: !sqliteAvailable);
 
     for (final direction in TextDirection.values) {
@@ -3113,7 +3123,7 @@ void main() {
         expect(pill.overlaps(handle), isFalse, reason: '$pill vs $handle');
         expect(
           find.descendant(of: castAction, matching: find.byType(Text)),
-          findsOneWidget,
+          findsNothing,
         );
       }, skip: !sqliteAvailable);
     }
@@ -3409,14 +3419,17 @@ void main() {
       expect(tester.getCenter(row).dx, closeTo(195, 1));
     }, skip: !sqliteAvailable);
 
-    testWidgets('(b) phone casting: caption shown, row height unchanged', (
+    testWidgets('(b) phone casting: glowing cast icon, no device name', (
       tester,
     ) async {
       await pump(tester, const Size(390, 844), cast: true, casting: true);
-      expect(find.text('Living Room'), findsOneWidget);
+      expect(find.text('Living Room'), findsNothing);
       expect(
-        tester.getSize(find.text('Living Room')).width,
-        lessThanOrEqualTo(72),
+        find.descendant(
+          of: find.byType(NowPlayingActionRow),
+          matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+        ),
+        findsOneWidget,
       );
       expect(
         tester.getSize(find.byType(NowPlayingActionRow)).height,
@@ -4510,9 +4523,9 @@ void main() {
     testWidgets('(h) casting: the Classic pill top-end, the peek present, a '
         'row tap plays through playFromIndex', (tester) async {
       final h = await pump(tester, const Size(390, 844), casting: true);
-      // The cast button is in the action row (caption under it), none top-end.
+      // The cast button is in the action row (glowing, no name), none top-end.
       expect(castAction, findsNothing);
-      expect(find.text('Living Room'), findsOneWidget);
+      expect(find.text('Living Room'), findsNothing);
       final cast = find.descendant(
         of: find.byType(NowPlayingActionRow),
         matching: find.byType(CastButton),
@@ -4979,19 +4992,17 @@ void main() {
         );
       }, skip: !sqliteAvailable);
 
-      testWidgets('(b) casting: "Living Room" sits under the row cast, no '
+      testWidgets('(b) casting: the row cast glows with no device name, no '
           'top pill', (tester) async {
         await pump(tester, const Size(390, 844), casting: true);
         expect(castAction, findsNothing);
-        final caption = find.text('Living Room');
-        expect(caption, findsOneWidget);
+        expect(find.text('Living Room'), findsNothing);
         expect(
-          tester.getCenter(caption).dx,
-          closeTo(tester.getCenter(rowCast).dx, 2),
-        );
-        expect(
-          tester.getCenter(caption).dy,
-          greaterThan(tester.getCenter(rowCast).dy),
+          find.descendant(
+            of: rowCast,
+            matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+          ),
+          findsOneWidget,
         );
       }, skip: !sqliteAvailable);
 
@@ -5023,7 +5034,7 @@ void main() {
         expect(tester.getCenter(rowEq).dx, closeTo(195, 1));
       }, skip: !sqliteAvailable);
 
-      testWidgets('(c) radio casting: "Living Room" under the row Cast', (
+      testWidgets('(c) radio casting: the row Cast glows, no device name', (
         tester,
       ) async {
         await pump(
@@ -5032,11 +5043,13 @@ void main() {
           playback: radio,
           casting: true,
         );
-        final caption = find.text('Living Room');
-        expect(caption, findsOneWidget);
+        expect(find.text('Living Room'), findsNothing);
         expect(
-          tester.getCenter(caption).dx,
-          closeTo(tester.getCenter(rowCast).dx, 2),
+          find.descendant(
+            of: rowCast,
+            matching: find.byKey(const ValueKey<String>('castGlowIcon')),
+          ),
+          findsOneWidget,
         );
         expect(castAction, findsNothing);
       }, skip: !sqliteAvailable);

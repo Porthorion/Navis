@@ -23,7 +23,6 @@ class NowPlayingViewModel {
     required this.likeUnavailableRemote,
     required this.shuffleOn,
     required this.showCastButton,
-    required this.castDeviceName,
   });
 
   /// The model for [playback] and its [song] (null while it loads).
@@ -32,7 +31,6 @@ class NowPlayingViewModel {
     required SongsTableData? song,
     required bool castingEnabled,
     required bool castSeekUnavailable,
-    required String? castDeviceName,
     required bool shuffleOn,
   }) {
     final songId = playback.currentSongId;
@@ -55,7 +53,6 @@ class NowPlayingViewModel {
           isRemoteSong(id: songId, isExternal: song?.isExternal),
       shuffleOn: shuffleOn,
       showCastButton: castingEnabled,
-      castDeviceName: castDeviceName,
     );
   }
 
@@ -74,5 +71,4 @@ class NowPlayingViewModel {
   final bool likeUnavailableRemote;
   final bool shuffleOn;
   final bool showCastButton;
-  final String? castDeviceName;
 }
