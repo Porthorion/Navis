@@ -45,6 +45,8 @@ class CastDevice {
     this.manual = false,
     this.group,
     this.issue,
+    this.alt,
+    this.mergeKey,
   });
 
   final String id;
@@ -59,9 +61,44 @@ class CastDevice {
   final CastGroupInfo? group;
   final CastDeviceIssue? issue;
 
+  /// The same renderer seen through the other protocol (BE-26); null if none.
+  /// A snapshot, never nested: `alt.alt` is always null.
+  final CastDevice? alt;
+
+  /// The IPv4 host this entry may merge on (BE-26): a Cast receiver and a
+  /// plain UPnP renderer that are alone on one host. Null for everything
+  /// else, which can never merge.
+  final String? mergeKey;
+
+  /// Whether [deviceId] names this entry or its [alt].
+  bool matches(String deviceId) => deviceId == id || deviceId == alt?.id;
+
+  /// A stable picker key: the host for a row that can merge (it survives one
+  /// side expiring and returning, which changes [id]), else [id].
+  String get rowKey => mergeKey ?? id;
+
+  /// This entry with [other] as its [alt] (and [name] as its display name, if
+  /// given: a merged row shows one name whichever entry is live).
+  CastDevice withAlt(CastDevice? other, {String? name}) {
+    assert(other == null || other.alt == null, 'alt is never nested');
+    return CastDevice(
+      id: id,
+      name: name ?? this.name,
+      kind: kind,
+      lastSeen: lastSeen,
+      manual: manual,
+      group: group,
+      issue: issue,
+      alt: other,
+      mergeKey: mergeKey,
+    );
+  }
+
   @override
   bool operator ==(Object other) =>
       other is CastDevice &&
+      other.alt == alt &&
+      other.mergeKey == mergeKey &&
       other.group == group &&
       other.issue == issue &&
       other.id == id &&
@@ -71,8 +108,17 @@ class CastDevice {
       other.lastSeen == lastSeen;
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, kind, manual, lastSeen, group, issue);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    kind,
+    manual,
+    lastSeen,
+    group,
+    issue,
+    alt,
+    mergeKey,
+  );
 }
 
 enum CastStatus { idle, connecting, casting, reconnecting, handingBack }
