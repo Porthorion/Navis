@@ -27,5 +27,11 @@ if (typeof cast !== 'undefined') {
     // true = broadcast MEDIA_STATUS so every sender sees the new title too.
     if (mediaInfo) playerManager.setMediaInformation(mediaInfo, true);
   });
-  context.start();
+  // Declared at start too (CAF: namespaces must exist before start()), so the
+  // namespace is listed in RECEIVER_STATUS, which the sender uses as readiness.
+  const options = new cast.framework.CastReceiverOptions();
+  options.customNamespaces = {
+    'urn:x-cast:com.porthorion.navis': cast.framework.system.MessageType.JSON,
+  };
+  context.start(options);
 }
