@@ -103,9 +103,15 @@ class ContentLayout {
   }
 
   /// The wide (1.6:1) Made for You mix card: on phones the section width less
-  /// 84 so the next card peeks, at most 340; 296 from the medium width up.
-  static double mixCardWidth(double width) =>
-      width < kAdaptiveMediumWidth ? math.min(width - 84, 340) : 296;
+  /// 84 so the next card peeks, at most 340; 296 from the medium width up. With
+  /// the [count] of cards known, a wider pane whose cards all fit stretches them
+  /// to fill the row, at most 440, so a few mixes are not left-bunched.
+  static double mixCardWidth(double width, {int count = 0}) {
+    if (width < kAdaptiveMediumWidth) return math.min(width - 84, 340);
+    if (count < 1) return 296;
+    final slack = width - (count - 1) * gap(width);
+    return count * 296 <= slack ? math.min(slack / count, 440) : 296;
+  }
 
   static int shelfLimit(double width, double extent) =>
       math.max(1, ((width + gap(width)) / (extent + gap(width))).ceil()) * 2;

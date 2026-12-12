@@ -174,23 +174,53 @@ class HomeJumpBackInCard extends ConsumerWidget {
   }
 }
 
-/// Quick Picks: a two-row horizontal grid of compact tiles. Wider panes show
-/// more columns, never bigger tiles.
+/// The widest a Quick Picks or genre tile stretches before the grid drops to
+/// one row (more, narrower columns) to keep filling the width.
+const double _kFillTileMax = 320;
+
+/// The most a tile ever stretches, so a few tiles are not pane-wide slabs.
+const double _kFillTileCap = 420;
+
+/// Rows and tile width for a horizontal grid of [count] tiles in [available]
+/// pixels: two rows when they fit at [minWidth], stretched to fill the width
+/// (so the right edge meets the heading's "See All"); one row instead when
+/// two would stretch past [_kFillTileMax] and one row still fits at
+/// [minWidth]. When even two rows overflow, [minWidth] stays and the next
+/// column peeks as the scroll cue. [fill] false (phones) never stretches
+/// beyond what the phone layout already did: it keeps two rows at [minWidth].
+({int rows, double tileWidth}) _fillGrid({
+  required int count,
+  required double available,
+  required double minWidth,
+  required double gap,
+  bool fill = true,
+}) {
+  // The stretched width at [rows], or null when [rows] rows do not fit.
+  double? stretched(int rows) {
+    final columns = (count / rows).ceil();
+    final slack = available - (columns - 1) * gap;
+    return columns > 0 && columns * minWidth <= slack
+        ? math.min(slack / columns, _kFillTileCap)
+        : null;
+  }
+
+  if (!fill) return (rows: 2, tileWidth: minWidth);
+  final two = stretched(2);
+  if (two == null) return (rows: 2, tileWidth: minWidth);
+  if (two > _kFillTileMax) {
+    final one = stretched(1);
+    if (one != null) return (rows: 1, tileWidth: one);
+  }
+  return (rows: count > 1 ? 2 : 1, tileWidth: two);
+}
+
+/// Quick Picks: a horizontal grid of compact tiles that fills the width (see
+/// [_fillGrid]) and scrolls when there are more than fit.
 class HomeQuickPicksGrid extends ConsumerWidget {
-  const new({
-    required this.picks,
-    required this.horizontalPadding,
-    this.fillWidth = false,
-    super.key,
-  });
+  const new({required this.picks, required this.horizontalPadding, super.key});
 
   final List<HomeQuickPick> picks;
   final double horizontalPadding;
-
-  /// A phone: when every column fits at [_tileWidth] the tiles stretch to the
-  /// padded width, so the right gutter matches the left. More columns than
-  /// fit keep the tile width and the next one peeks, as the scroll cue.
-  final bool fillWidth;
 
   static const double _tileWidth = 164;
   static const double _minTileHeight = 56;
@@ -206,26 +236,23 @@ class HomeQuickPicksGrid extends ConsumerWidget {
       _minTileHeight,
       2 * textLineHeight(context, _titleStyle(Theme.of(context))!) + 16,
     );
-    return SizedBox(
-      height: tileHeight * 2 + _gap,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final columns = (picks.length / 2).ceil();
-          final available = constraints.maxWidth - 2 * horizontalPadding;
-          final gaps = (columns - 1) * _gap;
-          final tileWidth =
-              fillWidth &&
-                  columns > 0 &&
-                  columns * _tileWidth + gaps <= available
-              ? (available - gaps) / columns
-              : _tileWidth;
-          return MouseDragScroll(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final grid = _fillGrid(
+          count: picks.length,
+          available: constraints.maxWidth - 2 * horizontalPadding,
+          minWidth: _tileWidth,
+          gap: _gap,
+        );
+        return SizedBox(
+          height: tileHeight * grid.rows + _gap * (grid.rows - 1),
+          child: MouseDragScroll(
             child: GridView.builder(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisExtent: tileWidth,
+                crossAxisCount: grid.rows,
+                mainAxisExtent: grid.tileWidth,
                 mainAxisSpacing: _gap,
                 crossAxisSpacing: _gap,
               ),
@@ -233,9 +260,9 @@ class HomeQuickPicksGrid extends ConsumerWidget {
               itemBuilder: (context, index) =>
                   _QuickPickTile(pick: picks[index], extent: tileHeight),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -395,12 +422,21 @@ class HomeArtistsRow extends ConsumerWidget {
   }
 }
 
-/// Browse by Genre: a two-row horizontal grid of tinted genre tiles.
+/// Browse by Genre: a horizontal grid of tinted genre tiles that fills the
+/// width (see [_fillGrid]) and scrolls when there are more than fit.
 class HomeGenreGrid extends ConsumerWidget {
-  const new({required this.genres, required this.horizontalPadding, super.key});
+  const new({
+    required this.genres,
+    required this.horizontalPadding,
+    this.fillWidth = true,
+    super.key,
+  });
 
   final List<GenreSummary> genres;
   final double horizontalPadding;
+
+  /// False on phones, which keep fixed-width tiles and scroll.
+  final bool fillWidth;
 
   static const double _tileWidth = 150;
   static const double _gap = 8;
@@ -412,22 +448,33 @@ class HomeGenreGrid extends ConsumerWidget {
       72,
       MediaQuery.textScalerOf(context).scale(36) + 16,
     );
-    return SizedBox(
-      height: tileHeight * 2 + _gap,
-      child: MouseDragScroll(
-        child: GridView.builder(
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisExtent: _tileWidth,
-            mainAxisSpacing: _gap,
-            crossAxisSpacing: _gap,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final grid = _fillGrid(
+          count: genres.length,
+          available: constraints.maxWidth - 2 * horizontalPadding,
+          minWidth: _tileWidth,
+          gap: _gap,
+          fill: fillWidth,
+        );
+        return SizedBox(
+          height: tileHeight * grid.rows + _gap * (grid.rows - 1),
+          child: MouseDragScroll(
+            child: GridView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: grid.rows,
+                mainAxisExtent: grid.tileWidth,
+                mainAxisSpacing: _gap,
+                crossAxisSpacing: _gap,
+              ),
+              itemCount: genres.length,
+              itemBuilder: (context, index) => _GenreTile(genre: genres[index]),
+            ),
           ),
-          itemCount: genres.length,
-          itemBuilder: (context, index) => _GenreTile(genre: genres[index]),
-        ),
-      ),
+        );
+      },
     );
   }
 }
