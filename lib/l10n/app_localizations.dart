@@ -253,13 +253,13 @@ abstract class AppLocalizations {
   /// No description provided for @loginRoleHome.
   ///
   /// In en, this message translates to:
-  /// **'Home network'**
+  /// **'Home Network'**
   String get loginRoleHome;
 
   /// No description provided for @loginRoleOutside.
   ///
   /// In en, this message translates to:
-  /// **'Outside address'**
+  /// **'Outside Address'**
   String get loginRoleOutside;
 
   /// No description provided for @loginRoleHomeHint.
@@ -295,7 +295,7 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsAddressInUse.
   ///
   /// In en, this message translates to:
-  /// **'In use'**
+  /// **'In Use'**
   String get serverSettingsAddressInUse;
 
   /// No description provided for @serverSettingsAddressReachable.
@@ -331,13 +331,13 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsAddSecondAddress.
   ///
   /// In en, this message translates to:
-  /// **'Add a home or outside address'**
+  /// **'Add a Home or Outside Address'**
   String get serverSettingsAddSecondAddress;
 
   /// No description provided for @serverSettingsEditSecondAddress.
   ///
   /// In en, this message translates to:
-  /// **'Edit second address'**
+  /// **'Edit Second Address'**
   String get serverSettingsEditSecondAddress;
 
   /// No description provided for @serverSettingsConnectedVia.
@@ -349,13 +349,13 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsYourOutsideAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Your outside address'**
+  /// **'Your Outside Address'**
   String get serverSettingsYourOutsideAddressLabel;
 
   /// No description provided for @serverSettingsYourHomeAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Your home address'**
+  /// **'Your Home Address'**
   String get serverSettingsYourHomeAddressLabel;
 
   /// No description provided for @serverSettingsFirstAddressNote.

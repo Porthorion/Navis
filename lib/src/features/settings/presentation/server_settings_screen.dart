@@ -132,13 +132,13 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
           final hasSecond = config.alternateUrl != null;
           final secondRole = opposite(primaryRole(config));
           final fingerprint = storedServerFingerprint(config.capabilitiesJson);
-          final serverKind = fingerprint == null
+          // "Navidrome 0.55.0" only when the server named both; else the host
+          // alone.
+          final type = fingerprint?.type;
+          final version = fingerprint?.serverVersion;
+          final serverKind = type == null || version == null
               ? null
-              : [
-                  if (fingerprint.type case final type?)
-                    '${type[0].toUpperCase()}${type.substring(1)}',
-                  ?fingerprint.serverVersion,
-                ].join(' ');
+              : '${type[0].toUpperCase()}${type.substring(1)} $version';
 
           return SettingsFocusScope(
             focus: widget.focus,

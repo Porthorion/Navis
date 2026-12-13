@@ -92,10 +92,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginSecondAddressLabel => 'Second address URL';
 
   @override
-  String get loginRoleHome => 'Home network';
+  String get loginRoleHome => 'Home Network';
 
   @override
-  String get loginRoleOutside => 'Outside address';
+  String get loginRoleOutside => 'Outside Address';
 
   @override
   String get loginRoleHomeHint => 'Used on Wi-Fi when it answers';
@@ -116,7 +116,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This address answers as a different server.';
 
   @override
-  String get serverSettingsAddressInUse => 'In use';
+  String get serverSettingsAddressInUse => 'In Use';
 
   @override
   String get serverSettingsAddressReachable => 'Reachable';
@@ -136,10 +136,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'A different server answers here';
 
   @override
-  String get serverSettingsAddSecondAddress => 'Add a home or outside address';
+  String get serverSettingsAddSecondAddress => 'Add a Home or Outside Address';
 
   @override
-  String get serverSettingsEditSecondAddress => 'Edit second address';
+  String get serverSettingsEditSecondAddress => 'Edit Second Address';
 
   @override
   String serverSettingsConnectedVia(String address) {
@@ -147,10 +147,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get serverSettingsYourOutsideAddressLabel => 'Your outside address';
+  String get serverSettingsYourOutsideAddressLabel => 'Your Outside Address';
 
   @override
-  String get serverSettingsYourHomeAddressLabel => 'Your home address';
+  String get serverSettingsYourHomeAddressLabel => 'Your Home Address';
 
   @override
   String get serverSettingsFirstAddressNote =>

@@ -539,8 +539,8 @@ void main() {
     testWidgets('desktop keeps the edit form in a dialog', (tester) async {
       debugDesktopRuntimeOverride = true;
       await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
@@ -550,8 +550,8 @@ void main() {
       tester,
     ) async {
       await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
@@ -563,7 +563,7 @@ void main() {
         top(find.textContaining('Navis uses your home address')),
         top(find.byKey(const ValueKey<String>('secondAddressRoleHome'))),
         top(find.byKey(const ValueKey<String>('secondAddressField'))),
-        top(find.text('Your outside address')),
+        top(find.text('Your Outside Address')),
       ];
       expect(order, [...order]..sort());
     });
@@ -582,8 +582,8 @@ void main() {
       await pumpAddresses(tester, twoAddresses);
       await tester.tap(find.text('Test Connection'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       for (final key in const [
         'secondAddressRoleHome',
@@ -608,19 +608,19 @@ void main() {
       tester,
     ) async {
       await pumpAddresses(tester, twoAddresses);
-      expect(find.text('Home network'), findsOneWidget);
-      expect(find.text('Outside address'), findsOneWidget);
+      expect(find.text('Home Network'), findsOneWidget);
+      expect(find.text('Outside Address'), findsOneWidget);
       expect(find.text('http://192.168.1.20:4533'), findsOneWidget);
       expect(find.text('https://music.example.com'), findsOneWidget);
-      expect(find.byTooltip('Edit second address'), findsOneWidget);
+      expect(find.byTooltip('Edit Second Address'), findsOneWidget);
       expect(find.text('Addresses'), findsOneWidget);
       // The active address seeds to the identity (outside) address.
-      expect(find.text('In use'), findsOneWidget);
+      expect(find.text('In Use'), findsOneWidget);
       final outside = find.byKey(
         const ValueKey<String>('server-address-external'),
       );
       expect(
-        find.descendant(of: outside, matching: find.text('In use')),
+        find.descendant(of: outside, matching: find.text('In Use')),
         findsOneWidget,
       );
       expect(
@@ -644,7 +644,28 @@ void main() {
       expect(find.text('example.com'), findsOneWidget);
       expect(find.text('Navidrome 0.55.0'), findsOneWidget);
       // The active address seeds to the identity (outside) address.
-      expect(find.text('Connected via Outside address'), findsOneWidget);
+      expect(find.text('Connected via Outside Address'), findsOneWidget);
+    });
+
+    testWidgets('hero shows the server kind only with type and version', (
+      tester,
+    ) async {
+      await pumpAddresses(
+        tester,
+        twoAddresses.copyWith(
+          capabilitiesJson: '{"serverFingerprint":{"type":"navidrome"}}',
+        ),
+      );
+      expect(find.text('example.com'), findsOneWidget);
+      expect(find.textContaining('Navidrome'), findsNothing);
+
+      await pumpAddresses(
+        tester,
+        twoAddresses.copyWith(
+          capabilitiesJson: '{"serverFingerprint":{"serverVersion":"0.55.0"}}',
+        ),
+      );
+      expect(find.textContaining('0.55.0'), findsNothing);
     });
 
     testWidgets('hero falls back to the host without a fingerprint', (
@@ -738,14 +759,14 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.byTooltip('Edit second address'), findsOneWidget);
+      expect(find.byTooltip('Edit Second Address'), findsOneWidget);
     });
 
     testWidgets('a single address offers to add a second one', (tester) async {
       await pumpAddresses(tester, initialConfig);
-      expect(find.text('In use'), findsNothing);
-      expect(find.text('Add a home or outside address'), findsOneWidget);
-      expect(find.byTooltip('Edit second address'), findsNothing);
+      expect(find.text('In Use'), findsNothing);
+      expect(find.text('Add a Home or Outside Address'), findsOneWidget);
+      expect(find.byTooltip('Edit Second Address'), findsNothing);
     });
 
     testWidgets('test connection labels every address', (tester) async {
@@ -867,8 +888,8 @@ void main() {
       tester,
     ) async {
       final h = await pumpAddresses(tester, initialConfig);
-      await tester.ensureVisible(find.text('Add a home or outside address'));
-      await tester.tap(find.text('Add a home or outside address'));
+      await tester.ensureVisible(find.text('Add a Home or Outside Address'));
+      await tester.tap(find.text('Add a Home or Outside Address'));
       await tester.pumpAndSettle();
       expect(
         find.text('To change this address, sign out and sign in again.'),
@@ -876,7 +897,7 @@ void main() {
       );
       expect(find.byType(RadioListTile<bool>), findsNWidgets(2));
       expect(find.byType(SegmentedButton<bool>), findsNothing);
-      expect(find.text('Your outside address'), findsOneWidget);
+      expect(find.text('Your Outside Address'), findsOneWidget);
       expect(find.text('https://example.com'), findsWidgets);
       expect(find.byIcon(Icons.dns_outlined), findsNothing);
       expect(
@@ -901,7 +922,7 @@ void main() {
       expect(h.notifier.edit?.url, 'http://192.168.1.20:4533');
       expect(h.notifier.edit?.isInternal, isTrue);
       expect(h.notifier.edit?.fingerprint, _fingerprint);
-      expect(find.byTooltip('Edit second address'), findsOneWidget);
+      expect(find.byTooltip('Edit Second Address'), findsOneWidget);
     });
 
     testWidgets('an unreachable second address is saved silently', (
@@ -912,8 +933,8 @@ void main() {
         initialConfig,
         outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.unreachable},
       );
-      await tester.ensureVisible(find.text('Add a home or outside address'));
-      await tester.tap(find.text('Add a home or outside address'));
+      await tester.ensureVisible(find.text('Add a Home or Outside Address'));
+      await tester.tap(find.text('Add a Home or Outside Address'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey<String>('secondAddressField')),
@@ -932,8 +953,8 @@ void main() {
         initialConfig,
         outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.authFailed},
       );
-      await tester.ensureVisible(find.text('Add a home or outside address'));
-      await tester.tap(find.text('Add a home or outside address'));
+      await tester.ensureVisible(find.text('Add a Home or Outside Address'));
+      await tester.tap(find.text('Add a Home or Outside Address'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey<String>('secondAddressField')),
@@ -950,8 +971,8 @@ void main() {
 
     testWidgets('the dialog validates the second address', (tester) async {
       final h = await pumpAddresses(tester, initialConfig);
-      await tester.ensureVisible(find.text('Add a home or outside address'));
-      await tester.tap(find.text('Add a home or outside address'));
+      await tester.ensureVisible(find.text('Add a Home or Outside Address'));
+      await tester.tap(find.text('Add a Home or Outside Address'));
       await tester.pumpAndSettle();
       final field = find.byKey(const ValueKey<String>('secondAddressField'));
       await tester.tap(find.text('Save'));
@@ -971,8 +992,8 @@ void main() {
       tester,
     ) async {
       final h = await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
@@ -996,8 +1017,8 @@ void main() {
     ) async {
       debugDesktopRuntimeOverride = true;
       final h = await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Remove'));
       await tester.pumpAndSettle();
@@ -1008,15 +1029,15 @@ void main() {
       expect(h.notifier.edit?.url, isNull);
       expect(h.notifier.edit, isNotNull);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('Add a home or outside address'), findsOneWidget);
+      expect(find.text('Add a Home or Outside Address'), findsOneWidget);
     });
 
     testWidgets('removing the second address clears it once confirmed', (
       tester,
     ) async {
       final h = await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
@@ -1029,8 +1050,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.notifier.edit?.url, isNull);
       expect(h.notifier.edit, isNotNull);
-      expect(find.text('Add a home or outside address'), findsOneWidget);
-      expect(find.text('In use'), findsNothing);
+      expect(find.text('Add a Home or Outside Address'), findsOneWidget);
+      expect(find.text('In Use'), findsNothing);
     });
 
     testWidgets('an address row stacks the label above a full-width value', (
@@ -1054,8 +1075,8 @@ void main() {
 
     testWidgets('the identity probe uses the outside window', (tester) async {
       final h = await pumpAddresses(tester, initialConfig);
-      await tester.ensureVisible(find.text('Add a home or outside address'));
-      await tester.tap(find.text('Add a home or outside address'));
+      await tester.ensureVisible(find.text('Add a Home or Outside Address'));
+      await tester.tap(find.text('Add a Home or Outside Address'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey<String>('secondAddressField')),
@@ -1070,8 +1091,8 @@ void main() {
 
     testWidgets('the dialog controls are accessible', (tester) async {
       await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       for (final key in const [
         'secondAddressRoleHome',
@@ -1157,8 +1178,8 @@ void main() {
         tester.platformDispatcher.clearTextScaleFactorTestValue();
       });
       await pumpAddresses(tester, twoAddresses);
-      await tester.ensureVisible(find.byTooltip('Edit second address'));
-      await tester.tap(find.byTooltip('Edit second address'));
+      await tester.ensureVisible(find.byTooltip('Edit Second Address'));
+      await tester.tap(find.byTooltip('Edit Second Address'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });

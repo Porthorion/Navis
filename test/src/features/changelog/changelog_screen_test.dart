@@ -260,14 +260,28 @@ void main() {
       );
     });
 
-    testWidgets('a chip filters All Changes, not Highlights', (tester) async {
-      await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
-      await tester.tap(find.widgetWithText(FilterChip, 'Improved'));
-      await tester.pumpAndSettle();
-      expect(find.text('Better thing 1'), findsOneWidget);
-      expect(find.text('New thing 1'), findsNothing);
-      expect(find.text('Equalizer'), findsOneWidget);
-    });
+    for (final size in <Size>[const Size(390, 3000), const Size(1280, 3000)])
+      testWidgets(
+        'a chip filters Highlights and All Changes at ${size.width.toInt()} wide, text 2.0x',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _pump(tester, initialVersion: '9.9.0', size: size);
+          expect(find.text('Equalizer'), findsOneWidget);
+          await tester.tap(find.widgetWithText(FilterChip, 'Improved'));
+          await tester.pumpAndSettle();
+          expect(find.text('Better thing 1'), findsOneWidget);
+          expect(find.text('New thing 1'), findsNothing);
+          // Highlights carry no type: they leave while a chip is active.
+          expect(find.text('Equalizer'), findsNothing);
+          expect(find.text('Highlights'), findsNothing);
+          // Back to All: they return.
+          await tester.tap(find.widgetWithText(FilterChip, 'All'));
+          await tester.pumpAndSettle();
+          expect(find.text('Equalizer'), findsOneWidget);
+          expect(find.text('New thing 1'), findsOneWidget);
+        },
+      );
 
     for (final (width, scale) in <(double, double)>[
       (320, 1),
