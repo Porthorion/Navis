@@ -1529,26 +1529,37 @@ class NavisAudioHandler extends BaseAudioHandler
     }
 
     final fadeDuration = Duration(seconds: _crossfadeDurationSeconds);
-    // Don't cross-fade if the track is shorter than 2× the fade duration.
-    if (duration < fadeDuration * 2) {
-      return;
-    }
-
     final remaining = duration - position;
     if (remaining > fadeDuration + _crossfadePrepareLeadTime) {
       return;
     }
+
+    final nextIndex = _getNextEffectiveIndex();
+    // With no next song, a shuffle pass restarts from its beginning: ask the
+    // rule about a fresh start so the duration and repeat-one checks still gate.
+    final allowed = crossfadePairAllowed(
+      fade: fadeDuration,
+      type: _crossfadeType,
+      loopMode: _player.loopMode,
+      currentDuration: duration,
+      currentAlbumId:
+          _queueItems
+                  .elementAtOrNull(_player.currentIndex ?? 0)
+                  ?.extras?['albumId']
+              as String?,
+      nextAlbumId: nextIndex == null
+          ? null
+          : _queueItems[nextIndex].extras?['albumId'] as String?,
+      nextOffset: nextIndex == null
+          ? Duration.zero
+          : _positionOffsetOf(_queueItems[nextIndex]),
+    );
+    if (!allowed) return;
+
     final delayBeforeFade = remaining > fadeDuration
         ? remaining - fadeDuration
         : Duration.zero;
 
-    // A song is its own album even when album metadata is unavailable.
-    // Only Normal mode overlaps the end with a fresh start of that song.
-    if (_player.loopMode == LoopMode.one && _crossfadeType != 'normal') {
-      return;
-    }
-
-    final nextIndex = _getNextEffectiveIndex();
     if (nextIndex == null) {
       if (_shouldStartNextShufflePass &&
           !_shouldDeferTail(_logicalQueueIds.length) &&
@@ -1561,22 +1572,6 @@ class NavisAudioHandler extends BaseAudioHandler
         );
       }
       return;
-    }
-
-    // A target left as an offset stream would fade in mid-song: advance
-    // normally instead, and the advance reopens it from the start.
-    if (_positionOffsetOf(_queueItems[nextIndex]) > Duration.zero) return;
-
-    // Smart mode: only cross-fade between tracks from different albums.
-    if (_crossfadeType == 'smart') {
-      final currentAlbumId =
-          _queueItems[_player.currentIndex ?? 0].extras?['albumId'] as String?;
-      final nextAlbumId = _queueItems[nextIndex].extras?['albumId'] as String?;
-      if (currentAlbumId != null &&
-          nextAlbumId != null &&
-          currentAlbumId == nextAlbumId) {
-        return;
-      }
     }
 
     unawaited(_startCrossfade(nextIndex, delayBeforeFade: delayBeforeFade));
