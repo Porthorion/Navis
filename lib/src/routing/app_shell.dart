@@ -1808,11 +1808,13 @@ class _AppShellState extends ConsumerState<AppShell> {
       AppLogger.debug(
         '[ACP_INPUT] desktopCommand action=${action.name} quickSearch=$_showQuickSearchOverlay queue=$queueVisible expanded=$expanded hasPlayback=$hasPlayback',
       );
-      // Mini Player shows no pages or shell panels, so commands that would
+      // Mini Player shows no pages or shell panels, and a route above the
+      // shell (root route, dialog or menu) covers them, so commands that would
       // change them are ignored rather than acting invisibly.
-      if (desktopRuntime &&
-          ref.read(desktopWindowControllerProvider).isMiniPlayerMode &&
-          _pageCommands.contains(action)) {
+      if (_pageCommands.contains(action) &&
+          ((desktopRuntime &&
+                  ref.read(desktopWindowControllerProvider).isMiniPlayerMode) ||
+              !(ModalRoute.of(context)?.isCurrent ?? true))) {
         return;
       }
       switch (action) {
