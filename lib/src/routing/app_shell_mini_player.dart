@@ -340,7 +340,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final colorStyle = NavisColorStyleData.of(context);
     final playFill = colorStyle.playButtonFill(cs);
     final onPlayFill = colorStyle.onPlayButtonFill(cs);
-    final miniPlayerColor = oled ? cs.surface : cs.surfaceContainerHigh;
+    final miniPlayerColor = dockedStripFill(context);
     // The docked phone strip only (not the flat rail or tablet strip).
     final dockedPhoneRing =
         widget.progressStyle == MiniProgressStyle.coverRing &&
@@ -408,8 +408,12 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
             ? _dockCard(context, g)
             : DecoratedBox(
                 decoration: BoxDecoration(
+                  // Under the page block (merged) its divider is the line.
                   border:
-                      (flattenWideStyle && !compactWideLandscapeMode && !oled)
+                      MiniDockSeam.of(context) ||
+                          (flattenWideStyle &&
+                              !compactWideLandscapeMode &&
+                              !oled)
                       ? null
                       : Border(
                           top: BorderSide(

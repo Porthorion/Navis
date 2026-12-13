@@ -118,6 +118,15 @@ Color miniDockFill(BuildContext context) {
       : cs.surfaceContainerHigh;
 }
 
+/// The fill of the Docked strip and of the flat page block above it (one tone,
+/// so OLED shows no seam): the surface the strip has always had.
+Color dockedStripFill(BuildContext context) {
+  final cs = Theme.of(context).colorScheme;
+  return NavisColorStyleData.of(context).oled
+      ? cs.surface
+      : cs.surfaceContainerHigh;
+}
+
 /// Tells the [MiniDockCard] below it that a page card is drawn under it (the
 /// "one dock" of Settings and Search, S-M1): the mini player then paints no
 /// fill, shadow or ring of its own and the page card owns the whole surface.
@@ -137,12 +146,22 @@ class MiniDockSeam extends InheritedWidget {
 /// The surface of the floating and compact mini player: raised on the page
 /// colour, a hairline ring on OLED, no shadow on OLED or Flat Surfaces. It
 /// clips its child so ripples and the progress bar follow the corners. Under a
-/// merged [MiniDockSeam] it is transparent (shape and clip unchanged).
+/// merged [MiniDockSeam] it is transparent (shape and clip unchanged). [flat] is
+/// the Docked page block.
 class MiniDockCard extends StatelessWidget {
-  const new({required this.radius, required this.child, super.key});
+  const new({
+    required this.radius,
+    required this.child,
+    this.flat = false,
+    super.key,
+  });
 
   final double radius;
   final Widget child;
+
+  /// The Docked page block: full width, no corners, no shadow, the strip's
+  /// fill and a hairline on top ([dockedStripFill]).
+  final bool flat;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +169,16 @@ class MiniDockCard extends StatelessWidget {
     final style = NavisColorStyleData.of(context);
     final oled = style.oled;
     final shape = BorderRadius.circular(radius);
+    if (flat) {
+      return Material(
+        color: dockedStripFill(context),
+        elevation: 0,
+        shape: Border(
+          top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        ),
+        child: child,
+      );
+    }
     if (MiniDockSeam.of(context)) {
       return Material(
         type: MaterialType.transparency,

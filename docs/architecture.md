@@ -2801,6 +2801,16 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     card (`DockFieldCard`), and a list ending above it pads its end by
     `kDockHaloReach`. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
     byte-identical.
+  - **Docked = one flat block (SM2 P3).** On Settings and Search the Docked and
+    Docked + Compact strip merges with the page field the same way (`mergedDock`
+    no longer needs scroll-under; the seam also drops the strip's own top
+    border). `DockFrame.docked` makes `DockFieldCard` one full-width flat
+    `MiniDockCard(flat: true)`: the strip's fill (`dockedStripFill`, one tone on
+    OLED), a hairline on top, no corners, halo or elevation, the field row
+    padded 12 at the start, then a 16-inset divider while the strip is shown;
+    the strip stays its own row below the page (the shell reserve). Nothing
+    playing: the block alone on the nav bar. Keyboard: the strip folds (instant)
+    and the block is the field bar on the keyboard.
   - **Tablets (S2c).** Bottom-nav tablets (600-839) and the touch rail (>= 840,
     compact-wide landscape excluded) get the same card and scroll-under. The
     card is the wide variant (`miniDockGeometry(paneWidth:)`): 72 px (56 px
