@@ -215,26 +215,36 @@ class NavisTrackRendererTest {
 
     // ---- fakes for the extractor + codec layer
 
-    /** The extractor: [samples] with times 1000 * index. repeatLast = Media3 1.4.1's FlacExtractor at EOF. */
+    /**
+     * The extractor: [samples] with times 1000 * index (or [times]). repeatLast = Media3 1.4.1's FlacExtractor at EOF.
+     * [read] leaves the buffer as MediaExtractorCompat.readSampleData does (checked against the real extractor in the
+     * be32a-fix proof): position 0, limit = the sample size. A fake that left position = n hid the raw PCM bug.
+     */
     private inner class FakeSamples(
         val info: PcmSource.Info,
         val samples: List<ByteBuffer>,
         val repeatLast: Boolean = false,
         val failReadAt: Int = -1,
+        val times: List<Long>? = null,
+        val swallowReadAt: Int = -1, // the extractor reports end of input here (an IOException it swallowed)
+        val onSwallow: () -> Unit = {},
     ) : NavisCodecSource.Samples {
         var idx = 0
         var reads = 0
         var closed = 0
         override fun info() = info
         override fun read(b: ByteBuffer): Int {
-            if (reads++ == failReadAt) throw IOException("revoked")
+            if (reads == failReadAt) throw IOException("revoked")
+            if (reads++ == swallowReadAt) { onSwallow(); return -1 }
             if (idx >= samples.size) return -1
             val s = samples[idx].duplicate()
             val n = s.remaining()
+            b.position(0); b.limit(b.capacity())
             b.put(s)
+            b.flip(); b.position(0)
             return n
         }
-        override fun timeUs(): Long = if (idx >= samples.size) -1 else idx * 1000L
+        override fun timeUs(): Long = if (idx >= samples.size) -1 else times?.get(idx) ?: (idx * 1000L)
         override fun advance(): Boolean {
             if (repeatLast) { if (idx < samples.size - 1) idx++; return true }
             idx++
@@ -317,12 +327,198 @@ class NavisTrackRendererTest {
         assertEquals(300L, r.frames)
     }
 
-    @Test fun rawSourceRepeatingItsLastSampleAlsoEnds() {
-        val frames = (0 until 4).map { sine16(100, 2, from = it * 100) }
-        val samples = FakeSamples(info("audio/raw"), frames, repeatLast = true)
-        val r = run(codecSource(samples, null))
-        assertEquals(400L, r.frames)
-        assertEquals(4, samples.reads)
+    @Test fun equalSampleTimesRenderFullyForEveryFormatButFlac() { // Vorbis starts t=0,t=0; laced Matroska frames share times
+        for (mime in listOf("audio/vorbis", "audio/opus", "audio/mp4a-latm")) {
+            val frames = (0 until 4).map { sine16(100, 2, from = it * 100) }
+            val samples = FakeSamples(info(mime), frames, times = listOf(0L, 0L, 13061L, 36281L))
+            val out = File(tmp.root, "eq${mime.hashCode()}.part")
+            val r = run(codecSource(samples, FakeCodec(48000, 2)), request(out))
+            assertEquals("$mime: ${r.detail}", "ok", r.code)
+            assertEquals(mime, 400L, r.frames)
+            assertArrayEquals(mime, concat(frames), wavPayload(out))
+        }
+    }
+
+    @Test fun flacStillEndsOnAnEqualTimeAfterTheRealFrames() {
+        val frames = (0 until 3).map { sine16(100, 2, from = it * 100) }
+        val samples = FakeSamples(info("audio/flac"), frames, repeatLast = true)
+        assertEquals(300L, run(codecSource(samples, FakeCodec(48000, 2))).frames)
+    }
+
+    @Test fun anErrorLeavesNoFileAndIsAnswered() {
+        val out = File(tmp.root, "err.part")
+        val src = FakeSource(info(), pcmEvents(48000, 2, (0 until 6).map { sine16(100, 2) })) { if (it == 3) throw OutOfMemoryError("probe") }
+        val r = run(src, request(out))
+        assertEquals("codec", r.code)
+        assertTrue(r.detail, r.detail!!.contains("OutOfMemoryError"))
+        assertFalse(out.exists())
+        assertEquals(1, src.closed)
+    }
+
+    @Test fun anErrorThroughStartStillAnswersAndLeavesNoFile() {
+        val out = File(tmp.root, "err2.part")
+        val src = FakeSource(info(), pcmEvents(48000, 2, (0 until 6).map { sine16(100, 2) })) { if (it == 3) throw AssertionError("probe") }
+        val done = CountDownLatch(1)
+        var result: NavisTrackRenderer.Result? = null
+        val rr = renderer(src)
+        rr.start("e", request(out)) { result = it; done.countDown() }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals("codec", result!!.code)
+        assertFalse(out.exists())
+        rr.dispose()
+    }
+
+    @Test fun codecCreationIoExceptionIsCodecNotIo() {
+        val samples = FakeSamples(info(), listOf(sine16(100, 2)))
+        val out = File(tmp.root, "cc.part")
+        val r = run(NavisCodecSource(samples) { throw IOException("createByCodecName failed") }, request(out))
+        assertEquals(r.detail, "codec", r.code)
+        assertEquals(1, samples.closed)
+        assertFalse(out.exists())
+    }
+
+    @Test fun identicalFormatReannounceAfterOutputIsIgnored() {
+        val a = sine16(300, 2); val b = sine16(300, 2, from = 300)
+        val src = FakeSource(info(), listOf(
+            PcmSource.Event.format(48000, 2, s16), PcmSource.Event.data(a.duplicate(), false),
+            PcmSource.Event.format(48000, 2, s16), PcmSource.Event.data(b.duplicate(), false)))
+        val out = File(tmp.root, "same.part")
+        val r = run(src, request(out))
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(600L, r.frames)
+        assertArrayEquals(concat(listOf(a, b)), wavPayload(out))
+        val enc = FakeSource(info(), listOf(
+            PcmSource.Event.format(48000, 2, s16), PcmSource.Event.data(a.duplicate(), false),
+            PcmSource.Event.format(48000, 2, C.ENCODING_PCM_24BIT), PcmSource.Event.data(sine24(10, 2), false)))
+        assertEquals("a changed encoding is a real change", "format", run(enc).code)
+    }
+
+    // ---- the extractor swallows IOExceptions as end of input (Media3 1.4.1 MediaExtractorCompat:512); NavisIoGuard
+    // records them at the DataSource and rethrows at the end. Real extractor: be32a-fix-proof/Semantics.java.
+
+    /** A DataSpec without a Uri (android.net.Uri does not run on the JVM); the fakes ignore it. */
+    private val spec: androidx.media3.datasource.DataSpec = Class.forName("sun.misc.Unsafe").let { u ->
+        val f = u.getDeclaredField("theUnsafe").apply { isAccessible = true }
+        u.getMethod("allocateInstance", Class::class.java).invoke(f.get(null), androidx.media3.datasource.DataSpec::class.java) as androidx.media3.datasource.DataSpec
+    }
+
+    private class FailingDataSource(val failAfterReads: Int) : androidx.media3.datasource.DataSource {
+        var reads = 0
+        var opens = 0
+        override fun addTransferListener(l: androidx.media3.datasource.TransferListener) {}
+        override fun open(spec: androidx.media3.datasource.DataSpec): Long { if (opens++ >= 1) throw IOException("reopen failed"); return -1 }
+        override fun read(b: ByteArray, o: Int, n: Int): Int { if (reads++ >= failAfterReads) throw IOException("socket reset #$reads"); return n }
+        override fun getUri(): android.net.Uri? = null
+        override fun close() {}
+    }
+
+    @Test fun ioGuardRecordsTheFirstFailureOfOpenAndReadAndStillThrowsIt() {
+        val g = NavisIoGuard()
+        val ds = g.wrap { FailingDataSource(1) }.createDataSource()
+        ds.open(spec)
+        assertEquals(8, ds.read(ByteArray(8), 0, 8))
+        val e1 = try { ds.read(ByteArray(8), 0, 8); null } catch (e: IOException) { e }
+        assertEquals("socket reset #2", e1?.message)
+        val e2 = try { ds.open(spec); null } catch (e: IOException) { e }
+        assertEquals("reopen failed", e2?.message) // thrown through to the extractor, which swallows it
+        val probe = g.guard(FakeSamples(info(), listOf(sine16(10, 2)), swallowReadAt = 0))
+        val thrown = try { probe.read(ByteBuffer.allocate(64)); null } catch (e: IOException) { e }
+        assertTrue("the first recorded failure, not the later one: ${thrown?.message}", thrown!!.message!!.contains("socket reset #2"))
+    }
+
+    @Test fun anIoFailureTheExtractorSwallowedAsEndOfInputIsIoNotAShortOk() {
+        val g = NavisIoGuard()
+        val ds = g.wrap { FailingDataSource(0) }.createDataSource()
+        ds.open(spec)
+        val frames = (0 until 5).map { sine16(100, 2, from = it * 100) }
+        // read #2 hits the dead socket; the real extractor logs it and answers -1 (end of input)
+        val samples = FakeSamples(info(), frames, swallowReadAt = 2, onSwallow = { try { ds.read(ByteArray(1), 0, 1) } catch (_: IOException) {} })
+        val codec = FakeCodec(48000, 2)
+        val out = File(tmp.root, "swallow.part")
+        val r = run(NavisCodecSource(g.guard(samples)) { codec }, request(out))
+        assertEquals(r.detail, "io", r.code)
+        assertTrue(r.detail, r.detail!!.contains("socket reset"))
+        assertEquals(1, samples.closed)
+        assertEquals(1, codec.closed)
+        assertFalse(out.exists())
+    }
+
+    @Test fun anIoFailureSwallowedAtAdvanceIsIoToo() { // advance() false after a recorded failure
+        val g = NavisIoGuard()
+        val ds = g.wrap { FailingDataSource(0) }.createDataSource()
+        ds.open(spec)
+        val frames = (0 until 3).map { sine16(100, 2, from = it * 100) }
+        val samples = object : NavisCodecSource.Samples by FakeSamples(info("audio/vorbis"), frames) {
+            var n = 0
+            override fun advance(): Boolean { if (++n < 2) return true; try { ds.read(ByteArray(1), 0, 1) } catch (_: IOException) {}; return false }
+        }
+        val r = run(NavisCodecSource(g.guard(samples)) { FakeCodec(48000, 2) })
+        assertEquals(r.detail, "io", r.code)
+    }
+
+    @Test fun aCleanEndWithNothingRecordedIsStillOk() {
+        val g = NavisIoGuard()
+        val frames = (0 until 3).map { sine16(100, 2, from = it * 100) }
+        val r = run(NavisCodecSource(g.guard(FakeSamples(info(), frames))) { FakeCodec(48000, 2) })
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(300L, r.frames)
+    }
+
+    // ---- channel contract (plan 3 B names) and argument validation
+
+    private fun call(vararg kv: Pair<String, Any?>) = io.flutter.plugin.common.MethodCall("render", mapOf(*kv))
+    private fun parse(vararg kv: Pair<String, Any?>) = NavisRenderAndroid.parseRender(call(*kv))
+    private val goodEq get() = NavisTrackRenderer.identityEq()
+
+    @Test fun renderArgsAreJobPartInputUaAndTheDocumentedOptionals() {
+        val req = parse("job" to "j1", "input" to "file:///a.flac", "part" to "/x/a.wav.part", "ua" to "Navis/1",
+            "rgDb" to -6, "speed" to 1.25, "eq" to goodEq, "headers" to mapOf("Authorization" to "Bearer t"))
+        assertEquals("file:///a.flac", req.input)
+        assertEquals("/x/a.wav.part", req.out) // the engine writes exactly the given part path
+        assertEquals("Navis/1", req.userAgent)
+        assertEquals(-6.0, req.rgDb!!, 0.0)
+        assertEquals(1.25f, req.speed, 0f)
+        assertEquals(mapOf("Authorization" to "Bearer t"), req.headers)
+        val min = parse("input" to "i", "part" to "p")
+        assertEquals(1f, min.speed, 0f); assertNull(min.rgDb); assertNull(min.eq); assertNull(min.userAgent)
+        assertThrows(IllegalArgumentException::class.java) { parse("input" to "i", "out" to "p") } // the old key
+        assertThrows(IllegalArgumentException::class.java) { parse("part" to "p") }
+    }
+
+    @Test fun badSpeedIsRejectedBeforeAnythingOpens() {
+        for (bad in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, 1e9, 0.01)) {
+            assertThrows("speed $bad", IllegalArgumentException::class.java) { parse("input" to "i", "part" to "p", "speed" to bad) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { parse("input" to "i", "part" to "p", "speed" to "fast") }
+        assertEquals(0.5f, parse("input" to "i", "part" to "p", "speed" to 0.5).speed, 0f)
+        assertEquals(2f, parse("input" to "i", "part" to "p", "speed" to 2).speed, 0f)
+    }
+
+    @Test fun badEqShapeAndBadRgAreRejected() {
+        val base = arrayOf("input" to "i", "part" to "p")
+        val bads = listOf<Any?>(
+            "nope", mapOf("enabled" to true), emptyMap<String, Any>(),
+            goodEq + ("filters" to "x"),
+            goodEq + ("filters" to listOf(mapOf("type" to "peaking"))),
+            goodEq + ("filters" to listOf("x")),
+            goodEq + ("preampDb" to "loud"),
+            goodEq + ("filters" to (0 until 33).map { mapOf("type" to "peaking", "frequencyHz" to 100.0, "gainDb" to 0.0, "q" to 1.0, "enabled" to true) }),
+        )
+        for (bad in bads) assertThrows("eq $bad", IllegalArgumentException::class.java) { parse(*base, "eq" to bad) }
+        assertThrows(IllegalArgumentException::class.java) { parse(*base, "rgDb" to Double.NaN) }
+        assertThrows(IllegalArgumentException::class.java) { parse(*base, "headers" to mapOf("a" to 1)) }
+        val ok = goodEq + ("filters" to listOf(mapOf("type" to "peaking", "frequencyHz" to 1000.0, "gainDb" to 3.0, "q" to 1.0, "enabled" to true)))
+        assertNotNull(parse(*base, "eq" to ok).eq)
+    }
+
+    @Test fun httpSourceMatchesLocalPlaybackRedirectsAndHeaders() { // AudioPlayer.java:974-979
+        val req = NavisTrackRenderer.Request("https://h/s", "/p").apply { userAgent = "Navis/1"; headers = mapOf("X-A" to "b") }
+        val ds = NavisRenderAndroid.httpFactory(req).createDataSource()
+        val cross = ds.javaClass.getDeclaredField("allowCrossProtocolRedirects").apply { isAccessible = true }.getBoolean(ds)
+        assertTrue("http<->https redirects", cross)
+        val props = ds.javaClass.getDeclaredField("defaultRequestProperties").apply { isAccessible = true }.get(ds)
+        val snap = props.javaClass.getMethod("getSnapshot").invoke(props) as Map<*, *>
+        assertEquals(mapOf("X-A" to "b"), snap)
     }
 
     @Test fun formatChangeBeforeFirstOutputReconfigures() {

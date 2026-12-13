@@ -19,7 +19,7 @@ final class NavisCodecSource implements PcmSource {
 
         long timeUs();
 
-        boolean advance();
+        boolean advance() throws IOException;
 
         void close();
     }
@@ -46,6 +46,7 @@ final class NavisCodecSource implements PcmSource {
     private final CodecFactory factory;
     private final ByteBuffer rawBuf = ByteBuffer.allocate(64 * 1024);
     private Codec codec;
+    private Info info;
     private Event pendingFormat;
     private boolean raw, inEos, ended, sourceEnded;
     private long sampleUs; // time of the sample readSample just returned
@@ -57,10 +58,18 @@ final class NavisCodecSource implements PcmSource {
 
     @Override
     public Info open() throws IOException {
-        Info info = samples.info();
+        info = samples.info();
         raw = MimeTypes.AUDIO_RAW.equals(info.mime);
         if (raw) pendingFormat = Event.format(info.sampleRate, info.channels, info.pcmEncoding);
-        else codec = factory.create(info);
+        else {
+            try {
+                codec = factory.create(info);
+            } catch (NavisTrackRenderer.RenderFailure e) {
+                throw e;
+            } catch (IOException e) { // MediaCodec.createByCodecName: a decoder failure, not a source one
+                throw new NavisTrackRenderer.RenderFailure("codec", e.toString());
+            }
+        }
         return info;
     }
 
@@ -76,7 +85,10 @@ final class NavisCodecSource implements PcmSource {
             rawBuf.clear();
             int n = readSample(rawBuf);
             if (n < 0) return finish();
-            rawBuf.flip();
+            // readSampleData leaves position 0 and limit n already (MediaExtractorCompat.java:349-352): a flip() here
+            // would empty the buffer. Set both, as the spike did, so either state of the buffer is right.
+            rawBuf.position(0);
+            rawBuf.limit(n);
             return Event.data(rawBuf, false);
         }
         if (!inEos) {
@@ -105,9 +117,12 @@ final class NavisCodecSource implements PcmSource {
 
     /**
      * Media3 1.4.1's MediaExtractorCompat forgets END_OF_INPUT and FlacExtractor then re-emits its last frame
-     * forever at the same timestamp, so advance() never returns false (runaway-cause.md). End of input is
-     * advance() false OR a sample time that does not increase; the real last frame is already queued. No
-     * duration or size guard: the extractor has no duration here.
+     * forever at the same timestamp, so advance() never returns false (runaway-cause.md). For audio/flac only,
+     * end of input is advance() false OR a sample time that does not increase; the real last frame is already
+     * queued. Other formats end on advance() false alone: Vorbis starts t=0,t=0 and laced Matroska frames
+     * share times. ponytail: FLAC inside Matroska with laced equal times would be cut (the bug is FlacExtractor's,
+     * the mime is shared); the Dart verifyFrames check turns that into a passthrough. No duration or size guard:
+     * the extractor has no duration here.
      */
     private int readSample(ByteBuffer dst) throws IOException {
         if (sourceEnded) return -1;
@@ -117,7 +132,7 @@ final class NavisCodecSource implements PcmSource {
             sourceEnded = true;
             return -1;
         }
-        sourceEnded = !samples.advance() || samples.timeUs() <= sampleUs;
+        sourceEnded = !samples.advance() || (MimeTypes.AUDIO_FLAC.equals(info.mime) && samples.timeUs() <= sampleUs);
         return n;
     }
 

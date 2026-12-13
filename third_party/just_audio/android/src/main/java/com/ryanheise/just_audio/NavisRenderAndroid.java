@@ -28,6 +28,7 @@ import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -55,27 +56,28 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
 
     @Override
     public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
-        String id = call.argument("id");
-        if (id == null) {
-            result.error("bad_args", "id is required", null);
+        String job;
+        try {
+            job = call.argument("job");
+        } catch (RuntimeException e) {
+            job = null;
+        }
+        if (job == null) {
+            result.error("bad_args", "job is required", null);
             return;
         }
         if ("cancel".equals(call.method)) {
-            renderer.cancel(id);
+            renderer.cancel(job);
             result.success(null);
         } else if ("render".equals(call.method)) {
-            String input = call.argument("input"), out = call.argument("out");
-            if (input == null || out == null) {
-                result.error("bad_args", "input and out are required", null);
+            NavisTrackRenderer.Request req;
+            try {
+                req = parseRender(call);
+            } catch (IllegalArgumentException e) {
+                result.error("bad_args", e.getMessage(), null);
                 return;
             }
-            NavisTrackRenderer.Request req = new NavisTrackRenderer.Request(input, out);
-            Number speed = call.argument("speed"), rg = call.argument("rgDb");
-            if (speed != null) req.speed = speed.floatValue();
-            if (rg != null) req.rgDb = rg.doubleValue();
-            req.eq = call.argument("eq");
-            req.userAgent = call.argument("userAgent");
-            renderer.start(id, req, r -> main.post(() -> {
+            renderer.start(job, req, r -> main.post(() -> {
                 try {
                     result.success(r.toMap());
                 } catch (RuntimeException ignored) {
@@ -87,11 +89,57 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         }
     }
 
+    // ponytail: the app's playback speeds sit inside this; widen if a wider speed ever ships.
+    private static final float MIN_SPEED = 0.1f, MAX_SPEED = 4f;
+
+    /** The `render` arguments (NAVIS_CHANGES.md), validated before anything opens; throws IllegalArgumentException. */
+    static NavisTrackRenderer.Request parseRender(MethodCall call) {
+        try {
+            String input = call.argument("input"), part = call.argument("part");
+            if (input == null || part == null) throw new IllegalArgumentException("input and part are required");
+            NavisTrackRenderer.Request req = new NavisTrackRenderer.Request(input, part);
+            Number speed = call.argument("speed"), rg = call.argument("rgDb");
+            if (speed != null) {
+                float s = speed.floatValue();
+                if (!(s >= MIN_SPEED && s <= MAX_SPEED)) throw new IllegalArgumentException("speed must be within " + MIN_SPEED + ".." + MAX_SPEED);
+                req.speed = s;
+            }
+            if (rg != null) {
+                double d = rg.doubleValue();
+                if (Double.isNaN(d) || Double.isInfinite(d)) throw new IllegalArgumentException("rgDb must be finite");
+                req.rgDb = d;
+            }
+            req.eq = call.argument("eq");
+            if (req.eq != null) new NavisEqualizerProcessor(req.eq); // the decoder the render will use; throws on a bad shape
+            req.userAgent = call.argument("ua");
+            Map<?, ?> headers = call.argument("headers");
+            if (headers != null) {
+                Map<String, String> h = new HashMap<>();
+                for (Map.Entry<?, ?> e : headers.entrySet()) h.put((String) e.getKey(), (String) e.getValue());
+                req.headers = h;
+            }
+            return req;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) { // ClassCastException, NullPointerException from a wrong shape
+            throw new IllegalArgumentException("malformed arguments: " + e, e);
+        }
+    }
+
+    /** What local playback uses for http (AudioPlayer.java:974-979): cross-protocol redirects and the source's headers. */
+    static DefaultHttpDataSource.Factory httpFactory(NavisTrackRenderer.Request req) {
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true);
+        if (req.userAgent != null) http.setUserAgent(req.userAgent);
+        if (req.headers != null && !req.headers.isEmpty()) http.setDefaultRequestProperties(req.headers);
+        return http;
+    }
+
     // ---- extractor + codec adapters
 
     private static PcmSource open(Context ctx, NavisTrackRenderer.Request req) throws IOException {
-        AndroidSamples s = new AndroidSamples(ctx, req);
-        return new NavisCodecSource(s, s::createCodec);
+        NavisIoGuard guard = new NavisIoGuard();
+        AndroidSamples s = new AndroidSamples(ctx, req, guard);
+        return new NavisCodecSource(guard.guard(s), s::createCodec);
     }
 
     private static final class AndroidSamples implements NavisCodecSource.Samples {
@@ -99,12 +147,10 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         private final PcmSource.Info info = new PcmSource.Info();
         private Format format;
 
-        AndroidSamples(Context ctx, NavisTrackRenderer.Request req) throws IOException {
+        AndroidSamples(Context ctx, NavisTrackRenderer.Request req, NavisIoGuard guard) throws IOException {
             DefaultExtractorsFactory factory = new DefaultExtractorsFactory();
             factory.setConstantBitrateSeekingEnabled(true); // what local passes with no options
-            DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory();
-            if (req.userAgent != null) http.setUserAgent(req.userAgent);
-            ex = new MediaExtractorCompat(factory, new DefaultDataSource.Factory(ctx, http));
+            ex = new MediaExtractorCompat(factory, guard.wrap(new DefaultDataSource.Factory(ctx, httpFactory(req))));
             try {
                 ex.setDataSource(req.input.contains("://") ? Uri.parse(req.input) : Uri.fromFile(new File(req.input)), 0);
                 select();
@@ -141,7 +187,7 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         @Override public PcmSource.Info info() { return info; }
         @Override public int read(ByteBuffer dst) { return ex.readSampleData(dst, 0); }
         @Override public long timeUs() { return ex.getSampleTime(); }
-        @Override public boolean advance() { return ex.advance(); }
+        @Override public boolean advance() { return ex.advance(); } // swallows IOExceptions as end of input; NavisIoGuard rethrows
         @Override public void close() { ex.release(); }
 
         /** The decoder MediaCodecAudioRenderer would pick, configured the way it configures it. */

@@ -53,6 +53,7 @@ public final class NavisTrackRenderer {
         public Double rgDb;
         public Map<?, ?> eq;
         public String userAgent;
+        public Map<String, String> headers;
 
         public Request(String input, String out) {
             this.input = input;
@@ -179,13 +180,13 @@ public final class NavisTrackRenderer {
         pool.shutdown();
     }
 
-    /** Renders on the calling thread. Never throws. */
+    /** Renders on the calling thread. Never throws; unless it returns ok, no file is left at req.out. */
     Result render(Request req, AtomicBoolean cancel) {
         long t0 = clockMs.getAsLong();
         Result r = new Result();
         PcmSource src = null;
         RandomAccessFile raf = null;
-        boolean created = false;
+        boolean created = false, ok = false;
         try {
             if (thermalStatus.getAsInt() >= NavisRenderPlan.THERMAL_SEVERE) return fail(r, "thermal", null, t0);
             if (cancel.get()) return fail(r, "cancelled", null, t0);
@@ -208,6 +209,7 @@ public final class NavisTrackRenderer {
             ch.position(44); // the header is written last
 
             Chain chain = null;
+            AudioProcessor.AudioFormat cur = null;
             NavisRenderPlan.Trimmer trimmer = null;
             boolean started = false; // a buffer with bytes has been seen
             long dataBytes = 0, lastProgress = clockMs.getAsLong();
@@ -222,10 +224,14 @@ public final class NavisTrackRenderer {
                     case PcmSource.Event.END:
                         break loop;
                     case PcmSource.Event.FORMAT: {
-                        if (started) return fail(r, "format", "PCM format changed after output", t0);
+                        if (started) {
+                            if (e.sampleRate == cur.sampleRate && e.channels == cur.channelCount && e.encoding == cur.encoding) break; // same format again: nothing changed
+                            return fail(r, "format", "PCM format changed after output", t0);
+                        }
                         String ff2 = NavisRenderPlan.failFast(e.sampleRate, e.channels);
                         if (ff2 != null) return fail(r, ff2, "decoder output " + e.sampleRate + " Hz " + e.channels + " ch", t0);
-                        chain = new Chain(new AudioProcessor.AudioFormat(e.sampleRate, e.channels, e.encoding), req, tap);
+                        cur = new AudioProcessor.AudioFormat(e.sampleRate, e.channels, e.encoding);
+                        chain = new Chain(cur, req, tap);
                         int frame = Util.getPcmFrameSize(e.encoding, e.channels);
                         trimmer = new NavisRenderPlan.Trimmer((long) trim[0] * frame, (long) trim[1] * frame);
                         r.sampleRate = e.sampleRate;
@@ -257,6 +263,7 @@ public final class NavisTrackRenderer {
             ch.position(0);
             ch.write(NavisRenderPlan.wavHeader(r.sampleRate, r.channels, dataBytes));
             r.wallMs = clockMs.getAsLong() - t0;
+            ok = true;
             return r;
         } catch (RenderFailure e) {
             return fail(r, e.code, e.getMessage(), t0);
@@ -264,7 +271,7 @@ public final class NavisTrackRenderer {
             return fail(r, "io", e.toString(), t0);
         } catch (AudioProcessor.UnhandledAudioFormatException e) {
             return fail(r, "format", e.toString(), t0);
-        } catch (RuntimeException e) { // MediaCodec.CodecException, a reclaimed codec
+        } catch (Throwable e) { // MediaCodec.CodecException, a reclaimed codec, or an Error such as OutOfMemoryError
             return fail(r, "codec", e.toString(), t0);
         } finally {
             if (src != null) {
@@ -281,7 +288,7 @@ public final class NavisTrackRenderer {
                     // same
                 }
             }
-            if (created && !"ok".equals(r.code)) new File(req.out).delete();
+            if (created && !ok) new File(req.out).delete();
         }
     }
 
