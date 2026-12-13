@@ -136,6 +136,15 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// without showing it (diagnostics: `keep` = Keep Draft, `discard`).
   Future<void> requestClose({String? answer}) async {
     if (_closing) return;
+    _closing = true;
+    try {
+      await _requestClose(answer);
+    } finally {
+      _closing = false;
+    }
+  }
+
+  Future<void> _requestClose(String? answer) async {
     if (_parameter != null) {
       await cancelNumber();
       return;
@@ -145,17 +154,11 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     if (!mounted) return;
     final value = ref.read(equalizerProvider).asData?.value;
     if (value != null && _editedSinceOpen(value)) {
-      _closing = true;
-      final _CloseChoice choice;
-      try {
-        choice = switch (answer) {
-          'keep' => _CloseChoice.keepDraft,
-          'discard' => _CloseChoice.discard,
-          _ => await _askClose(),
-        };
-      } finally {
-        _closing = false;
-      }
+      final choice = switch (answer) {
+        'keep' => _CloseChoice.keepDraft,
+        'discard' => _CloseChoice.discard,
+        _ => await _askClose(),
+      };
       if (!mounted || choice == _CloseChoice.keepEditing) return;
       if (choice == _CloseChoice.discard) await _discardSession();
       if (!mounted) return;

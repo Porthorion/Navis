@@ -20,7 +20,7 @@ export 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart
     show eqModeLabel;
 
 /// The Equalizer page: what is active and how it sounds, with Edit opening the
-/// full-window editor ([EqEditorScreen]) and the preset library and output
+/// full-window editor (`EqEditorScreen`) and the preset library and output
 /// settings one tap away.
 class EqualizerScreen extends ConsumerStatefulWidget {
   const new({super.key});

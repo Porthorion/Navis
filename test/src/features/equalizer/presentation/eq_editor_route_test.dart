@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
@@ -21,7 +20,6 @@ Future<void> _open(WidgetTester tester) async {
 EqState _state(ProviderContainer c) => c.read(equalizerProvider).requireValue;
 
 Future<void> _nudge(ProviderContainer c) async {
-  final config = _state(c).configuration;
   await _setGain(c, 6);
 }
 
@@ -112,6 +110,29 @@ void main() {
     expect(find.byType(EqEditorScreen), findsOneWidget);
     expect(_dialog, findsNothing);
     expect(_state(container).configuration.filters.first.gainDb, 6);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a second Close while the dialog is pending adds no dialog', (
+    tester,
+  ) async {
+    final container = await mountView(tester);
+    await container.read(equalizerProvider.notifier).discardChanges();
+    await tester.pumpAndSettle();
+    await _open(tester);
+    await _nudge(container);
+    await tester.pumpAndSettle();
+    final state = tester.state<EqEditorScreenState>(
+      find.byType(EqEditorScreen),
+    );
+    final first = state.requestClose();
+    final second = state.requestClose();
+    await tester.pumpAndSettle();
+    expect(_dialog, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('eq-close-keep-editing')));
+    await tester.pumpAndSettle();
+    await Future.wait([first, second]);
+    expect(find.byType(EqEditorScreen), findsOneWidget);
+    expect(_dialog, findsNothing);
   }, skip: !sqliteAvailable);
 
   testWidgets('Close persists a drag that is still in flight', (tester) async {
