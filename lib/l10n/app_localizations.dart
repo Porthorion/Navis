@@ -1591,7 +1591,7 @@ abstract class AppLocalizations {
   /// Link at the end of the in-app Privacy page that opens the full policy on the Navis website.
   ///
   /// In en, this message translates to:
-  /// **'Read the Full Privacy Policy'**
+  /// **'Full Privacy Policy'**
   String get privacyReadFullPolicy;
 
   /// No description provided for @syncSettingsTitle.
@@ -8043,6 +8043,12 @@ abstract class AppLocalizations {
   /// **'{list} and {count} more'**
   String changelogDiscoveryAndMore(String list, int count);
 
+  /// No description provided for @aboutHelpLinksSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Help and Links'**
+  String get aboutHelpLinksSection;
+
   /// No description provided for @aboutLicenses.
   ///
   /// In en, this message translates to:
@@ -8052,8 +8058,20 @@ abstract class AppLocalizations {
   /// No description provided for @aboutLicensesSub.
   ///
   /// In en, this message translates to:
-  /// **'View third-party software licenses.'**
+  /// **'Navis is GPL v3.0 or later. Third-party licenses.'**
   String get aboutLicensesSub;
+
+  /// No description provided for @licensesLead.
+  ///
+  /// In en, this message translates to:
+  /// **'© 2026 Porthorion. Packages with the same license text are grouped together.'**
+  String get licensesLead;
+
+  /// No description provided for @licensesPackageCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 package} other{{count} packages}}'**
+  String licensesPackageCount(int count);
 
   /// No description provided for @privacyTitle.
   ///
@@ -8064,13 +8082,13 @@ abstract class AppLocalizations {
   /// No description provided for @privacySub.
   ///
   /// In en, this message translates to:
-  /// **'How Navis handles your data and which online services it uses.'**
+  /// **'How Navis handles your data. Includes the full policy.'**
   String get privacySub;
 
   /// No description provided for @aboutDataUsageTitle.
   ///
   /// In en, this message translates to:
-  /// **'Data Usage'**
+  /// **'Network Usage'**
   String get aboutDataUsageTitle;
 
   /// No description provided for @aboutDataUsageSubtitle.
@@ -8108,12 +8126,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No Usage Recorded Yet.'**
   String get aboutDataUsageEmpty;
-
-  /// No description provided for @aboutDataUsageLoading.
-  ///
-  /// In en, this message translates to:
-  /// **'Loading usage stats...'**
-  String get aboutDataUsageLoading;
 
   /// No description provided for @aboutDataUsageUnavailable.
   ///
@@ -8246,12 +8258,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check for Updates'**
   String get updateCheckTitle;
-
-  /// No description provided for @updateCheckSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Currently on {version}. Tap to check now.'**
-  String updateCheckSub(String version);
 
   /// No description provided for @updateCheckFailed.
   ///
@@ -8450,12 +8456,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not open Google Play. Opening the release page instead.'**
   String get updatePlayStoreFallbackNotice;
-
-  /// No description provided for @updatesSettingsSectionLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Updates'**
-  String get updatesSettingsSectionLabel;
 
   /// No description provided for @appearancePagesSectionLabel.
   ///

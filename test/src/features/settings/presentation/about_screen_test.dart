@@ -24,6 +24,7 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/update_delivery.dart';
 import 'package:navis/src/features/settings/domain/update_info.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -84,6 +85,8 @@ class _SaveFilePicker extends FilePickerPlatform {
     return result;
   }
 }
+
+final _pane = settingsPaneLayout(body: 1920 - 240, desktopShell: true);
 
 void main() {
   setUpAll(() {
@@ -152,6 +155,7 @@ void main() {
       WidgetTester tester, {
       required UpdateInfo? updateInfo,
       bool desktopMode = false,
+      bool pane = false,
       TextScaler? textScaler,
       AppSettingsModel? storedSettings,
       PlaybackRecoveryService? recovery,
@@ -160,7 +164,11 @@ void main() {
       List<Override> extraOverrides = const <Override>[],
     }) async {
       await tester.binding.setSurfaceSize(
-        desktopMode ? const Size(1280, 800) : const Size(900, 1200),
+        pane
+            ? const Size(1920, 1080)
+            : desktopMode
+            ? const Size(1280, 800)
+            : const Size(900, 1800),
       );
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -219,10 +227,25 @@ void main() {
                 ? AdaptiveContextScope(
                     adaptiveContext: resolveAdaptiveContext(
                       desktopRuntime: true,
-                      viewportSize: const Size(1280, 800),
+                      viewportSize: pane
+                          ? const Size(1920, 1080)
+                          : const Size(1280, 800),
                       safePadding: EdgeInsets.zero,
                     ),
-                    child: const AboutScreen(),
+                    child: pane
+                        ? Align(
+                            alignment: Alignment.topLeft,
+                            child: SizedBox(
+                              width: _pane.pageColumn,
+                              height: 1080,
+                              child: SettingsPaneScope(
+                                pageColumn: _pane.pageColumn,
+                                previewColumn: _pane.previewColumn,
+                                child: const AboutScreen(),
+                              ),
+                            ),
+                          )
+                        : const AboutScreen(),
                   )
                 : notices == null
                 ? const AboutScreen()
@@ -559,7 +582,11 @@ void main() {
         expect(find.text(l10n.updateCheckFailedSub), findsOneWidget);
         expect(notices.notice, isNull);
 
-        await tester.tap(find.widgetWithText(ListTile, l10n.updateCheckTitle));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('about-check-updates')),
+        );
+        // The provider retries a failed check on timers, not frames.
+        await tester.pump(const Duration(seconds: 60));
         await tester.pumpAndSettle();
 
         expect(notices.notice?.message, l10n.updateCheckFailed);
@@ -578,7 +605,9 @@ void main() {
       try {
         await pumpAbout(tester, updateInfo: null, notices: notices);
         final l10n = lookupAppLocalizations(const Locale('en'));
-        await tester.tap(find.widgetWithText(ListTile, l10n.updateCheckTitle));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('about-check-updates')),
+        );
         await tester.pump(const Duration(seconds: 8));
         // The result is the row's own subtitle, not a notice.
         expect(notices.notice, isNull);
@@ -630,54 +659,53 @@ void main() {
       }
     });
 
-    testWidgets('licence page receives the Porthorion copyright', (
-      tester,
-    ) async {
-      LicenseRegistry.reset();
-      addTearDown(LicenseRegistry.reset);
+    testWidgets('the Navis section holds Changelog, Privacy and Licenses, '
+        'and the external policy and licence rows moved out', (tester) async {
       await pumpAbout(tester, updateInfo: null);
       final l10n = lookupAppLocalizations(const Locale('en'));
-      final licenses = find.widgetWithText(ListTile, l10n.aboutLicenses);
-      await tester.ensureVisible(licenses);
-      await tester.tap(licenses);
-      await tester.pumpAndSettle();
-
-      final page = tester.widget<LicensePage>(find.byType(LicensePage));
-      expect(page.applicationLegalese, '© 2026 Porthorion');
-      expect(find.text('© 2026 Porthorion'), findsOneWidget);
+      for (final title in <String>[
+        l10n.aboutChangelog,
+        l10n.privacyTitle,
+        l10n.aboutLicenses,
+      ]) {
+        expect(
+          find.widgetWithText(ListTile, title),
+          findsOneWidget,
+          reason: title,
+        );
+      }
+      expect(find.text('Navis'), findsWidgets);
+      expect(find.text('Privacy Policy'), findsNothing);
+      expect(find.text('License'), findsNothing);
+      expect(find.text('GNU GPL v3.0 or later'), findsNothing);
     });
 
-    testWidgets(
-      'links to the website, source, issues, support, policy and licence',
-      (tester) async {
-        final launcher = FakeUrlLauncher.install();
-        await pumpAbout(tester, updateInfo: null);
+    testWidgets('links to the website, source, issues and support', (
+      tester,
+    ) async {
+      final launcher = FakeUrlLauncher.install();
+      await pumpAbout(tester, updateInfo: null);
 
-        for (final title in <String>[
-          'Website',
-          'Source Code',
-          'Report a Bug',
-          'Contact Support',
-          'Privacy Policy',
-          'License',
-        ]) {
-          final tile = find.widgetWithText(ListTile, title);
-          await tester.scrollUntilVisible(tile, 200);
-          await tester.pumpAndSettle();
-          await tester.tap(tile);
-          await tester.pumpAndSettle();
-        }
+      for (final title in <String>[
+        'Website',
+        'Source Code',
+        'Report a Bug',
+        'Contact Support',
+      ]) {
+        final tile = find.widgetWithText(ListTile, title);
+        await tester.scrollUntilVisible(tile, 200);
+        await tester.pumpAndSettle();
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+      }
 
-        expect(launcher.launched, <String>[
-          'https://navis.porthorion.com',
-          'https://github.com/Porthorion/Navis',
-          'https://github.com/Porthorion/Navis/issues',
-          'mailto:support@porthorion.com',
-          'https://navis.porthorion.com/privacy/app',
-          'https://github.com/Porthorion/Navis/blob/main/LICENSE',
-        ]);
-      },
-    );
+      expect(launcher.launched, <String>[
+        'https://navis.porthorion.com',
+        'https://github.com/Porthorion/Navis',
+        'https://github.com/Porthorion/Navis/issues',
+        'mailto:support@porthorion.com',
+      ]);
+    });
 
     testWidgets('shows update section on Android', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -685,8 +713,8 @@ void main() {
         await pumpAbout(tester, updateInfo: null);
 
         final l10n = lookupAppLocalizations(const Locale('en'));
-        expect(find.text(l10n.updatesSettingsSectionLabel), findsOneWidget);
         expect(find.text(l10n.updateCheckTitle), findsOneWidget);
+        expect(find.text(l10n.updateUpToDate), findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -729,11 +757,10 @@ void main() {
             storedSettings: entry.value.stored,
           );
 
-          final l10n = lookupAppLocalizations(const Locale('en'));
-          final checkNow = tester.widget<ListTile>(
-            find.widgetWithText(ListTile, l10n.updateCheckTitle),
+          final checkNow = tester.widget<FilledButton>(
+            find.byKey(const ValueKey<String>('about-check-updates')),
           );
-          expect(checkNow.enabled, entry.value.allowed);
+          expect(checkNow.onPressed != null, entry.value.allowed);
           expect(
             find.text('Update checks are off in Integrations.'),
             entry.value.allowed ? findsNothing : findsOneWidget,
@@ -749,24 +776,26 @@ void main() {
       await pumpAbout(tester, updateInfo: null, desktopMode: true);
 
       expect(find.byTooltip('Back'), findsOneWidget);
-      expect(find.text('Navis'), findsOneWidget);
+      expect(find.text('Navis'), findsWidgets);
     });
 
     testWidgets('wide desktop About uses the available canvas in columns', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(1280, 800));
-      await pumpAbout(tester, updateInfo: null, desktopMode: true);
+      await pumpAbout(tester, updateInfo: null, desktopMode: true, pane: true);
 
       final l10n = lookupAppLocalizations(const Locale('en'));
-      final dataUsage = find.text(l10n.aboutDataUsageTitle);
-      final licenses = find.text(l10n.aboutLicenses);
+      final network = find.text(l10n.aboutDataUsageTitle);
+      final navis = find.text(l10n.aboutLicenses);
 
-      expect(tester.getTopLeft(licenses).dx, greaterThan(700));
+      // Hero and the Navis rows lead the first column, usage and links the
+      // second.
       expect(
-        tester.getTopLeft(dataUsage).dx,
-        lessThan(tester.getTopLeft(licenses).dx),
+        tester.getTopLeft(network).dx,
+        greaterThan(tester.getTopLeft(navis).dx + 500),
       );
+      expect(find.text('Network Usage'), findsOneWidget);
     });
 
     testWidgets('wide desktop About remains usable at 200 percent text', (
@@ -777,6 +806,7 @@ void main() {
         tester,
         updateInfo: null,
         desktopMode: true,
+        pane: true,
         textScaler: const TextScaler.linear(2),
       );
 

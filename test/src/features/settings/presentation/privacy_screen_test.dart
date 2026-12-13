@@ -4,16 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/settings/presentation/privacy_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/fake_url_launcher.dart';
 import '../../../../helpers/test_theme.dart';
 
+final _pane = settingsPaneLayout(body: 1920 - 240, desktopShell: true);
+
 void main() {
   Future<void> pumpPrivacy(
     WidgetTester tester, {
     required AdaptiveContext adaptiveContext,
+    bool pane = false,
   }) {
     return tester.pumpWidget(
       ProviderScope(
@@ -23,7 +27,20 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: AdaptiveContextScope(
             adaptiveContext: adaptiveContext,
-            child: const PrivacyScreen(),
+            child: pane
+                ? Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: _pane.pageColumn,
+                      height: 1080,
+                      child: SettingsPaneScope(
+                        pageColumn: _pane.pageColumn,
+                        previewColumn: _pane.previewColumn,
+                        child: const PrivacyScreen(),
+                      ),
+                    ),
+                  )
+                : const PrivacyScreen(),
           ),
         ),
       ),
@@ -47,7 +64,7 @@ void main() {
     await tester.scrollUntilVisible(link, 200);
     await tester.drag(find.byType(ListView), const Offset(0, -200));
     await tester.pumpAndSettle();
-    expect(find.text('Read the Full Privacy Policy'), findsOneWidget);
+    expect(find.text('Full Privacy Policy'), findsOneWidget);
     await tester.tap(link);
     await tester.pumpAndSettle();
 
@@ -59,26 +76,28 @@ void main() {
   testWidgets('desktop privacy uses the responsive two-column layout', (
     tester,
   ) async {
-    setAdaptiveTestViewport(tester, const Size(1280, 800));
+    setAdaptiveTestViewport(tester, const Size(1920, 1080));
     await pumpPrivacy(
       tester,
       adaptiveContext: resolveAdaptiveContext(
         desktopRuntime: true,
-        viewportSize: const Size(1280, 800),
+        viewportSize: const Size(1920, 1080),
         safePadding: EdgeInsets.zero,
       ),
+      pane: true,
     );
     await tester.pumpAndSettle();
 
     final accounts = find.text('Accounts and Credentials');
     final onlineServices = find.text('Online Services');
-    expect(
-      tester.getTopLeft(accounts).dy,
-      tester.getTopLeft(onlineServices).dy,
-    );
+    final scrobbling = find.text('External Scrobbling');
     expect(
       tester.getTopLeft(accounts).dx,
-      lessThan(tester.getTopLeft(onlineServices).dx),
+      tester.getTopLeft(onlineServices).dx,
+    );
+    expect(
+      tester.getTopLeft(scrobbling).dx,
+      greaterThan(tester.getTopLeft(accounts).dx + 500),
     );
     await expectLater(
       find.byType(PrivacyScreen),

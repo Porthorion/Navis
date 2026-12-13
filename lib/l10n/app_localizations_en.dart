@@ -864,7 +864,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Navis does not operate a central account service for your music library. Data is exchanged with your servers and with the online services you leave on in Settings › Integrations.';
 
   @override
-  String get privacyReadFullPolicy => 'Read the Full Privacy Policy';
+  String get privacyReadFullPolicy => 'Full Privacy Policy';
 
   @override
   String get syncSettingsTitle => 'Sync Settings';
@@ -5133,20 +5133,39 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get aboutHelpLinksSection => 'Help and Links';
+
+  @override
   String get aboutLicenses => 'Open-Source Licenses';
 
   @override
-  String get aboutLicensesSub => 'View third-party software licenses.';
+  String get aboutLicensesSub =>
+      'Navis is GPL v3.0 or later. Third-party licenses.';
+
+  @override
+  String get licensesLead =>
+      '© 2026 Porthorion. Packages with the same license text are grouped together.';
+
+  @override
+  String licensesPackageCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count packages',
+      one: '1 package',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get privacyTitle => 'Privacy';
 
   @override
   String get privacySub =>
-      'How Navis handles your data and which online services it uses.';
+      'How Navis handles your data. Includes the full policy.';
 
   @override
-  String get aboutDataUsageTitle => 'Data Usage';
+  String get aboutDataUsageTitle => 'Network Usage';
 
   @override
   String get aboutDataUsageSubtitle =>
@@ -5166,9 +5185,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutDataUsageEmpty => 'No Usage Recorded Yet.';
-
-  @override
-  String get aboutDataUsageLoading => 'Loading usage stats...';
 
   @override
   String get aboutDataUsageUnavailable => 'Usage stats unavailable.';
@@ -5245,11 +5261,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateCheckTitle => 'Check for Updates';
-
-  @override
-  String updateCheckSub(String version) {
-    return 'Currently on $version. Tap to check now.';
-  }
 
   @override
   String get updateCheckFailed =>
@@ -5366,9 +5377,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updatePlayStoreFallbackNotice =>
       'Could not open Google Play. Opening the release page instead.';
-
-  @override
-  String get updatesSettingsSectionLabel => 'Updates';
 
   @override
   String get appearancePagesSectionLabel => 'Page Visibility';

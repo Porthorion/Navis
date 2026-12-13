@@ -38,7 +38,10 @@ import 'package:navis/src/utils/format_utils.dart';
 
 import 'package:navis/src/utils/external_url.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 
 /// Displays app version, open-source licenses, and repository links.
 class AboutScreen extends ConsumerStatefulWidget {
@@ -89,117 +92,67 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             : null,
         title: Text(l10n.aboutTitle),
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final useDesktopColumns = desktopMode && constraints.maxWidth >= 1100;
-          final identity = _AboutIdentity(
-            version: versionLabel,
-            onCopyDetails: () async {
-              final l10n = AppLocalizations.of(context)!;
-              try {
-                await ref.read(playbackRecoveryServiceProvider).copyDetails();
-                if (!context.mounted) return;
-                showAppNotice(context, message: l10n.startupDetailsCopied);
-              } on Object {
-                if (!context.mounted) return;
-                showAppNotice(
-                  context,
-                  message: l10n.playbackRecoveryActionFailed,
-                  level: AppNoticeLevel.error,
-                );
-              }
-            },
-            alignStart: useDesktopColumns,
-          );
-          final information = _AboutInformation(
-            version: version,
-            onShowLicenses: () {
-              showLicensePage(
-                context: context,
-                applicationName: 'Navis',
-                applicationLegalese: '© 2026 Porthorion',
-                applicationVersion: version,
-                applicationIcon: const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: NavisIcon(size: 48, tintWithAccent: true),
-                ),
-              );
-            },
-          );
-          final updates = _AboutUpdates(
-            visible: showUpdateControls,
-            checksAllowed: checksAllowed,
-            update: updateAsync,
-            version: version,
-            onCheckNow: () => checkForUpdatesNow(ref, announceUpToDate: false),
-            onInstall: updateAsync.asData?.value == null
-                ? null
-                : () => unawaited(
-                    _handleUpdateAction(
-                      context,
-                      ref,
-                      updateAsync.asData!.value!,
-                    ),
-                  ),
-          );
-
-          return SettingsFocusScope(
-            focus: widget.focus,
-            child: DockInsetBuilder(
-              builder: (context, dockInset) => ListView(
-                scrollCacheExtent: widget.focus != null
-                    ? const ScrollCacheExtent.pixels(20000)
-                    : null,
-                padding: EdgeInsets.fromLTRB(
-                  desktopMode ? 24 : 0,
-                  24,
-                  desktopMode ? 24 : 0,
-                  24 + dockInset,
-                ),
-                children: <Widget>[
-                  if (useDesktopColumns)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              identity,
-                              const SizedBox(height: 24),
-                              _buildDataUsageSection(context),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 40),
-                        Expanded(
-                          flex: 4,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              information,
-                              updates,
-                              const _AboutLegal(),
-                            ],
-                          ),
-                        ),
-                      ],
-                    )
-                  else ...<Widget>[
-                    identity,
-                    const SizedBox(height: 24),
-                    _buildDataUsageSection(context),
-                    const SizedBox(height: 12),
-                    information,
-                    updates,
-                    const _AboutLegal(),
-                  ],
-                ],
+      body: SettingsFocusScope(
+        focus: widget.focus,
+        child: SettingsPageWidth(
+          fill: settingsTwoColumns(context),
+          child: DockInsetBuilder(
+            builder: (context, dockInset) => ListView(
+              scrollCacheExtent: widget.focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
+              padding: EdgeInsetsDirectional.fromSTEB(
+                desktopMode ? 8 : 0,
+                8,
+                desktopMode ? 8 : 0,
+                16 + dockInset,
               ),
+              children: SettingsColumns.split(context, <Widget>[
+                _AboutHero(
+                  version: versionLabel,
+                  onCopyDetails: () async {
+                    final l10n = AppLocalizations.of(context)!;
+                    try {
+                      await ref
+                          .read(playbackRecoveryServiceProvider)
+                          .copyDetails();
+                      if (!context.mounted) return;
+                      showAppNotice(
+                        context,
+                        message: l10n.startupDetailsCopied,
+                      );
+                    } on Object {
+                      if (!context.mounted) return;
+                      showAppNotice(
+                        context,
+                        message: l10n.playbackRecoveryActionFailed,
+                        level: AppNoticeLevel.error,
+                      );
+                    }
+                  },
+                  updatesVisible: showUpdateControls,
+                  checksAllowed: checksAllowed,
+                  update: updateAsync,
+                  onCheckNow: () =>
+                      checkForUpdatesNow(ref, announceUpToDate: false),
+                  onInstall: updateAsync.asData?.value == null
+                      ? null
+                      : () => unawaited(
+                          _handleUpdateAction(
+                            context,
+                            ref,
+                            updateAsync.asData!.value!,
+                          ),
+                        ),
+                ),
+                const _AboutNavisSection(),
+                const SettingsColumnBreak(),
+                _buildDataUsageSection(context),
+                _AboutHelp(version: version),
+              ]),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -243,21 +196,17 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final sevenDays = ref.watch(networkUsageTotalProvider(7));
     final thirtyDays = ref.watch(networkUsageTotalProvider(30));
     final categoryTotals = ref.watch(networkUsageCategoryTotalsProvider(7));
+    const rowPadding = EdgeInsetsDirectional.symmetric(horizontal: 16);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text(
-            l10n.aboutDataUsageTitle,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.primary,
-            ),
-          ),
+        AppearanceHeading(
+          title: l10n.aboutDataUsageTitle,
+          level: AppearanceHeadingLevel.section,
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 4),
           child: Text(
             l10n.aboutDataUsageSubtitle,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -265,62 +214,80 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        ListTile(
-          leading: const Icon(Icons.today_outlined),
-          title: Text(l10n.aboutDataUsageToday),
-          subtitle: Text(_formatUsageRequests(l10n, today)),
-          trailing: Text(_formatUsageBytes(today)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.calendar_view_week_outlined),
-          title: Text(l10n.aboutDataUsageSevenDays),
-          subtitle: Text(_formatUsageRequests(l10n, sevenDays)),
-          trailing: Text(_formatUsageBytes(sevenDays)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.calendar_month_outlined),
-          title: Text(l10n.aboutDataUsageThirtyDays),
-          subtitle: Text(_formatUsageRequests(l10n, thirtyDays)),
-          trailing: Text(_formatUsageBytes(thirtyDays)),
-        ),
-        ExpansionTile(
-          leading: const Icon(Icons.stacked_bar_chart_outlined),
-          title: Text(l10n.aboutDataUsageBreakdown),
-          children: categoryTotals.when(
-            data: (totals) {
-              if (totals.isEmpty) {
-                return <Widget>[
-                  ListTile(title: Text(l10n.aboutDataUsageEmpty), dense: true),
-                ];
-              }
-              return totals
-                  .map(
-                    (total) => ListTile(
-                      dense: true,
-                      title: Text(_categoryLabel(l10n, total.category)),
-                      subtitle: Text(
-                        '${_networkTypeLabel(l10n, total.networkType)} - '
-                        '${l10n.aboutDataUsageRequests(total.requestCount)}',
-                      ),
-                      trailing: Text(formatBytes(total.bytes)),
-                    ),
-                  )
-                  .toList(growable: false);
-            },
-            loading: () => const <Widget>[
-              ListTile(dense: true, title: LinearProgressIndicator()),
-            ],
-            error: (_, _) => <Widget>[
-              ListTile(
-                dense: true,
-                title: Text(l10n.aboutDataUsageUnavailable),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: NavisShapeData.of(context).mdAll,
+            child: IntrinsicHeight(
+              child: Row(
+                children: <Widget>[
+                  _UsageStat(
+                    label: l10n.aboutDataUsageToday,
+                    value: _formatUsageBytes(today),
+                  ),
+                  const VerticalDivider(width: 1),
+                  _UsageStat(
+                    label: l10n.aboutDataUsageSevenDays,
+                    value: _formatUsageBytes(sevenDays),
+                  ),
+                  const VerticalDivider(width: 1),
+                  _UsageStat(
+                    label: l10n.aboutDataUsageThirtyDays,
+                    value: _formatUsageBytes(thirtyDays),
+                  ),
+                ],
               ),
-            ],
+            ),
+          ),
+        ),
+        SettingsCollapsibleGroup(
+          leading: const Icon(Icons.stacked_bar_chart_outlined),
+          title: l10n.aboutDataUsageBreakdown,
+          // Unbuilt while closed: its loading bar never stops animating.
+          buildCollapsed: false,
+          child: Column(
+            children: categoryTotals.when(
+              data: (totals) {
+                if (totals.isEmpty) {
+                  return <Widget>[
+                    ListTile(
+                      title: Text(l10n.aboutDataUsageEmpty),
+                      dense: true,
+                    ),
+                  ];
+                }
+                return totals
+                    .map(
+                      (total) => ListTile(
+                        dense: true,
+                        title: Text(_categoryLabel(l10n, total.category)),
+                        subtitle: Text(
+                          '${_networkTypeLabel(l10n, total.networkType)} - '
+                          '${l10n.aboutDataUsageRequests(total.requestCount)}',
+                        ),
+                        trailing: Text(formatBytes(total.bytes)),
+                      ),
+                    )
+                    .toList(growable: false);
+              },
+              loading: () => const <Widget>[
+                ListTile(dense: true, title: LinearProgressIndicator()),
+              ],
+              error: (_, _) => <Widget>[
+                ListTile(
+                  dense: true,
+                  title: Text(l10n.aboutDataUsageUnavailable),
+                ),
+              ],
+            ),
           ),
         ),
         ListTile(
+          contentPadding: rowPadding,
           leading: const Icon(Icons.restart_alt_outlined),
+          iconColor: theme.colorScheme.error,
+          textColor: theme.colorScheme.error,
           title: Text(l10n.aboutDataUsageReset),
           onTap: () => _confirmResetUsageStats(context),
         ),
@@ -333,17 +300,6 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
       data: (total) => formatBytes(total.bytes),
       loading: () => '...',
       error: (_, _) => '--',
-    );
-  }
-
-  String _formatUsageRequests(
-    AppLocalizations l10n,
-    AsyncValue<NetworkUsageTotal> value,
-  ) {
-    return value.when(
-      data: (total) => l10n.aboutDataUsageRequests(total.requestCount),
-      loading: () => l10n.aboutDataUsageLoading,
-      error: (_, _) => l10n.aboutDataUsageUnavailable,
     );
   }
 
@@ -410,73 +366,223 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
   }
 }
 
-class _AboutIdentity extends StatelessWidget {
-  const new({
-    required this.version,
-    required this.alignStart,
-    required this.onCopyDetails,
-  });
+class _UsageStat extends StatelessWidget {
+  const new({required this.label, required this.value});
 
-  final String version;
-  final bool alignStart;
-  final VoidCallback onCopyDetails;
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final title = Text('Navis', style: theme.textTheme.headlineMedium);
-    final versionLabel = GestureDetector(
-      key: const ValueKey<String>('about-startup-details'),
-      onTap: () async {
-        await Clipboard.setData(ClipboardData(text: version));
-        if (!context.mounted) return;
-        showAppNotice(
-          context,
-          message: AppLocalizations.of(context)!.albumDetailTitleCopied,
-        );
-      },
-      onLongPress: onCopyDetails,
-      child: Text(
-        '${AppLocalizations.of(context)!.aboutVersion} $version',
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+    return Expanded(
+      child: Semantics(
+        container: true,
+        label: '$label: $value',
+        excludeSemantics: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+          child: Column(
+            children: <Widget>[
+              Text(
+                value,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+}
 
-    if (alignStart) {
-      return Row(
+/// Icon, name, version, and the update controls (only where the platform
+/// updates itself: [updatesVisible]).
+class _AboutHero extends StatelessWidget {
+  const new({
+    required this.version,
+    required this.onCopyDetails,
+    required this.updatesVisible,
+    required this.checksAllowed,
+    required this.update,
+    required this.onCheckNow,
+    required this.onInstall,
+  });
+
+  final String version;
+  final VoidCallback onCopyDetails;
+  final bool updatesVisible;
+
+  /// False while Online services or update checks are off in Integrations.
+  final bool checksAllowed;
+  final AsyncValue<UpdateInfo?> update;
+  final VoidCallback onCheckNow;
+  final VoidCallback? onInstall;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final updateInfo = update.asData?.value;
+    // What the check last said, where it has no room in a chip.
+    final note = !checksAllowed
+        ? l10n.updateCheckOffInIntegrations
+        : update.hasError
+        ? l10n.updateCheckFailedSub
+        : null;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 8),
+      child: Column(
         children: <Widget>[
           const NavisIcon(size: 96, tintWithAccent: true),
-          const SizedBox(width: 20),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[title, const SizedBox(height: 4), versionLabel],
-          ),
-        ],
-      );
-    }
-
-    return Align(
-      alignment: Alignment.center,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          const NavisIcon(size: 112, tintWithAccent: true),
           const SizedBox(height: 12),
-          title,
+          Text('Navis', style: theme.textTheme.headlineMedium),
           const SizedBox(height: 4),
-          versionLabel,
+          GestureDetector(
+            key: const ValueKey<String>('about-startup-details'),
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: version));
+              if (!context.mounted) return;
+              showAppNotice(
+                context,
+                message: AppLocalizations.of(context)!.albumDetailTitleCopied,
+              );
+            },
+            onLongPress: onCopyDetails,
+            child: Text(
+              '${l10n.aboutVersion} $version',
+              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+            ),
+          ),
+          if (updatesVisible) ...<Widget>[
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.tonalIcon(
+                  key: const ValueKey<String>('about-check-updates'),
+                  // Disabled while checking: a spinner here would keep the
+                  // page animating for as long as the request hangs.
+                  onPressed:
+                      checksAllowed && !(update.isLoading && !update.hasError)
+                      ? onCheckNow
+                      : null,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(l10n.updateCheckTitle),
+                ),
+                if (updateInfo != null) ...<Widget>[
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.updateAvailableBody(updateInfo.tagName)),
+                  ),
+                  FilledButton.icon(
+                    onPressed: onInstall,
+                    icon: Icon(switch (updateInfo.delivery) {
+                      UpdateDelivery.storeRedirect => Icons.shop_2_outlined,
+                      UpdateDelivery.releasePage => Icons.open_in_new,
+                      _ => Icons.install_mobile,
+                    }, size: 18),
+                    label: Text(switch (updateInfo.delivery) {
+                      UpdateDelivery.storeRedirect => l10n.updateOpenPlayStore,
+                      UpdateDelivery.releasePage => l10n.updateDownload,
+                      _ => l10n.updateInstall,
+                    }),
+                  ),
+                ] else if (checksAllowed && update.hasValue)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.check, size: 16),
+                    label: Text(l10n.updateUpToDate),
+                  ),
+              ],
+            ),
+            if (note != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                note,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ],
+          ],
         ],
       ),
     );
   }
 }
 
-class _AboutInformation extends ConsumerWidget {
-  const new({required this.onShowLicenses, required this.version});
+/// Changelog, Privacy and Open-Source Licenses.
+class _AboutNavisSection extends ConsumerWidget {
+  const new();
 
-  final VoidCallback onShowLicenses;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    const rowPadding = EdgeInsetsDirectional.symmetric(horizontal: 16);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const AppearanceHeading(
+          title: 'Navis',
+          level: AppearanceHeadingLevel.section,
+        ),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.changelog,
+          child: ListTile(
+            contentPadding: rowPadding,
+            leading: const Icon(Icons.history_outlined),
+            title: Text(l10n.aboutChangelog),
+            subtitle: Text(l10n.aboutChangelogSub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => NavService.openChangelog(context),
+          ),
+        ),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.privacy,
+          child: ListTile(
+            contentPadding: rowPadding,
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: Text(l10n.privacyTitle),
+            subtitle: Text(l10n.privacySub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => NavService.openPrivacy(context, ref),
+          ),
+        ),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.licenses,
+          child: ListTile(
+            contentPadding: rowPadding,
+            leading: const Icon(Icons.description_outlined),
+            title: Text(l10n.aboutLicenses),
+            subtitle: Text(l10n.aboutLicensesSub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => NavService.openLicenses(context, ref),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Website, source, bug reports, support and the saved logs.
+class _AboutHelp extends ConsumerWidget {
+  const new({required this.version});
+
   final String version;
 
   String _playbackTraceJson(WidgetRef ref) {
@@ -559,82 +665,16 @@ class _AboutInformation extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    const rowPadding = EdgeInsetsDirectional.symmetric(horizontal: 16);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Divider(),
-        SettingsSearchTarget(
-          item: SettingsSearchItem.licenses,
-          child: ListTile(
-            leading: const Icon(Icons.description_outlined),
-            title: Text(l10n.aboutLicenses),
-            subtitle: Text(l10n.aboutLicensesSub),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onShowLicenses,
-          ),
+        AppearanceHeading(
+          title: l10n.aboutHelpLinksSection,
+          level: AppearanceHeadingLevel.section,
         ),
-        SettingsSearchTarget(
-          item: SettingsSearchItem.changelog,
-          child: ListTile(
-            leading: const Icon(Icons.history_outlined),
-            title: Text(l10n.aboutChangelog),
-            subtitle: Text(l10n.aboutChangelogSub),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => NavService.openChangelog(context),
-          ),
-        ),
-        if (ref.watch(devChannelBuildProvider)) ...<Widget>[
-          ListTile(
-            key: const ValueKey<String>('about-copy-playback-trace'),
-            leading: const Icon(Icons.content_copy_outlined),
-            title: Text(l10n.aboutCopyPlaybackTrace),
-            subtitle: Text(l10n.aboutCopyPlaybackTraceSub),
-            onTap: () => unawaited(_copyPlaybackTrace(context, ref)),
-          ),
-          ListTile(
-            key: const ValueKey<String>('about-save-playback-trace'),
-            leading: const Icon(Icons.save_alt_outlined),
-            title: Text(l10n.aboutSavePlaybackTrace),
-            subtitle: Text(l10n.aboutSavePlaybackTraceSub),
-            onTap: () => unawaited(_savePlaybackTrace(context, ref)),
-          ),
-        ],
-        SettingsSearchTarget(
-          item: SettingsSearchItem.saveLogs,
-          child: ListTile(
-            key: const ValueKey<String>('about-save-recent-logs'),
-            leading: const Icon(Icons.bug_report_outlined),
-            title: Text(l10n.aboutSaveRecentLogs),
-            subtitle: Text(l10n.aboutSaveRecentLogsSub),
-            onTap: () => unawaited(_saveRecentLogs(context, ref)),
-          ),
-        ),
-        SettingsSearchTarget(
-          item: SettingsSearchItem.privacy,
-          child: ListTile(
-            leading: const Icon(Icons.privacy_tip_outlined),
-            title: Text(l10n.privacyTitle),
-            subtitle: Text(l10n.privacySub),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => NavService.openPrivacy(context, ref),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Links to Porthorion's website, source code, bug reports, support, the privacy policy
-/// and the licence, at the end of About.
-class _AboutLegal extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Column(
-      children: <Widget>[
-        const Divider(),
         ListTile(
+          contentPadding: rowPadding,
           leading: const Icon(Icons.public),
           title: Text(l10n.aboutWebsite),
           subtitle: Text(_hostOf(AppConstants.websiteUrl)),
@@ -646,6 +686,7 @@ class _AboutLegal extends StatelessWidget {
           ),
         ),
         ListTile(
+          contentPadding: rowPadding,
           leading: const Icon(Icons.code),
           title: Text(l10n.aboutSourceCode),
           subtitle: const Text(AppConstants.sourceCodeUrl),
@@ -659,6 +700,7 @@ class _AboutLegal extends StatelessWidget {
         SettingsSearchTarget(
           item: SettingsSearchItem.reportBug,
           child: ListTile(
+            contentPadding: rowPadding,
             leading: const Icon(Icons.bug_report_outlined),
             title: Text(l10n.aboutReportBug),
             subtitle: const Text(AppConstants.issuesUrl),
@@ -671,6 +713,7 @@ class _AboutLegal extends StatelessWidget {
           ),
         ),
         ListTile(
+          contentPadding: rowPadding,
           leading: const Icon(Icons.mail_outline),
           title: Text(l10n.aboutContact),
           subtitle: const Text(AppConstants.supportEmail),
@@ -681,114 +724,38 @@ class _AboutLegal extends StatelessWidget {
             label: AppConstants.supportEmail,
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.policy_outlined),
-          title: Text(l10n.aboutPrivacyPolicy),
-          subtitle: Text(l10n.aboutPrivacyPolicySub),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: () => openExternalLink(
-            context,
-            Uri.parse(AppConstants.privacyPolicyUrl),
-            label: l10n.aboutPrivacyPolicy,
+        SettingsSearchTarget(
+          item: SettingsSearchItem.saveLogs,
+          child: ListTile(
+            key: const ValueKey<String>('about-save-recent-logs'),
+            contentPadding: rowPadding,
+            leading: const Icon(Icons.description_outlined),
+            title: Text(l10n.aboutSaveRecentLogs),
+            subtitle: Text(l10n.aboutSaveRecentLogsSub),
+            onTap: () => unawaited(_saveRecentLogs(context, ref)),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.gavel_outlined),
-          title: Text(l10n.aboutLicense),
-          subtitle: Text(l10n.aboutLicenseSub),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: () => openExternalLink(
-            context,
-            Uri.parse(AppConstants.licenseUrl),
-            label: l10n.aboutLicense,
+        if (ref.watch(devChannelBuildProvider)) ...<Widget>[
+          ListTile(
+            key: const ValueKey<String>('about-copy-playback-trace'),
+            contentPadding: rowPadding,
+            leading: const Icon(Icons.content_copy_outlined),
+            title: Text(l10n.aboutCopyPlaybackTrace),
+            subtitle: Text(l10n.aboutCopyPlaybackTraceSub),
+            onTap: () => unawaited(_copyPlaybackTrace(context, ref)),
           ),
-        ),
+          ListTile(
+            key: const ValueKey<String>('about-save-playback-trace'),
+            contentPadding: rowPadding,
+            leading: const Icon(Icons.save_alt_outlined),
+            title: Text(l10n.aboutSavePlaybackTrace),
+            subtitle: Text(l10n.aboutSavePlaybackTraceSub),
+            onTap: () => unawaited(_savePlaybackTrace(context, ref)),
+          ),
+        ],
       ],
     );
   }
 }
 
 String _hostOf(String url) => Uri.parse(url).host;
-
-class _AboutUpdates extends StatelessWidget {
-  const new({
-    required this.visible,
-    required this.checksAllowed,
-    required this.update,
-    required this.version,
-    required this.onCheckNow,
-    required this.onInstall,
-  });
-
-  final bool visible;
-
-  /// False while Online services or update checks are off in Integrations.
-  final bool checksAllowed;
-  final AsyncValue<UpdateInfo?> update;
-  final String version;
-  final VoidCallback onCheckNow;
-  final VoidCallback? onInstall;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!visible) return const SizedBox.shrink();
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final updateInfo = update.asData?.value;
-    return Column(
-      children: <Widget>[
-        const Divider(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              l10n.updatesSettingsSectionLabel,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.primary,
-              ),
-            ),
-          ),
-        ),
-        ListTile(
-          enabled: checksAllowed,
-          leading: const Icon(Icons.system_update_outlined),
-          title: Text(l10n.updateCheckTitle),
-          subtitle: Text(
-            !checksAllowed
-                ? l10n.updateCheckOffInIntegrations
-                : update.when(
-                    data: (info) => info != null
-                        ? l10n.updateAvailableBody(info.tagName)
-                        : l10n.updateUpToDate,
-                    loading: () => l10n.updateCheckSub(version),
-                    error: (_, _) => l10n.updateCheckFailedSub,
-                  ),
-          ),
-          trailing: update.isLoading
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : updateInfo != null
-              ? FilledButton.icon(
-                  onPressed: onInstall,
-                  icon: Icon(switch (updateInfo.delivery) {
-                    UpdateDelivery.storeRedirect => Icons.shop_2_outlined,
-                    UpdateDelivery.releasePage => Icons.open_in_new,
-                    _ => Icons.install_mobile,
-                  }, size: 18),
-                  label: Text(switch (updateInfo.delivery) {
-                    UpdateDelivery.storeRedirect => l10n.updateOpenPlayStore,
-                    UpdateDelivery.releasePage => l10n.updateDownload,
-                    _ => l10n.updateInstall,
-                  }),
-                )
-              : const Icon(Icons.refresh),
-          onTap: onCheckNow,
-        ),
-      ],
-    );
-  }
-}

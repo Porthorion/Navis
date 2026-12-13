@@ -35,6 +35,7 @@ import 'package:navis/src/features/settings/presentation/cache_settings_screen.d
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/licenses_screen.dart';
 import 'package:navis/src/features/settings/presentation/privacy_screen.dart';
 import 'package:navis/src/features/settings/presentation/server_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_screen.dart';
@@ -680,6 +681,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                           context: context,
                           key: state.pageKey,
                           child: const PrivacyScreen(),
+                        ),
+                      ),
+                      GoRoute(
+                        path: AppRoutes.licensesSegment,
+                        pageBuilder: (context, state) => buildSlideFadePage(
+                          context: context,
+                          key: state.pageKey,
+                          child: const LicensesScreen(),
                         ),
                       ),
                     ],
