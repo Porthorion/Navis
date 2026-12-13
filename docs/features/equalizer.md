@@ -4,7 +4,7 @@ Navis has a dedicated Equalizer page at `/settings/equalizer`, reachable from
 Settings, Playback, and the player's compact equalizer surfaces. The Equalizer
 button beside Instant Mix in the Now Playing transport and desktop player bar,
 and the compact desktop Mini Player menu open a mini
-equalizer: on/off, a read-only response graph and a preset dropdown (your
+equalizer: on/off, a read-only response graph and a preset menu pill (your
 presets, imported headphone profiles and built-ins), with **Open Equalizer** (or
 a tap on the graph) for editing. The Now Playing
 settings sheet shows the same controls inline in its Sound section. Choosing a

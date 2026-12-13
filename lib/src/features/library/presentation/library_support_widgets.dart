@@ -280,7 +280,7 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
                     Expanded(child: filters),
                     const SizedBox(width: 12),
                     ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: width * 0.45),
+                      constraints: BoxConstraints(maxWidth: width * 0.5),
                       child: _sortPicker(l10n),
                     ),
                   ],

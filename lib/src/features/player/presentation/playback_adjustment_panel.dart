@@ -316,7 +316,7 @@ class _PlaybackAdjustmentPanelState
     );
   }
 
-  /// Preset dropdown plus an actions menu. A dropdown stays compact however
+  /// Preset menu pill plus an actions menu. A pill stays compact however
   /// many presets exist; managing them acts on the current preset (or the one
   /// being edited) instead of a separate picker.
   Widget _presetPicker(

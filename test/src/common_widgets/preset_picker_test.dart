@@ -190,36 +190,37 @@ void main() {
       expect(_key('Discard'), findsNothing);
     });
 
-    testWidgets('a long name takes a second line at twice the text size', (
-      tester,
-    ) async {
-      const long = PresetPickerEntry(
-        id: 'long',
-        label: 'RP150 Green Teal Night Variant With A Long Name',
-      );
-      const short = PresetPickerEntry(id: 'short', label: 'Short');
-      double height(WidgetTester tester) =>
-          tester.getSize(_key('Dropdown')).height;
-      await pump(
-        tester,
-        selectedId: 'short',
-        entries: [short],
-        width: 800,
-        textScale: 2,
-      );
-      await tester.pumpAndSettle();
-      final one = height(tester);
-      await pump(
-        tester,
-        selectedId: 'long',
-        entries: [long],
-        width: 800,
-        textScale: 2,
-      );
-      await tester.pumpAndSettle();
-      expect(shown(tester), long.label);
-      expect(height(tester), greaterThan(one));
-    });
+    testWidgets(
+      'a long name wraps instead of being cut off at twice the text size',
+      (tester) async {
+        const long = PresetPickerEntry(
+          id: 'long',
+          label: 'RP150 Green Teal Night Variant With A Long Name',
+        );
+        const short = PresetPickerEntry(id: 'short', label: 'Short');
+        double height(WidgetTester tester) =>
+            tester.getSize(_key('Dropdown')).height;
+        await pump(
+          tester,
+          selectedId: 'short',
+          entries: [short],
+          width: 800,
+          textScale: 2,
+        );
+        await tester.pumpAndSettle();
+        final one = height(tester);
+        await pump(
+          tester,
+          selectedId: 'long',
+          entries: [long],
+          width: 800,
+          textScale: 2,
+        );
+        await tester.pumpAndSettle();
+        expect(shown(tester), long.label);
+        expect(height(tester), greaterThan(one));
+      },
+    );
   });
 
   group('menu pill', () {

@@ -231,8 +231,8 @@ class NavisMenuPicker<T> extends StatelessWidget {
             ),
           ],
         ),
-        // A full-width pill (a preset name) may take a second line.
-        maxLines: expand ? 2 : 1,
+        // A full-width pill (a preset name) may wrap to three lines.
+        maxLines: expand ? 3 : 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.labelLarge?.copyWith(color: colors.onSurface),
       );

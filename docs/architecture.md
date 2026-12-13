@@ -2550,7 +2550,7 @@ values) instead of hand-rolling `remove(keys.first)` eviction.
     (see "Haptics vocabulary")
   - `star_button.dart` - Star/unstar action
   - `context_menu.dart` - Bottom sheet context menu
-  - `preset_picker.dart` - `PresetPicker` (dropdown plus save, update, rename
+  - `preset_picker.dart` - `PresetPicker` (menu pill plus save, update, rename
     and delete menu over any named presets) and `TextEntryDialog`
 
 ### Haptics vocabulary
