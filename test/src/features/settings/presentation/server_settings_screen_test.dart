@@ -33,7 +33,7 @@ class _FakeServerConnectionService extends ServerConnectionService {
   int callCount = 0;
 
   /// Thrown by [probe] (the single-address test) when set.
-  Object? probeError;
+  SubsonicException? probeError;
   Map<String, AddressProbeStatus> outcomes = {};
   final checks = <({String url, ServerFingerprint? expected})>[];
   final roles = <ServerAddressRole>[];
