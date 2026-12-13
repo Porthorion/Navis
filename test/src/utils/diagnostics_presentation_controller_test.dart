@@ -584,6 +584,39 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('More also finds the desktop row menu button (more_horiz)', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('navis_track_test_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final controller = DiagnosticsPresentationController(
+      artifactRoot: root,
+      frameWaiter: () async {},
+    );
+    var menus = 0;
+    await tester.pumpWidget(
+      controller.wrap(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                AdaptiveTrackRow(
+                  title: 'Track',
+                  actions: IconButton(
+                    onPressed: () => menus++,
+                    icon: const Icon(Icons.more_horiz_rounded),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await controller.activateTrackControl(action: 'more');
+    expect(menus, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('custom folder actions only ever turn the folder off', (
     tester,
   ) async {
