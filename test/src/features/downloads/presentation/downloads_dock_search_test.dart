@@ -296,6 +296,28 @@ void main() {
     });
   }
 
+  // Touch landscape (no dock): the tab views see the Scaffold body's
+  // MediaQuery (AppBar took the status bar, the body shrank for the
+  // keyboard), not the raw window data.
+  for (final to in const <Size>[Size(844, 390), Size(580, 420)]) {
+    testWidgets('tab views get the Scaffold body MediaQuery at '
+        '${to.width.toInt()}x${to.height.toInt()}', (tester) async {
+      tester.view.padding = FakeViewPadding(top: 24, bottom: 20);
+      tester.view.viewPadding = FakeViewPadding(top: 24, bottom: 20);
+      tester.view.viewInsets = FakeViewPadding(bottom: 120);
+      addTearDown(() {
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+        tester.view.resetViewInsets();
+      });
+      await pump(tester, to);
+      final media = MediaQuery.of(tester.element(find.byType(ListView).first));
+      expect(media.padding.top, 0);
+      expect(media.viewInsets.bottom, 0);
+      expect(media.viewPadding.bottom, lessThan(20));
+    });
+  }
+
   for (final size in const <Size>[
     Size(800, 1280),
     Size(1280, 800),

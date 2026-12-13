@@ -211,18 +211,25 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   key: const ValueKey<String>('downloadsTabViews'),
                   // In the dock the card takes the shell's slot: the lists
                   // clear its halo (the flat Docked block has none) instead.
-                  child: MediaQuery(
-                    data: inDock
-                        ? MediaQuery.of(context).copyWith(
-                            padding: MediaQuery.paddingOf(context).copyWith(
-                              bottom:
-                                  (DockFrame.maybeOf(context)?.docked ?? false)
-                                  ? 0
-                                  : kDockHaloReach,
-                            ),
-                          )
-                        : MediaQuery.of(context),
-                    child: tabViews,
+                  // The Builder reads the Scaffold body's MediaQuery (AppBar
+                  // inset and keyboard already consumed), not the window's.
+                  child: Builder(
+                    builder: (bodyContext) => MediaQuery(
+                      data: inDock
+                          ? MediaQuery.of(bodyContext).copyWith(
+                              padding: MediaQuery.paddingOf(bodyContext)
+                                  .copyWith(
+                                    bottom:
+                                        (DockFrame.maybeOf(bodyContext)
+                                                ?.docked ??
+                                            false)
+                                        ? 0
+                                        : kDockHaloReach,
+                                  ),
+                            )
+                          : MediaQuery.of(bodyContext),
+                      child: tabViews,
+                    ),
                   ),
                 ),
                 // Pinned above the keyboard (the Scaffold shrinks the body).
