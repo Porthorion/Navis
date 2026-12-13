@@ -113,7 +113,8 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// A tail lock (render wait + mix) the session waits for before serving
   /// the plain tail: min(5 s, lead - 3 s) but at least 1 s (a lead under 4 s
-  /// gets the 1 s floor), so a lock does not outlast the lead.
+  /// gets the 1 s floor, which can outlast a lead under 1 s: that tail is
+  /// always plain, the next-render wait never fits in the timeout).
   /// The deck gives up earlier (`_lockTimeout * 0.8`) and never swaps T after.
   final Duration _lockTimeout;
   StreamSubscription<RemoteTransportEvent>? _subscription;
@@ -608,11 +609,20 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (_loaded && (finished || !canSeek || _inHead(to))) {
       _load(to); // a seek into a baked entry's skipped head reloads it whole
     } else if (_loaded) {
-      // The entry (rate, trim) is read in the lane: an Apply now ahead of this
-      // seek may have swapped the current entry by then.
-      _runCurrent(
-        () => _transport.seek(_atLeastZero(_entryToRenderer(_current, to))),
-      );
+      // Decided at run time on the then-current entry (rate, trim, head): an
+      // Apply now may have swapped it, and a flip to T may have made it
+      // another track.
+      final source = _current?.source;
+      _runCurrent(() async {
+        final entry = _current;
+        if (entry == null || !identical(entry.source, source)) return;
+        if (_inHead(to)) {
+          _anchor(to); // the flip re-anchored the deck at T's start
+          _emit();
+          return _load(to);
+        }
+        await _transport.seek(_entryToRenderer(entry, to));
+      });
     }
   }
 
@@ -1151,7 +1161,9 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// time the local deck loads. Before the midpoint of a baked fade it is the
   /// current track where the renderer is; past it, the next track at the
   /// elapsed fade time (its head is what is heard), with no fade of its own.
-  /// On T this is just the deck's index and position.
+  /// On T this is just the deck's index and position. After a mid-fade queue
+  /// edit (T moved to `_replaced`, the next is full again) it returns N even
+  /// past the midpoint, by design: the renderer may still play the old next.
   ({int? index, Duration position}) get handBackPoint {
     final here = (index: _index, position: position);
     final current = _current;
@@ -1551,9 +1563,14 @@ class RemoteNavisPlayer implements NavisPlayer {
   void _fullCurrent() {
     final trimmed = _current;
     if (trimmed == null) return;
+    // An Apply now in flight promised today's processing: render that, not
+    // T's old file (the bump below ends the Apply now).
+    final applying = _applying != null;
     _bump(); // queued hand-overs of the old entry drop themselves
     _untrimNext(); // T's own next was baked for T's tail
-    _current = _fullOf(trimmed, urgent: true);
+    _current = applying
+        ? _entry(trimmed.source, urgent: true)
+        : _fullOf(trimmed, urgent: true);
     _gc();
   }
 
@@ -1567,6 +1584,8 @@ class RemoteNavisPlayer implements NavisPlayer {
   ) {
     final rate = _rate(current);
     if (_transport is! RemoteRateControl && rate != _speed) _setRate(rate);
+    // A position in T's skipped head is the caller's to catch (_inHead): it
+    // would land at 0 here, F late, without an error.
     return _transport.load(
       current,
       next,
@@ -1618,7 +1637,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       _run(cap: _loadTimeout, () async {
         // Re-read at run time: a skip or stop queued behind a hung call wins.
         if (gen != _gen) return;
-        _untrimNext();
+        _untrimNext(); // guard: _fullCurrent and _load have already done it
         await _handOver(entry, _handable(_next), _anchorPosition, _playing);
       });
     } finally {

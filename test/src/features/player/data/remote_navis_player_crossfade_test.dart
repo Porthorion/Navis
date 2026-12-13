@@ -1283,6 +1283,174 @@ void main() {
         }
       });
     });
+
+    group('B2 fix round', () {
+      /// The lane is busy with a hung call: whatever is queued next waits.
+      Future<void> holdLane(RemoteNavisPlayer player) async {
+        transport.hung = true;
+        await player.pause();
+      }
+
+      Future<void> releaseLane() async {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        transport.hung = false;
+        await settle();
+        await settle();
+      }
+
+      test('S1: a seek queued for N never lands on T after the flip', () async {
+        final player = await start([_song('a'), _song('b')]);
+        final t = await lockedT();
+        await holdLane(player);
+        await player.seek(const Duration(minutes: 2, seconds: 57));
+        transport.emit(RemoteAdvanced(t.token));
+        await releaseLane();
+        expect(transport.seeks, isEmpty);
+        expect(player.currentIndex, 1);
+        expect(player.position, _fade); // T's anchor, not the old seek
+      });
+
+      test('S1: the same source flipped to T decides head and mapping on T '
+          '(a head seek reloads the full entry)', () async {
+        final player = await start([_song('a')], loop: LoopMode.one);
+        final t = await lockedT();
+        await holdLane(player);
+        await player.seek(const Duration(seconds: 2));
+        transport.emit(RemoteAdvanced(t.token));
+        await releaseLane();
+        expect(transport.seeks, isEmpty); // not a seek to max(0, 2 s - F)
+        expect(transport.loads, hasLength(2));
+        final load = transport.loads.last;
+        expect(load.current.media.headTrim, isNull);
+        expect(load.current.token, isNot(t.token));
+        expect(load.position, const Duration(seconds: 2));
+        expect(player.position, const Duration(seconds: 2));
+      });
+
+      test(
+        'S1: the same source flipped to T maps a later seek through T',
+        () async {
+          final player = await start([_song('a')], loop: LoopMode.one);
+          final t = await lockedT();
+          await holdLane(player);
+          await player.seek(const Duration(minutes: 2, seconds: 57));
+          transport.emit(RemoteAdvanced(t.token));
+          await releaseLane();
+          expect(transport.seeks, [const Duration(minutes: 2, seconds: 51)]);
+          expect(transport.loads, hasLength(1));
+        },
+      );
+
+      test('S2: a head seek after Apply now reloads with the latest '
+          'settings', () async {
+        final player = await start([_song('a'), _song('b')], applyNow: true);
+        final t = await flipped(player);
+        await player.setSpeed(1.25);
+        await holdLane(player);
+        await player.applyProcessingNow(); // returns, its restart is queued
+        await player.seek(const Duration(seconds: 2)); // into T's head
+        await releaseLane();
+        await until(() => transport.loads.length == 2);
+        final load = transport.loads.last;
+        expect(load.current.media.headTrim, isNull);
+        expect(
+          load.current.media.renderedFile?.path,
+          isNot(t.media.renderedFile?.path),
+          reason: "T's old render came back instead of the 1.25x one",
+        );
+        expect(load.position, const Duration(milliseconds: 1600)); // 2 s / 1.25
+      });
+
+      test('3: _handOver on T maps the trim (play after stop re-hands T at '
+          'the renderer position)', () async {
+        final player = await start([_song('a'), _song('b')]);
+        final t = await flipped(player);
+        report(const Duration(seconds: 3));
+        await settle();
+        await player.stop();
+        await player.play();
+        await until(() => transport.loads.length == 2);
+        expect(transport.loads.last.current.token, t.token);
+        expect(transport.loads.last.position, const Duration(seconds: 3));
+      });
+
+      test('5: an entry made after the session switch gets no slot', () async {
+        final player = await start(
+          [_song('a'), _song('b'), _song('c')],
+          speed: 1.25, // rendered even without crossfade
+        );
+        player.stopCrossfade();
+        await player.seek(Duration.zero, index: 2);
+        await until(() => transport.loads.length == 2);
+        await until(
+          () => transport.loads.last.current.media.renderedFile != null,
+        );
+        expect(transport.loads.last.current.media.tail, isNull);
+      });
+
+      group('hand-back boundaries', () {
+        test('exactly at the midpoint it is still N', () async {
+          final player = await start([_song('a'), _song('b')]);
+          await lockedT();
+          report(const Duration(minutes: 2, seconds: 57)); // 3 s of 6 s
+          await settle();
+          expect(player.handBackPoint.index, 0);
+          expect(
+            player.handBackPoint.position,
+            const Duration(minutes: 2, seconds: 57),
+          );
+        });
+
+        test('between a third and a half of the fade it is still N', () async {
+          final player = await start([_song('a'), _song('b')]);
+          await lockedT();
+          report(const Duration(minutes: 2, seconds: 56, milliseconds: 500));
+          await settle(); // 2.5 s of 6 s
+          expect(player.handBackPoint.index, 0);
+        });
+
+        test('a millisecond past the midpoint it is N+1', () async {
+          final player = await start([_song('a'), _song('b')]);
+          await lockedT();
+          report(const Duration(minutes: 2, seconds: 57, milliseconds: 1));
+          await settle();
+          expect(player.handBackPoint.index, 1);
+          expect(
+            player.handBackPoint.position.inMicroseconds,
+            closeTo(3001000, 10), // frame rounding
+          );
+        });
+
+        test('N+1 resumes at its own rate, not the current one', () async {
+          final player = await start([_song('a'), _song('b')]);
+          final old = transport.next;
+          await player.setSpeed(1.25); // N stays at 1, N+1 renders at 1.25
+          await until(
+            () =>
+                transport.next != old &&
+                transport.next?.media.renderedFile != null,
+          );
+          await lockedT();
+          await settle(); // the lane drains before the clock jumps
+          report(const Duration(minutes: 2, seconds: 58)); // 4 s of the fade
+          await settle();
+          expect(player.handBackPoint.index, 1);
+          expect(player.handBackPoint.position, const Duration(seconds: 5));
+        });
+
+        test('a playhead at the end of the fade is N+1 at F x rate', () async {
+          final player = await start([_song('a'), _song('b')], speed: 1.25);
+          await lockedT();
+          report(const Duration(minutes: 3, seconds: 10)); // lagging flip
+          await settle();
+          expect(player.handBackPoint.index, 1);
+          expect(
+            player.handBackPoint.position,
+            const Duration(milliseconds: 7500), // 6 s x 1.25
+          );
+        });
+      });
+    });
   });
 
   group('the file mixer', () {
