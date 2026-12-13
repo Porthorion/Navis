@@ -8319,12 +8319,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t check for updates. Check your connection and try again.'**
   String get updateCheckFailed;
 
-  /// No description provided for @updateCheckFailedSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Update check failed. Tap to try again.'**
-  String get updateCheckFailedSub;
-
   /// No description provided for @updateChecking.
   ///
   /// In en, this message translates to:
