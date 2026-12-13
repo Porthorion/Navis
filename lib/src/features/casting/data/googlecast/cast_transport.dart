@@ -83,6 +83,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     this.supportsSetNext,
     this.persistSupportsSetNext,
     this.onBakedGap,
+    this.onBakedManualAdvance,
     this.onPerTrack,
     @visibleForTesting this._now = DateTime.now,
   }) {
@@ -110,6 +111,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   /// A baked boundary (the receiver landed on a head-trimmed T) was measured:
   /// the silence between N's last audio and T's first, from the statuses.
   final void Function(Duration gap)? onBakedGap;
+
+  /// The receiver ignored the queued baked T and the app loaded it by hand: a
+  /// miss, whatever the load's silence was (as on UPnP).
+  final void Function()? onBakedManualAdvance;
 
   /// The queue stopped working (QUEUE_LOAD or QUEUE_INSERT refused): the
   /// controller republishes the capabilities (crossfade needs the queue).
@@ -152,7 +157,9 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   bool get queuesGapless => !_perTrack;
 
   /// The receiver has the queued next (its itemId is known): a lock may
-  /// replace it. False before the load's reply or a status named it.
+  /// replace it. False before the load's reply or a status named it. After a
+  /// lock's `setNext(T)` this doubles as the QUEUE_INSERT ack check: a lost
+  /// reply names no itemId, so the deck falls back to a plain tail.
   bool get nextConfirmed {
     final next = _nxt;
     return next != null && _reducer.itemIdOf(next.token) != null;
@@ -168,11 +175,15 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
 
   /// Newest position of the current item and when it arrived (null after a
   /// pause, seek or load: the gap sum needs unbroken playback).
-  ({Duration position, DateTime at})? _note;
+  ({Duration position, DateTime at, double rate})? _note;
+
+  /// The rate the newest status says the receiver plays at (it may ignore or
+  /// refuse what was asked, so [_wantRate] is not the truth).
+  double _seenRate = 1;
 
   /// A baked T became current: what N still had to play when its last status
   /// came, and when that was. Closed by T's first PLAYING status.
-  ({Duration remaining, DateTime at})? _bakedFrom;
+  ({Duration remaining, DateTime at, double rate})? _bakedFrom;
   DateTime? _bakedStart;
   bool _started = false;
   bool _wantPlay = true;
@@ -266,9 +277,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     final from = _note;
     final duration = _cur?.media.duration;
     _bakedStart = null;
+    _note = null; // a status of the track before N must never feed N's gap
     _bakedFrom = next.media.headTrim == null || from == null || duration == null
         ? null
-        : (remaining: duration - from.position, at: from.at);
+        : (remaining: duration - from.position, at: from.at, rate: from.rate);
   }
 
   /// T's first PLAYING status carried [position]: the silence is the wall time
@@ -278,12 +290,14 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     final start = _bakedStart;
     if (from != null && start != null) {
       _bakedFrom = _bakedStart = null;
-      final played = (from.remaining + position).inMicroseconds / _wantRate;
+      final played =
+          from.remaining.inMicroseconds / from.rate +
+          position.inMicroseconds / _seenRate;
       final gap = start.difference(from.at).inMicroseconds - played;
       onBakedGap?.call(Duration(microseconds: gap.round()));
     }
     if (_state == RemotePlayState.playing) {
-      _note = (position: position, at: _now());
+      _note = (position: position, at: _now(), rate: _seenRate);
     }
   }
 
@@ -436,6 +450,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     if (id != null && _statusIds.contains(id)) return;
     if (json['type'] == 'MEDIA_STATUS') {
       for (final status in CastMediaChannel.parseMediaStatuses(json)) {
+        _seenRate = status.playbackRate;
         _act(_reducer.onStatus(status), seen: status.mediaSessionId);
         _checkRate(status);
       }
@@ -896,12 +911,14 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   void _manualAdvance() {
     final next = _nxt;
     if (next == null) return;
+    if (next.media.headTrim != null) onBakedManualAdvance?.call();
     final gen = ++_gen;
     _cancelAck();
     _wantPlay = true;
     _livePaused = false;
     loads++;
     _emit(RemoteAdvanced(next.token));
+    _dropGap(); // a manual load is a miss already: no gap for the next landing
     _state = RemotePlayState.transitioning;
     _syncPoll();
     _bg(() async {
@@ -924,11 +941,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     await _loadSettled(); // the reply's items name the old next's itemId
     if (_disposed || gen != _gen) return;
     final old = _nxt; // after the await: a flip during it cleared it
-    // The old next's itemId (null when the QUEUE_LOAD reply was lost).
-    // ponytail: then the INSERT appends and no REMOVE follows; the receiver
-    // may still play the old next, which the reducer counts as a replaced-next
-    // flip. QUEUE_LOAD/INSERT replies carry items on the CAF receiver and the
-    // emulator, so this is rare.
+    // The old next's itemId (null when the QUEUE_LOAD or INSERT reply was
+    // lost). Then the INSERT appends and the reply's surplus removal takes the
+    // old next off; with no reply at all it may still be played, which the
+    // reducer counts as a replaced-next flip.
     final oldId = old == null ? null : _reducer.itemIdOf(old.token);
     _nxt = held;
     _prune();
@@ -966,8 +982,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       // The reply names the new next's itemId: a lock after this one may
       // replace it again (nextConfirmed).
       _reducer.learnItems(_newest(reply ?? const {})?.items);
-      // No reply: no REMOVE. An old next of unknown itemId stays queued.
-      if (reply == null || (old != null && oldId == null)) return;
+      // No reply: no REMOVE (nothing names the surplus). A reply that lists
+      // the queue also covers an old next of unknown itemId: the surplus
+      // removal keeps only the playing item and the new next.
+      if (reply == null) return;
       await _removeSurplus(reply, held, gen);
     } else if (oldId != null) {
       final reply = await _retrying(

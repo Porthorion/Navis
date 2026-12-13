@@ -775,6 +775,10 @@ class UpnpCastController implements CastController {
   @visibleForTesting
   CastDirectAccess? get debugDirect => _direct;
 
+  /// Test seam: the live session's transport.
+  @visibleForTesting
+  RemoteTransport? get debugTransport => _transport;
+
   /// Test seam: publishes [state] as the session without a renderer.
   @visibleForTesting
   void debugEmit(CastSessionState state) => _emit(state);
@@ -1487,6 +1491,7 @@ class UpnpCastController implements CastController {
       persistSupportsSetNext: ({required supported}) =>
           _persistSetNext(device.id, supported),
       onBakedGap: onCastGap,
+      onBakedManualAdvance: () => _xfadeManual = true,
       onPerTrack: _syncCapabilities,
     );
     _xfadeGap = true;
@@ -2553,6 +2558,7 @@ class UpnpCastController implements CastController {
     _xfadeManual = false;
     _xfadeGap = false;
     _gapPending = false;
+    _keptGap = null;
     _xfadeAuto = CrossfadeAutoOff();
     final make = _makeRender;
     if (make == null ||
@@ -2597,15 +2603,27 @@ class UpnpCastController implements CastController {
   var _xfadeGap = false;
   var _gapPending = false;
 
+  /// A gap that came before its landing resolved: the transport reports a
+  /// one-status landing's gap before the deck sees the advance. One slot,
+  /// the newest wins; the next boundary takes it or clears it.
+  Duration? _keptGap;
+
   /// Cast: a baked landing is judged by the silence it left.
   static const _castGapMax = Duration(milliseconds: 1500);
 
   /// The Cast transport measured the silence of a baked landing.
   @visibleForTesting
   void onCastGap(Duration gap) {
-    if (!_gapPending) return;
-    _gapPending = false;
     if (_xfadeBlocked) return;
+    if (!_gapPending) {
+      _keptGap = gap; // its landing is not resolved yet
+      return;
+    }
+    _gapPending = false;
+    _judgeGap(gap);
+  }
+
+  void _judgeGap(Duration gap) {
     if (_xfadeAuto.boundary(landedOnT: gap <= _castGapMax)) {
       _xfadeOff(stall: false);
     }
@@ -2616,10 +2634,16 @@ class UpnpCastController implements CastController {
   void _onBakedBoundary(bool landedOnT) {
     final manual = _xfadeManual;
     _xfadeManual = false;
+    final kept = _keptGap;
     _gapPending = false;
+    _keptGap = null;
     if (_xfadeBlocked) return;
-    if (_xfadeGap && landedOnT) {
-      _gapPending = true; // judged when T's first status brings the gap
+    if (_xfadeGap && landedOnT && !manual) {
+      if (kept == null) {
+        _gapPending = true; // judged when T's first status brings the gap
+      } else {
+        _judgeGap(kept);
+      }
       return;
     }
     if (_xfadeAuto.boundary(landedOnT: landedOnT && !manual)) {
