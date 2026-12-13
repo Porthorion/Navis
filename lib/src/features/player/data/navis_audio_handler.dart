@@ -1529,6 +1529,11 @@ class NavisAudioHandler extends BaseAudioHandler
     }
 
     final fadeDuration = Duration(seconds: _crossfadeDurationSeconds);
+    final remaining = duration - position;
+    if (remaining > fadeDuration + _crossfadePrepareLeadTime) {
+      return;
+    }
+
     final nextIndex = _getNextEffectiveIndex();
     // With no next song, a shuffle pass restarts from its beginning: ask the
     // rule about a fresh start so the duration and repeat-one checks still gate.
@@ -1538,7 +1543,10 @@ class NavisAudioHandler extends BaseAudioHandler
       loopMode: _player.loopMode,
       currentDuration: duration,
       currentAlbumId:
-          _queueItems[_player.currentIndex ?? 0].extras?['albumId'] as String?,
+          _queueItems
+                  .elementAtOrNull(_player.currentIndex ?? 0)
+                  ?.extras?['albumId']
+              as String?,
       nextAlbumId: nextIndex == null
           ? null
           : _queueItems[nextIndex].extras?['albumId'] as String?,
@@ -1548,10 +1556,6 @@ class NavisAudioHandler extends BaseAudioHandler
     );
     if (!allowed) return;
 
-    final remaining = duration - position;
-    if (remaining > fadeDuration + _crossfadePrepareLeadTime) {
-      return;
-    }
     final delayBeforeFade = remaining > fadeDuration
         ? remaining - fadeDuration
         : Duration.zero;
