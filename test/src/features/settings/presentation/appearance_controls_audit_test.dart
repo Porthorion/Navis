@@ -172,6 +172,10 @@ void main() {
     await settle(tester);
   }
 
+  /// Opens Interface's collapsed Home sections disclosure.
+  Future<void> openHomeSections(WidgetTester tester) =>
+      tap(tester, find.text(l10n.interfaceHomeSectionsGroupTitle));
+
   Future<void> pumpPage(
     WidgetTester tester, {
     required Future<void> Function(NavisDatabase db)? seed,
@@ -1137,6 +1141,7 @@ void main() {
       writers: {'updateHomeSectionsHidden'},
       columns: {'homeSectionsHidden'},
       act: (t) async {
+        await openHomeSections(t);
         await tap(
           t,
           find
@@ -1163,6 +1168,7 @@ void main() {
       columns: {'homeSectionsHidden'},
       seed: (db) => db.appSettingsDao.updateHomeSectionsHidden(hiddenOnce),
       act: (t) async {
+        await openHomeSections(t);
         await tap(
           t,
           find
@@ -1192,6 +1198,7 @@ void main() {
       writers: {'updateHomeSectionsHidden', 'updateHomeSectionOrder'},
       columns: {'homeSectionsHidden', 'homeSectionOrder'},
       act: (t) async {
+        await openHomeSections(t);
         await tap(
           t,
           find
@@ -1220,6 +1227,7 @@ void main() {
       writers: {'updateHomeSectionOrder'},
       columns: {'homeSectionOrder'},
       act: (t) async {
+        await openHomeSections(t);
         await t.drag(
           find
               .descendant(
@@ -1287,7 +1295,7 @@ void main() {
             of: find.byKey(const ValueKey<String>('library-page-albums')),
             matching: find.byIcon(Icons.drag_handle),
           ),
-          const Offset(0, 120),
+          const Offset(0, 170),
         );
         await settle(t);
       },

@@ -119,7 +119,11 @@
   "hapticsTitle": "Haptics",
   "hapticsSubtitle": "Vibration for taps and gestures.",
   "hapticsMasterTitle": "Haptics",
-  "hapticsMasterSubtitle": "Off: Navis never vibrates. Your phone's touch feedback setting also applies.",
+  "hapticsMasterOn": "Haptics On",
+  "hapticsMasterOff": "Haptics Off",
+  "hapticsMasterSubtitle": "Vibrate on taps, gestures and alerts. Your phone's touch feedback setting also applies.",
+  "hapticsFeedbackHeading": "Feedback For",
+  "hapticsAlertsHeading": "Alerts",
   "hapticsPlayerGesturesTitle": "Player Gestures",
   "hapticsPlayerGesturesSubtitle": "Opening and closing the player and the queue, and swiping to skip.",
   "hapticsPlaybackButtonsTitle": "Playback Buttons",
@@ -2640,6 +2644,18 @@
   "appearanceArtistViewModeList": "List",
 
   "appearanceHomeSectionsLabel": "Home Sections",
+  "interfaceHomeSectionsGroupTitle": "Show and Order Sections",
+  "interfaceHomeSectionsCount": "{shown} of {total} shown",
+  "@interfaceHomeSectionsCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "appearanceDensityLabel": "Density",
   "appearanceDensitySub": "Spacing for Home, track lists, playlists and artist lists.",
   "appearanceDensityComfortable": "Comfortable",
@@ -2897,7 +2913,7 @@
   "appearanceArtworkSizeSmall": "Small",
   "appearanceArtworkSizeMedium": "Medium",
   "appearanceArtworkSizeLarge": "Large",
-  "appearanceRecommendationsAutoAdvance": "Automatically Advance Recommendations",
+  "appearanceRecommendationsAutoAdvance": "Auto-Advance Recommendations",
   "appearanceRecommendationsAutoAdvanceSub": "Move through You Might Like automatically. You can always swipe manually.",
   "appearanceRecommendationsInterval": "Advance Every",
   "appearanceRecommendationsIntervalSeconds": "{seconds}s",

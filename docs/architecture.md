@@ -1986,11 +1986,20 @@ target-selection rules.
     else: Song Titles (Keep
     Song Versions Visible), Home Sections and Page Visibility, then Language
     last (no navigation style: touch tablets use the fixed 80 px rail; desktop
-    Navigation lives on the Desktop page). Each is an always-open section under an
-    `AppearanceHeading`; the page has no dropdowns
-    (`SettingsCollapsibleGroup` remains for setup only).
-    The page is a `SectionPreviewScrollView` of three sections with their own
-    stages: `SongTitlesPreviewStage` (a song row whose title is the real
+    Navigation lives on the Desktop page). Each is a section under an
+    `AppearanceHeading`. The 18 Home section rows (`_HomeSectionReorder`) fold
+    into one collapsed `SettingsCollapsibleGroup` "Show and Order Sections"
+    (`buildCollapsed: false`) with an "{n} of {total} shown" count (hidden when
+    text is scaled past 1.3x), `n` from `visibleHomeSectionIdsProvider`. No
+    search item points inside it, so it needs no `initiallyExpanded`. A
+    switched-off section keeps a full-contrast title; only a section waiting
+    for a Library page dims and shows its reason. Library Tabs rows are
+    `minTileHeight` 80 (the two-line subtitle height).
+    Where the pane has a preview column (`SettingsPaneScope.previewColumn`)
+    the page is a `SectionPreviewScrollView` of three sections with their own
+    stages. Without one (phones, narrow windows) it is a plain list and only
+    the Song Titles stage shows, inline in a card under its switch
+    (`_InlinePreview`). The stages are `SongTitlesPreviewStage` (a song row whose title is the real
     `MarqueeText`, so it follows `NavisDensityScope.keepTitleVersionOf`),
     `HomeSectionsPreviewStage` (the first two Home shelves, crossfading on a
     hide or reorder; it follows a drop, not a drag) and

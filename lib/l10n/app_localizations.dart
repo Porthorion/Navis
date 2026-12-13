@@ -778,11 +778,35 @@ abstract class AppLocalizations {
   /// **'Haptics'**
   String get hapticsMasterTitle;
 
+  /// No description provided for @hapticsMasterOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Haptics On'**
+  String get hapticsMasterOn;
+
+  /// No description provided for @hapticsMasterOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Haptics Off'**
+  String get hapticsMasterOff;
+
   /// No description provided for @hapticsMasterSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Off: Navis never vibrates. Your phone\'s touch feedback setting also applies.'**
+  /// **'Vibrate on taps, gestures and alerts. Your phone\'s touch feedback setting also applies.'**
   String get hapticsMasterSubtitle;
+
+  /// No description provided for @hapticsFeedbackHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Feedback For'**
+  String get hapticsFeedbackHeading;
+
+  /// No description provided for @hapticsAlertsHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts'**
+  String get hapticsAlertsHeading;
 
   /// No description provided for @hapticsPlayerGesturesTitle.
   ///
@@ -8799,6 +8823,18 @@ abstract class AppLocalizations {
   /// **'Home Sections'**
   String get appearanceHomeSectionsLabel;
 
+  /// No description provided for @interfaceHomeSectionsGroupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show and Order Sections'**
+  String get interfaceHomeSectionsGroupTitle;
+
+  /// No description provided for @interfaceHomeSectionsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{shown} of {total} shown'**
+  String interfaceHomeSectionsCount(int shown, int total);
+
   /// No description provided for @appearanceDensityLabel.
   ///
   /// In en, this message translates to:
@@ -9870,7 +9906,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceRecommendationsAutoAdvance.
   ///
   /// In en, this message translates to:
-  /// **'Automatically Advance Recommendations'**
+  /// **'Auto-Advance Recommendations'**
   String get appearanceRecommendationsAutoAdvance;
 
   /// No description provided for @appearanceRecommendationsAutoAdvanceSub.

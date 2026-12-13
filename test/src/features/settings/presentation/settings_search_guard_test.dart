@@ -99,7 +99,7 @@ final _unindexed = <String, Map<String, String>>{
   'interface': _because(
     'Home & Library option listed under the indexed Pages section',
     [
-      'Automatically Advance Recommendations',
+      'Auto-Advance Recommendations',
       'You Might Like',
       'New Releases',
       'Recently Liked Albums',
@@ -325,6 +325,17 @@ void main() {
             contains(strings.title),
             // Some targets wrap the section the row sits in.
             contains(strings.path.split(' › ').last),
+            // The Haptics master names its state, "Haptics On" or "Haptics Off".
+            contains(
+              item == SettingsSearchItem.hapticsMaster
+                  ? l10n.hapticsMasterOn
+                  : strings.title,
+            ),
+            contains(
+              item == SettingsSearchItem.hapticsMaster
+                  ? l10n.hapticsMasterOff
+                  : strings.title,
+            ),
           ),
           reason: '${item.name} target on ${page.name} shows another title',
         );
