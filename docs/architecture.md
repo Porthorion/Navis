@@ -3444,6 +3444,35 @@ or a selected Look, is kept. The column defaults are `coverFirst` and
 `artwork`; `from123To124` pins `'classic'` for 1.5.x upgraders so this step is
 the only place that decides who moves.
 
+Performance Mode (`features/performance/`) keeps two more rows in the same
+table, also untouched by cache resets and needing no schema bump: row 4
+(`performanceModeId`) is the user's preference (absent is Auto, 1 On, 2 Off;
+choosing Auto deletes it) and row 5 (`performanceTierId`) caches the last
+device verdict as `checkVersion * 10 + tier` (0 capable, 1 weak), so a cold
+start uses it before the check. The check runs after the first frame, reads
+the existing `com.navis.app/device` channel, and rewrites row 5 only when the
+verdict or `kPerformanceCheckVersion` changed; a missing profile (desktop,
+tests) keeps the cached tier. `performanceModeActiveProvider` is true for On,
+or for Auto with a weak device, a hot device (moderate on Android, severe on
+iOS, cleared after 120 s at light or below) or battery saver; Off always wins.
+Auto never writes row 4. While active, `effectiveDynamicAlbumColorProvider`
+reads as Dynamic Album Colour off and the stored setting is untouched.
+
+The effects, all wired in `app.dart` and `theme/dynamic_accent_provider.dart`
+and none of them stored: while active the app behaves as Reduce Motion with
+Dynamic Album Colour off. The builder's outermost layer is a
+`MediaQuery(disableAnimations: true)`, so every `MotionPolicy` below it,
+`_AppBootstrapOverlay` included, sees instant motion, and
+`themeAnimationDuration` is zero. `dynamicAccentEnabledProvider` (the one
+reader behind the theme seed, the colour-style fade and the next-cover
+prefetch) follows the effective value, so the theme returns to the selected
+colour; `_coverColourFetchAllowedProvider` is false, so neither the prefetch
+nor `artworkSeedColorProvider` fetches a cover to read its colour (a colour
+already cached is still served). The Appearance toggle keeps reading
+`dynamicAlbumColorEnabledProvider`, the stored value. On Android the app root
+sends `setRefreshRateCap(capped: active)` when the state changes; native
+re-applies the cap on resume itself. Both return when the mode ends.
+
 Setup update highlights live in `features/onboarding/domain/setup_highlights.dart`
 and `presentation/setup_highlights_provider.dart`. The registry selects the
 newest eligible release using the shared changelog semver helpers and package

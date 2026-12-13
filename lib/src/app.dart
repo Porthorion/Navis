@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 import 'package:navis/src/features/settings/domain/auto_theme.dart';
@@ -130,6 +132,18 @@ class _NavisAppState extends ConsumerState<NavisApp>
       // Keep history recording from launch, not from the first Back press.
       ref.listen(navigationHistoryProvider, (_, _) {});
     }
+    final performanceActive = ref.watch(performanceModeActiveProvider);
+    // Android only: the cap is released on deactivation. Native re-applies it
+    // on resume itself.
+    ref.listen(performanceModeActiveProvider, (_, active) {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        unawaited(
+          ref
+              .read(performanceChannelProvider)
+              .setRefreshRateCap(capped: active),
+        );
+      }
+    });
     final themeModeName = ref.watch(themeModeProvider);
     final colorStyle = ref.watch(effectiveColorStyleProvider);
     final oledForAuto = ref.watch(oledForAutoProvider);
@@ -149,15 +163,16 @@ class _NavisAppState extends ConsumerState<NavisApp>
     // Motion makes them instant. No MediaQuery exists above MaterialApp, so
     // the platform flag is the fallback (and the real source in the app).
     final reduceMotion =
-        MediaQuery.maybeDisableAnimationsOf(context) ??
-        WidgetsBinding
-            .instance
-            .platformDispatcher
-            .accessibilityFeatures
-            .disableAnimations;
+        performanceActive ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ??
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .accessibilityFeatures
+                .disableAnimations);
     final styledDuration =
         colorStyle != NavisColorStyle.neutral &&
-            ref.watch(dynamicAlbumColorEnabledProvider)
+            ref.watch(effectiveDynamicAlbumColorProvider)
         ? const Duration(milliseconds: 250)
         : kThemeAnimationDuration;
     final themeAnimationDuration = reduceMotion
@@ -235,8 +250,19 @@ class _NavisAppState extends ConsumerState<NavisApp>
         }
         // Flutter reads the navigation bar from the region under the bottom
         // edge; without one the bar falls back to the platform's black.
-        return AnnotatedRegion<SystemUiOverlayStyle>(
+        content = AnnotatedRegion<SystemUiOverlayStyle>(
           value: navisSystemBarStyle(brightness),
+          child: content,
+        );
+        // Outermost, so every MotionPolicy below (the bootstrap overlay
+        // included) sees Performance Mode as Reduce Motion.
+        // Always wrapped: a conditional wrapper would change the element
+        // type on toggle and remount the whole app subtree.
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            disableAnimations: performanceActive || mq.disableAnimations,
+          ),
           child: content,
         );
       },

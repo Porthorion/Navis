@@ -96,6 +96,9 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/utils/diagnostics_provider_counter.dart';
+import 'package:navis/src/features/performance/domain/performance_mode.dart'
+    show PerformanceModePreference, kPerformanceCheckVersion;
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -2058,6 +2061,45 @@ class SyncDiagnosticsServer {
           return;
         }
         await _playPresentationSearchSong(request);
+        return;
+      }
+      if (request.method == 'GET' && path == '/v1/diagnostics/performance') {
+        final notifier = _container.read(performanceModeProvider.notifier);
+        await notifier.refreshSignals();
+        final mode = _container.read(performanceModeProvider);
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'profile': notifier.profile?.toJson(),
+          'tier': mode.tier.name,
+          'checkVersion': kPerformanceCheckVersion,
+          'thermal': mode.thermal.name,
+          'thermalHot': mode.thermalHot,
+          'powerSave': mode.powerSave,
+          'preference': mode.preference.name,
+          'active': mode.active,
+          'reason': mode.reason?.name,
+        });
+        return;
+      }
+      if (request.method == 'POST' && path == '/v1/diagnostics/performance') {
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        final body = await _readJson(request);
+        final preference = PerformanceModePreference.values
+            .asNameMap()[body['preference']];
+        if (preference == null) {
+          await _respond(request, HttpStatus.badRequest, <String, Object?>{
+            'error': 'preference must be auto, on, or off',
+          });
+          return;
+        }
+        await _container
+            .read(performanceModeProvider.notifier)
+            .setPreference(preference);
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'preference': preference.name,
+        });
         return;
       }
       if (request.method == 'GET' && path == '/v1/diagnostics/overrides') {

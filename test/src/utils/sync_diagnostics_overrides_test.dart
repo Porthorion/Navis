@@ -42,6 +42,9 @@ void main() {
       'forceSearchRemoteFailure': true,
       'radioPresentationFixture': true,
       'artistTopTracksPresentationFixture': true,
+      'performanceTier': 'weak',
+      'thermal': 'moderate',
+      'powerSave': true,
     };
     controller.patch(values);
     controller.patch({'meteredBudgetBytes': 2048});

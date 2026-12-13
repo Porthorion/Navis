@@ -69,6 +69,42 @@ import UIKit
       result(true)
     }
 
+    // Same channel and methods as Android's `MainActivity.kt`. iOS has no
+    // runtime frame-rate cap for a Flutter view, so setRefreshRateCap is a no-op.
+    FlutterMethodChannel(
+      name: "com.navis.app/device",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { call, result in
+      switch call.method {
+      case "getPerformanceProfile":
+        var system = utsname()
+        uname(&system)
+        let machine = withUnsafeBytes(of: &system.machine) { raw in
+          String(cString: raw.bindMemory(to: CChar.self).baseAddress!)
+        }
+        result([
+          "physicalMemoryBytes": ProcessInfo.processInfo.physicalMemory,
+          "cores": ProcessInfo.processInfo.activeProcessorCount,
+          "machine": machine,
+          "maxRefreshHz": UIScreen.main.maximumFramesPerSecond,
+        ])
+      case "getPowerState":
+        let thermal: String
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: thermal = "none"
+        case .fair: thermal = "light"
+        case .serious: thermal = "severe"
+        case .critical: thermal = "critical"
+        @unknown default: thermal = "none"
+        }
+        result(["thermal": thermal, "powerSave": ProcessInfo.processInfo.isLowPowerModeEnabled])
+      case "setRefreshRateCap":
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     SiriBridge.shared.attach(messenger: messenger)
 
     FlutterMethodChannel(

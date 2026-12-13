@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
@@ -54,10 +55,12 @@ ProviderContainer _container(
   bool prefetchOnMobileData = true,
   SubsonicApiClient? api,
   bool? metered,
+  bool performanceActive = false,
 }) {
   final container = ProviderContainer(
     overrides: <Override>[
       dynamicAccentColorCacheProvider.overrideWithValue(cache),
+      performanceModeActiveProvider.overrideWithValue(performanceActive),
       coverArtCacheManagerProvider.overrideWithValue(
         CacheManager(
           Config(
@@ -91,6 +94,16 @@ void main() {
           .read(artworkSeedColorProvider(_request).future);
       expect(seed, 0xFF112233);
       expect(cache.sources, <String>['id:c1@208']);
+    });
+
+    test('does not fetch while Performance Mode is active', () async {
+      final cache = _RecordingCache(0xFF112233);
+      final seed = await _container(
+        cache,
+        performanceActive: true,
+      ).read(artworkSeedColorProvider(_request).future);
+      expect(seed, isNull);
+      expect(cache.sources, isEmpty);
     });
 
     test('does not fetch offline', () async {
