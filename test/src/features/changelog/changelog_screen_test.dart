@@ -224,6 +224,70 @@ void main() {
       },
     );
 
+  group('version tile and chips (OF2 CL2)', () {
+    Finder tileOf(String version) => find.descendant(
+      of: find.byKey(ValueKey<String>('changelogReleaseHeader-$version')),
+      matching: find.byType(ChangelogReleaseCover),
+    );
+
+    for (final version in <String>['9.9.0', '9.9.1', '9.8.3']) {
+      testWidgets('release $version has a big version tile', (tester) async {
+        await _pump(
+          tester,
+          initialVersion: version,
+          size: const Size(390, 3000),
+        );
+        expect(tileOf(version), findsOneWidget);
+        expect(tester.getSize(tileOf(version)), const Size(112, 112));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('chips sit under the hero, above Highlights', (tester) async {
+      await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
+      final header = tester.getRect(
+        find.byKey(const ValueKey<String>('changelogReleaseHeader-9.9.0')),
+      );
+      final chips = tester.getRect(
+        find.byKey(const ValueKey<String>('changelogTypeChips')),
+      );
+      final highlights = tester.getTopLeft(find.text('Equalizer'));
+      expect(chips.top, greaterThanOrEqualTo(header.bottom));
+      expect(chips.bottom, lessThan(highlights.dy));
+      expect(
+        tester.getTopLeft(find.text('All Changes')).dy,
+        greaterThan(chips.bottom),
+      );
+    });
+
+    testWidgets('a chip filters All Changes, not Highlights', (tester) async {
+      await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
+      await tester.tap(find.widgetWithText(FilterChip, 'Improved'));
+      await tester.pumpAndSettle();
+      expect(find.text('Better thing 1'), findsOneWidget);
+      expect(find.text('New thing 1'), findsNothing);
+      expect(find.text('Equalizer'), findsOneWidget);
+    });
+
+    for (final (width, scale) in <(double, double)>[
+      (320, 1),
+      (412, 2),
+      (320, 2),
+    ])
+      testWidgets('the hero fits at ${width.toInt()} wide, text ${scale}x', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pump(tester, initialVersion: '9.9.0', size: Size(width, 3000));
+        expect(tester.takeException(), isNull);
+        final chips = tester.getRect(
+          find.byKey(const ValueKey<String>('changelogTypeChips')),
+        );
+        expect(chips.right, lessThanOrEqualTo(width));
+      });
+  });
+
   testWidgets('a major release opens like an album', (tester) async {
     await _pump(tester, initialVersion: '9.9.0');
 

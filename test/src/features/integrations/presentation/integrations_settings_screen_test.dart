@@ -123,6 +123,45 @@ void main() {
     );
   });
 
+  testWidgets('every service row shows a chevron before its divider and '
+      'switch, so it reads as a link to its page (OF2 IN2)', (tester) async {
+    final h = await pumpIntegrations(tester);
+    for (final service in IntegrationService.values) {
+      final tile = row(service);
+      expect(tester.widget<ListTile>(tile).onTap, isNotNull);
+      final chevron = find.descendant(
+        of: tile,
+        matching: find.byIcon(Icons.chevron_right),
+      );
+      expect(chevron, findsOneWidget, reason: service.key);
+      final divider = find.descendant(
+        of: tile,
+        matching: find.byType(VerticalDivider),
+      );
+      expect(
+        tester.getCenter(chevron).dx,
+        lessThan(tester.getCenter(divider).dx),
+        reason: service.key,
+      );
+      expect(
+        tester.getCenter(divider).dx,
+        lessThan(tester.getCenter(h.service(service)).dx),
+        reason: service.key,
+      );
+    }
+  });
+
+  for (final (width, scale) in <(double, double)>[(320, 1), (412, 2), (320, 2)])
+    testWidgets('service rows fit at ${width.toInt()} wide, text ${scale}x '
+        '(OF2 IN2)', (tester) async {
+      await pumpIntegrations(tester, size: Size(width, 6000), textScale: scale);
+      expect(tester.takeException(), isNull);
+      for (final service in IntegrationService.values) {
+        final rect = tester.getRect(row(service));
+        expect(rect.right, lessThanOrEqualTo(width), reason: service.key);
+      }
+    });
+
   testWidgets('a service row opens its page; the switch does not', (
     tester,
   ) async {

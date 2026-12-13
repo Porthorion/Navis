@@ -221,7 +221,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
 
 /// One release in full: header, highlights for a major (or the major a
 /// patch belongs to), then every change.
-class _ReleaseBody extends StatelessWidget {
+class _ReleaseBody extends StatefulWidget {
   const new({
     required this.version,
     required this.parentMajor,
@@ -236,14 +236,34 @@ class _ReleaseBody extends StatelessWidget {
   final bool desktop;
 
   @override
+  State<_ReleaseBody> createState() => _ReleaseBodyState();
+}
+
+class _ReleaseBodyState extends State<_ReleaseBody> {
+  /// The chosen type chip; null is All. The body is keyed by version, so a
+  /// release starts on All.
+  ChangelogEntryType? _filter;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final parent = parentMajor;
+    final version = widget.version;
+    final desktop = widget.desktop;
+    final onOpen = widget.onOpen;
+    final parent = widget.parentMajor;
     final parentCodename = parent?.codename;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         ChangelogReleaseHeader(version: version),
+        const SizedBox(height: NavisSpace.md),
+        // Under the hero, in thumb reach. They filter "All Changes" below;
+        // Highlights stay as they are.
+        ChangelogTypeChips(
+          version: version,
+          filter: _filter,
+          onChanged: (type) => setState(() => _filter = type),
+        ),
         if (version.isMajor) ...<Widget>[
           const SizedBox(height: NavisSpace.xl),
           ChangelogHighlightList(version: version, columns: desktop ? 2 : 1),
@@ -263,7 +283,7 @@ class _ReleaseBody extends StatelessWidget {
           ),
         ],
         const SizedBox(height: NavisSpace.xl),
-        ChangelogReleaseDetails(version: version),
+        ChangelogReleaseDetails(version: version, filter: _filter),
       ],
     );
   }

@@ -2520,6 +2520,22 @@
   "updateCheckTitle": "Check for Updates",
   "updateCheckFailed": "Couldn't check for updates. Check your connection and try again.",
   "updateCheckFailedSub": "Update check failed. Tap to try again.",
+  "updateChecking": "Checking…",
+  "updatePillUpToDate": "Up to date · Check again",
+  "updatePillFailed": "Check failed · Try again",
+  "updatePillInstall": "Update to {version}",
+  "@updatePillInstall": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updatePillDownload": "Download {version}",
+  "@updatePillDownload": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateCheckAgain": "Check again",
   "updateAvailableTitle": "Update Available",
   "updateAvailableBody": "{version} is ready to download.",
   "@updateAvailableBody": {
