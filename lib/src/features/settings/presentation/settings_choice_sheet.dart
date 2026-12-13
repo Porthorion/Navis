@@ -119,12 +119,15 @@ class SettingsChoiceRow<T> extends StatelessWidget {
   final SettingsSearchItem? searchItem;
   final String keyPrefix;
 
+  /// The label of [current], as the row shows it.
+  String get valueLabel =>
+      currentLabel ??
+      choices.where((c) => c.value == current).firstOrNull?.label ??
+      '$current';
+
   @override
   Widget build(BuildContext context) {
-    final label =
-        currentLabel ??
-        choices.where((c) => c.value == current).firstOrNull?.label ??
-        '$current';
+    final label = valueLabel;
     // A hint keeps the title's block; the label sits at the trailing edge, or
     // under the hint at large text so the hint keeps its width.
     final labelBelow =
