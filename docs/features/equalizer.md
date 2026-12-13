@@ -14,9 +14,10 @@ is tinted while EQ is enabled and becomes a Close toggle while this page is
 open. Leaving the page returns to where it was opened, re-expanding Now Playing
 or Mini Player. EQ is installation-wide and is
 independent of the current server account. The page is a graph-first
-**view** (hero, read-only curve, summary, **Edit** / **Resume Editing**, and
-buttons for the presets library and Output settings) that opens a full-window
-**editor** for the curve; see [Editing workspace](#editing-workspace).
+**view** (hero, read-only curve, summary, **Edit** / **Resume Editing**, the
+preset library and the Output settings, all inline on one scrollable page) that
+opens a full-window **editor** for the curve; see
+[Editing workspace](#editing-workspace).
 
 ## Platform support
 
@@ -219,12 +220,17 @@ precision; accepting an untouched numeric field does not round it.
 
 ## Editing workspace
 
-The Equalizer page is a minimal view. **Edit** (**Resume Editing** while a
+The Equalizer page is a read-only view. **Edit** (**Resume Editing** while a
 draft exists) opens the editor as a full-window route on the root navigator,
-over the app shell and without a transition under reduced motion. The view's
-**Presets** button opens the preset library (your presets, AutoEQ, Import, Save
-as New, per-preset menu) and **Output** opens the Output settings sheet; neither
-lives in the editor any more.
+over the app shell and without a transition under reduced motion. On a phone
+or narrow page Edit is a sticky 52 px bar at the bottom; on a wide page (760 px
+and up, text up to 1.4x) it sits under the curve. The **Presets** section
+(AutoEQ, Import, Save as New, your presets, built-ins, per-preset menu) and the
+**Output** section (Automatic Headroom, the gain breakdown, Reset to Flat,
+Source collapsed) are inline on the page; tapping a preset applies it and stays
+there. A wide page puts the hero and curve beside those sections, and both
+columns scroll together as one page. Deleting a preset shows a toast with Undo.
+Neither lives in the editor.
 
 **Close, Back and Escape** share one handler. With no change since the editor
 opened (or only mode switches), it closes straight away. After a curve edit it
@@ -267,8 +273,8 @@ Layout decisions use `AdaptiveContext` and the available constraints, not
 device type. Phones in portrait stack the graph above a scrolling inspector,
 sizing the graph to leave the strip and value tiles visible. Landscape phones,
 short desktop windows, and wide layouts place the inspector (about a third of
-the width, 300–360 px) beside the graph. The preset library opens as a sheet or
-dialog from the view. When the graph is short (large text, short windows) it becomes a compact
+the width, 300–360 px) beside the graph. The preset library is inline on the
+view. When the graph is short (large text, short windows) it becomes a compact
 preview without a toolbar and the inspector gains a Preamp tile, so preamp
 still has exactly one control.
 

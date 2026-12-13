@@ -8,9 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 
@@ -40,19 +38,6 @@ Future<void> _setGain(ProviderContainer c, double gain) async {
 Finder get _dialog => find.text('Discard Changes?');
 
 void main() {
-  testWidgets('the view shows a read-only curve, Edit, Presets and Output', (
-    tester,
-  ) async {
-    await mountView(tester);
-    final graph = tester.widget<EqGraphEditor>(find.byType(EqGraphEditor));
-    expect(graph.readOnly, isTrue);
-    expect(find.byKey(const ValueKey('eq-edit')), findsOneWidget);
-    expect(find.byKey(const ValueKey('eq-preset-picker')), findsOneWidget);
-    expect(find.byKey(const ValueKey('eq-output')), findsOneWidget);
-    expect(find.byTooltip('Output Settings'), findsNothing);
-    expect(find.byType(EqEditorScreen), findsNothing);
-  }, skip: !sqliteAvailable);
-
   testWidgets('Edit opens the editor over the whole window', (tester) async {
     await mountView(tester, size: const Size(1280, 900), desktop: true);
     await _open(tester);
@@ -397,40 +382,6 @@ void main() {
     expect(find.text('From the editor'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
   }, skip: !sqliteAvailable);
-
-  testWidgets(
-    'a rename still applies when the library closes under its dialog',
-    (tester) async {
-      final container = await mountView(tester);
-      final mine = (await container
-          .read(equalizerProvider.notifier)
-          .saveAs('Mine'))!;
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byWidgetPredicate(
-            (w) => w is EqPresetMenu && w.preset.id == mine.id,
-          ),
-          matching: find.byType(PopupMenuButton<String>),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Rename'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Renamed');
-      // The sheet goes away while the rename dialog is still open.
-      final library = tester.element(find.byType(EqPresetLibrary));
-      Navigator.of(library).removeRoute(ModalRoute.of(library)!);
-      await tester.pumpAndSettle();
-      expect(find.byType(EqPresetLibrary), findsNothing);
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(_state(container).presets.map((p) => p.name), contains('Renamed'));
-    },
-    skip: !sqliteAvailable,
-  );
 
   testWidgets('diagnostics open, edit and close round trip the editor', (
     tester,

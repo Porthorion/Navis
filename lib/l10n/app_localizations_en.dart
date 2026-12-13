@@ -7096,9 +7096,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqEffectiveOutput => 'Effective Output Gain';
 
   @override
-  String get eqOutputSettings => 'Output Settings';
-
-  @override
   String get eqNumericPreview =>
       'Live preview. Choose Done to keep this value or Cancel to restore it.';
 
@@ -7185,6 +7182,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqResumeEditing => 'Resume Editing';
 
   @override
+  String eqPresetDeleted(String name) {
+    return 'Deleted $name';
+  }
+
+  @override
   String get eqOutput => 'Output';
 
   @override
@@ -7235,9 +7237,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String eqEditingValue(String band, String parameter) {
     return '$band · $parameter';
   }
-
-  @override
-  String get eqCloseLibrary => 'Close Presets';
 
   @override
   String get onboardingSaveFailed => 'Could not save setup. Try again.';

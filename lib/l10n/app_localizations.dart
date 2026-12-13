@@ -11247,12 +11247,6 @@ abstract class AppLocalizations {
   /// **'Effective Output Gain'**
   String get eqEffectiveOutput;
 
-  /// No description provided for @eqOutputSettings.
-  ///
-  /// In en, this message translates to:
-  /// **'Output Settings'**
-  String get eqOutputSettings;
-
   /// No description provided for @eqNumericPreview.
   ///
   /// In en, this message translates to:
@@ -11415,6 +11409,12 @@ abstract class AppLocalizations {
   /// **'Resume Editing'**
   String get eqResumeEditing;
 
+  /// No description provided for @eqPresetDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {name}'**
+  String eqPresetDeleted(String name);
+
   /// No description provided for @eqOutput.
   ///
   /// In en, this message translates to:
@@ -11492,12 +11492,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{band} · {parameter}'**
   String eqEditingValue(String band, String parameter);
-
-  /// No description provided for @eqCloseLibrary.
-  ///
-  /// In en, this message translates to:
-  /// **'Close Presets'**
-  String get eqCloseLibrary;
 
   /// No description provided for @onboardingSaveFailed.
   ///

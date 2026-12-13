@@ -14869,7 +14869,9 @@ void main() {
     });
 
     for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
-      testWidgets('the Equalizer preset picker opens at $size', (tester) async {
+      testWidgets('the Equalizer view shows the preset library at $size', (
+        tester,
+      ) async {
         await pumpSettings(
           tester,
           size,
@@ -14880,36 +14882,32 @@ void main() {
           location: SettingsPage.equalizer.location,
           textScale: size.width < 1500 ? ahemEqScale : 1,
         );
-        await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
-        await tester.pumpAndSettle();
-        // The page's Presets button and the sheet's title both say Presets.
-        expect(find.text(en.eqPresets), findsNWidgets(2));
+        // The library is part of the page: no button or sheet in between.
+        expect(find.byType(EqPresetLibrary), findsOneWidget);
+        expect(find.text(en.eqPresets), findsOneWidget);
       });
     }
-    testWidgets(
-      'a notice shown from the wide preset library dialog is visible',
-      (tester) async {
-        await pumpSettings(
-          tester,
-          const Size(1920, 1080),
-          extra: <Override>[
-            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
-            equalizerProvider.overrideWith(FakeEqController.new),
-          ],
-          location: SettingsPage.equalizer.location,
-        );
-        await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
-        await tester.pumpAndSettle();
-        showAppNotice(
-          tester.element(find.byType(EqPresetLibrary)),
-          message: 'Import failed',
-          level: AppNoticeLevel.error,
-        );
-        await tester.pump();
-        expect(find.text('Import failed'), findsOneWidget);
-        await tester.pump(const Duration(seconds: 10));
-      },
-    );
+    testWidgets('a notice shown from the inline preset library is visible', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1920, 1080),
+        extra: <Override>[
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+        ],
+        location: SettingsPage.equalizer.location,
+      );
+      showAppNotice(
+        tester.element(find.byType(EqPresetLibrary)),
+        message: 'Import failed',
+        level: AppNoticeLevel.error,
+      );
+      await tester.pump();
+      expect(find.text('Import failed'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+    });
     testWidgets(
       'Escape on the EQ editor with unsaved changes shows the discard dialog',
       (tester) async {
