@@ -429,26 +429,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 if (hasQuery && showChips) const _OfflineSearchBanner(),
                 Expanded(
                   // The dock slot is below the field, not under the list.
-                  child: Stack(
-                    children: <Widget>[
-                      Positioned.fill(
-                        // 32 px clears the veil edge over the list end.
-                        child: MediaQuery(
-                          data: MediaQuery.of(context).copyWith(
-                            padding: MediaQuery.paddingOf(context)
-                                .copyWith(bottom: 32),
-                          ),
-                          child: hasQuery
-                              ? _buildResults()
-                              : _buildRecentSearches(bottomUp: true),
-                        ),
-                      ),
-                      const DockVeilEdge(),
-                    ],
+                  // The halo of the card fades its end, so the list clears it.
+                  child: MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      padding: MediaQuery.paddingOf(context)
+                          .copyWith(bottom: kDockHaloReach),
+                    ),
+                    child: hasQuery
+                        ? _buildResults()
+                        : _buildRecentSearches(bottomUp: true),
                   ),
                 ),
-                if (showChips) const _SearchFilterChips(),
-                DockFieldCard(field: _buildField(hasQuery, inDock: true)),
+                // Up: Flex paints in child order, so the card and its halo
+                // paint first and the chips above it stay unfaded.
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  verticalDirection: VerticalDirection.up,
+                  children: <Widget>[
+                    DockFieldCard(field: _buildField(hasQuery, inDock: true)),
+                    if (showChips) const _SearchFilterChips(),
+                  ],
+                ),
               ],
             );
           },

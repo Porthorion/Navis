@@ -40,6 +40,7 @@ import '../../helpers/test_theme.dart';
 
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 
 class _StaticLibrarySync extends LibrarySyncController {
@@ -560,7 +561,7 @@ void main() {
           tester.getRect(find.byType(TextField).first).overlaps(mini),
           isFalse,
         );
-        // One shadow, the page card's; the veil edge replaces the shell's.
+        // One shadow, the page card's; its halo replaces the shell's veil.
         final cardMaterial = tester.widget<Material>(
           find.descendant(of: pageCard, matching: find.byType(Material)).first,
         );
@@ -568,7 +569,12 @@ void main() {
         expect(_miniMaterial(tester).type, MaterialType.transparency);
         expect(
           find.byKey(const ValueKey<String>('dockFieldVeil')),
-          findsOneWidget,
+          findsNothing,
+        );
+        // SM2 P2: a page-colour halo around the page card replaces it.
+        expect(
+          tester.getRect(find.byKey(const ValueKey<String>('dockFieldHalo'))),
+          card,
         );
         // A Settings sub-page gives the mini card back its own surface.
         if (route == AppRoutes.settings) {
@@ -762,6 +768,72 @@ void main() {
       });
     }
   }
+
+  _testApp('phone 390x844 Search with a query: the chips paint after the '
+      'card, so its halo does not fade them', (tester) async {
+    await _pump(tester, const Size(390, 844), padding: homeBar);
+    await _openSearch(tester);
+    await tester.enterText(find.byType(TextField).first, 'abc');
+    await _settle(tester, 8);
+    final chips = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_SearchFilterChips',
+    );
+    expect(chips, findsOneWidget);
+    final group = tester.widget<Column>(
+      find.ancestor(of: chips, matching: find.byType(Column)).first,
+    );
+    // Flex paints in child order: the card (and its halo) first, chips last.
+    expect(group.verticalDirection, VerticalDirection.up);
+    expect(group.children.first, isA<DockFieldCard>());
+    expect(group.children, hasLength(2));
+    // Reading order stays top to bottom: chips directly above the card.
+    expect(
+      tester.getRect(chips).bottom,
+      closeTo(tester.getRect(pageCard).top, 0.5),
+    );
+    expect(find.byType(ChoiceChip).first.hitTestable(), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/search_one_dock_chips_390x844.png'),
+    );
+  });
+
+  _testApp('phone 390x844 Home scrolled, light: the halo fades the rows under '
+      'the card', (tester) async {
+    await _pump(
+      tester,
+      const Size(390, 844),
+      padding: homeBar,
+      themeMode: 'light',
+    );
+    Navigator.of(tester.element(find.byType(HomeScreen).first)).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: <Widget>[
+              for (var i = 0; i < 10; i++)
+                Container(
+                  height: 160,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    color: const Color(0xFFFF8A65),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await _settle(tester, 10);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -140));
+    await _settle(tester, 6);
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/home_dock_halo_light_390x844.png'),
+    );
+  });
 
   _testApp('phone 390x844 Search keyboard up: the field is tappable (the '
       'hidden veil does not absorb)', (tester) async {

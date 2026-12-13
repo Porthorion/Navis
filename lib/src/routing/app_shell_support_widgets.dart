@@ -386,15 +386,35 @@ class _ScrollUnderInset extends StatelessWidget {
   }
 }
 
-/// Fades the page into its own colour over the dock slot, so rows going under
-/// the floating card do not end in a hard edge. Paint only; it absorbs taps
-/// the card's drag surface leaves through in its gaps. A non-null [merged]
-/// makes it dock-aware: it fades out while the one-dock card (merged) or the
-/// keyboard is there.
+/// A page-colour halo around the floating card, so rows going under it do not
+/// end in a hard edge, plus a solid strip in the gap under the card. The halo
+/// hugs the card ([kDockHalo]) and paints above the slot too, so it is paint
+/// only there; the slot itself absorbs the taps the card's drag surface leaves
+/// through in its gaps. A non-null [merged] makes it dock-aware: it fades out
+/// while the one-dock card (merged) or the keyboard is there.
 class _DockVeil extends StatelessWidget {
-  const new({required this.height, this.progress, this.merged, super.key});
+  const new({
+    required this.height,
+    required this.style,
+    required this.gestureFloor,
+    required this.wide,
+    required this.radius,
+    this.progress,
+    this.merged,
+    super.key,
+  });
 
+  /// The slot: the geometry's `slotHeight`.
   final double height;
+
+  final MiniDockStyle style;
+  final double gestureFloor;
+
+  /// A tablet or rail card, sized from the pane the veil sits in.
+  final bool wide;
+
+  /// Corner radius of the card the halo follows.
+  final double radius;
 
   /// Player sheet progress; the veil is gone once the card has faded. Null
   /// where the caller fades the veil itself (the rail).
@@ -405,8 +425,42 @@ class _DockVeil extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final veil = RepaintBoundary(
-      child: DecoratedBox(
-        decoration: BoxDecoration(gradient: dockVeilGradient(context)),
+      // The same card rect as the strip, so the pane and tablets line up.
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final g = miniDockGeometry(
+            style,
+            gestureFloor: gestureFloor,
+            paneWidth: wide ? box.maxWidth : null,
+          );
+          return Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              Positioned(
+                left: g.side,
+                right: g.side + rightSystemInsetFor(context),
+                top: g.top,
+                height: g.cardHeight,
+                child: DecoratedBox(
+                  key: const ValueKey<String>('dockHalo'),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(radius),
+                    boxShadow: <BoxShadow>[dockHaloShadow(context)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: g.bottom,
+                child: ColoredBox(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
     final hidden = merged != null && (merged! || _KeyboardUp.of(context));

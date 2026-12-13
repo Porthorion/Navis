@@ -2563,7 +2563,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                                       duration: railFadeDuration,
                                                                                       opacity: isExpanded ? 0 : 1,
                                                                                       child: Stack(
-                                                                                        children: <Widget>[_DockVeil(key: const ValueKey<String>('dockScrollUnderVeil'), height: dockGeometry.slotHeight)],
+                                                                                        children: <Widget>[
+                                                                                          _DockVeil(
+                                                                                            key: const ValueKey<String>('dockScrollUnderVeil'),
+                                                                                            height: dockGeometry.slotHeight,
+                                                                                            style: dockStyle,
+                                                                                            gestureFloor: dockFloor,
+                                                                                            wide: wideDock,
+                                                                                            radius: dockCardRadius,
+                                                                                          ),
+                                                                                        ],
                                                                                       ),
                                                                                     ),
                                                                                   ),
@@ -2680,6 +2689,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                 'dockScrollUnderVeil',
                                               ),
                                               height: dockGeometry.slotHeight,
+                                              style: dockStyle,
+                                              gestureFloor: dockFloor,
+                                              wide: wideDock,
+                                              radius: dockCardRadius,
                                               progress: _playerSheetProgress,
                                               merged: mergedDock,
                                             ),

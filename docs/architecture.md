@@ -2790,9 +2790,15 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     area runs to the navigation bar and `_ScrollUnderInset` reports the slot as
     `MediaQuery` bottom padding (padding and viewPadding), which does not
     animate and follows `showPlayer`, not the sheet progress. A paint-only
-    `_DockVeil` (page colour, fading to the page colour from the top of the
-    slot, absorbing taps in the card's gaps) sits above the page and below the
-    player sheet. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
+    `_DockVeil` sits above the page and below the player sheet: a page-colour
+    shadow halo around the card (`dockHaloShadow`, one knob `kDockHalo`: about
+    80 % at the card edge, 0 about 20 px out) plus a solid strip in the gap
+    under the card. The halo hugs the real card, so it follows Compact, the
+    tablet card and the rail card, and it is paint only above the slot; the
+    veil absorbs taps in the slot only (the card's gaps), so rows in the halo
+    stay tappable. Settings and Search draw the same halo around their page
+    card (`DockFieldCard`), and a list ending above it pads its end by
+    `kDockHaloReach`. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
     byte-identical.
   - **Tablets (S2c).** Bottom-nav tablets (600-839) and the touch rail (>= 840,
     compact-wide landscape excluded) get the same card and scroll-under. The
