@@ -366,7 +366,7 @@ flutter test test/src/database/daos/scrobble_dao_test.dart
 ```
 
 If scrobbling appears stuck, verify:
-1. `/settings/playback` has scrobbling enabled.
+1. `/settings/integrations` has scrobbling enabled.
 2. reachability banner is not showing offline.
 3. app logs do not show repeated terminal `scrobble` API failures.
 

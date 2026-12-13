@@ -432,12 +432,16 @@ class _IntegrationServiceScreenState
   Future<void> _saveLastFmKey() async {
     final l10n = AppLocalizations.of(context)!;
     final key = _lastFmKeyController.text.trim();
+    // Read before the first await: leaving the page mid-save must not drop a
+    // verified key.
+    final repository = ref.read(settingsRepositoryProvider);
+    final client = key.isEmpty
+        ? null
+        : ref.read(lastFmApiClientFactoryProvider)(key);
     setState(() => _savingLastFmKey = true);
     try {
-      if (key.isNotEmpty) {
-        final result = await ref
-            .read(lastFmApiClientFactoryProvider)(key)
-            .validateApiKey();
+      if (client != null) {
+        final result = await client.validateApiKey();
         if (!result.valid) {
           if (!mounted) return;
           setState(
@@ -446,9 +450,7 @@ class _IntegrationServiceScreenState
           return;
         }
       }
-      await ref
-          .read(settingsRepositoryProvider)
-          .updateLastFmApiKey(key.isEmpty ? null : key);
+      await repository.updateLastFmApiKey(key.isEmpty ? null : key);
       if (!mounted) return;
       setState(() {
         _lastFmKeyError = null;
@@ -484,12 +486,15 @@ class _IntegrationServiceScreenState
       _listenBrainzBusy = true;
       _listenBrainzError = null;
     });
+    // Read before the first await, as in the Last.fm save.
+    final client = ref.read(listenBrainzApiClientProvider);
+    final store = ref.read(externalScrobbleCredentialStoreProvider);
+    final repository = ref.read(settingsRepositoryProvider);
     try {
-      final details = await ref
-          .read(listenBrainzApiClientProvider)
-          .validateTokenDetails(token, userInitiated: true);
-      final store = ref.read(externalScrobbleCredentialStoreProvider);
-      final repository = ref.read(settingsRepositoryProvider);
+      final details = await client.validateTokenDetails(
+        token,
+        userInitiated: true,
+      );
       if (!details.valid) {
         await store.clearListenBrainzToken();
         await repository.updateListenBrainzConnection(

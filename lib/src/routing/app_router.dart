@@ -14,6 +14,7 @@ import 'package:navis/src/features/downloads/presentation/downloads_screen.dart'
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
+import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_settings_screen.dart';
 import 'package:navis/src/features/library/presentation/album_detail_screen.dart';
 import 'package:navis/src/features/library/presentation/artist_detail_screen.dart';
@@ -536,6 +537,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       for (final page in IntegrationsPage.values)
                         GoRoute(
                           path: page.segment,
+                          // The list hides Updates where Navis cannot update
+                          // itself; its page is hidden too.
+                          redirect: (context, state) =>
+                              page == IntegrationsPage.updates &&
+                                  !updateUiAvailable
+                              ? SettingsPage.integrations.location
+                              : null,
                           pageBuilder: (context, state) => buildSlideFadePage(
                             context: context,
                             key: state.pageKey,

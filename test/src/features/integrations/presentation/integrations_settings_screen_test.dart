@@ -149,7 +149,7 @@ void main() {
       expect(h.serviceSwitch(service).onChanged, isNull, reason: service.key);
       expect(
         find.ancestor(of: row(service), matching: find.byType(Opacity)),
-        findsWidgets,
+        findsOneWidget,
         reason: service.key,
       );
       expect(
@@ -205,11 +205,7 @@ void main() {
       PreferredMixMode mode,
     ) => tester.widget<RadioListTile<PreferredMixMode>>(option(mode));
     String current(WidgetTester tester) =>
-        ((tester.widget<ListTile>(
-                  find.descendant(of: mixRow, matching: find.byType(ListTile)),
-                )).subtitle!
-                as Text)
-            .data!;
+        (tester.widget<ListTile>(mixRow).subtitle! as Text).data!;
 
     testWidgets('hides Last.fm without a key and defaults to Deezer', (
       tester,
@@ -269,6 +265,40 @@ void main() {
       expect(tile(tester, PreferredMixMode.sameVibesDeezer).enabled, isFalse);
       expect(tile(tester, PreferredMixMode.sameVibesLastFm).enabled, isTrue);
       expect(find.text('Deezer is off.'), findsOneWidget);
+    });
+
+    testWidgets('tapping the shown fallback records it as the choice', (
+      tester,
+    ) async {
+      final h = await pumpIntegrations(
+        tester,
+        seed: (dao) => dao.updateIntegrationPolicy(disabledJson: '["deezer"]'),
+      );
+      expect(current(tester), 'Same Vibes (Last.fm)');
+      await h.tap(mixRow);
+      await h.tap(option(PreferredMixMode.sameVibesLastFm));
+      expect(
+        sameVibesLastFmChosen((await h.row()).disabledIntegrations),
+        isTrue,
+      );
+    });
+
+    testWidgets('tapping the shown Deezer fallback records it too', (
+      tester,
+    ) async {
+      final h = await pumpIntegrations(
+        tester,
+        seed: (dao) => dao.updateIntegrationPolicy(
+          disabledJson: '["lastfm","$sameVibesLastFmSettingsKey"]',
+        ),
+      );
+      expect(current(tester), 'Same Vibes (Deezer)');
+      await h.tap(mixRow);
+      await h.tap(option(PreferredMixMode.sameVibesDeezer));
+      expect(
+        sameVibesLastFmChosen((await h.row()).disabledIntegrations),
+        isFalse,
+      );
     });
 
     testWidgets('master off selects Server Mix and disables the choices', (

@@ -74,11 +74,8 @@ class IntegrationsSettingsScreen extends ConsumerWidget {
     // Matches About, which hides update controls where Navis cannot update
     // itself.
     final updatesAvailable = updateUiAvailable;
-    Widget heading(String title, {bool first = false}) => AppearanceHeading(
-      title: title,
-      level: AppearanceHeadingLevel.section,
-      topPadding: first ? NavisSpace.xs : null,
-    );
+    Widget heading(String title) =>
+        AppearanceHeading(title: title, level: AppearanceHeadingLevel.section);
     Widget service(IntegrationService service) =>
         _ServiceRow(service: service, policy: policy);
 
@@ -145,17 +142,10 @@ class IntegrationsSettingsScreen extends ConsumerWidget {
                 ),
               ),
               const SettingsColumnBreak(columns: <int>{2, 3}),
-              Opacity(
-                opacity: policy.masterEnabled ? 1 : _dimmed,
-                child: Column(
-                  children: <Widget>[
-                    heading(l10n.integrationsGroupLyricsRadio, first: true),
-                    service(IntegrationService.lrclib),
-                    service(IntegrationService.radioMetadata),
-                    service(IntegrationService.serverLinkedArtwork),
-                  ],
-                ),
-              ),
+              heading(l10n.integrationsGroupLyricsRadio),
+              service(IntegrationService.lrclib),
+              service(IntegrationService.radioMetadata),
+              service(IntegrationService.serverLinkedArtwork),
               heading(l10n.integrationsGroupNavis),
               _MixModeRow(policy: policy),
               if (updatesAvailable) service(IntegrationService.updates),
@@ -209,7 +199,7 @@ class _ServiceRow extends ConsumerWidget {
         .length;
     final row = ListTile(
       key: ValueKey<String>('integrations-row-${service.key}'),
-      contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 8),
+      contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
       leading: Icon(_icon(service)),
       title: Text(name),
       subtitle: Text(lockText ?? l10n.integrationsFeaturesOn(on)),
@@ -314,17 +304,33 @@ class _MixModeRow extends ConsumerWidget {
         enabled: true,
       ),
     ];
-    return SettingsChoiceRow<PreferredMixMode>(
-      key: const ValueKey<String>('integrations-mix-mode'),
-      keyPrefix: 'integrations-mix-mode',
-      title: l10n.integrationsMixModeTitle,
-      description: l10n.integrationsMixModeHelper,
-      current: selected,
-      choices: choices,
-      onChanged: (mode) => writeIntegrationSetting(
-        context,
-        ref,
-        (repository) => repository.setPreferredMixMode(mode),
+    // Not a SettingsChoiceRow: a tap on the shown (resolved) option must
+    // still record it as the choice, e.g. Last.fm while Deezer is off.
+    return Builder(
+      builder: (rowContext) => ListTile(
+        key: const ValueKey<String>('integrations-mix-mode'),
+        contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+        title: Text(l10n.integrationsMixModeTitle),
+        subtitle: Text(
+          choices.firstWhere((choice) => choice.value == selected).label,
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          final picked = await showSettingsChoiceSheet<PreferredMixMode>(
+            anchor: rowContext,
+            title: l10n.integrationsMixModeTitle,
+            description: l10n.integrationsMixModeHelper,
+            current: selected,
+            choices: choices,
+            keyPrefix: 'integrations-mix-mode',
+          );
+          if (picked == null || !rowContext.mounted) return;
+          await writeIntegrationSetting(
+            rowContext,
+            ref,
+            (repository) => repository.setPreferredMixMode(picked),
+          );
+        },
       ),
     );
   }
