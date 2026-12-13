@@ -532,16 +532,14 @@ class _IntegrationServiceScreenState
   Future<void> _clearListenBrainz() async {
     _listenBrainzTokenController.clear();
     setState(() => _listenBrainzError = null);
+    final store = ref.read(externalScrobbleCredentialStoreProvider);
+    final repository = ref.read(settingsRepositoryProvider);
     try {
-      await ref
-          .read(externalScrobbleCredentialStoreProvider)
-          .clearListenBrainzToken();
-      await ref
-          .read(settingsRepositoryProvider)
-          .updateListenBrainzConnection(
-            tokenValid: false,
-            scrobblingEnabled: false,
-          );
+      await store.clearListenBrainzToken();
+      await repository.updateListenBrainzConnection(
+        tokenValid: false,
+        scrobblingEnabled: false,
+      );
     } on Object catch (error, stackTrace) {
       AppLogger.error(
         'ListenBrainz token could not be cleared',

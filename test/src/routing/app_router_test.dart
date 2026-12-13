@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+
 import 'package:flutter/cupertino.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1343,6 +1346,74 @@ void main() {
     // assertion after widget disposal.
     await tester.pump(const Duration(milliseconds: 500));
   });
+
+  testWidgets(
+    'the Updates service page redirects to the list where updates are unavailable',
+    (tester) async {
+      final container = await _createContainerWithDatabase(
+        overrides: [
+          serverConfigStateProvider.overrideWithValue(
+            const AsyncData(
+              ServerConfigModel(
+                url: 'https://example.com',
+                username: 'alice',
+                password: 'secret',
+                apiVersion: '1.16.1',
+              ),
+            ),
+          ),
+          serverReachabilityControllerProvider.overrideWith(
+            () => _StaticReachabilityController(
+              const ServerReachabilityState(
+                status: ServerReachabilityStatus.online,
+              ),
+            ),
+          ),
+          librarySyncControllerProvider.overrideWith(
+            _StaticLibrarySyncController.new,
+          ),
+          homeRecentlyPlayedProvider.overrideWithValue(
+            const AsyncData(<SongsTableData>[]),
+          ),
+          radioStationsProvider.overrideWith(
+            (ref) async => const <InternetRadioStation>[],
+          ),
+          homeRecentlyAddedProvider.overrideWithValue(
+            const AsyncData(<Album>[]),
+          ),
+          homeFrequentAlbumsProvider.overrideWithValue(
+            const AsyncData(<Album>[]),
+          ),
+          homeRandomAlbumsProvider.overrideWithValue(
+            const AsyncData(<Album>[]),
+          ),
+          artistInfoProvider.overrideWith((ref, artistId) async => null),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: _testApp),
+      );
+      await tester.pumpAndSettle();
+
+      final router = container.read(appRouterProvider);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        router.go(IntegrationsPage.updates.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, SettingsPage.integrations.location);
+      expect(find.byType(IntegrationServiceScreen), findsNothing);
+
+      // Other service pages are not redirected.
+      router.go(IntegrationsPage.deezer.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, IntegrationsPage.deezer.location);
+    debugDefaultTargetPlatformOverride = null;
+
+      await tester.pump(const Duration(milliseconds: 500));
+    },
+  );
 
   testWidgets('a UPnP device id round-trips through the cast settings route', (
     tester,

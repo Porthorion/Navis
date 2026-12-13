@@ -3991,6 +3991,7 @@ void main() {
       final observed = await fixture.get('/v1/presentation/playback-settings');
       expect(observed.body, {
         'scrobbleEnabled': false,
+        'fastSeekingEnabled': true,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,

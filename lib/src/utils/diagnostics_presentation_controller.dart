@@ -846,8 +846,9 @@ class DiagnosticsPresentationController {
     await waitForFrame();
   }
 
-  /// Flips a mounted Playback settings switch through its own callback, so
-  /// the screen's debounced autosave persists the change.
+  /// Flips a mounted settings switch (Scrobbling on Integrations, written
+  /// alone; Fast Seeking on Playback, saved by its debounced autosave)
+  /// through its own callback.
   Future<void> togglePlaybackSetting({required String setting}) async {
     final key = playbackSettingToggles[setting];
     if (key == null) throw const FormatException();

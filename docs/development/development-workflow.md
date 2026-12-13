@@ -1464,10 +1464,12 @@ settings screen saves, or what restarts weekly ListenBrainz discovery:
 It signs an isolated clone in to the local loopback fixture, with the
 ListenBrainz account, unmetered-only background sync off and the desktop volume
 seeded before launch. It flips Scrobbling on the mounted Integrations settings
-screen, then requires those three settings to survive the targeted write and a clean
-restart. The authenticated clone-only `GET/POST /v1/presentation/playback-settings`
-endpoint accepts exactly one `toggle`, `scrobble`, which invokes the keyed
-production switch's own callback; it returns only Scrobbling, unmetered-only
+screen (a targeted write), then Fast Seeking on Playback (the full-row
+autosave), and requires Scrobbling to keep its Integrations value and the three
+seeded settings to survive both writes and a clean restart. The authenticated
+clone-only `GET/POST /v1/presentation/playback-settings` endpoint accepts
+exactly one `toggle`, `scrobble` or `fastSeeking`, which invokes the keyed
+production switch's own callback; it returns only Scrobbling, Fast Seeking, unmetered-only
 sync, ListenBrainz token validity, whether an account name is stored (never the
 name), and the persisted desktop volume. Primary certification rejects both
 methods. The scenario also requires that neither the desktop volume write nor
