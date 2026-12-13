@@ -947,7 +947,19 @@ void main() {
             reason: '$width',
           );
           // Same height as the other one-line rows.
-          expect(stars.height, lessThanOrEqualTo(56), reason: '$width');
+          double rowHeight(String text) => tester
+              .getSize(
+                find.ancestor(
+                  of: find.text(text),
+                  matching: find.byType(InkWell),
+                ),
+              )
+              .height;
+          expect(
+            rowHeight('Rating'),
+            rowHeight('Release Date'),
+            reason: '$width',
+          );
           expect(
             find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')),
             findsOneWidget,
@@ -1089,6 +1101,35 @@ void main() {
           }
         },
       );
+
+      testWidgets('360 wide at text 1.0 keeps Rating on one line, RTL puts the '
+          'stars at the start (left)', (tester) async {
+        for (final rtl in [false, true]) {
+          await pump(
+            tester,
+            desktop: false,
+            size: const Size(360, 780),
+            rating: 4,
+            rtl: rtl,
+          );
+          expectNoOverflow(tester);
+          final stars = tester.getRect(
+            find.byKey(const ValueKey('trackInfoRatingStars')),
+          );
+          expect(
+            stars.center.dy,
+            closeTo(tester.getCenter(find.text('Rating')).dy, 1),
+            reason: 'rtl $rtl',
+          );
+          expect(
+            rtl
+                ? stars.right <= tester.getRect(find.text('Rating')).left + 1
+                : stars.left >= tester.getRect(find.text('Rating')).right - 1,
+            isTrue,
+            reason: 'rtl $rtl',
+          );
+        }
+      });
 
       testWidgets('320 wide at text 2.0: the stars stack under the label as '
           'the last resort', (tester) async {

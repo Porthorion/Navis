@@ -6615,8 +6615,9 @@ Queue "n of m", Release Date, Speed & Pitch and Rating rows
 (`track_info_chip_section.dart`). A tap on Queue, ReplayGain or Speed & Pitch pops the sheet
 and opens that Now Playing page through the caller's `openFor` closure
 (`trackInfoOpenFor`); Release Date is display-only; the Rating row shows
-inline stars whose tap rates (the same star clears) and a hold on the row opens
-a larger editor; stars wrap below the label when the row is narrow), then a
+inline stars (no value text; the rating is in the row's semantics label) whose
+tap rates (the same star clears) and a hold on the row opens a larger editor;
+stars wrap below the label only when the label does not fit beside them), then a
 file block titled Downloaded, Server or Remote file: a hero line of format ·
 bit depth · sample rate, a bitrate · source-note line, and Size, Play count
 and ReplayGain (track, album) below, then a closed-by-default More Details

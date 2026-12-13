@@ -29,6 +29,10 @@ const double _minRowHeight = 56;
 const double _starIcon = 20;
 const double _starPitch = 43;
 const double _inlineStarsWidth = 4 * _starPitch + kMinInteractiveDimension;
+// The last star's hit area has this much transparent room beside its icon; an
+// inline row lets it reach into the end gutter, so the icon still sits a full
+// gutter from the edge and 360 dp phones keep the row on one line.
+const double _starInset = (kMinInteractiveDimension - _starIcon) / 2;
 // The editor's bigger stars sit on their own line, a normal 48 dp apart.
 const double _editorStarIcon = 28;
 // The card's value text never takes more than this share of the row.
@@ -194,9 +198,9 @@ class _ShortcutRow extends StatelessWidget {
 
 /// The rating row: the label with the stars inline on the right when the row
 /// is wide enough, else under it (the value text lives in the semantics label
-/// only). A hold opens the editor (bigger stars
-/// on their own line); picking a star saves and the connector closes it, a tap
-/// on the row closes it without saving.
+/// only). A hold opens the editor (bigger stars on their own line); picking a
+/// star saves and the connector closes it, a tap on the row closes it without
+/// saving.
 class _RatingRow extends StatelessWidget {
   const new({
     required this.page,
@@ -234,7 +238,7 @@ class _RatingRow extends StatelessWidget {
 
     final inline =
         !editing &&
-        width - 2 * _gutter - _iconSlot - _inlineStarsWidth >=
+        width - 2 * _gutter + _starInset - _iconSlot - _inlineStarsWidth >=
             oneLine(page.semanticLabel, theme.textTheme.bodyLarge);
     final text = Semantics(
       container: true,
@@ -282,9 +286,16 @@ class _RatingRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: _minRowHeight),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: _gutter,
-            vertical: NavisSpace.xs,
+          padding: EdgeInsetsDirectional.only(
+            start: _gutter,
+            end: inline ? _gutter - _starInset : _gutter,
+            // The 48 dp stars fill the 56 dp row, like the other rows.
+            top: inline
+                ? (_minRowHeight - kMinInteractiveDimension) / 2
+                : NavisSpace.xs,
+            bottom: inline
+                ? (_minRowHeight - kMinInteractiveDimension) / 2
+                : NavisSpace.xs,
           ),
           child: inline
               ? head
