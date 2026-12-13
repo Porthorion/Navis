@@ -139,12 +139,10 @@ void main() {
     await _pump(tester, p);
     final g = await tester.startGesture(const Offset(200, 300));
     p.tracker.setItemSwiping(true);
-    expect(p.tracker.itemSwiping, isTrue);
     await g.moveBy(const Offset(0, 30));
     await g.up();
     expect(p.deltas, isEmpty);
     p.tracker.setItemSwiping(false);
-    expect(p.tracker.itemSwiping, isFalse);
   });
 
   testWidgets('setItemSwiping from build defers to a post-frame callback', (
@@ -153,14 +151,24 @@ void main() {
     final p = _Probe();
     addTearDown(p.tracker.dispose);
     await tester.pumpWidget(
-      Builder(
-        builder: (context) {
-          p.tracker.setItemSwiping(true);
-          return const SizedBox();
-        },
+      MaterialApp(
+        home: Scaffold(
+          body: p.tracker.listener(
+            child: Builder(
+              builder: (context) {
+                p.tracker.setItemSwiping(true);
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        ),
       ),
     );
-    expect(p.tracker.itemSwiping, isTrue);
+    // Applied after the frame without a setState-during-build error, and the
+    // swipe now claims the gesture.
+    expect(tester.takeException(), isNull);
+    await _drag(tester, const Offset(0, 20));
+    expect(p.deltas, isEmpty);
   });
 
   testWidgets('a dismissing host ignores drags', (tester) async {
@@ -272,7 +280,5 @@ void main() {
     await tester.pump(QueueSheetDragTracker.pullSettleDelay * 2);
     expect(p.changes, 0);
     expect(p.settles, 0);
-    expect(p.tracker.reorderActive, isTrue);
-    expect(p.tracker.itemSwiping, isTrue);
   });
 }

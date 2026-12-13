@@ -80,8 +80,6 @@ class QueueSheetDragTracker {
 
   /// The sheet has captured the current pointer.
   bool get draggingSheet => _draggingSheet;
-  bool get reorderActive => _reorderActive;
-  bool get itemSwiping => _itemSwiping;
   double get pullDistance => _pullDistance;
 
   void dispose() {
