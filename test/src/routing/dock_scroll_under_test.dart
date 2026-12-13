@@ -38,6 +38,7 @@ import '../../helpers/reachability_fakes.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_theme.dart';
 
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
@@ -282,6 +283,16 @@ double _slot(String style, {double floor = 0, double? paneWidth}) =>
       gestureFloor: floor,
       paneWidth: paneWidth,
     ).slotHeight;
+
+Matcher _near(Rect r) => isA<Rect>().having(
+  (x) =>
+      (x.left - r.left).abs() +
+      (x.top - r.top).abs() +
+      (x.right - r.right).abs() +
+      (x.bottom - r.bottom).abs(),
+  'distance to $r',
+  lessThanOrEqualTo(0.5),
+);
 
 Rect _rectOfElement(WidgetTester tester, Object e) =>
     tester.getRect(find.byElementPredicate((x) => x == e));
@@ -713,6 +724,76 @@ void main() {
         ),
       );
       expect(fade.duration, Duration.zero);
+    });
+  });
+
+  // SM2 P2: the veil is a page-colour halo around the card, not a band.
+  group('halo (SM2 P2)', () {
+    const halo = ValueKey<String>('dockHalo');
+
+    for (final style in <String>['floating', 'compact']) {
+      _testApp('$style: the halo hugs the card, the gap under it is solid, '
+          'no gradient', (tester) async {
+        await _pump(tester, phone, padding: homeBar, style: style);
+        final card = tester.getRect(find.byType(MiniDockCard));
+        final box = tester.widget<DecoratedBox>(find.byKey(halo));
+        expect(tester.getRect(find.byKey(halo)), _near(card));
+        final decoration = box.decoration as BoxDecoration;
+        final shadow = decoration.boxShadow!.single;
+        expect(shadow, dockHaloShadow(_page(tester)));
+        expect(shadow.spreadRadius, kDockHalo.spread);
+        expect(shadow.blurRadius, kDockHalo.blur);
+        expect(decoration.borderRadius, isNotNull);
+        final strip = tester.getRect(
+          find.descendant(
+            of: find.byKey(_veilKey),
+            matching: find.byType(ColoredBox),
+          ),
+        );
+        expect(strip.left, 0);
+        expect(strip.width, 390);
+        expect(strip.top, closeTo(card.bottom, 0.5));
+        expect(strip.height, 8);
+        expect(
+          find.descendant(
+            of: find.byKey(_veilKey),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  (w.decoration as BoxDecoration).gradient != null,
+            ),
+          ),
+          findsNothing,
+        );
+      });
+    }
+
+    _testApp('the slot absorbs, the halo above the card does not', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar);
+      final taps = <int>[];
+      await _pushProbe(tester, taps: taps);
+      final card = tester.getRect(find.byType(MiniDockCard));
+      // A row just above the card, inside the halo's reach, stays tappable.
+      await tester.tapAt(Offset(195, card.top - 24));
+      await tester.tapAt(Offset(195, card.top - 8));
+      expect(taps, hasLength(2));
+      // The slot (4 px above the card) still absorbs.
+      await tester.tapAt(Offset(195, card.top - 2));
+      expect(taps, hasLength(2));
+      // The 12 px side margins of the slot still absorb.
+      await tester.tapAt(Offset(6, card.center.dy));
+      expect(taps, hasLength(2));
+    });
+
+    _testApp('tablet floating 834x1194: the halo hugs the 72 px card', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(834, 1194));
+      final card = tester.getRect(find.byType(MiniDockCard));
+      expect(card.height, 72);
+      expect(tester.getRect(find.byKey(halo)), _near(card));
     });
   });
 

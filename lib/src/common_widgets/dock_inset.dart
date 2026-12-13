@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
-import 'package:navis/src/theme/eased_fade.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
 /// Hands a page's main scroll view the floating-dock inset (S2d).
@@ -62,10 +61,25 @@ class DockFrame extends InheritedWidget {
       miniHeight != old.miniHeight;
 }
 
-/// The gradient that fades a page into its own colour over the dock slot.
-LinearGradient dockVeilGradient(BuildContext context) => easedFadeGradient(
-  points: const <(double, double)>[(0, 0), (0.4, 1), (1, 1)],
+/// The halo of the dock card (SM2): how far the page colour spreads past the
+/// card edge and how softly it fades. The one knob. The board's CSS
+/// `0 0 14px 6px` has a blur sigma of 7; Flutter turns a blur radius into
+/// `0.58 * radius + 0.5`, so 11 gives the same sigma. That reads about 80 %
+/// opaque at the card edge and 0 about 20 px out.
+const kDockHalo = (spread: 6.0, blur: 11.0);
+
+/// How far the halo visibly reaches past the card edge (spread plus two
+/// sigma); a list ending above the card pads its end by this so its last row
+/// clears the fade.
+double get kDockHaloReach =>
+    kDockHalo.spread + 2 * Shadow.convertRadiusToSigma(kDockHalo.blur);
+
+/// The page-colour shadow around the dock card: it lets rows scroll under the
+/// card without a band over the page.
+BoxShadow dockHaloShadow(BuildContext context) => BoxShadow(
   color: Theme.of(context).scaffoldBackgroundColor,
+  spreadRadius: kDockHalo.spread,
+  blurRadius: kDockHalo.blur,
 );
 
 /// A page's bottom field and, while the mini player merges into it, the band
@@ -87,65 +101,53 @@ class DockFieldCard extends StatelessWidget {
     final reduceMotion = MotionPolicy.of(context).reduceMotion;
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 0, side, bottom),
-      child: MiniDockCard(
-        key: const ValueKey<String>('dockFieldCard'),
-        radius: radius,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 8, end: 4),
-              child: field,
-            ),
-            // Same timing as the mini player's own slide.
-            AnimatedSize(
-              duration: reduceMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              child: miniHeight > 0
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        ExcludeSemantics(
-                          child: Divider(
-                            height: 1,
-                            indent: 16,
-                            endIndent: 16,
-                            color: Theme.of(context).colorScheme.outlineVariant
-                                .withValues(alpha: 0.5),
+      // Under the card's own shadow, so the list above it fades into the page.
+      child: DecoratedBox(
+        key: const ValueKey<String>('dockFieldHalo'),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: <BoxShadow>[dockHaloShadow(context)],
+        ),
+        child: MiniDockCard(
+          key: const ValueKey<String>('dockFieldCard'),
+          radius: radius,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8, end: 4),
+                child: field,
+              ),
+              // Same timing as the mini player's own slide.
+              AnimatedSize(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                child: miniHeight > 0
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          ExcludeSemantics(
+                            child: Divider(
+                              height: 1,
+                              indent: 16,
+                              endIndent: 16,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant
+                                  .withValues(alpha: 0.5),
+                            ),
                           ),
-                        ),
-                        SizedBox(height: miniHeight),
-                      ],
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-          ],
+                          SizedBox(height: miniHeight),
+                        ],
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-/// A 32 px fade into the page colour for the bottom of a list that ends above
-/// a [DockFieldCard].
-class DockVeilEdge extends StatelessWidget {
-  const new({super.key});
-
-  @override
-  Widget build(BuildContext context) => Positioned(
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 32,
-    child: IgnorePointer(
-      child: ExcludeSemantics(
-        child: DecoratedBox(
-          key: const ValueKey<String>('dockFieldVeil'),
-          decoration: BoxDecoration(gradient: dockVeilGradient(context)),
-        ),
-      ),
-    ),
-  );
 }

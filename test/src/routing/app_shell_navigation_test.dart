@@ -4576,6 +4576,11 @@ void main() {
         expect(_pageInset(tester), 92);
         expect(tester.getSize(find.byKey(veil)).height, 92);
         expect(tester.getRect(find.byKey(veil)).bottom, size.height);
+        // SM2 P2: the halo hugs the rail pane's card.
+        expect(
+          tester.getRect(find.byKey(const ValueKey<String>('dockHalo'))),
+          tester.getRect(find.byType(MiniDockCard).first),
+        );
       });
     }
 
