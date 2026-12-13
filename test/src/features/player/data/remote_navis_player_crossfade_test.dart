@@ -60,6 +60,12 @@ void main() {
   late Future<Uint8List?> Function() mixResult;
   late bool gapless;
   late bool confirmed;
+
+  /// How long the fake renderer's readback takes to confirm a setNext (the
+  /// real UPnP transport clears it on every setNext and reads back ~1 s
+  /// later). Null: a renderer without readback, always confirmed.
+  late Duration? confirmDelay;
+  late List<Timer> confirmTimers;
   late List<bool> baked;
   late List<String> renderedIds;
   late List<(int, RefusalKind, int)> retries;
@@ -168,6 +174,7 @@ void main() {
       await until(() => transport.next?.media.renderedFile != null);
     }
     await settle();
+    await until(() => confirmed); // the readback of the first next
     base = transport.setNexts.length;
     return player;
   }
@@ -194,6 +201,19 @@ void main() {
     baked = [];
     gapless = true;
     confirmed = true;
+    confirmDelay = _ms(100);
+    confirmTimers = [];
+    transport.onSetNext = (_) {
+      final delay = confirmDelay;
+      if (delay == null) return;
+      confirmed = false;
+      confirmTimers.add(Timer(delay, () => confirmed = true));
+    };
+    addTearDown(() {
+      for (final timer in confirmTimers) {
+        timer.cancel();
+      }
+    });
     mixResult = () async => Uint8List(16);
     final tmp = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
     dir = Directory(tmp).createTempSync('deck_xfade_');
@@ -298,6 +318,7 @@ void main() {
       final p2 = await start([_song('a')]);
       await p2.addAudioSources([_song('b')]);
       await until(() => transport.next?.media.renderedFile != null);
+      await until(() => confirmed);
       expect(await tailOf(transport.loads.last.current).lock(), isNotNull);
       expect(player.currentIndex, 0);
     });
@@ -323,6 +344,7 @@ void main() {
     });
 
     test('row 18: a render landing within the wait is mixed', () async {
+      confirmDelay = null; // the render's setNext is not what is tested
       gates['b'] = Completer<void>();
       final player = build();
       await player.setCrossfade(_spec);
@@ -421,6 +443,64 @@ void main() {
       expect(transport.next!.media.headTrim, isNull);
     });
 
+    test("D: the lock waits for T's own readback, then mixes", () async {
+      await start([_song('a'), _song('b')]);
+      expect(confirmDelay, isNotNull);
+      final bytes = await tailOf(transport.loads.single.current).lock();
+      expect(bytes, hasLength(16));
+      await settle();
+      expect(newNexts(), hasLength(1), reason: 'no revert to the full next');
+      expect(newNexts().single!.media.headTrim, isNotNull);
+      expect(confirmed, isTrue);
+    });
+
+    test('D: a renderer without readback mixes at once', () async {
+      await start([_song('a'), _song('b')]);
+      confirmDelay = null;
+      expect(await tailOf(transport.loads.single.current).lock(), isNotNull);
+      await settle();
+      expect(newNexts(), hasLength(1));
+    });
+
+    test(
+      'D: the readback confirming after the budget is a plain tail',
+      () async {
+        await start([_song('a'), _song('b')], lockTimeout: _ms(250));
+        confirmDelay = _ms(400); // budget 200 ms
+        expect(await tailOf(transport.loads.single.current).lock(), isNull);
+        await until(() => newNexts().length == 2);
+        expect(newNexts().first!.media.headTrim, isNotNull);
+        expect(newNexts().last!.media.headTrim, isNull, reason: 'full again');
+        await Future<void>.delayed(_ms(450)); // the late confirmation arrives
+        expect(newNexts(), hasLength(2), reason: 'a single revert');
+        expect(transport.next!.media.headTrim, isNull);
+      },
+    );
+
+    test('D: a disconnect during the wait sends nothing more', () async {
+      final player = await start([_song('a'), _song('b')]);
+      confirmDelay = _ms(300);
+      final lock = tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().length == 1);
+      player.abandon();
+      expect(await lock, isNull);
+      await settle();
+      expect(newNexts(), hasLength(1), reason: 'no setNext after the detach');
+    });
+
+    test('D: a second lock during the wait shares the first', () async {
+      await start([_song('a'), _song('b')]);
+      confirmDelay = _ms(300);
+      final tail = tailOf(transport.loads.single.current);
+      final first = tail.lock();
+      await until(() => newNexts().length == 1);
+      final second = tail.lock();
+      expect(await second, hasLength(16));
+      expect(await first, hasLength(16));
+      expect(mixes, hasLength(1));
+      expect(newNexts(), hasLength(1));
+    });
+
     test(
       'item 6b: a lane busy behind a hung call, plain; T never goes',
       () async {
@@ -447,9 +527,9 @@ void main() {
     test(
       'E: the renderer state changing while T is presented gives a plain tail',
       () async {
-        // The readback (or the setting, or the current track) can change
-        // during the setNext(T) await: the lock decides again after it.
-        await start([_song('a'), _song('b')]);
+        // T's readback never confirms (the renderer kept the full next):
+        // the lock waits out its budget, then decides plain.
+        await start([_song('a'), _song('b')], lockTimeout: _ms(250));
         final bFull = transport.next!;
         transport.onSetNext = (next) {
           if (next?.media.headTrim != null) confirmed = false;
@@ -503,6 +583,7 @@ void main() {
       await settle();
       await until(() => newNexts().length == 2);
       expect(newNexts()[1]!.media.headTrim, isNull); // the full c
+      await until(() => confirmed);
       expect(await t.media.tail!.lock(), isNotNull);
       expect(mixes, hasLength(2));
       expect(mixes[1].out.file, mixes[0].incoming.file);
@@ -548,6 +629,7 @@ void main() {
       final player = await start([_song('a'), _song('b')]);
       await player.insertAudioSources(1, [_song('x')]);
       await until(() => transport.next?.media.renderedFile != null);
+      await until(() => confirmed);
       await tailOf(transport.loads.single.current).lock();
       expect(mixes.single.incoming.file.path, contains('-'));
       expect(renderedIds, contains('x'));
@@ -718,6 +800,7 @@ void main() {
 
   group('B1 fix round', () {
     Future<RemoteEntry> lockedT(RemoteNavisPlayer player) async {
+      await until(() => confirmed);
       await tailOf(transport.loads.single.current).lock();
       await until(() => newNexts().isNotEmpty);
       return newNexts().single!;
@@ -772,6 +855,7 @@ void main() {
         await until(
           () => nextIs('x') && transport.next!.media.renderedFile != null,
         );
+        await until(() => confirmed);
         final third = await tail.lock();
         expect(third, isNot(same(first)));
         expect(mixes, hasLength(2));
@@ -938,6 +1022,7 @@ void main() {
     const fade5 = CrossfadeSpec(duration: Duration(seconds: 5), type: 'normal');
 
     Future<RemoteEntry> lockedT() async {
+      await until(() => confirmed);
       await tailOf(transport.loads.last.current).lock();
       await until(() => newNexts().isNotEmpty);
       return newNexts().last!;
@@ -1231,6 +1316,7 @@ void main() {
           transport.next!.media.tail!.startFrame,
           l - frames(const Duration(seconds: 3), 44100),
         );
+        await until(() => confirmed);
         await tailOf(transport.loads.single.current).lock();
         expect(mixes.single.fade, _fade); // the current's own F
       });

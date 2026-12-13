@@ -1283,8 +1283,14 @@ class RemoteNavisPlayer implements NavisPlayer {
       _swapNext(trimmed, full);
       // Mixed bytes only once the renderer holds T: if presenting T fails the
       // bridge must not have served a tail that already carries N+1's head.
-      final budget = _lockTimeout * 0.8 - started.elapsed;
-      if (await _setNextWithin(trimmed, budget) && _mayBake(token)) {
+      final deadline = _lockTimeout * 0.8;
+      // setNext clears the renderer's readback gate and T's own readback
+      // lands ~1 s later: wait for it inside the same budget, so a renderer
+      // that kept the full next still gets a plain tail.
+      if (await _setNextWithin(trimmed, deadline - started.elapsed) &&
+          await _readbackWithin(deadline - started.elapsed) &&
+          identical(_next, trimmed) &&
+          _mayBake(token)) {
         _mixedFor = (token: token, bytes: bytes);
         return bytes;
       }
@@ -1380,6 +1386,17 @@ class RemoteNavisPlayer implements NavisPlayer {
       if (!done.isCompleted) done.complete(false);
     });
     return done.future.whenComplete(timer.cancel);
+  }
+
+  /// Whether the renderer's readback confirms its next within [budget]
+  /// (true at once without a readback; gives up when the deck goes away).
+  Future<bool> _readbackWithin(Duration budget) async {
+    final waited = Stopwatch()..start();
+    while (!readbackConfirmedNow) {
+      if (_detached || _closed || waited.elapsed >= budget) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return true;
   }
 
   void _remember(RemoteEntry entry) {
