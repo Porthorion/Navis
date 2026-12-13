@@ -13350,6 +13350,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sonos plays through Navis, so password token mode isn\'t available.'**
   String get castSonosTokenUnavailable;
+
+  /// No description provided for @eqShowBandControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Band Controls'**
+  String get eqShowBandControls;
+
+  /// No description provided for @eqHideBandControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide Band Controls'**
+  String get eqHideBandControls;
+
+  /// No description provided for @eqDiscardDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard Draft'**
+  String get eqDiscardDraft;
 }
 
 class _AppLocalizationsDelegate

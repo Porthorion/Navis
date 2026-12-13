@@ -241,48 +241,48 @@ Modes added during the session remain after Discard. While exact number entry
 is open, Back/Escape cancel the entry first; the Close X is unreachable then.
 The editor shows its own notices.
 
-The editor has four regions, each with one job:
+The editor has three regions, each with one job:
 
-- **Header** — a Close button, preset name (with `*` when a draft differs from
-  the saved preset), one status line combining application state (Applying,
-  Waiting for audio, Applied, Bypassed) with draft persistence, and the master
-  switch. The mode control is an *Editing Mode* value row (Simple / 10-Band /
-  Advanced, plus Imported when that layout exists) that opens the shared
-  settings choice sheet. Above 1.3x text it moves from the header into the top
-  of the scrolling band inspector. The header becomes one row from about 600
-  logical pixels.
+- **Top bar** — one compact row: Close, the preset name (with `*` when a draft
+  differs from the saved preset) with the editing mode under it as an
+  *Advanced ▾* button (Simple / 10-Band / Advanced, plus Imported when that
+  layout exists; it opens the shared settings choice sheet), then Undo, Redo and
+  Save (*Save Changes* for user presets, *Save as New* for built-ins and unnamed
+  work; icon-only with a tooltip when narrow). The status line and the master
+  switch live on the view, not here. A session resumed from a draft with no new
+  change shows an overflow menu with **Discard Draft** (the Close dialog only
+  appears after a change). Above 1.3x text the bar takes two rows (Close and
+  name, then mode and actions). While a number is entered, Cancel and Done take
+  the trailing slot.
 - **Graph** — the primary editing surface, described below. Its toolbar holds
   the only preamp control while the toolbar is visible, Fit response, and the
   Output response toggle.
-- **Band inspector** — a strip of numbered band chips (authored order, with the
-  short frequency; disabled bands are struck through), a *Band N* heading, then
-  flat label/value rows for Frequency, Gain and Q at every text size. Units
-  appear once, beside the value. Editable rows show a chevron and open exact
-  entry; values that a mode fixes show *Fixed* and an info icon, and pass/notch
-  gain reads *Not applicable*. The strip fades at its scrolling end. Advanced adds the
-  Wider/Narrower logarithmic Q slider, filter type, band on/off, and Add/Delete
-  band; fixed modes offer *Edit in Advanced*.
-- **Action bar** — always one row: Undo and Redo, then Discard and Save changes
-  (user presets) or Save as New (built-ins and unnamed work). While a number is
-  being entered it shows only Cancel and Done. Labels shorten to icons with
-  tooltips when space is narrow.
+- **Band panel** — a strip of numbered band chips (authored order, with the
+  short frequency; disabled bands are struck through), then Frequency, Gain and
+  Q. Units appear once, beside the value; values that a mode fixes show *Fixed*,
+  and pass/notch gain reads *Not applicable*. Advanced adds the Wider/Narrower
+  logarithmic Q slider, filter type, band on/off, and Add/Delete band; fixed
+  modes offer *Edit in Advanced*. On a portrait phone the panel is docked under
+  the graph: collapsed it shows the strip, the three values as cells and a
+  one-line summary; a swipe up on its handle (or the chevron) expands the full
+  controls, a swipe down collapses them. Landscape phones, tablets and desktop
+  keep the inspector beside the graph with flat label/value rows.
 
 ### Layouts
 
 Layout decisions use `AdaptiveContext` and the available constraints, not
-device type. Phones in portrait stack the graph above a scrolling inspector,
-sizing the graph to leave the strip and value tiles visible. Landscape phones,
-short desktop windows, and wide layouts place the inspector (about a third of
-the width, 300–360 px) beside the graph. The preset library is inline on the
-view. When the graph is short (large text, short windows) it becomes a compact
-preview without a toolbar and the inspector gains a Preamp tile, so preamp
+device type. Phones in portrait stack the graph above the docked band panel.
+Landscape phones, short desktop windows, and wide layouts place the inspector
+(about a third of the width, 300–360 px) beside the graph; resizing a desktop
+window switches between the two without leaving the editor. When the graph is
+short (large text, short windows) it becomes a compact preview without a toolbar
+and the panel gains a Preamp row (in the expanded panel on a phone), so preamp
 still has exactly one control.
 
-During exact entry the inspector is replaced by an inline editor (field with
-unit and range, −/+ steppers, live-preview note) and the graph keeps the
-remaining height. Phones hide the header while entering a number; side-by-side
-layouts dim and disable it. Nothing else — band, preset, or mode — can take
-focus until Done or Cancel.
+During exact entry the panel is replaced by an inline editor (field with unit
+and range, −/+ steppers, live-preview note) and the graph keeps the remaining
+height. The mode button is disabled and Cancel/Done replace Undo, Redo and Save.
+Nothing else — band, preset, or mode — can take focus until Done or Cancel.
 
 ### Graph
 

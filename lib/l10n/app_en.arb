@@ -3859,5 +3859,8 @@
   "castNoticeFirstCastKey": "{device} plays with a cast key. Others on your network can see the stream link until casting stops.",
   "@castNoticeFirstCastKey": {"placeholders": {"device": {"type": "String"}}},
   "castSonosBetaNote": "Sonos support is in beta and hasn't been tested on every speaker yet. If something doesn't work, please tell us.",
-  "castSonosTokenUnavailable": "Sonos plays through Navis, so password token mode isn't available."
+  "castSonosTokenUnavailable": "Sonos plays through Navis, so password token mode isn't available.",
+  "eqShowBandControls": "Show Band Controls",
+  "eqHideBandControls": "Hide Band Controls",
+  "eqDiscardDraft": "Discard Draft"
 }

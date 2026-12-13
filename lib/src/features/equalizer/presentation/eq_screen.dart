@@ -82,7 +82,13 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final adaptive = resolveAdaptiveContextFor(context);
     final capabilities = ref.watch(eqCapabilitiesProvider);
     final async = capabilities.supported ? ref.watch(equalizerProvider) : null;
-    final value = async?.asData?.value;
+    // The same branches the body takes, so the sticky Edit bar is only up
+    // while the body shows content (never over a spinner or the Retry).
+    final value = async?.when(
+      loading: () => null,
+      error: (_, _) => null,
+      data: (value) => value,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = _isWide(context, constraints.maxWidth);

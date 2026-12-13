@@ -220,8 +220,8 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'The Equalizer page is a quiet overview with your presets and output '
         'settings right on the page. Edit opens the curve in a full-window '
-        'editor, and Close, Back or Escape ask before throwing your changes '
-        'away.',
+        'editor with a compact top bar and a band panel docked under the graph, '
+        'and Close, Back or Escape ask before throwing your changes away.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

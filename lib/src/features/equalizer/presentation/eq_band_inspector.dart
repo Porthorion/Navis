@@ -304,6 +304,124 @@ class EqParameterTile extends StatelessWidget {
   }
 }
 
+/// A compact label/value cell for the docked panel: the same exact-entry
+/// target as [EqParameterTile], three to a row.
+class EqParameterCell extends StatelessWidget {
+  const new({
+    required this.parameter,
+    required this.value,
+    this.onPressed,
+    this.fixed = false,
+    this.notApplicable = false,
+    super.key,
+  });
+
+  final String parameter;
+  final double value;
+  final VoidCallback? onPressed;
+  final bool fixed;
+  final bool notApplicable;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final unit = EqParameter.unit(parameter);
+    final text = notApplicable
+        ? l10n.eqNotApplicable
+        : '${EqParameter.readout(parameter, value)}${unit.isEmpty ? '' : ' $unit'}';
+    return Semantics(
+      container: true,
+      button: onPressed != null,
+      enabled: onPressed != null,
+      hint: onPressed != null
+          ? l10n.eqEnterExact
+          : fixed
+          ? l10n.eqFixedInMode
+          : null,
+      child: Material(
+        key: ValueKey('eq-input-$parameter'),
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  EqParameter.label(l10n, parameter),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  fixed ? '$text · ${l10n.eqFixed}' : text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: onPressed == null ? colors.onSurfaceVariant : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The drag handle on top of the docked band panel: a swipe up expands it, a
+/// swipe down collapses it. The chevrons are the accessible way (they have
+/// their own buttons), so the handle itself is hidden from screen readers.
+class EqDockHandle extends StatelessWidget {
+  const new({required this.expanded, required this.onChanged, super.key});
+
+  final bool expanded;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: GestureDetector(
+        key: const ValueKey('eq-panel-handle'),
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragEnd: (details) {
+          final velocity = details.primaryVelocity ?? 0;
+          if (velocity < -150 && !expanded) onChanged(true);
+          if (velocity > 150 && expanded) onChanged(false);
+        },
+        child: SizedBox(
+          height: 24,
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.outline,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Logarithmic Q control with plain-language direction labels.
 class EqQControl extends StatelessWidget {
   const new({
@@ -370,7 +488,9 @@ class EqBandInspector extends StatelessWidget {
     required this.onQEnd,
     required this.onQCancel,
     this.showPreamp = false,
-    this.top,
+    this.dock = false,
+    this.collapsed = false,
+    this.onToggle,
     this.wide = false,
     super.key,
   });
@@ -391,8 +511,14 @@ class EqBandInspector extends StatelessWidget {
   /// Shown only when the graph toolbar (and its preamp control) is hidden.
   final bool showPreamp;
 
-  /// A row above the band strip that scrolls with the controls.
-  final Widget? top;
+  /// The portrait phone panel: Frequency, Gain and Q as three cells under the
+  /// band strip instead of three rows.
+  final bool dock;
+
+  /// With [dock]: only the strip, the cells and a one-line summary show.
+  /// [onToggle] expands or collapses the panel.
+  final bool collapsed;
+  final VoidCallback? onToggle;
   final bool wide;
 
   @override
@@ -424,123 +550,134 @@ class EqBandInspector extends StatelessWidget {
     final theme = Theme.of(context);
     final advanced = configuration.mode == EqMode.advanced;
     final filter = selected == null ? null : configuration.filters[selected!];
+    final strip = configuration.filters.isEmpty
+        ? null
+        : Padding(
+            padding: dock
+                ? const EdgeInsetsDirectional.only(start: 16)
+                : EdgeInsets.zero,
+            child: EqBandStrip(
+              filters: configuration.filters,
+              selected: selected,
+              onSelect: onSelect,
+              wrap: wrapBands,
+            ),
+          );
+    final stripRow = strip == null || !dock || collapsed
+        ? strip
+        : Row(
+            children: [
+              Expanded(child: strip),
+              IconButton(
+                key: const ValueKey('eq-band-panel-toggle'),
+                tooltip: l10n.eqHideBandControls,
+                onPressed: onToggle,
+                icon: const Icon(Icons.expand_more),
+              ),
+            ],
+          );
     return ListView(
       key: const ValueKey('eq-band-controls'),
+      shrinkWrap: dock && collapsed,
       padding: const EdgeInsets.only(bottom: 12),
       children: [
-        ?top,
-        if (configuration.filters.isNotEmpty)
-          EqBandStrip(
-            filters: configuration.filters,
-            selected: selected,
-            onSelect: onSelect,
-            wrap: wrapBands,
-          ),
+        ?stripRow,
         const SizedBox(height: 8),
         if (filter != null) ...[
-          AppearanceHeading(
-            title: l10n.eqBand(selected! + 1),
-            level: AppearanceHeadingLevel.section,
-            topPadding: 8,
-            bottomPadding: 0,
-          ),
-          EqParameterTile(
-            parameter: EqParameter.frequency,
-            value: filter.frequencyHz,
-            fixed: !advanced,
-            onPressed: advanced ? () => onEdit(EqParameter.frequency) : null,
-          ),
-          EqParameterTile(
-            parameter: EqParameter.gain,
-            value: filter.gainDb,
-            notApplicable: !filter.usesGain,
-            onPressed: filter.usesGain ? () => onEdit(EqParameter.gain) : null,
-          ),
-          EqParameterTile(
-            parameter: EqParameter.q,
-            value: filter.q,
-            fixed: !advanced,
-            onPressed: advanced ? () => onEdit(EqParameter.q) : null,
-          ),
-          if (advanced) ...[
-            const SizedBox(height: 4),
-            Padding(
-              padding: _inset,
-              child: EqQControl(
-                q: filter.q,
-                onBegin: onQBegin,
-                onChanged: onQChanged,
-                onEnd: onQEnd,
-                onCancel: onQCancel,
-              ),
+          if (!dock)
+            AppearanceHeading(
+              title: l10n.eqBand(selected! + 1),
+              level: AppearanceHeadingLevel.section,
+              topPadding: 8,
+              bottomPadding: 0,
             ),
-          ],
-          const SizedBox(height: 4),
-          if (advanced)
-            Padding(
-              padding: _inset,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<EqFilterType>(
-                      key: ValueKey('eq-type-$selected-${filter.type}'),
-                      initialValue: filter.type,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: l10n.eqType,
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final type in EqFilterType.values)
-                          DropdownMenuItem(
-                            value: type,
-                            child: Text(
-                              eqFilterTypeLabel(l10n, type),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (type) {
-                        if (type != null) {
-                          onUpdateBand(selected!, filter.copyWith(type: type));
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(child: bandSwitch(filter)),
-                ],
-              ),
-            )
+          ...(dock ? _cells(filter, advanced) : _tiles(filter, advanced)),
+          if (dock && collapsed)
+            _summary(context, filter, advanced)
           else ...[
-            NavisSwitchListTile(
-              key: const ValueKey('eq-band-enabled'),
-              adaptive: true,
-              contentPadding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 16,
+            if (advanced) ...[
+              const SizedBox(height: 4),
+              Padding(
+                padding: _inset,
+                child: EqQControl(
+                  q: filter.q,
+                  onBegin: onQBegin,
+                  onChanged: onQChanged,
+                  onEnd: onQEnd,
+                  onCancel: onQCancel,
+                ),
               ),
-              title: Text(l10n.eqBandEnabled),
-              value: filter.enabled,
-              onChanged: (enabled) =>
-                  onUpdateBand(selected!, filter.copyWith(enabled: enabled)),
-            ),
-            ListTile(
-              key: const ValueKey('eq-edit-advanced'),
-              contentPadding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 16,
+            ],
+            const SizedBox(height: 4),
+            if (advanced)
+              Padding(
+                padding: _inset,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<EqFilterType>(
+                        key: ValueKey('eq-type-$selected-${filter.type}'),
+                        initialValue: filter.type,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: l10n.eqType,
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final type in EqFilterType.values)
+                            DropdownMenuItem(
+                              value: type,
+                              child: Text(
+                                eqFilterTypeLabel(l10n, type),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (type) {
+                          if (type != null) {
+                            onUpdateBand(
+                              selected!,
+                              filter.copyWith(type: type),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(child: bandSwitch(filter)),
+                  ],
+                ),
+              )
+            else ...[
+              NavisSwitchListTile(
+                key: const ValueKey('eq-band-enabled'),
+                adaptive: true,
+                contentPadding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 16,
+                ),
+                title: Text(l10n.eqBandEnabled),
+                value: filter.enabled,
+                onChanged: (enabled) =>
+                    onUpdateBand(selected!, filter.copyWith(enabled: enabled)),
               ),
-              leading: const Icon(Icons.tune),
-              title: Text(l10n.eqEditAdvanced),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: onEditAdvanced,
-            ),
+              ListTile(
+                key: const ValueKey('eq-edit-advanced'),
+                contentPadding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 16,
+                ),
+                leading: const Icon(Icons.tune),
+                title: Text(l10n.eqEditAdvanced),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onEditAdvanced,
+              ),
+            ],
           ],
         ] else
           Padding(
             padding: _inset.add(const EdgeInsets.symmetric(vertical: 12)),
             child: Text(l10n.eqNoBands, style: theme.textTheme.bodyMedium),
           ),
-        if (advanced) ...[
+        if (advanced && !(dock && collapsed)) ...[
           const SizedBox(height: 8),
           Padding(
             padding: _inset,
@@ -569,24 +706,136 @@ class EqBandInspector extends StatelessWidget {
             ),
           ),
         ],
-        if (showPreamp) ...[
+        if (showPreamp && !(dock && collapsed)) ...[
           EqParameterTile(
             parameter: EqParameter.preamp,
             value: configuration.preampDb,
             onPressed: () => onEdit(EqParameter.preamp),
           ),
         ],
-        const SizedBox(height: 12),
-        Padding(
-          padding: _inset,
-          child: Text(
-            l10n.eqGraphDescription,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+        if (!(dock && collapsed)) ...[
+          const SizedBox(height: 12),
+          Padding(
+            padding: _inset,
+            child: Text(
+              l10n.eqGraphDescription,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _tiles(EqFilter filter, bool advanced) => [
+    EqParameterTile(
+      parameter: EqParameter.frequency,
+      value: filter.frequencyHz,
+      fixed: !advanced,
+      onPressed: advanced ? () => onEdit(EqParameter.frequency) : null,
+    ),
+    EqParameterTile(
+      parameter: EqParameter.gain,
+      value: filter.gainDb,
+      notApplicable: !filter.usesGain,
+      onPressed: filter.usesGain ? () => onEdit(EqParameter.gain) : null,
+    ),
+    EqParameterTile(
+      parameter: EqParameter.q,
+      value: filter.q,
+      fixed: !advanced,
+      onPressed: advanced ? () => onEdit(EqParameter.q) : null,
+    ),
+  ];
+
+  List<Widget> _cells(EqFilter filter, bool advanced) => [
+    Padding(
+      padding: _inset,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: EqParameterCell(
+                parameter: EqParameter.frequency,
+                value: filter.frequencyHz,
+                fixed: !advanced,
+                onPressed: advanced
+                    ? () => onEdit(EqParameter.frequency)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: EqParameterCell(
+                parameter: EqParameter.gain,
+                value: filter.gainDb,
+                notApplicable: !filter.usesGain,
+                onPressed: filter.usesGain
+                    ? () => onEdit(EqParameter.gain)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: EqParameterCell(
+                parameter: EqParameter.q,
+                value: filter.q,
+                fixed: !advanced,
+                onPressed: advanced ? () => onEdit(EqParameter.q) : null,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  ];
+
+  /// The collapsed panel's last row: what the hidden controls are set to, and
+  /// the way to show them.
+  Widget _summary(BuildContext context, EqFilter filter, bool advanced) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final state = filter.enabled ? l10n.eqBandEnabled : l10n.eqBandOff;
+    final text = advanced
+        ? [
+            eqFilterTypeLabel(l10n, filter.type),
+            l10n.eqBandwidth,
+            state,
+          ].join(' · ')
+        : '$state · ${l10n.eqEditAdvanced}';
+    return Semantics(
+      button: true,
+      label: '${l10n.eqShowBandControls}, $text',
+      excludeSemantics: true,
+      child: InkWell(
+        key: const ValueKey('eq-band-panel-toggle'),
+        onTap: onToggle,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: _inset,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.expand_less),
+              ],
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -743,137 +992,8 @@ class _CancelNumberIntent extends Intent {
   const new();
 }
 
-/// Undo/Redo and draft actions, or Cancel/Done while entering a number.
-class EqActionBar extends StatelessWidget {
-  const new({
-    required this.editingNumber,
-    required this.canUndo,
-    required this.canRedo,
-    required this.onUndo,
-    required this.onRedo,
-    required this.saveLabel,
-    required this.onSave,
-    required this.onDiscard,
-    required this.onCancelNumber,
-    required this.onDoneNumber,
-    super.key,
-  });
-
-  final bool editingNumber;
-  final bool canUndo;
-  final bool canRedo;
-  final VoidCallback onUndo;
-  final VoidCallback onRedo;
-
-  /// Null hides Save; [onSave] null keeps it visible but unavailable.
-  final String? saveLabel;
-  final VoidCallback? onSave;
-
-  /// Null hides Discard.
-  final VoidCallback? onDiscard;
-  final VoidCallback onCancelNumber;
-  final VoidCallback onDoneNumber;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    if (editingNumber) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            key: const ValueKey('eq-number-cancel'),
-            onPressed: onCancelNumber,
-            child: Text(l10n.eqCancel),
-          ),
-          const SizedBox(width: 8),
-          FilledButton(
-            key: const ValueKey('eq-number-done'),
-            onPressed: onDoneNumber,
-            child: Text(l10n.eqDone),
-          ),
-        ],
-      );
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
-        final labelled = constraints.maxWidth >= 300 * scale;
-        return Row(
-          children: [
-            IconButton(
-              key: const ValueKey('eq-undo'),
-              tooltip: l10n.eqUndo,
-              onPressed: canUndo ? onUndo : null,
-              icon: const Icon(Icons.undo),
-            ),
-            IconButton(
-              key: const ValueKey('eq-redo'),
-              tooltip: l10n.eqRedo,
-              onPressed: canRedo ? onRedo : null,
-              icon: const Icon(Icons.redo),
-            ),
-            const SizedBox(width: 8),
-            // Labels shrink with ellipsis before anything can overflow.
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (onDiscard != null && labelled)
-                    Flexible(
-                      child: TextButton(
-                        key: const ValueKey('eq-discard'),
-                        onPressed: onDiscard,
-                        child: Text(
-                          l10n.eqDiscard,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                  else if (onDiscard != null)
-                    IconButton(
-                      key: const ValueKey('eq-discard'),
-                      tooltip: l10n.eqDiscardChanges,
-                      onPressed: onDiscard,
-                      icon: const Icon(Icons.restore),
-                    ),
-                  if (saveLabel != null) const SizedBox(width: 4),
-                  if (saveLabel != null && labelled)
-                    Flexible(
-                      flex: 2,
-                      child: FilledButton.icon(
-                        key: const ValueKey('eq-save'),
-                        style: NavisColorStyleData.playStyleOf(context),
-                        onPressed: onSave,
-                        icon: const Icon(Icons.save_outlined),
-                        label: Text(
-                          saveLabel!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                  else if (saveLabel != null)
-                    IconButton.filled(
-                      key: const ValueKey('eq-save'),
-                      style: NavisColorStyleData.playStyleOf(context),
-                      tooltip: saveLabel,
-                      onPressed: onSave,
-                      icon: const Icon(Icons.save_outlined),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// The "Editing mode" value row: Simple, 10-band and Advanced, plus Imported
-/// when that layout exists. Opens the shared choice sheet.
+/// The editing mode as a compact "Advanced ▾" button for the top bar. Opens
+/// the shared choice sheet; [onChanged] gets a different pick.
 class EqModeSelector extends StatelessWidget {
   const new({
     required this.mode,
@@ -884,21 +1004,53 @@ class EqModeSelector extends StatelessWidget {
 
   final EqMode mode;
   final List<EqMode> modes;
-  final ValueChanged<EqMode> onChanged;
+
+  /// Null disables the button (a number is being edited).
+  final ValueChanged<EqMode>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return SettingsChoiceRow<EqMode>(
-      key: const ValueKey('eq-mode-selector'),
-      keyPrefix: 'eq-mode',
-      title: l10n.eqMode,
-      current: mode,
-      choices: [
-        for (final value in modes)
-          SettingsChoice<EqMode>(value, eqModeLabel(l10n, value)),
-      ],
-      onChanged: onChanged,
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      label: l10n.eqMode,
+      child: TextButton(
+        key: const ValueKey('eq-mode-selector'),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
+          alignment: AlignmentDirectional.centerStart,
+          foregroundColor: colors.primary,
+        ),
+        onPressed: onChanged == null
+            ? null
+            : () async {
+                final picked = await showSettingsChoiceSheet<EqMode>(
+                  anchor: context,
+                  title: l10n.eqMode,
+                  current: mode,
+                  choices: [
+                    for (final value in modes)
+                      SettingsChoice<EqMode>(value, eqModeLabel(l10n, value)),
+                  ],
+                  keyPrefix: 'eq-mode',
+                );
+                if (picked != null && picked != mode) onChanged!(picked);
+              },
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                eqModeLabel(l10n, mode),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 20),
+          ],
+        ),
+      ),
     );
   }
 }

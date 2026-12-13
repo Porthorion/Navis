@@ -329,6 +329,25 @@ void main() {
     expect(find.byType(EqEditorScreen), findsNothing);
   }, skip: !sqliteAvailable);
 
+  testWidgets('the sticky Edit bar hides while the body shows a spinner', (
+    tester,
+  ) async {
+    final container = await mountView(tester);
+    expect(_edit, findsOneWidget);
+    // A reload that still holds the old value: the body shows its spinner
+    // (`when` does not skip a loading reload), so Edit must not float over it.
+    final held = _state(container);
+    container
+        .read(equalizerProvider.notifier)
+        .state = const AsyncLoading<EqState>().copyWithPrevious(
+      AsyncData(held),
+      isRefresh: false,
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(_edit, findsNothing);
+  }, skip: !sqliteAvailable);
+
   testWidgets('golden: the view, dark, 390', (tester) async {
     await mountView(
       tester,

@@ -208,7 +208,7 @@ void main() {
     expect(_dialog, findsNothing);
     // Only the enable switch moved: still no dialog.
     await _open(tester);
-    await tester.tap(find.byKey(const ValueKey('eq-enable')));
+    await container.read(equalizerProvider.notifier).setEnabled(enabled: false);
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

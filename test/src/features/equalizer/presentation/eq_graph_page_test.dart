@@ -234,10 +234,12 @@ void main() {
       expect(await spy.take(tester), ['contextClick']);
 
       final gesture = await tester.startGesture(handle);
-      await gesture.moveBy(const Offset(0, 20));
+      // The graph is tall in the docked layout (about 20 px per dB), so the
+      // drag goes down through 0 dB and back up past where it started.
+      await gesture.moveBy(const Offset(0, 80));
       await tester.pump();
       for (var i = 0; i < 12; i++) {
-        await gesture.moveBy(const Offset(0, -5));
+        await gesture.moveBy(const Offset(0, -10));
         await tester.pump(const Duration(milliseconds: 16));
       }
       await gesture.up();
@@ -348,10 +350,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<ListTile>(find.byKey(const ValueKey('eq-input-frequency')))
+            .widget<InkWell>(
+              find.descendant(
+                of: find.byKey(const ValueKey('eq-input-frequency')),
+                matching: find.byType(InkWell),
+              ),
+            )
             .onTap,
         isNull,
       );
+      await expandPanel(tester);
       await tester.scrollUntilVisible(
         find.text('Edit in Advanced'),
         100,
