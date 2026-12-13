@@ -500,6 +500,19 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  test('a library cache reset keeps the Performance Mode rows', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final dao = database.cacheSystemStateDao;
+    await dao.markVersion(1, id: CacheSystemStateDao.performanceModeId);
+    await dao.markVersion(11, id: CacheSystemStateDao.performanceTierId);
+
+    await LibraryCacheResetService(database: database).reset();
+
+    expect(await dao.getVersion(id: CacheSystemStateDao.performanceModeId), 1);
+    expect(await dao.getVersion(id: CacheSystemStateDao.performanceTierId), 11);
+  }, skip: !sqliteAvailable);
+
   group('1.6 Home defaults', () {
     const customOrder = '["recently_added","jump_back_in"]';
     const customHidden = '["quick_picks"]';

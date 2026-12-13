@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
@@ -135,57 +136,75 @@ class PerformanceModeController extends Notifier<PerformanceModeState> {
   /// The device check: reads the profile, classifies it and caches the
   /// verdict in row 5 only when the verdict or the check version changed. A
   /// missing profile (desktop, tests, a platform error) keeps the cached tier.
-  /// Then starts reading the power signals.
+  /// Then starts reading the power signals, whatever the check did.
   Future<void> runCheck() async {
     await ready;
     if (!ref.mounted) return;
-    final profile = await ref
-        .read(performanceChannelProvider)
-        .getPerformanceProfile();
-    if (!ref.mounted) return;
-    if (profile != null) {
-      _profile = profile;
-      _tier = classifyDevice(profile);
-      final verdict = encodeTierVerdict(_tier);
-      AppLogger.info(
-        'Performance check v$kPerformanceCheckVersion: tier=${_tier.name} '
-        'profile=${profile.toJson()}',
-      );
-      if (verdict != _storedVerdict) {
-        _storedVerdict = verdict;
-        try {
-          await ref
-              .read(navisDatabaseProvider)
-              .cacheSystemStateDao
-              .markVersion(verdict, id: CacheSystemStateDao.performanceTierId);
-        } on Object catch (error) {
-          AppLogger.warning(
-            'Performance tier cache write failed: ${error.runtimeType}',
-          );
-        }
-      }
+    try {
+      await _checkDevice();
+    } on Object catch (error) {
+      // Silent self-healing: the signals and polling still start.
+      AppLogger.warning('Performance check failed: ${error.runtimeType}');
     }
     await refreshSignals();
   }
 
+  Future<void> _checkDevice() async {
+    final profile = await ref
+        .read(performanceChannelProvider)
+        .getPerformanceProfile();
+    if (!ref.mounted || profile == null) return;
+    _profile = profile;
+    _tier = classifyDevice(profile);
+    final verdict = encodeTierVerdict(_tier);
+    AppLogger.info(
+      'Performance check v$kPerformanceCheckVersion: tier=${_tier.name} '
+      'profile=${profile.toJson()}',
+    );
+    if (verdict != _storedVerdict) {
+      _storedVerdict = verdict;
+      try {
+        await ref
+            .read(navisDatabaseProvider)
+            .cacheSystemStateDao
+            .markVersion(verdict, id: CacheSystemStateDao.performanceTierId);
+      } on Object catch (error) {
+        AppLogger.warning(
+          'Performance tier cache write failed: ${error.runtimeType}',
+        );
+      }
+    }
+  }
+
   /// Reads the power state now and applies it (diagnostics overrides win
-  /// over the platform). The 30 s poll and a resume call this.
+  /// over the platform). The 30 s poll and a resume call this. Only a channel
+  /// that is absent (desktop, tests) stops the polling; a failed read is
+  /// retried on the next tick and on resume.
   Future<void> refreshSignals() async {
     await ready;
     if (!ref.mounted) return;
     final overrides = ref.read(syncDiagnosticsOverridesProvider);
-    final power = _signalsAvailable
-        ? await ref.read(performanceChannelProvider).getPowerState()
-        : null;
-    if (!ref.mounted) return;
-    if (power == null &&
-        overrides.thermal == null &&
-        overrides.powerSave == null) {
-      // No signal source (desktop, tests): stop asking.
-      _signalsAvailable = false;
+    ({ThermalLevel thermal, bool powerSave})? power;
+    if (_signalsAvailable) {
+      try {
+        power = await ref.read(performanceChannelProvider).getPowerState();
+      } on MissingPluginException {
+        _signalsAvailable = false;
+      } on Object catch (error) {
+        AppLogger.warning(
+          'Performance power read failed: ${error.runtimeType}',
+        );
+      }
     }
-    _thermal = overrides.thermal ?? power?.thermal ?? ThermalLevel.none;
-    _powerSave = overrides.powerSave ?? power?.powerSave ?? false;
+    if (!ref.mounted) return;
+    // A failed read keeps the last reading rather than reading as "cool".
+    final failed = _signalsAvailable && power == null;
+    _thermal =
+        overrides.thermal ??
+        power?.thermal ??
+        (failed ? _thermal : ThermalLevel.none);
+    _powerSave =
+        overrides.powerSave ?? power?.powerSave ?? (failed && _powerSave);
     _hysteresis.update(_thermal, ref.read(nowProvider)());
     _publish();
     _startPolling();

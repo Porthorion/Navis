@@ -68,6 +68,7 @@ import 'package:navis/src/features/auth/presentation/active_server_address_provi
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
@@ -2889,6 +2890,43 @@ void main() {
     expect(off.body['preference'], 'off');
     expect(off.body['active'], isFalse);
     expect(off.body['reason'], isNull);
+  });
+
+  test('performance route sets the preference and rejects bad input', () async {
+    final fixture = await _startFixture(SyncDiagnosticsMode.clone);
+    addTearDown(fixture.close);
+
+    final on = await fixture.post(
+      '/v1/diagnostics/performance',
+      <String, Object?>{'preference': 'on'},
+    );
+    expect(on.statusCode, HttpStatus.ok);
+    final active = await fixture.get('/v1/diagnostics/performance');
+    expect(active.body['preference'], 'on');
+    expect(active.body['active'], isTrue);
+    expect(
+      await fixture.container
+          .read(navisDatabaseProvider)
+          .cacheSystemStateDao
+          .getVersion(id: CacheSystemStateDao.performanceModeId),
+      1,
+    );
+
+    for (final bad in <Object?>['maybe', null, 1]) {
+      final response = await fixture.post(
+        '/v1/diagnostics/performance',
+        <String, Object?>{'preference': bad},
+      );
+      expect(response.statusCode, HttpStatus.badRequest);
+    }
+    final unchanged = await fixture.get('/v1/diagnostics/performance');
+    expect(unchanged.body['preference'], 'on');
+
+    await fixture.post('/v1/diagnostics/performance', <String, Object?>{
+      'preference': 'auto',
+    });
+    final auto = await fixture.get('/v1/diagnostics/performance');
+    expect(auto.body['preference'], 'auto');
   });
 
   test('clone diagnostics can simulate foreground sync admission', () async {

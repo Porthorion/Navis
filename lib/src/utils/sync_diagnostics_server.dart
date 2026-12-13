@@ -97,7 +97,7 @@ import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/utils/diagnostics_provider_counter.dart';
 import 'package:navis/src/features/performance/domain/performance_mode.dart'
-    show kPerformanceCheckVersion;
+    show PerformanceModePreference, kPerformanceCheckVersion;
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -2077,6 +2077,28 @@ class SyncDiagnosticsServer {
           'preference': mode.preference.name,
           'active': mode.active,
           'reason': mode.reason?.name,
+        });
+        return;
+      }
+      if (request.method == 'POST' && path == '/v1/diagnostics/performance') {
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        final body = await _readJson(request);
+        final preference = PerformanceModePreference.values
+            .asNameMap()[body['preference']];
+        if (preference == null) {
+          await _respond(request, HttpStatus.badRequest, <String, Object?>{
+            'error': 'preference must be auto, on, or off',
+          });
+          return;
+        }
+        await _container
+            .read(performanceModeProvider.notifier)
+            .setPreference(preference);
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'preference': preference.name,
         });
         return;
       }

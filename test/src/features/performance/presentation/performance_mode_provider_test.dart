@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
+import 'package:flutter/services.dart' show MissingPluginException;
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -33,16 +35,23 @@ class _FakeChannel extends PerformanceChannel {
   Future<DeviceProfile?>? profile;
   ({ThermalLevel thermal, bool powerSave})? power;
   int profileCalls = 0;
+  int powerCalls = 0;
+  Exception? profileError;
+  bool powerMissing = false;
 
   @override
   Future<DeviceProfile?> getPerformanceProfile() {
     profileCalls++;
+    if (profileError != null) throw profileError!;
     return profile ?? Future<DeviceProfile?>.value();
   }
 
   @override
-  Future<({ThermalLevel thermal, bool powerSave})?> getPowerState() async =>
-      power;
+  Future<({ThermalLevel thermal, bool powerSave})?> getPowerState() async {
+    powerCalls++;
+    if (powerMissing) throw MissingPluginException();
+    return power;
+  }
 
   @override
   Future<void> setRefreshRateCap({required bool capped}) async {}
@@ -316,5 +325,135 @@ void main() {
 
     await notifier.setPreference(PerformanceModePreference.off);
     expect(container.read(effectiveDynamicAlbumColorProvider), isTrue);
+  });
+
+  test('one transient null power read does not stop later reads', () async {
+    final channel = _FakeChannel();
+    final container = containerFor(channel);
+    final notifier = container.read(performanceModeProvider.notifier);
+    await notifier.runCheck();
+    expect(channel.powerCalls, 1);
+    expect(container.read(performanceModeActiveProvider), isFalse);
+
+    channel.power = (thermal: ThermalLevel.critical, powerSave: true);
+    await notifier.refreshSignals();
+    expect(channel.powerCalls, 2);
+    expect(container.read(performanceModeActiveProvider), isTrue);
+  });
+
+  test('a failed power read keeps the last reading', () async {
+    final channel = _FakeChannel(
+      power: (thermal: ThermalLevel.moderate, powerSave: true),
+    );
+    final container = containerFor(channel);
+    final notifier = container.read(performanceModeProvider.notifier);
+    await notifier.refreshSignals();
+    expect(container.read(performanceModeProvider).powerSave, isTrue);
+    channel.power = null;
+    await notifier.refreshSignals();
+    expect(container.read(performanceModeProvider).powerSave, isTrue);
+    expect(container.read(performanceModeProvider).thermalHot, isTrue);
+  });
+
+  test('an absent channel stops the power reads', () async {
+    final channel = _FakeChannel()..powerMissing = true;
+    final container = containerFor(channel);
+    final notifier = container.read(performanceModeProvider.notifier);
+    await notifier.refreshSignals();
+    await notifier.refreshSignals();
+    expect(channel.powerCalls, 1);
+    expect(container.read(performanceModeActiveProvider), isFalse);
+  });
+
+  test('a throwing profile read still reads the power signals', () async {
+    final channel = _FakeChannel(
+      power: (thermal: ThermalLevel.none, powerSave: true),
+    )..profileError = Exception('boom');
+    final container = containerFor(channel);
+    final notifier = container.read(performanceModeProvider.notifier);
+    await notifier.runCheck();
+    expect(channel.profileCalls, 1);
+    expect(channel.powerCalls, 1);
+    expect(container.read(performanceModeActiveProvider), isTrue);
+  });
+
+  test(
+    'unreadable rows mean Auto, capable, and the check still runs',
+    () async {
+      await database.close();
+      final container = containerFor(
+        _FakeChannel(profile: Future.value(_weakProfile())),
+      );
+      final notifier = container.read(performanceModeProvider.notifier);
+      await notifier.ready;
+      expect(
+        container.read(performanceModeProvider).preference,
+        PerformanceModePreference.auto,
+      );
+      expect(container.read(performanceModeActiveProvider), isFalse);
+      await notifier.runCheck();
+      // The failed row-5 write is swallowed; the verdict still applies.
+      expect(container.read(performanceModeActiveProvider), isTrue);
+    },
+  );
+
+  test('a failed row 5 write stays silent and the verdict applies', () async {
+    final container = containerFor(
+      _FakeChannel(profile: Future.value(_weakProfile())),
+    );
+    final notifier = container.read(performanceModeProvider.notifier);
+    await notifier.ready;
+    await database.close();
+    await notifier.runCheck();
+    expect(container.read(performanceModeActiveProvider), isTrue);
+  });
+
+  group('polling', () {
+    testWidgets('ticks while resumed, pauses in the background, resumes '
+        'with an immediate read and stops on dispose', (tester) async {
+      final channel = _FakeChannel(
+        power: (thermal: ThermalLevel.none, powerSave: false),
+      );
+      final container = containerFor(channel);
+      final notifier = container.read(performanceModeProvider.notifier);
+      await tester.runAsync(() => notifier.ready);
+      tester.binding.scheduleFrame();
+      await tester.pump();
+      expect(channel.powerCalls, 1);
+
+      await tester.pump(const Duration(seconds: 31));
+      expect(channel.powerCalls, 2);
+      await tester.pump(const Duration(seconds: 30));
+      expect(channel.powerCalls, 3);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump(const Duration(seconds: 300));
+      expect(channel.powerCalls, 3);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(channel.powerCalls, 4);
+      await tester.pump(const Duration(seconds: 30));
+      expect(channel.powerCalls, 5);
+
+      container.dispose();
+      await tester.pump(const Duration(seconds: 120));
+      expect(channel.powerCalls, 5);
+    });
+
+    testWidgets('a throwing check still starts polling', (tester) async {
+      final channel = _FakeChannel(
+        power: (thermal: ThermalLevel.none, powerSave: false),
+      )..profileError = Exception('boom');
+      final container = containerFor(channel);
+      final notifier = container.read(performanceModeProvider.notifier);
+      await tester.runAsync(() => notifier.ready);
+      tester.binding.scheduleFrame();
+      await tester.pump();
+      expect(channel.powerCalls, 1);
+      await tester.pump(const Duration(seconds: 31));
+      expect(channel.powerCalls, 2);
+      container.dispose();
+    });
   });
 }

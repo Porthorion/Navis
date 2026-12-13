@@ -773,7 +773,9 @@ clone mode `POST /v1/diagnostics/overrides` accepts `performanceTier`
 replace the platform signals, are never stored, and a thermal override feeds
 the same 120 s clear window as the real status. The route re-reads the power
 state first, so a cleared thermal override shows still active before 120 s and
-inactive after.
+inactive after. In clone mode `POST /v1/diagnostics/performance` with
+`{"preference":"auto"|"on"|"off"}` sets the user's preference (row 4, the same
+write as the Settings row, so it persists); other values answer 400.
 
 Read-only `GET /v1/diagnostics/integrations` answers "is this slow because of
 Navis or the API" for every external call. It is available in all diagnostics

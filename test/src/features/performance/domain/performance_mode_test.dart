@@ -39,6 +39,33 @@ void main() {
       expect(classifyDevice(_android(sdk: 28)), DeviceTier.capable);
     });
 
+    test(
+      'boundaries: exactly 3.25 GiB is capable, cores 5 to 7 are capable',
+      () {
+        expect(classifyDevice(_android(gib: 3.25)), DeviceTier.capable);
+        expect(classifyDevice(_android(gib: 3.24)), DeviceTier.weak);
+        for (final cores in [5, 6, 7]) {
+          expect(classifyDevice(_android(cores: cores)), DeviceTier.capable);
+        }
+        expect(classifyDevice(_android(cores: 4)), DeviceTier.weak);
+        expect(classifyDevice(_ios(3.25)), DeviceTier.capable);
+        expect(classifyDevice(_ios(3.24)), DeviceTier.weak);
+      },
+    );
+
+    test('wrong-typed profile values parse to null instead of throwing', () {
+      final profile = DeviceProfile.fromMap(const <Object?, Object?>{
+        'isLowRamDevice': 1,
+        'socModel': 7,
+        'maxRefreshHz': 'fast',
+        'totalMemBytes': 8589934592,
+      });
+      expect(profile.isLowRamDevice, isNull);
+      expect(profile.model, isNull);
+      expect(profile.maxRefreshHz, isNull);
+      expect(classifyDevice(profile), DeviceTier.capable);
+    });
+
     test('Android media performance class 31+ forces capable', () {
       expect(
         classifyDevice(_android(lowRam: true, gib: 2, cores: 2, mpc: 31)),

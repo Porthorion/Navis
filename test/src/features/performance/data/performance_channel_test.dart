@@ -20,7 +20,10 @@ void main() {
 
   test('a missing plugin (desktop, tests) reads as null', () async {
     expect(await channel.getPerformanceProfile(), isNull);
-    expect(await channel.getPowerState(), isNull);
+    await expectLater(
+      channel.getPowerState(),
+      throwsA(isA<MissingPluginException>()),
+    );
     await channel.setRefreshRateCap(capped: true);
   });
 
@@ -52,6 +55,12 @@ void main() {
     final power = await channel.getPowerState();
     expect(power?.thermal, ThermalLevel.moderate);
     expect(power?.powerSave, isTrue);
+  });
+
+  test('a wrong-typed profile map does not throw', () async {
+    _mock((call) async => <String, Object?>{'isLowRamDevice': 1});
+    final profile = await channel.getPerformanceProfile();
+    expect(profile?.isLowRamDevice, isNull);
   });
 
   test('an unknown thermal name or missing keys are tolerated', () async {

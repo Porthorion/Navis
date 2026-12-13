@@ -54,17 +54,28 @@ class DeviceProfile {
       final num value => value.toInt(),
       _ => null,
     };
+    bool? boolOf(String key) => switch (map[key]) {
+      final bool value => value,
+      _ => null,
+    };
+    String? stringOf(String key) => switch (map[key]) {
+      final String value => value,
+      _ => null,
+    };
     final isIos = map.containsKey('physicalMemoryBytes');
     return DeviceProfile(
       isIos: isIos,
-      isLowRamDevice: map['isLowRamDevice'] as bool?,
+      isLowRamDevice: boolOf('isLowRamDevice'),
       memoryBytes: intOf(isIos ? 'physicalMemoryBytes' : 'totalMemBytes'),
       memoryClassMb: intOf('memoryClassMb'),
       cores: intOf('cores'),
       sdkInt: intOf('sdkInt'),
       mediaPerformanceClass: intOf('mediaPerformanceClass'),
-      maxRefreshHz: (map['maxRefreshHz'] as num?)?.toDouble(),
-      model: (map['socModel'] ?? map['machine']) as String?,
+      maxRefreshHz: switch (map['maxRefreshHz']) {
+        final num value => value.toDouble(),
+        _ => null,
+      },
+      model: stringOf('socModel') ?? stringOf('machine'),
     );
   }
 

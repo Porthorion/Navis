@@ -8,6 +8,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logger/logger.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -190,6 +191,25 @@ void main() {
               .customSelect('SELECT * FROM local_radio_stations')
               .get(),
           hasLength(wipe ? 0 : 1),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final wipe in [false, true]) {
+      test('sign out keeps the Performance Mode rows, wipe=$wipe', () async {
+        final dao = database.cacheSystemStateDao;
+        await dao.markVersion(2, id: CacheSystemStateDao.performanceModeId);
+        await dao.markVersion(11, id: CacheSystemStateDao.performanceTierId);
+
+        await service.signOut(wipeLocalData: wipe);
+
+        expect(
+          await dao.getVersion(id: CacheSystemStateDao.performanceModeId),
+          2,
+        );
+        expect(
+          await dao.getVersion(id: CacheSystemStateDao.performanceTierId),
+          11,
         );
       }, skip: !sqliteAvailable);
     }
