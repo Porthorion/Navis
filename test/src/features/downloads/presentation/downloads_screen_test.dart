@@ -1331,7 +1331,13 @@ void main() {
                   body: TextButton(
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const DownloadsScreen(),
+                        // The pushed route sits outside the scope above, so it
+                        // carries its own, as the pane does for its pages.
+                        builder: (_) => const SettingsPaneScope(
+                          pageColumn: 900,
+                          previewColumn: null,
+                          child: DownloadsScreen(),
+                        ),
                       ),
                     ),
                     child: const Text('open'),
