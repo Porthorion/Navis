@@ -33,6 +33,7 @@ import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
@@ -14221,37 +14222,6 @@ void main() {
       expect(backArrow, findsOneWidget);
     });
 
-    for (final (size, panel) in const <(Size, bool)>[
-      (Size(1280, 800), false),
-      (Size(1920, 1080), true),
-    ]) {
-      // 1280 leaves a 632 page column, under the 1200 a window needs.
-      testWidgets(
-        'the Equalizer sizes its presets panel by the pane at $size',
-        (tester) async {
-          await pumpSettings(
-            tester,
-            size,
-            extra: <Override>[
-              eqCapabilitiesProvider.overrideWithValue(
-                EqCapabilities.available,
-              ),
-              equalizerProvider.overrideWith(FakeEqController.new),
-            ],
-            location: SettingsPage.equalizer.location,
-            textScale: size.width < 1500 ? ahemEqScale : 1,
-          );
-          expect(
-            find.descendant(
-              of: find.byType(EqualizerScreen),
-              matching: find.byIcon(Icons.library_music_outlined),
-            ),
-            panel ? findsOneWidget : findsNothing,
-          );
-        },
-      );
-    }
-
     testWidgets('a single-column page is 720 wide, left-aligned in the pane', (
       tester,
     ) async {
@@ -14845,10 +14815,45 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
         await tester.pumpAndSettle();
-        // The library's title is shown by the side panel and by the sheet.
-        expect(find.text(en.eqPresets), findsOneWidget);
+        // The page's Presets button and the sheet's title both say Presets.
+        expect(find.text(en.eqPresets), findsNWidgets(2));
       });
     }
+    testWidgets(
+      'Escape on the EQ editor with unsaved changes shows the discard dialog',
+      (tester) async {
+        final container = await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          extra: <Override>[
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          ],
+          location: SettingsPage.equalizer.location,
+        );
+        final eq = container.read(equalizerProvider.notifier);
+        await container.read(equalizerProvider.future);
+        await eq.discardChanges();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('eq-edit')));
+        await tester.pumpAndSettle();
+        expect(find.byType(EqEditorScreen), findsOneWidget);
+        final config = container
+            .read(equalizerProvider)
+            .requireValue
+            .configuration;
+        final filters = [...config.filters];
+        filters[0] = filters[0].copyWith(gainDb: 6);
+        await eq.setConfiguration(config.copyWith(filters: filters));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text(en.eqDiscardSessionTitle), findsOneWidget);
+        expect(find.byType(EqEditorScreen), findsOneWidget);
+        await tester.tap(find.text(en.eqKeepDraft));
+        await tester.pumpAndSettle();
+        expect(find.byType(EqEditorScreen), findsNothing);
+      },
+    );
   });
 
   group('shell Reduce Motion (S1a)', () {
