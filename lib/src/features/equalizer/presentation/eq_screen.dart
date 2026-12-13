@@ -639,7 +639,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
 
   /// Large text moves the mode row from the header into the scrolling
   /// inspector, so the header cannot push the graph off the page.
-  bool _modeInList() => MediaQuery.textScalerOf(context).scale(1) > 1.4;
+  bool _modeInList() => MediaQuery.textScalerOf(context).scale(1) > 1.3;
 
   Widget _modeRow(EqState value) {
     final config = value.configuration;

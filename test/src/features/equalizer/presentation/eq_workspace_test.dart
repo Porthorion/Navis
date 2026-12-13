@@ -70,13 +70,19 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
-  for (final size in [const Size(390, 844), const Size(320, 844)]) {
-    testWidgets('at 2.0 text on $size the header and mode row do not overlap '
-        'and the last row clears the action bar', (tester) async {
+  for (final (size, scale) in [
+    (const Size(390, 844), 1.0),
+    (const Size(390, 844), 1.3),
+    (const Size(390, 844), 1.4),
+    (const Size(390, 844), 2.0),
+    (const Size(320, 844), 2.0),
+  ]) {
+    testWidgets('at $scale text on $size the header and mode row do not '
+        'overlap and the last row clears the action bar', (tester) async {
       await mount(
         tester,
         size: size,
-        scale: 2,
+        scale: scale,
         configuration: EqConfiguration.flat(mode: EqMode.simple),
       );
       final preset = tester.getRect(

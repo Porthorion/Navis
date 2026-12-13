@@ -223,18 +223,20 @@ The page has four regions, each with one job:
 - **Header** — preset name (with `*` when a draft differs from the saved
   preset), one status line combining application state (Applying, Waiting for
   audio, Applied, Bypassed) with draft persistence, the preset menu, and the
-  master switch. The mode control is a segmented Simple / 10-band / Advanced
-  selector, plus Imported when that layout exists; it falls back to a dropdown
-  when the segments do not fit. The header becomes one row from about 600
+  master switch. The mode control is an *Editing Mode* value row (Simple / 10-Band /
+  Advanced, plus Imported when that layout exists) that opens the shared
+  settings choice sheet. Above 1.3x text it moves from the header into the top
+  of the scrolling band inspector. The header becomes one row from about 600
   logical pixels.
 - **Graph** — the primary editing surface, described below. Its toolbar holds
   the only preamp control while the toolbar is visible, Fit response, and the
   Output response toggle.
 - **Band inspector** — a strip of numbered band chips (authored order, with the
-  short frequency; disabled bands are struck through), then three equal value
-  tiles for Frequency, Gain and Q. Units appear once, beside the value. Editable
-  tiles show an edit icon and open exact entry; values that a mode fixes show a
-  lock and *Fixed*, and pass/notch gain reads *Not applicable*. Advanced adds the
+  short frequency; disabled bands are struck through), a *Band N* heading, then
+  flat label/value rows for Frequency, Gain and Q at every text size. Units
+  appear once, beside the value. Editable rows show a chevron and open exact
+  entry; values that a mode fixes show *Fixed* and an info icon, and pass/notch
+  gain reads *Not applicable*. The strip fades at its scrolling end. Advanced adds the
   Wider/Narrower logarithmic Q slider, filter type, band on/off, and Add/Delete
   band; fixed modes offer *Edit in Advanced*.
 - **Action bar** — always one row: Undo and Redo, then Discard and Save changes
