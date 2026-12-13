@@ -30,7 +30,7 @@ printf '%s\n' "$@" >"${NAVIS_FIXTURE_ARGS}"
 printf '%s' "${JAVA_HOME:-}" >"${NAVIS_FIXTURE_JDK}"
 [[ "${NAVIS_SELF_UPDATE:-}" == true ]] || exit 92
 mkdir -p ../build/app/test-results/testSideloadDebugUnitTest
-for suite in JustAudioRepeatBoundaryTest JustAudioRepeatCallbackTest JustAudioReplayGainBoostTest JustAudioPitchQualityTest; do
+for suite in JustAudioRepeatBoundaryTest JustAudioRepeatCallbackTest JustAudioReplayGainBoostTest JustAudioPitchQualityTest NavisTrackRendererTest; do
   printf '<testsuite tests="%s" failures="0" errors="0" skipped="0"/>\n' "${NAVIS_FIXTURE_TESTS:-1}" >"../build/app/test-results/testSideloadDebugUnitTest/TEST-com.navis.app.navis.${suite}.xml"
 done
 exit "${NAVIS_FIXTURE_EXIT:-0}"
@@ -41,7 +41,7 @@ chmod +x "${navis_fixture}/bin/timeout" \
 
 # Start without ignored wrapper files, as in a clean CI checkout.
 NAVIS_SELF_UPDATE=false "${navis_fixture}/tool/android_repeat_native_test.sh" >"${navis_fixture}/output"
-grep -Fxq 'Android JVM tests: 4 suites, 4 tests, 0 failures.' "${navis_fixture}/output"
+grep -Fxq 'Android JVM tests: 5 suites, 5 tests, 0 failures.' "${navis_fixture}/output"
 set +e
 NAVIS_FIXTURE_TESTS=0 "${navis_fixture}/tool/android_repeat_native_test.sh" >"${navis_fixture}/zero-output" 2>&1
 navis_actual=$?
