@@ -347,6 +347,7 @@ void main() {
                 calls++;
                 return Completer<Uint8List?>().future;
               },
+              lockTimeout: const Duration(milliseconds: 200),
             ),
             pacing: const CastPacing(
               allowedEnd: _all,
@@ -360,6 +361,31 @@ void main() {
             wavBytes.sublist(tailStart),
           ); // memoized: no second wait
           expect(calls, 1);
+        },
+      );
+
+      test(
+        'a lock slower than pacing.maxWait still mixes (lockTimeout)',
+        () async {
+          final url = session.registerSlices(
+            'wav',
+            length: _wavLen,
+            open: whole(),
+            tail: CastTail(
+              start: tailStart,
+              lock: () async {
+                await Future<void>.delayed(const Duration(milliseconds: 500));
+                return mixed;
+              },
+              lockTimeout: const Duration(seconds: 3),
+            ),
+            pacing: const CastPacing(
+              allowedEnd: _all,
+              maxWait: Duration(milliseconds: 100),
+            ),
+          );
+          final r = await _get(url);
+          expect(r.body.sublist(tailStart), mixed);
         },
       );
 

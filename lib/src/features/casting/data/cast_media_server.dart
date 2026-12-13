@@ -69,10 +69,19 @@ typedef _Fetch = Future<StreamAudioResponse> Function(
 /// a locked slot serves the same bytes to every later Range. An error or a
 /// wrong size counts as plain (the lock never throws into a response).
 class CastTail {
-  const new({required this.start, required this.lock});
+  const new({
+    required this.start,
+    required this.lock,
+    this.lockTimeout = const Duration(seconds: 15),
+  });
 
   final int start;
   final Future<Uint8List?> Function() lock;
+
+  /// A lock that takes longer counts as plain (a hung lock never pins a
+  /// connection slot). Distinct from the pacing `maxWait`: a real lock can
+  /// wait for a head render and a mix.
+  final Duration lockTimeout;
 }
 
 /// Hands a composite entry's bytes out no faster than the renderer plays
@@ -726,11 +735,7 @@ class CastMediaSession {
   }) {
     final slot = tail == null
         ? null
-        : _TailSlot(
-            tail,
-            length,
-            pacing?.maxWait ?? const Duration(seconds: 5),
-          );
+        : _TailSlot(tail, length, tail.lockTimeout);
     return _registerRanged(
       'slices',
       format,

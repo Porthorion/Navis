@@ -35,6 +35,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/auto/data/android_auto_browse_notifier.dart';
 import 'package:navis/src/features/auto/data/auto_media_tree_service.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
+import 'package:navis/src/features/player/data/crossfade_pair_rule.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
@@ -72,6 +73,9 @@ import 'package:navis/src/utils/genre_key.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/network_usage_meter.dart';
 import 'package:rxdart/rxdart.dart';
+
+export 'package:navis/src/features/player/data/crossfade_pair_rule.dart'
+    show crossfadePairAllowed;
 
 part 'navis_playback_handler_contract.dart';
 part 'navis_playback_rules.dart';

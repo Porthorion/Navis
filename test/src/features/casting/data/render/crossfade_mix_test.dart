@@ -267,13 +267,17 @@ void main() {
         throwsArgumentError,
       );
       expect(
+        () => crossfadeMix(tail, chunk(sine(1000, 48000, 4406), 48000)),
+        throwsArgumentError,
+      ); // required - 1
+      expect(
         crossfadeMix(tail, chunk(sine(1000, 48000, 4407), 48000)),
         isNotNull,
-      );
+      ); // required
       // 96 -> 48 reads twice the taps: 2 x 2000 + 96.
       final t48 = chunk(Float64List(2000), 48000);
       expect(
-        () => crossfadeMix(t48, chunk(sine(1000, 96000, 4090), 96000)),
+        () => crossfadeMix(t48, chunk(sine(1000, 96000, 4095), 96000)),
         throwsArgumentError,
       );
       expect(

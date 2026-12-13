@@ -1,4 +1,5 @@
 import 'dart:io' show File;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:just_audio/just_audio.dart' show AudioSource;
@@ -13,6 +14,8 @@ class RemoteMedia {
     this.ranged = true,
     this.live = false,
     this.renderedFile,
+    this.headTrim,
+    this.tail,
   });
 
   final Uri url;
@@ -32,6 +35,14 @@ class RemoteMedia {
   /// passthrough. [duration] is then the renderer's time (frames / rate).
   final File? renderedFile;
 
+  /// A baked boundary's T: the first frames (of this file's own rate) the
+  /// entry skips, because the previous track's mixed tail already played
+  /// them. The bridge serves a head-trimmed slice; null = the whole file.
+  final int? headTrim;
+
+  /// The late-bound crossfade tail of this entry (rendered entries only).
+  final RemoteTail? tail;
+
   RemoteMedia copyWith({
     Uri? url,
     String? mime,
@@ -40,6 +51,8 @@ class RemoteMedia {
     bool? live,
     File? renderedFile,
     bool clearRenderedFile = false,
+    int? headTrim,
+    RemoteTail? tail,
   }) => RemoteMedia(
     url: url ?? this.url,
     mime: mime ?? this.mime,
@@ -47,7 +60,45 @@ class RemoteMedia {
     ranged: ranged ?? this.ranged,
     live: live ?? this.live,
     renderedFile: clearRenderedFile ? null : renderedFile ?? this.renderedFile,
+    headTrim: headTrim ?? this.headTrim,
+    tail: tail ?? this.tail,
   );
+}
+
+/// The last frames of a rendered entry, decided late (the lock): the deck
+/// mixes them with the next track's head or leaves the plain tail. All frames
+/// are of the served entry's own file at [sampleRate] (after [RemoteMedia.headTrim]
+/// for a trimmed entry); the bridge turns them into bytes.
+@immutable
+class RemoteTail {
+  const new({
+    required this.startFrame,
+    required this.sampleRate,
+    required this.lock,
+    required this.allowedEndFrame,
+    required this.farFromTail,
+    required this.lockTimeout,
+  });
+
+  /// First frame of the slot: the fade-out length before the end.
+  final int startFrame;
+  final int sampleRate;
+
+  /// The mixed bytes of the slot, or null for the plain tail. Never throws,
+  /// and refuses (null) unless this entry is the renderer's current one.
+  final Future<Uint8List?> Function() lock;
+
+  /// How far (exclusive frame) a request that began at [requestFrame] may be
+  /// served now: the playhead plus the lead for the current entry, at most
+  /// the lead (and never the tail) for any other.
+  final int Function(int requestFrame) allowedEndFrame;
+
+  /// The playhead is more than lead + 2 s before the tail (always true off
+  /// the current entry): only then may a read of the last 64 KiB be a probe.
+  final bool Function() farFromTail;
+
+  /// How long the session waits for [lock] before serving the plain tail.
+  final Duration lockTimeout;
 }
 
 /// Maps a queue source to what the renderer is given: a proxy URL (B6b) or a
