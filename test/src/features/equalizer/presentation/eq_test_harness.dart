@@ -30,6 +30,7 @@ Future<ProviderContainer> mount(
   bool dark = false,
   EqConfiguration? configuration,
   ThemeData? theme,
+  Widget? home,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final db = createTestDatabase();
@@ -71,7 +72,7 @@ Future<ProviderContainer> mount(
             child: child!,
           ),
         ),
-        home: const EqualizerScreen(),
+        home: home ?? const EqualizerScreen(),
       ),
     ),
   );
