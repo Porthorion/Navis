@@ -474,8 +474,9 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'On phones the mini player is now a card that floats above the '
-        'navigation bar and fits around the cover. Choose Floating, Docked or '
-        'Compact in Settings › Appearance › Layout.',
+        'navigation bar and fits around the cover. Choose Floating or Docked '
+        'in Settings › Appearance › Layout; Compact is now a switch that works '
+        'with both.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

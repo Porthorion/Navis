@@ -2808,62 +2808,122 @@ void main() {
       const ValueKey<String>('miniPlayerStyleSelector'),
     );
 
-    testWidgets('phone Layout shows three segments, Floating selected', (
+    final compactSwitch = find.byKey(
+      const ValueKey<String>('miniPlayerCompactSwitch'),
+    );
+
+    Future<String?> storedStyle(
+      WidgetTester tester,
+      ProviderContainer c,
+    ) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      final row = await tester.runAsync(
+        c.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      return row!.miniPlayerStyle;
+    }
+
+    testWidgets('phone Layout shows two segments and the Compact switch', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1400));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
       final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments.map((s) => s.value), [
-        'floating',
-        'docked',
-        'compact',
-      ]);
+      expect(button.segments.map((s) => s.value), ['floating', 'docked']);
       expect(button.selected, {'floating'});
       expect(
         find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
         findsOneWidget,
       );
+      expect(tester.widget<SwitchListTile>(compactSwitch).value, isFalse);
+      expect(find.text(l10n.appearanceMiniPlayerStyleCompact), findsOneWidget);
+      expect(
+        find.text(l10n.appearanceMiniPlayerStyleCompactSub),
+        findsOneWidget,
+      );
+      expect(
+        l10n.appearanceMiniPlayerStyleCompactSub,
+        'A slimmer player: cover, title and play.',
+      );
     });
 
-    testWidgets('tapping Compact writes it; the description follows', (
+    testWidgets('a stored compact reads as Floating plus the switch on', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2400));
-      final container = await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-      );
-      await tester.tap(
-        find.descendant(
-          of: selector,
-          matching: find.text(l10n.appearanceMiniPlayerStyleCompact),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      final stored = await tester.runAsync(
-        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
-      );
-      expect(stored!.miniPlayerStyle, 'compact');
-
-      await tester.pumpWidget(const SizedBox());
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
         miniPlayerStyle: 'compact',
       );
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleCompactSub),
-        findsOneWidget,
-      );
+      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
+        'floating',
+      });
+      expect(tester.widget<SwitchListTile>(compactSwitch).value, isTrue);
       expect(
         find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
-        findsNothing,
+        findsOneWidget,
       );
     });
+
+    testWidgets('a stored dockedCompact reads as Docked plus the switch on', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        miniPlayerStyle: 'dockedCompact',
+      );
+      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
+        'docked',
+      });
+      expect(tester.widget<SwitchListTile>(compactSwitch).value, isTrue);
+      expect(
+        find.textContaining(l10n.appearanceMiniPlayerStyleDockedSub),
+        findsOneWidget,
+      );
+    });
+
+    // (stored style, tapped control, key written): the segments move the
+    // placement and keep Compact; the switch flips Compact and keeps the
+    // placement.
+    for (final (from, tap, to) in <(String, String, String)>[
+      ('floating', 'docked', 'docked'),
+      ('floating', 'switch', 'compact'),
+      ('docked', 'floating', 'floating'),
+      ('docked', 'switch', 'dockedCompact'),
+      ('compact', 'docked', 'dockedCompact'),
+      ('compact', 'switch', 'floating'),
+      ('dockedCompact', 'floating', 'compact'),
+      ('dockedCompact', 'switch', 'docked'),
+    ]) {
+      testWidgets('$from: tapping $tap writes $to', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2400));
+        final container = await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          miniPlayerStyle: from,
+        );
+        await tester.tap(
+          tap == 'switch'
+              ? compactSwitch
+              : find.descendant(
+                  of: selector,
+                  matching: find.text(
+                    tap == 'docked'
+                        ? l10n.appearanceMiniPlayerStyleDocked
+                        : l10n.appearanceMiniPlayerStyleFloating,
+                  ),
+                ),
+        );
+        expect(await storedStyle(tester, container), to);
+      });
+    }
 
     final progress = find.byKey(
       const ValueKey<String>('miniPlayerProgressSelector'),
@@ -2924,6 +2984,7 @@ void main() {
         ),
       );
       expect(selector, findsNothing);
+      expect(compactSwitch, findsNothing);
       expect(progress, findsNothing);
     });
 
@@ -2940,6 +3001,7 @@ void main() {
       setAdaptiveTestViewport(tester, const Size(844, 390));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(selector, findsNothing);
+      expect(compactSwitch, findsNothing);
       expect(progress, findsNothing);
     });
 
@@ -3075,7 +3137,7 @@ void main() {
           of: miniStyle,
           matching: find.byType(Text),
         );
-        expect(texts, findsNWidgets(3));
+        expect(texts, findsNWidgets(2));
         for (final text in texts.evaluate()) {
           final paragraph = tester.renderObject<RenderParagraph>(
             find.byWidget(text.widget),

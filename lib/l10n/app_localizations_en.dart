@@ -5496,7 +5496,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceMiniPlayerStyleCompactSub =>
-      'A slimmer card with the cover, title and play.';
+      'A slimmer player: cover, title and play.';
 
   @override
   String get appearanceMiniPlayerProgressLabel => 'Mini Player Progress';

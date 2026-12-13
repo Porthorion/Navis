@@ -8670,7 +8670,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerStyleCompactSub.
   ///
   /// In en, this message translates to:
-  /// **'A slimmer card with the cover, title and play.'**
+  /// **'A slimmer player: cover, title and play.'**
   String get appearanceMiniPlayerStyleCompactSub;
 
   /// No description provided for @appearanceMiniPlayerProgressLabel.

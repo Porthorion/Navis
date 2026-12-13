@@ -507,7 +507,8 @@ class AppSettingsTable extends Table {
   TextColumn get nowPlayingLayout =>
       text().withDefault(const Constant('coverFirst'))();
 
-  /// Mini player style: 'floating', 'docked' or 'compact'. Default
+  /// Mini player style: 'floating', 'docked', 'compact' (Floating plus
+  /// Compact) or 'dockedCompact' (Docked plus Compact). Default
   /// 'floating', for upgraders too.
   TextColumn get miniPlayerStyle =>
       text().withDefault(const Constant('floating'))();

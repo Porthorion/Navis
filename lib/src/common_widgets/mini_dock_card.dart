@@ -17,7 +17,22 @@ enum MiniDockStyle {
   docked,
 
   /// A slimmer floating card: cover, title and play.
-  compact;
+  compact,
+
+  /// A slimmer full-width strip (52 px): cover, title and play.
+  dockedCompact;
+
+  /// Sits full width on the navigation bar ([docked] or [dockedCompact]).
+  bool get isDocked => this == docked || this == dockedCompact;
+
+  /// The slimmer variant ([compact] or [dockedCompact]).
+  bool get isCompact => this == compact || this == dockedCompact;
+
+  /// The style for a placement and a Compact switch.
+  static MiniDockStyle of({required bool docked, required bool compact}) =>
+      docked
+      ? (compact ? dockedCompact : MiniDockStyle.docked)
+      : (compact ? MiniDockStyle.compact : floating);
 
   /// The style stored under [key]; an unknown key reads as [floating].
   static MiniDockStyle fromKey(String key) =>
@@ -48,17 +63,18 @@ MiniDockGeometry miniDockGeometry(
   double gestureFloor = 0,
   double? paneWidth,
 }) {
-  if (style == MiniDockStyle.docked) {
+  final compact = style.isCompact;
+  if (style.isDocked) {
+    final height = compact ? 52.0 : 64.0;
     return (
-      cardHeight: 64,
-      coverExtent: 48,
+      cardHeight: height,
+      coverExtent: compact ? 40 : 48,
       side: 0,
       top: 0,
       bottom: 0,
-      slotHeight: 64,
+      slotHeight: height,
     );
   }
-  final compact = style == MiniDockStyle.compact;
   final wide = paneWidth != null;
   final card = compact ? 56.0 : (wide ? 72.0 : 64.0);
   const top = 4.0;

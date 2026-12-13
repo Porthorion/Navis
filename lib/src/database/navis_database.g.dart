@@ -4964,7 +4964,8 @@ class AppSettingsTableData extends DataClass
   /// `applyNowPlayingDefaultsOnce` decides.
   final String nowPlayingLayout;
 
-  /// Mini player style: 'floating', 'docked' or 'compact'. Default
+  /// Mini player style: 'floating', 'docked', 'compact' (Floating plus
+  /// Compact) or 'dockedCompact' (Docked plus Compact). Default
   /// 'floating', for upgraders too.
   final String miniPlayerStyle;
 

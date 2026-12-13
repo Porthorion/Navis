@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:navis/src/common_widgets/navis_slider.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/color_namer.dart';
@@ -158,7 +159,8 @@ class _AppearanceRoot extends ConsumerWidget {
   }
 }
 
-/// Mini Player Style: Floating, Docked or Compact phone dock.
+/// Mini Player Style: Floating or Docked, plus a Compact switch for either.
+/// [value] and [onChanged] carry the stored [MiniDockStyle] key.
 class _MiniPlayerStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -168,25 +170,43 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final sub = switch (value) {
-      'docked' => l10n.appearanceMiniPlayerStyleDockedSub,
-      'compact' => l10n.appearanceMiniPlayerStyleCompactSub,
-      _ => l10n.appearanceMiniPlayerStyleFloatingSub,
-    };
-    return AppearanceChoiceSection(
-      title: l10n.appearanceMiniPlayerStyleLabel,
-      description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
-      insetSelector: false,
-      selector: FullWidthSegments(
-        selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
-        value: value,
-        segments: <(String, String, Widget?)>[
-          ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
-          ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
-          ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
-        ],
-        onChanged: onChanged,
-      ),
+    final style = MiniDockStyle.fromKey(value);
+    final sub = style.isDocked
+        ? l10n.appearanceMiniPlayerStyleDockedSub
+        : l10n.appearanceMiniPlayerStyleFloatingSub;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        AppearanceChoiceSection(
+          title: l10n.appearanceMiniPlayerStyleLabel,
+          description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
+          insetSelector: false,
+          selector: FullWidthSegments(
+            selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
+            value: style.isDocked ? 'docked' : 'floating',
+            segments: <(String, String, Widget?)>[
+              ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
+              ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
+            ],
+            onChanged: (placement) => onChanged(
+              MiniDockStyle.of(
+                docked: placement == 'docked',
+                compact: style.isCompact,
+              ).name,
+            ),
+          ),
+        ),
+        NavisSwitchListTile(
+          key: const ValueKey<String>('miniPlayerCompactSwitch'),
+          contentPadding: appearanceSwitchPadding(context),
+          title: Text(l10n.appearanceMiniPlayerStyleCompact),
+          subtitle: Text(l10n.appearanceMiniPlayerStyleCompactSub),
+          value: style.isCompact,
+          onChanged: (compact) => onChanged(
+            MiniDockStyle.of(docked: style.isDocked, compact: compact).name,
+          ),
+        ),
+      ],
     );
   }
 }

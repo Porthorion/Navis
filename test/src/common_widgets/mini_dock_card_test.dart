@@ -18,6 +18,29 @@ void main() {
       }
     });
 
+    test('docked compact is a 52 px strip with a 40 px cover', () {
+      for (final floor in [0.0, 24.0]) {
+        for (final pane in <double?>[null, 834]) {
+          final g = miniDockGeometry(
+            MiniDockStyle.dockedCompact,
+            gestureFloor: floor,
+            paneWidth: pane,
+          );
+          expect(
+            (
+              g.cardHeight,
+              g.coverExtent,
+              g.side,
+              g.top,
+              g.bottom,
+              g.slotHeight,
+            ),
+            (52.0, 40.0, 0.0, 0.0, 0.0, 52.0),
+          );
+        }
+      }
+    });
+
     test('floating card is 64 tall with 12/4/8 margins in a 76 slot', () {
       final g = miniDockGeometry(MiniDockStyle.floating);
       expect(
@@ -153,6 +176,27 @@ void main() {
     expect(MiniDockStyle.fromKey('Floating'), MiniDockStyle.floating);
     expect(MiniDockStyle.fromKey('Compact'), MiniDockStyle.floating);
     expect(MiniDockStyle.fromKey('bar'), MiniDockStyle.floating);
+    expect(MiniDockStyle.fromKey('dockedCompact'), MiniDockStyle.dockedCompact);
+    expect(MiniDockStyle.fromKey('DockedCompact'), MiniDockStyle.floating);
+  });
+
+  test('isDocked and isCompact cover all four keys', () {
+    final table = {
+      MiniDockStyle.floating: (false, false),
+      MiniDockStyle.compact: (false, true),
+      MiniDockStyle.docked: (true, false),
+      MiniDockStyle.dockedCompact: (true, true),
+    };
+    expect(table.keys, unorderedEquals(MiniDockStyle.values));
+    for (final MapEntry(key: style, value: (docked, compact))
+        in table.entries) {
+      expect((style.isDocked, style.isCompact), (docked, compact));
+      expect(MiniDockStyle.of(docked: docked, compact: compact), style);
+      expect(
+        MiniDockStyle.of(docked: style.isDocked, compact: style.isCompact),
+        style,
+      );
+    }
   });
 
   testWidgets('MiniDockCard clips its child to the radius', (tester) async {

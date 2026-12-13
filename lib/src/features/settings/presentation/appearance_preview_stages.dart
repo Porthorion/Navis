@@ -307,12 +307,14 @@ class NowPlayingArtPreviewStage extends ConsumerWidget {
             child: _MiniPlayerSample(
               shape: ref.watch(miniPlayerArtShapeProvider),
               style:
-                  ref.watch(
-                        appSettingsProvider.select(
-                          (s) => s.asData?.value.miniPlayerStyle,
-                        ),
-                      ) ==
-                      'docked'
+                  MiniDockStyle.fromKey(
+                    ref.watch(
+                          appSettingsProvider.select(
+                            (s) => s.asData?.value.miniPlayerStyle,
+                          ),
+                        ) ??
+                        'floating',
+                  ).isDocked
                   ? MiniDockStyle.docked
                   : MiniDockStyle.floating,
             ),
@@ -375,8 +377,8 @@ class _MiniPlayerSample extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final docked = style == MiniDockStyle.docked;
-    final compact = style == MiniDockStyle.compact;
+    final docked = style.isDocked;
+    final compact = style.isCompact;
     final slot = miniDockGeometry(style).coverExtent;
     final track = scheme.onSurfaceVariant.withValues(alpha: 0.3);
     final coverRing = progress == MiniProgressStyle.coverRing;
@@ -521,11 +523,11 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
     return _Stage(
       children: <Widget>[
         _Captioned(
-          caption: switch (style) {
-            MiniDockStyle.floating => l10n.appearanceMiniPlayerStyleFloating,
-            MiniDockStyle.docked => l10n.appearanceMiniPlayerStyleDocked,
-            MiniDockStyle.compact => l10n.appearanceMiniPlayerStyleCompact,
-          },
+          // Compact is a switch, not a placement: the caption names the
+          // placement only.
+          caption: style.isDocked
+              ? l10n.appearanceMiniPlayerStyleDocked
+              : l10n.appearanceMiniPlayerStyleFloating,
           child: _ShapeSwitcher(
             shape: '${style.name}-${progress.name}-$shape',
             child: _MiniPlayerSample(

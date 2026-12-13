@@ -1057,6 +1057,7 @@ void main() {
         expect(changed.body[key], value);
       }
     }
+    expect(AppSettingsModel.miniPlayerStyles, contains('dockedCompact'));
     for (final open in [true, false]) {
       final changed = await fixture.post(path, {'desktopSidePanelOpen': open});
       expect(changed.statusCode, HttpStatus.ok);
@@ -1070,7 +1071,7 @@ void main() {
     expect(both.statusCode, HttpStatus.ok);
     final stored = {
       'nowPlayingLayout': 'upNext',
-      'miniPlayerStyle': 'compact',
+      'miniPlayerStyle': 'dockedCompact',
       'miniPlayerProgress': 'off',
       'desktopSidePanelOpen': true,
       'desktopSidePanelTab': 'info',
@@ -1081,6 +1082,7 @@ void main() {
     await expectLayout(stored);
     for (final invalid in <Map<String, Object?>>[
       {'miniPlayerStyle': 'Floating'},
+      {'miniPlayerStyle': 'DockedCompact'},
       {'miniPlayerProgress': 'bar'},
       {'nowPlayingLayout': null},
       {'nowPlayingLayout': 1},
@@ -1102,7 +1104,7 @@ void main() {
     await expectLayout(stored);
     final db = fixture.container.read(navisDatabaseProvider);
     final row = (await db.appSettingsDao.getSettings())!;
-    expect(row.miniPlayerStyle, 'compact');
+    expect(row.miniPlayerStyle, 'dockedCompact');
     expect(row.desktopSidePanelTab, 'info');
   });
 

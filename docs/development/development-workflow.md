@@ -1210,8 +1210,9 @@ targeted production DAO methods. The same endpoint also accepts `themeMode`
 `albumArtShade`, `albumArtColoredShade` and `keepTitleVersionVisible` are
 booleans. The layout settings are `nowPlayingLayout`
 (classic/coverFirst/upNext/justTheMusic), `miniPlayerStyle`
-(floating/docked/compact; drives the phone dock card, including through this
-endpoint, so runtime checks can flip it), `miniPlayerProgress`
+(floating/docked/compact/dockedCompact: `compact` is Floating plus Compact,
+`dockedCompact` Docked plus Compact; drives the phone dock card, including
+through this endpoint, so runtime checks can flip it), `miniPlayerProgress`
 (ring/edgeLine/fill/coverRing/off), `desktopSidePanelOpen` (boolean) and
 `desktopSidePanelTab` (queue/info) and `desktopSidePanelStyle`
 (docked/floating; floating makes the desktop queue and info panel an overlay at

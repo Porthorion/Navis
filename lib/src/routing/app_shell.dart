@@ -1457,8 +1457,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
-    final scrollUnder =
-        touchDock && dockStyle != MiniDockStyle.docked && showPlayer;
+    final scrollUnder = touchDock && !dockStyle.isDocked && showPlayer;
     // Settings and Search draw one card with the mini player under their
     // bottom field (S-M1); the shell then makes its own card transparent.
     final routePath = GoRouter.of(context).state.uri.path;
@@ -2727,8 +2726,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     bottomInset: _BottomNavInset.of(
                                       sheetContext,
                                     ),
-                                    collapsedInsets:
-                                        dockStyle == MiniDockStyle.docked
+                                    collapsedInsets: dockStyle.isDocked
                                         ? EdgeInsets.zero
                                         : EdgeInsets.fromLTRB(
                                             dockGeometry.side,
@@ -2737,8 +2735,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                 rightSystemInsetFor(context),
                                             0,
                                           ),
-                                    collapsedRadius:
-                                        dockStyle == MiniDockStyle.docked
+                                    collapsedRadius: dockStyle.isDocked
                                         ? 0
                                         : dockCardRadius,
                                     // Dismiss the keyboard before the sheet starts

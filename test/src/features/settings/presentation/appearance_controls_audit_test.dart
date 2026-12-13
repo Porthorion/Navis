@@ -1044,9 +1044,20 @@ void main() {
       ),
     ),
 
-    for (final (name, label) in <(String, String)>[
-      ('docked', l10n.appearanceMiniPlayerStyleDocked),
-      ('compact', l10n.appearanceMiniPlayerStyleCompact),
+    // Docked is a segment; Compact is a switch (from Floating it writes
+    // `compact`).
+    for (final (name, control) in <(String, Finder Function())>[
+      (
+        'docked',
+        () => inSelector(
+          'miniPlayerStyleSelector',
+          l10n.appearanceMiniPlayerStyleDocked,
+        ),
+      ),
+      (
+        'compact',
+        () => find.byKey(const ValueKey<String>('miniPlayerCompactSwitch')),
+      ),
     ])
       _Control(
         search: SettingsSearchItem.miniPlayerStyle,
@@ -1055,7 +1066,7 @@ void main() {
         writers: {'updateMiniPlayerStyle'},
         columns: {'miniPlayerStyle'},
         fields: {'miniPlayerStyle'},
-        act: (t) => tap(t, inSelector('miniPlayerStyleSelector', label)),
+        act: (t) => tap(t, control()),
         effect: (c) => expect(
           c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
           name,

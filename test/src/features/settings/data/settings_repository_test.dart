@@ -80,6 +80,11 @@ void main() {
         expect(stored.miniPlayerArtShape, 'circle');
         expect(stored.desktopSidePanelOpen, isTrue);
         expect(stored.desktopSidePanelTab, 'info');
+        // Compact is a switch on either placement: both keys read back.
+        for (final key in ['dockedCompact', 'compact']) {
+          await dao.updateMiniPlayerStyle(key);
+          expect((await repository.getSettings()).miniPlayerStyle, key);
+        }
         // Values only a newer build writes read as the defaults.
         await database.customStatement(
           "UPDATE app_settings SET now_playing_layout = 'sideways', "
