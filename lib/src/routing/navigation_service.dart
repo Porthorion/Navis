@@ -337,6 +337,11 @@ abstract final class NavService {
     String deviceId,
   ) => _drillIn(context, ref, AppRoutes.castDeviceSettings(deviceId));
 
+  /// Open the Queue and Downloaded manager from Download settings.
+  static void openDownloadsManager(BuildContext context, WidgetRef ref) {
+    _drillIn(context, ref, AppRoutes.downloadsManage);
+  }
+
   /// Open the Match Flow list from Playback settings.
   static void openMatchFlow(BuildContext context, WidgetRef ref) {
     _drillIn(context, ref, AppRoutes.matchFlow);

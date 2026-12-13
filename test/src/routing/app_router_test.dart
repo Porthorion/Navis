@@ -33,6 +33,8 @@ import 'package:navis/src/features/settings/presentation/interface_settings_scre
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
+import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
@@ -1321,6 +1323,18 @@ void main() {
       );
     }
 
+    // Each Downloads route builds its own screen: the settings page at the
+    // root, the two-tab manager one level down under Manage.
+    router.go(SettingsPage.downloads.location);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(DownloadSettingsScreen), findsOneWidget);
+    expect(find.byType(DownloadsScreen), findsNothing);
+    router.go(AppRoutes.downloadsManage);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(DownloadsScreen), findsOneWidget);
+
     // Every Integrations service opens its own detail page, e.g. the
     // `/settings/integrations/last-fm` deep link.
     expect(IntegrationsPage.lastFm.location, '/settings/integrations/last-fm');
@@ -2210,6 +2224,7 @@ void main() {
       AppRoutes.likedArtists,
       AppRoutes.matchFlow,
       AppRoutes.matchFlowSearch('flow-1'),
+      AppRoutes.downloadsManage,
       AppRoutes.castDeviceSettings('tv/1'),
       AppRoutes.changelog,
       AppRoutes.privacy,

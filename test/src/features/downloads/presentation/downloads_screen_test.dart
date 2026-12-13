@@ -29,6 +29,7 @@ import 'package:navis/src/features/downloads/data/permanent_download_import_serv
 import 'package:navis/src/features/downloads/domain/backfill_progress.dart';
 import 'package:navis/src/features/downloads/domain/download_metadata_gaps.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
+import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/features/downloads/presentation/download_missing_section.dart';
 import 'package:navis/src/features/downloads/presentation/custom_download_folder_controller.dart';
@@ -38,6 +39,7 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -45,6 +47,22 @@ import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
+
+/// Opens the Advanced group of the Download Settings page (collapsed unless a
+/// custom folder is on or the folder is held).
+Future<void> openAdvanced(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('downloadsAdvancedGroup')),
+    200,
+  );
+  if (find
+      .byKey(const ValueKey('downloadsConcurrentTile'))
+      .evaluate()
+      .isEmpty) {
+    await tester.tap(find.text('Advanced'));
+    await tester.pumpAndSettle();
+  }
+}
 
 void main() {
   late NavisDatabase database;
@@ -197,13 +215,12 @@ void main() {
               theme: testTheme(),
               localizationsDelegates: navisLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: const DownloadsScreen(),
+              home: const DownloadSettingsScreen(),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Settings'));
-        await tester.pumpAndSettle();
+        await openAdvanced(tester);
         expect(
           find.byKey(const ValueKey('downloadsFilesAppTile')),
           inFilesApp ? findsOneWidget : findsNothing,
@@ -255,7 +272,7 @@ void main() {
             theme: testTheme(),
             localizationsDelegates: navisLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const DownloadsScreen(),
+            home: const DownloadSettingsScreen(),
           ),
         ),
       );
@@ -281,8 +298,6 @@ void main() {
         find.byKey(const ValueKey('downloadsFolderHoldBanner')),
         findsOneWidget,
       );
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('downloadsFolderHoldBanner')),
         findsOneWidget,
@@ -504,13 +519,12 @@ void main() {
               theme: testTheme(),
               localizationsDelegates: navisLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: const DownloadsScreen(),
+              home: const DownloadSettingsScreen(),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Settings'));
-        await tester.pumpAndSettle();
+        await openAdvanced(tester);
         if (previouslyEnabled) {
           await tester.tap(find.text('Choose Folder'));
         } else {
@@ -573,26 +587,23 @@ void main() {
             theme: testTheme(),
             localizationsDelegates: navisLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const DownloadsScreen(),
+            home: const DownloadSettingsScreen(),
           ),
         ),
       );
-      await tester.pump();
-      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Advanced'), 200);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      final customFolder = find.widgetWithText(SwitchListTile, 'Custom Folder');
+      await tester.scrollUntilVisible(customFolder, 200);
 
-      await tester.tap(find.widgetWithText(SwitchListTile, 'Custom Folder'));
+      await tester.tap(customFolder);
       await tester.pump();
       await tester.pump();
       expect(find.text('Moving downloaded tracks...'), findsOneWidget);
 
-      // Leaving the tab disposes it while the folder is still being scanned.
-      await tester.tap(find.text('Downloaded'));
-      await tester.pumpAndSettle();
       service.previewGate.complete();
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
 
       final toggle = tester.widget<SwitchListTile>(
@@ -661,13 +672,11 @@ void main() {
             theme: testTheme(),
             localizationsDelegates: navisLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const DownloadsScreen(),
+            home: const DownloadSettingsScreen(),
           ),
         ),
       );
       await tester.pump();
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
     }
 
     Future<bool> enabled(WidgetTester tester) async =>
@@ -1239,9 +1248,6 @@ void main() {
         tester.getRect(find.byType(AdaptiveTrackRow).first).width,
         measure - inset,
       );
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
-      expectBody(find.byType(TabBarView));
       expect(tester.takeException(), isNull);
     });
   }
@@ -1302,6 +1308,87 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  // Manage is a drill-in under Download Settings, so the two-pane Settings
+  // shows its back control too (the pane root has none).
+  for (final desktop in <bool>[true, false]) {
+    testWidgets('Manage keeps its back control inside the two-pane Settings '
+        '(${desktop ? 'desktop strip' : 'touch app bar'})', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      final size = desktop ? const Size(1280, 800) : const Size(390, 844);
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final scoped = SettingsPaneScope(
+        pageColumn: 900,
+        previewColumn: null,
+        child: Builder(
+          builder: (context) => desktop
+              ? const DownloadsScreen()
+              : Scaffold(
+                  body: TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        // The pushed route sits outside the scope above, so it
+                        // carries its own, as the pane does for its pages.
+                        builder: (_) => const SettingsPaneScope(
+                          pageColumn: 900,
+                          previewColumn: null,
+                          child: DownloadsScreen(),
+                        ),
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: withTestDatabase(
+            database,
+            overrides: [
+              downloadFolderProblemProvider.overrideWithValue(
+                const AsyncData(null),
+              ),
+              downloadQueueProvider.overrideWithValue(
+                const AsyncData(<DownloadQueueTableData>[]),
+              ),
+              permanentCachedTracksProvider.overrideWithValue(
+                const AsyncData(<CachedTracksTableData>[]),
+              ),
+            ],
+          ),
+          child: MaterialApp(
+            theme: testTheme(),
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AdaptiveContextScope(
+              adaptiveContext: resolveAdaptiveContext(
+                desktopRuntime: desktop,
+                viewportSize: size,
+                safePadding: EdgeInsets.zero,
+              ),
+              child: scoped,
+            ),
+          ),
+        ),
+      );
+      if (!desktop) {
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+      }
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey<String>('desktopDownloadsBackButton')),
+        desktop ? findsOneWidget : findsNothing,
+      );
+      expect(find.byType(BackButton), desktop ? findsNothing : findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'desktop downloaded-track menu separates the destructive action',
@@ -1594,13 +1681,13 @@ void main() {
             theme: testTheme(),
             localizationsDelegates: navisLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const DownloadsScreen(),
+            home: const DownloadSettingsScreen(),
           ),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
       container = ProviderScope.containerOf(
-        tester.element(find.byType(DownloadsScreen)),
+        tester.element(find.byType(DownloadSettingsScreen)),
       );
       container
           .read(manualDownloadMatchingProvider.notifier)
@@ -1618,9 +1705,12 @@ void main() {
             ),
             automaticallyImported: 0,
           );
-      await tester.tap(find.text('Settings'));
+      await openAdvanced(tester);
+      final matchingTile = find.widgetWithText(ListTile, 'Manual Matching');
+      await tester.scrollUntilVisible(matchingTile, 200);
+      await tester.ensureVisible(matchingTile);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Manual Matching'));
+      await tester.tap(matchingTile);
       await tester.pumpAndSettle();
       await tester.tap(find.text('unknown.flac'));
       await tester.pumpAndSettle();
@@ -1644,12 +1734,20 @@ void main() {
       expect(container.read(manualDownloadMatchingProvider).pendingCount, 0);
     });
 
-    testWidgets('marks files imported even if the tab was left mid-import', (
+    testWidgets('marks files imported even if the page was left mid-import', (
       tester,
     ) async {
       await startManualImport(tester);
-      await tester.tap(find.text('Downloaded'));
+      // Leave the page (it is disposed) while the import is still running.
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .pushReplacement(
+              MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+            ),
+      );
       await tester.pumpAndSettle();
+      expect(find.byType(DownloadSettingsScreen), findsNothing);
 
       service.importGate!.complete();
       await tester.pumpAndSettle();
@@ -1695,14 +1793,17 @@ void main() {
               viewportSize: const Size(800, 600),
               safePadding: EdgeInsets.zero,
             ),
-            child: const DownloadsScreen(),
+            child: const DownloadSettingsScreen(),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
     final folderSwitch = find.widgetWithText(SwitchListTile, 'Custom Folder');
+    await tester.pumpAndSettle();
+    await openAdvanced(tester);
+    await tester.scrollUntilVisible(folderSwitch, 200);
+    await tester.ensureVisible(folderSwitch);
+    await tester.pumpAndSettle();
 
     await tester.tap(folderSwitch);
     await tester.pumpAndSettle();
@@ -1735,7 +1836,10 @@ void main() {
     }
   }
 
-  Widget mobileDownloads(List<Object> overrides) => ProviderScope(
+  Widget mobileDownloads(
+    List<Object> overrides, {
+    Widget home = const DownloadsScreen(),
+  }) => ProviderScope(
     overrides: withTestDatabase(
       database,
       overrides: [
@@ -1753,7 +1857,7 @@ void main() {
           viewportSize: const Size(800, 1200),
           safePadding: EdgeInsets.zero,
         ),
-        child: const DownloadsScreen(),
+        child: home,
       ),
     ),
   );
@@ -1864,19 +1968,21 @@ void main() {
         permanentCachedTracksProvider.overrideWithValue(
           const AsyncData(<CachedTracksTableData>[]),
         ),
-      ]),
+      ], home: const DownloadSettingsScreen()),
     );
-    await tester.tap(find.text('Settings'));
     await settle(tester);
 
     expect(find.text('Quality'), findsOneWidget);
     expect(find.text('Ask Every Time'), findsOneWidget);
-    expect(find.textContaining('2 downloads at a time'), findsOneWidget);
 
-    await tester.tap(find.text('Ask Every Time'));
-    await settle(tester);
-    await tester.tap(find.text('192 kbps MP3').last);
-    await settle(tester);
+    Future<void> pick(String rowKey, String optionKey) async {
+      await tester.tap(find.byKey(ValueKey<String>(rowKey)));
+      await settle(tester);
+      await tester.tap(find.byKey(ValueKey<String>(optionKey)));
+      await settle(tester);
+    }
+
+    await pick('downloadQualityMode', 'download-quality-192');
     var preference = (await tester.runAsync(
       () => database.appSettingsDao.getDownloadQualityPreference(),
     ))!;
@@ -1885,35 +1991,40 @@ void main() {
     // Choosing here answers the one-time question.
     expect(preference.prompted, isTrue);
 
-    await tester.tap(find.text('MP3'));
-    await settle(tester);
-    await tester.tap(find.text('OPUS').last);
-    await settle(tester);
+    await pick('downloadFormat', 'download-format-opus');
     preference = (await tester.runAsync(
       () => database.appSettingsDao.getDownloadQualityPreference(),
     ))!;
     expect(preference.format, 'opus');
     expect(find.text('192 kbps OPUS'), findsOneWidget);
 
-    await tester.tap(find.text('192 kbps OPUS'));
-    await settle(tester);
-    await tester.tap(find.text('Original Quality').last);
-    await settle(tester);
+    await pick('downloadQualityMode', 'download-quality-original');
     preference = (await tester.runAsync(
       () => database.appSettingsDao.getDownloadQualityPreference(),
     ))!;
     expect(preference.mode, DownloadQualityMode.original);
-    final formatField = tester.widget<DropdownButton<String>>(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('downloadFormat:opus')),
-        matching: find.byType(DropdownButton<String>),
-      ),
+    // Original files are never transcoded: the format row is inert.
+    expect(
+      tester
+          .widgetList<IgnorePointer>(
+            find.ancestor(
+              of: find.byKey(const ValueKey<String>('downloadFormat')),
+              matching: find.byType(IgnorePointer),
+            ),
+          )
+          .any((w) => w.ignoring),
+      isTrue,
     );
-    expect(formatField.onChanged, isNull);
 
+    // The concurrent-downloads slider lives in the Advanced group.
+    await tester.scrollUntilVisible(find.text('Advanced'), 200);
+    await tester.tap(find.text('Advanced'));
+    await settle(tester);
+    expect(find.textContaining('2 downloads at a time'), findsOneWidget);
     final slider = find.byKey(
       const ValueKey<String>('downloadsConcurrentSlider'),
     );
+    await tester.scrollUntilVisible(slider, 200);
     await tester.drag(slider, const Offset(400, 0));
     await settle(tester);
     verify(() => service.setMaxConcurrentDownloads(4)).called(1);
@@ -2003,9 +2114,10 @@ void main() {
           permanentCachedTracksProvider.overrideWithValue(
             const AsyncData(<CachedTracksTableData>[]),
           ),
-        ]),
+        ], home: const DownloadSettingsScreen()),
       );
-      await tester.tap(find.text('Settings'));
+      await settle(tester);
+      await openAdvanced(tester);
       await settle(tester);
     }
 

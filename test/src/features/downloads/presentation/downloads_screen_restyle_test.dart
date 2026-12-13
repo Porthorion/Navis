@@ -398,41 +398,6 @@ void main() {
     });
   });
 
-  group('settings', () {
-    Future<void> openSettings(WidgetTester tester) async {
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('two columns at 1280 desktop', (tester) async {
-      await pump(tester, size: const Size(1920, 1000), desktop: true);
-      await openSettings(tester);
-      final storage = tester.getRect(
-        find.byKey(const ValueKey<String>('downloadsStorageCard')),
-      );
-      final group = tester.getRect(
-        find.byKey(const ValueKey<String>('downloadsSettingsCard')),
-      );
-      expect(group.left, greaterThan(storage.right));
-      expect(group.top, closeTo(storage.top, 1));
-      expect(find.text('Clear Permanent Downloads'), findsNothing);
-    });
-
-    testWidgets('one column at 390', (tester) async {
-      await pump(tester);
-      await openSettings(tester);
-      expect(
-        find.byKey(const ValueKey<String>('downloadsSettingsCard')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('downloadsStorageCard')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  });
-
   testWidgets('content shares one 1200 measure at 1920', (tester) async {
     await pump(
       tester,
@@ -584,12 +549,14 @@ void main() {
     expect(order, orderedEquals([...order]..sort()));
   });
 
-  testWidgets('phone, large text on 320: tabs scroll and no label is clipped', (
+  testWidgets('phone, large text on 320: tabs do not clip a label', (
     tester,
   ) async {
     await pump(tester, size: const Size(320, 640), textScale: 2);
     expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isTrue);
-    for (final label in ['Queue', 'Downloaded', 'Settings']) {
+    // The manager has two tabs; settings left it.
+    expect(tester.widget<TabBar>(find.byType(TabBar)).tabs, hasLength(2));
+    for (final label in ['Queue', 'Downloaded']) {
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(of: find.byType(TabBar), matching: find.text(label)),
       );
@@ -613,7 +580,7 @@ void main() {
   });
 
   for (final size in const [Size(320, 640), Size(390, 844)]) {
-    for (final tab in ['Queue', 'Downloaded', 'Settings']) {
+    for (final tab in ['Queue', 'Downloaded']) {
       testWidgets(
         'no overflow at text scale 2 on ${size.width.toInt()}: $tab',
         (tester) async {

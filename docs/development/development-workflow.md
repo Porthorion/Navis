@@ -1323,7 +1323,11 @@ For mobile track-layout diagnostics, clone-only
 `downloadQuality320`, `downloadQualityAlwaysUse`, or
 `downloadQualityAlwaysAsk`. It
 exercises mounted shared rows through their scroll owner, menu/download callbacks, Downloads tab
-controller, or Flutter touch events on the playlist drag handle. The custom
+controller, or Flutter touch events on the playlist drag handle. The Downloads
+tab actions need their page open first: `downloadsQueueTab` and `downloadedTab`
+switch the two tabs of the manager at `/settings/downloads/manage`, and
+`downloadsSettingsTab` only checks that Settings > Downloads
+(`/settings/downloads`) is showing (it navigates nowhere). The custom
 folder actions call the Downloads settings switch's own callback, only when it
 is on (turning it on would open the system folder picker), and press the
 turn-off dialog's own confirm button. The download-quality actions call the

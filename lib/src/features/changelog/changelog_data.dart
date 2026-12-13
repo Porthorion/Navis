@@ -230,6 +230,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Downloads settings is its own page: usage with an Open button, '
+        'quality, automatic downloads, an Advanced group and Remove All '
+        'Downloads in a box of its own. The Queue and Downloaded lists open '
+        'from Open.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The offline, paused downloads and download folder notices share one '
         'calm card, and the paused downloads card has a Resume button.',
         type: ChangelogEntryType.improvement,

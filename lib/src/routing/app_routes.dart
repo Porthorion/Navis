@@ -192,6 +192,7 @@ abstract final class AppRoutes {
   static const settingsShortcutsSegment = 'shortcuts';
   static const settingsUnavailableItemsSegment = 'unavailable-items';
   static const castDeviceSettingsSegment = 'cast-device/:deviceId';
+  static const downloadsManageSegment = 'manage';
   static const matchFlowSegment = 'match-flow';
   static const matchFlowSearchSegment = ':flowId/search';
   static const changelogSegment = 'changelog';
@@ -208,6 +209,8 @@ abstract final class AppRoutes {
 
   static String get equalizer => SettingsPage.equalizer.location;
   static String get unavailableItems => SettingsPage.unavailableItems.location;
+  static String get downloadsManage =>
+      '${SettingsPage.downloads.location}/$downloadsManageSegment';
   static String get matchFlow =>
       '${SettingsPage.playback.location}/$matchFlowSegment';
   static String matchFlowSearch(String flowId) =>

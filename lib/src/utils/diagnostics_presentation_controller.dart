@@ -21,6 +21,7 @@ import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
+import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:path/path.dart' as p;
 
@@ -208,9 +209,18 @@ class DiagnosticsPresentationController {
     if (!trackActions.contains(action)) throw const FormatException();
     final root = _boundaryKey.currentContext;
     if (root is! Element) throw const DiagnosticsPresentationUnavailable();
-    if (action == 'downloadedTab' ||
-        action == 'downloadsSettingsTab' ||
-        action == 'downloadsQueueTab') {
+    if (action == 'downloadsSettingsTab') {
+      // Settings > Downloads is a page of its own: navigate there; this only
+      // checks that it is what is showing.
+      final page = _findElement(
+        root,
+        (element) =>
+            element.widget is DownloadSettingsScreen &&
+            ModalRoute.of(element)?.isCurrent != false,
+      );
+      if (page == null) throw const DiagnosticsPresentationUnavailable();
+    } else if (action == 'downloadedTab' || action == 'downloadsQueueTab') {
+      // The Queue / Downloaded manager lives at /settings/downloads/manage.
       final downloads = _findElement(
         root,
         (element) =>
@@ -222,11 +232,7 @@ class DiagnosticsPresentationController {
           : _findElement(downloads, (element) => element.widget is TabBar);
       final controller = (tabs?.widget as TabBar?)?.controller;
       if (controller == null) throw const DiagnosticsPresentationUnavailable();
-      controller.animateTo(switch (action) {
-        'downloadsQueueTab' => 0,
-        'downloadedTab' => 1,
-        _ => 2,
-      });
+      controller.animateTo(action == 'downloadsQueueTab' ? 0 : 1);
     } else if (action == 'customFolderOff') {
       final tile = _findElement(
         root,
