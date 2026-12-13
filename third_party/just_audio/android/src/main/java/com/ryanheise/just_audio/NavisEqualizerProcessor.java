@@ -49,6 +49,7 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
     private final Map<String, Double> decodedSources = new HashMap<>(); // method-channel thread only
     private final AtomicBoolean liveRefresh = new AtomicBoolean();
     private volatile String currentKey;
+    private Runnable positionReset = () -> { }; // set once at construction of the chain
     private volatile double currentDb;
     // Playback thread only. offsetUs -> key of the streams Media3 announced, and the key that
     // takes over at the next flush.
@@ -156,6 +157,12 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
     /** Playback thread: Media3 dropped its pending stream changes (seek, disable); so do we. */
     void dropPendingStreams() {
         streamKeys.clear();
+        positionReset.run();
+    }
+
+    /** Called by {@link #dropPendingStreams}: the pitch stage drops its gapless carry on a seek (BE-33). */
+    void setPositionResetListener(Runnable listener) {
+        positionReset = listener;
     }
 
     /**
