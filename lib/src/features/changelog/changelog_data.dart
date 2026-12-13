@@ -391,6 +391,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'New setting, Performance Mode in Appearance: on a weak, warm or '
+        'battery-saving device Auto turns off motion effects and album colors '
+        'so Navis runs smoother and cooler. Choose On or Off to decide '
+        'yourself.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The Equalizer page is cleaner: Editing Mode is a row that opens a '
         'list, and Frequency, Gain and Q are plain rows at every text size. '
         'Values that Simple and 10-Band fix show an info icon.',

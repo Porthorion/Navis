@@ -3469,7 +3469,15 @@ prefetch) follows the effective value, so the theme returns to the selected
 colour; `_coverColourFetchAllowedProvider` is false, so neither the prefetch
 nor `artworkSeedColorProvider` fetches a cover to read its colour (a colour
 already cached is still served). The Appearance toggle keeps reading
-`dynamicAlbumColorEnabledProvider`, the stored value. On Android the app root
+`dynamicAlbumColorEnabledProvider`, the stored value, and its subtitle reads
+"Off while Performance Mode is on" while the mode is active. The control
+itself sits on the Appearance root under the three page rows
+(`_PerformanceModeOption`): an Auto/On/Off segmented selector on touch
+platforms, with a status line under it only for Auto (the active reason, or
+"Full effects on this device"), and a plain On/Off switch on the desktop
+runtime, where a stored Auto reads as Off. It writes through
+`performanceModeProvider.notifier.setPreference` and is a Settings search
+entry (`SettingsSearchItem.performanceMode`). On Android the app root
 sends `setRefreshRateCap(capped: active)` when the state changes; native
 re-applies the cap on resume itself. Both return when the mode ends.
 

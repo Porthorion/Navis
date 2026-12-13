@@ -43,6 +43,7 @@ enum SettingsSearchItem {
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerArtShape(SettingsPage.appearance, AppearancePage.layout),
+  performanceMode(SettingsPage.appearance),
   libraryPages(SettingsPage.interface),
   keepVersions(SettingsPage.interface),
   hapticsMaster(SettingsPage.haptics),
@@ -221,6 +222,11 @@ enum SettingsSearchItem {
         title: l.appearanceMiniPlayerArtShapeLabel,
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: l.settingsSearchKeywordsMiniPlayerArtShape,
+      ),
+      performanceMode => (
+        title: l.performanceModeTitle,
+        path: appearance,
+        keywords: l.settingsSearchKeywordsPerformanceMode,
       ),
       libraryPages => (
         title: l.appearancePagesSectionLabel,

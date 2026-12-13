@@ -546,6 +546,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'lyrics style cover stays immersive karaoke full screen';
 
   @override
+  String get settingsSearchKeywordsPerformanceMode =>
+      'battery saver smooth cooler hot warm lag slow animations motion effects album colors weak device';
+
+  @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
       'dock floating docked compact mini player';
 
@@ -4974,6 +4978,38 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceDynamicAlbumColorSub =>
       'Album art replaces your accent when a cover has one.';
+
+  @override
+  String get appearanceDynamicAlbumColorPerformanceSub =>
+      'Off while Performance Mode is on';
+
+  @override
+  String get performanceModeTitle => 'Performance Mode';
+
+  @override
+  String get performanceModeDescription =>
+      'Turns off motion effects and album colors so Navis runs smoother and cooler.';
+
+  @override
+  String get performanceModeAuto => 'Auto';
+
+  @override
+  String get performanceModeOn => 'On';
+
+  @override
+  String get performanceModeOff => 'Off';
+
+  @override
+  String get performanceModeStatusWeakDevice => 'On now: weak device';
+
+  @override
+  String get performanceModeStatusThermal => 'On now: device is warm';
+
+  @override
+  String get performanceModeStatusBatterySaver => 'On now: battery saver';
+
+  @override
+  String get performanceModeStatusFullEffects => 'Full effects on this device';
 
   @override
   String get appearanceAlbumArtShadeLabel => 'Album Art Shade';

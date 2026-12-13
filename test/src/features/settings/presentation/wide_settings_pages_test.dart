@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -111,18 +112,28 @@ void main() {
 
   double left(WidgetTester tester, Finder f) => tester.getTopLeft(f.first).dx;
 
+  // The three page rows; the Performance Mode switch is a ListTile too.
+  final pageRows = find.byWidgetPredicate(
+    (w) => w is ListTile && w.trailing is Row,
+  );
+
   group('Appearance root', () {
     testWidgets('1920: the three rows spread over two columns like Sync', (
       tester,
     ) async {
       await pump(tester, const Size(1920, 1080), root);
-      final rows = find.byType(ListTile);
+      final rows = pageRows;
       expect(rows, findsNWidgets(3));
       final x = <double>[
         for (var i = 0; i < 3; i++) tester.getTopLeft(rows.at(i)).dx,
       ];
       expect(x[1], x[0], reason: 'Colors and Layout share the first column');
       expect(x[2] - x[0], second, reason: 'Shape starts the second column');
+      expect(
+        tester.getTopLeft(find.byType(NavisSwitchListTile)).dx,
+        x[2],
+        reason: 'Performance Mode sits under Shape',
+      );
       expect(
         tester.getSize(rows.first).width,
         kSettingsColumnWidth,
@@ -132,7 +143,7 @@ void main() {
 
     testWidgets('1280: one column, as before', (tester) async {
       await pump(tester, const Size(1280, 800), root);
-      final rows = find.byType(ListTile);
+      final rows = pageRows;
       expect(rows, findsNWidgets(3));
       for (var i = 1; i < 3; i++) {
         expect(
@@ -148,7 +159,7 @@ void main() {
 
     testWidgets('phone 412: one full-width column, as before', (tester) async {
       await pump(tester, const Size(412, 800), root, pane: false);
-      final rows = find.byType(ListTile);
+      final rows = pageRows;
       expect(rows, findsNWidgets(3));
       expect(tester.getSize(rows.first).width, 412);
       expect(

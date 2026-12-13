@@ -87,6 +87,12 @@ final _unindexed = <String, Map<String, String>>{
     'Delete All Presets',
     'Reset Caches & Rebuild Library',
   ]),
+  for (final name in ['appearance', 'appearance-desktop'])
+    name: _because(
+      'link row to an Appearance page, found through the '
+      'Appearance category',
+      ['Colors', 'Layout', 'Shape'],
+    ),
   'colors': {
     ..._because(
       'colour option reached through the Appearance category or Theme Mode '
@@ -238,6 +244,16 @@ void main() {
           name: 'cache',
           desktop: false,
           build: (f) => CacheSettingsScreen(focus: f),
+        ),
+        (
+          name: 'appearance',
+          desktop: false,
+          build: (f) => AppearanceSettingsScreen(focus: f),
+        ),
+        (
+          name: 'appearance-desktop',
+          desktop: true,
+          build: (f) => AppearanceSettingsScreen(focus: f),
         ),
         (
           name: 'colors',
@@ -413,6 +429,7 @@ void main() {
 }
 
 String _locationOf(String name) => switch (name) {
+  'appearance' || 'appearance-desktop' => SettingsPage.appearance.location,
   'colors' => AppearancePage.colors.location,
   'layout' || 'layout-desktop' => AppearancePage.layout.location,
   _ => SettingsPage.values.byName(name).location,

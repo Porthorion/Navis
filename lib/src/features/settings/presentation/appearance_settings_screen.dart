@@ -17,6 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
+import 'package:navis/src/features/performance/domain/performance_mode.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/content_layout.dart';
@@ -85,7 +87,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
         title: Text(title),
       ),
       body: page == null
-          ? const _AppearanceRoot()
+          ? SettingsFocusScope(focus: focus, child: const _AppearanceRoot())
           : SettingsFocusScope(
               focus: focus,
               child: _AppearancePageBody(page: page, focus: focus),
@@ -153,7 +155,72 @@ class _AppearanceRoot extends ConsumerWidget {
           tiles[1],
           const SettingsColumnBreak(columns: <int>{2, 3}),
           tiles[2],
+          const SettingsSearchTarget(
+            item: SettingsSearchItem.performanceMode,
+            child: _PerformanceModeOption(),
+          ),
         ]),
+      ),
+    );
+  }
+}
+
+/// Performance Mode: Auto, On or Off (On or Off alone on desktop, which has
+/// no device check). Reads and writes only through [performanceModeProvider].
+class _PerformanceModeOption extends ConsumerWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final state = ref.watch(performanceModeProvider);
+    final controller = ref.read(performanceModeProvider.notifier);
+    if (resolveAdaptiveContextFor(context).desktopRuntime) {
+      return NavisSwitchListTile(
+        key: const ValueKey<String>('performanceModeSwitch'),
+        contentPadding: appearanceSwitchPadding(context),
+        title: Text(l10n.performanceModeTitle),
+        subtitle: Text(l10n.performanceModeDescription),
+        // Auto reads as Off here: desktop has no signals to switch it on.
+        value: state.preference == PerformanceModePreference.on,
+        onChanged: (on) => controller.setPreference(
+          on ? PerformanceModePreference.on : PerformanceModePreference.off,
+        ),
+      );
+    }
+    ButtonSegment<PerformanceModePreference> segment(
+      PerformanceModePreference value,
+      String text,
+    ) => ButtonSegment<PerformanceModePreference>(
+      value: value,
+      label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    return AppearanceChoiceSection(
+      title: l10n.performanceModeTitle,
+      description: l10n.performanceModeDescription,
+      note: state.preference == PerformanceModePreference.auto
+          ? switch (state.reason) {
+              PerformanceModeReason.weakDevice =>
+                l10n.performanceModeStatusWeakDevice,
+              PerformanceModeReason.thermal =>
+                l10n.performanceModeStatusThermal,
+              PerformanceModeReason.batterySaver =>
+                l10n.performanceModeStatusBatterySaver,
+              _ => l10n.performanceModeStatusFullEffects,
+            }
+          : null,
+      selector: SegmentedButton<PerformanceModePreference>(
+        key: const ValueKey<String>('performanceModeSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<PerformanceModePreference>>[
+          segment(PerformanceModePreference.auto, l10n.performanceModeAuto),
+          segment(PerformanceModePreference.on, l10n.performanceModeOn),
+          segment(PerformanceModePreference.off, l10n.performanceModeOff),
+        ],
+        selected: <PerformanceModePreference>{state.preference},
+        onSelectionChanged: (selection) =>
+            controller.setPreference(selection.first),
       ),
     );
   }
@@ -496,6 +563,7 @@ class _AppearancePageBody extends ConsumerWidget {
     ) = values;
 
     const stage = MiniScreenPreviewStage();
+    final performanceActive = ref.watch(performanceModeActiveProvider);
     return <PreviewSection>[
       PreviewSection(
         label: l10n.appearanceLooksLabel,
@@ -655,7 +723,11 @@ class _AppearancePageBody extends ConsumerWidget {
           NavisSwitchListTile(
             contentPadding: appearanceSwitchPadding(context),
             title: Text(l10n.appearanceDynamicAlbumColorLabel),
-            subtitle: Text(l10n.appearanceDynamicAlbumColorSub),
+            subtitle: Text(
+              performanceActive
+                  ? l10n.appearanceDynamicAlbumColorPerformanceSub
+                  : l10n.appearanceDynamicAlbumColorSub,
+            ),
             value: dynamicAlbumColorEnabled,
             onChanged: (enabled) async {
               final db = ref.read(navisDatabaseProvider);
