@@ -6435,12 +6435,6 @@ abstract class AppLocalizations {
   /// **'Transcode Format'**
   String get downloadsSettingsFormatLabel;
 
-  /// No description provided for @downloadsSettingsFormatHelper.
-  ///
-  /// In en, this message translates to:
-  /// **'Used for downloads below original quality'**
-  String get downloadsSettingsFormatHelper;
-
   /// No description provided for @downloadsSettingsConcurrentTitle.
   ///
   /// In en, this message translates to:

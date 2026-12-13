@@ -21,6 +21,7 @@ import 'package:navis/src/features/settings/presentation/appearance_layout.dart'
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
@@ -1714,14 +1715,9 @@ void main() {
       final switchTile = find.byKey(const ValueKey<String>('autoLooksSwitch'));
       Finder dropdown(String key) =>
           find.byKey(ValueKey<String>('auto${key}LookDropdown'));
-      String? shown(WidgetTester tester, String key) => tester
-          .widget<DropdownButtonFormField<String?>>(
-            find.descendant(
-              of: dropdown(key),
-              matching: find.byType(DropdownButtonFormField<String?>),
-            ),
-          )
-          .initialValue;
+      // The row's current choice; '' is None.
+      String shown(WidgetTester tester, String key) =>
+          tester.widget<SettingsChoiceRow<String>>(dropdown(key)).current;
 
       testWidgets('is hidden outside Auto', (tester) async {
         await pumpAppearance(tester, looks: looks);
@@ -1736,7 +1732,7 @@ void main() {
         expect(dropdown('Light'), findsNothing);
       });
 
-      testWidgets('the switch saves and reveals both dropdowns', (
+      testWidgets('the switch saves and reveals both Look rows', (
         tester,
       ) async {
         final container = await pumpAppearance(
@@ -1755,30 +1751,32 @@ void main() {
         expect(settings?.themeMode, 'dark', reason: 'only the switch changes');
       });
 
-      testWidgets('dropdowns list the Looks and None, and save a choice', (
-        tester,
-      ) async {
-        final container = await pumpAppearance(
-          tester,
-          themeMode: 'system',
-          looks: looks,
-          autoLooksEnabled: true,
-        );
-        expect(find.text(l10n.appearanceAutoLooksLight), findsWidgets);
-        expect(find.text(l10n.appearanceAutoLooksDark), findsWidgets);
-        expect(shown(tester, 'Light'), isNull);
-        await tester.tap(dropdown('Dark'));
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text('Morning'), findsWidgets);
-        expect(find.text(l10n.appearanceAutoLooksNone), findsWidgets);
-        await tester.tap(find.text('Evening').last);
-        await tester.pump(const Duration(milliseconds: 500));
-        final settings = await tester.runAsync(
-          container.read(navisDatabaseProvider).appSettingsDao.getSettings,
-        );
-        expect(settings?.autoDarkLookId, 'b');
-        expect(settings?.autoLightLookId, isNull);
-      });
+      testWidgets(
+        'rows open a sheet of the Looks and None, and save a choice',
+        (tester) async {
+          final container = await pumpAppearance(
+            tester,
+            themeMode: 'system',
+            looks: looks,
+            autoLooksEnabled: true,
+          );
+          expect(find.text(l10n.appearanceAutoLooksLight), findsWidgets);
+          expect(find.text(l10n.appearanceAutoLooksDark), findsWidgets);
+          expect(shown(tester, 'Light'), '');
+          expect(find.byType(DropdownButtonFormField<String?>), findsNothing);
+          await tester.tap(dropdown('Dark'));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.text('Morning'), findsWidgets);
+          expect(find.text(l10n.appearanceAutoLooksNone), findsWidgets);
+          await tester.tap(find.text('Evening').last);
+          await tester.pump(const Duration(milliseconds: 500));
+          final settings = await tester.runAsync(
+            container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+          );
+          expect(settings?.autoDarkLookId, 'b');
+          expect(settings?.autoLightLookId, isNull);
+        },
+      );
 
       testWidgets('a deleted Look shows None while the switch stays on', (
         tester,
@@ -1792,7 +1790,7 @@ void main() {
           autoDarkLookId: 'gone',
         );
         expect(shown(tester, 'Light'), 'a');
-        expect(shown(tester, 'Dark'), isNull);
+        expect(shown(tester, 'Dark'), '');
         expect(tester.widget<SwitchListTile>(switchTile).value, isTrue);
       });
     });

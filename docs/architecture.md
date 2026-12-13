@@ -3388,7 +3388,10 @@ Settings):
 - `/settings/desktop` (Window, Keyboard, Navigation and Queue and Info Panel; the two style rows are
   `SettingsChoiceRow`s), `/settings/shortcuts` (key chips at the right, Reset to Defaults asks first) - desktop
   only; other platforms are redirected to `/settings`. `settings_choice_sheet.dart` holds the shared value
-  row and its radio-list sheet (a bottom sheet on phones, a popover on wide windows); Sync's interval uses it.
+  row and its radio-list sheet (a bottom sheet on phones, a popover on wide windows); Sync's interval uses it,
+  and so do the Downloads quality and format, the Appearance Auto-preset Looks, the Interface language and the
+  onboarding quality, format and crossfade type (DD1 P1): a choice that changes a setting is a value row, never a
+  dropdown. `enabled: false` dims a row to 50%, out of reach and announced disabled.
 
 The top-level Settings list renders its groups from one explicit, ordered map
 on every layout (phone, tablet, desktop): Server & Accounts (Server

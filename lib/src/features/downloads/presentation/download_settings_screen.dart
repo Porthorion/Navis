@@ -529,18 +529,6 @@ class _DownloadQualitySettings extends ConsumerWidget {
       DownloadQualityMode.transcode => '${preference.bitRate}',
     };
     final original = preference.mode == DownloadQualityMode.original;
-    final formatRow = SettingsChoiceRow<String>(
-      key: const ValueKey<String>('downloadFormat'),
-      keyPrefix: 'download-format',
-      title: l10n.downloadsSettingsFormatLabel,
-      subtitle: l10n.downloadsSettingsFormatHelper,
-      current: preference.format,
-      choices: <SettingsChoice<String>>[
-        for (final format in kDownloadFormatOptions)
-          SettingsChoice<String>(format, downloadFormatLabel(format)),
-      ],
-      onChanged: (value) => unawaited(dao.updateDownloadFormat(value)),
-    );
     return Column(
       children: <Widget>[
         SettingsChoiceRow<String>(
@@ -578,24 +566,19 @@ class _DownloadQualitySettings extends ConsumerWidget {
             unawaited(dao.updateDownloadQualityPrompted(prompted: true));
           },
         ),
-        // Original quality is never transcoded, so the format does not apply:
-        // dimmed, out of reach and announced disabled (the row's own node
-        // would still read as enabled), like Playback's locked rows.
-        if (original)
-          Semantics(
-            container: true,
-            enabled: false,
-            label: l10n.downloadsSettingsFormatLabel,
-            child: ExcludeSemantics(
-              child: ExcludeFocus(
-                child: IgnorePointer(
-                  child: Opacity(opacity: 0.38, child: formatRow),
-                ),
-              ),
-            ),
-          )
-        else
-          formatRow,
+        // Original quality is never transcoded, so the format does not apply.
+        SettingsChoiceRow<String>(
+          key: const ValueKey<String>('downloadFormat'),
+          keyPrefix: 'download-format',
+          title: l10n.downloadsSettingsFormatLabel,
+          enabled: !original,
+          current: preference.format,
+          choices: <SettingsChoice<String>>[
+            for (final format in kDownloadFormatOptions)
+              SettingsChoice<String>(format, downloadFormatLabel(format)),
+          ],
+          onChanged: (value) => unawaited(dao.updateDownloadFormat(value)),
+        ),
       ],
     );
   }

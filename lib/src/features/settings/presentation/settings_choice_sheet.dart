@@ -102,6 +102,8 @@ class SettingsChoiceRow<T> extends StatelessWidget {
     this.leading,
     this.searchItem,
     this.keyPrefix = 'settings-choice',
+    this.enabled = true,
+    this.contentPadding = const EdgeInsetsDirectional.symmetric(horizontal: 16),
     super.key,
   });
 
@@ -119,6 +121,12 @@ class SettingsChoiceRow<T> extends StatelessWidget {
   final SettingsSearchItem? searchItem;
   final String keyPrefix;
 
+  /// False dims the row to 50%, out of reach and announced disabled under
+  /// [title] with its current value (the row's own node would still read as
+  /// enabled).
+  final bool enabled;
+  final EdgeInsetsGeometry contentPadding;
+
   /// The label of [current], as the row shows it.
   String get valueLabel =>
       currentLabel ??
@@ -135,7 +143,7 @@ class SettingsChoiceRow<T> extends StatelessWidget {
     // A Builder: the desktop popover anchors to this row.
     final row = Builder(
       builder: (rowContext) => ListTile(
-        contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+        contentPadding: contentPadding,
         leading: leading,
         title: Text(title),
         subtitle: switch ((subtitle, labelBelow)) {
@@ -181,8 +189,22 @@ class SettingsChoiceRow<T> extends StatelessWidget {
         },
       ),
     );
-    return searchItem == null
+    final shown = enabled
         ? row
-        : SettingsSearchTarget(item: searchItem!, child: row);
+        : Semantics(
+            container: true,
+            enabled: false,
+            label: title,
+            value: label,
+            hint: subtitle,
+            child: ExcludeSemantics(
+              child: ExcludeFocus(
+                child: IgnorePointer(child: Opacity(opacity: 0.5, child: row)),
+              ),
+            ),
+          );
+    return searchItem == null
+        ? shown
+        : SettingsSearchTarget(item: searchItem!, child: shown);
   }
 }

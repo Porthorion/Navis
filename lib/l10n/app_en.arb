@@ -1884,7 +1884,6 @@
   "downloadsSettingsQualityLabel": "Download Quality",
   "downloadsSettingsQualityAsk": "Ask Every Time",
   "downloadsSettingsFormatLabel": "Transcode Format",
-  "downloadsSettingsFormatHelper": "Used for downloads below original quality",
   "downloadsSettingsConcurrentTitle": "Concurrent Downloads",
   "downloadsSettingsConcurrentValue": "{count, plural, =1{1 download at a time} other{{count} downloads at a time}}",
   "@downloadsSettingsConcurrentValue": {
