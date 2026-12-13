@@ -2210,6 +2210,7 @@ void main() {
       AppRoutes.likedArtists,
       AppRoutes.matchFlow,
       AppRoutes.matchFlowSearch('flow-1'),
+      AppRoutes.downloadsManage,
       AppRoutes.castDeviceSettings('tv/1'),
       AppRoutes.changelog,
       AppRoutes.privacy,

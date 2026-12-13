@@ -4041,6 +4041,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String downloadsSettingsUsageTitle(String size) {
+    return '$size downloaded';
+  }
+
+  @override
+  String get downloadsSettingsOpen => 'Open';
+
+  @override
+  String get downloadsSettingsAutomaticSection => 'Automatic';
+
+  @override
+  String get downloadsSettingsAdvancedTitle => 'Advanced';
+
+  @override
+  String downloadsSettingsRemoveAllBody(String size) {
+    return 'Deletes every downloaded track ($size) from this device. Streaming and your library stay.';
+  }
+
+  @override
+  String get downloadsSettingsRemoveAllAction => 'Remove All';
+
+  @override
   String get downloadsSettingsQualitySection => 'Quality';
 
   @override
@@ -4117,9 +4139,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadsTitle => 'Downloads';
-
-  @override
-  String get downloadsTabSettings => 'Settings';
 
   @override
   String get downloadsTabQueue => 'Queue';

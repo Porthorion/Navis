@@ -222,7 +222,7 @@ api POST /v1/downloads/enqueue \
   >/dev/null
 wait_for /v1/downloads/status 'len(v["activeQueueIds"]) == 3' \
   "$OUTPUT_ROOT/three-active.json" 60
-api POST /v1/presentation/navigate '{"location":"/settings/downloads"}' >/dev/null
+api POST /v1/presentation/navigate '{"location":"/settings/downloads/manage"}' >/dev/null
 act downloadsQueueTab
 screenshot queue-three-active
 wait_for /v1/downloads/status \

@@ -1864,6 +1864,14 @@
       "quality": { "type": "String" }
     }
   },
+  "downloadsSettingsUsageTitle": "{size} downloaded",
+  "@downloadsSettingsUsageTitle": {"placeholders": {"size": {"type": "String"}}},
+  "downloadsSettingsOpen": "Open",
+  "downloadsSettingsAutomaticSection": "Automatic",
+  "downloadsSettingsAdvancedTitle": "Advanced",
+  "downloadsSettingsRemoveAllBody": "Deletes every downloaded track ({size}) from this device. Streaming and your library stay.",
+  "@downloadsSettingsRemoveAllBody": {"placeholders": {"size": {"type": "String"}}},
+  "downloadsSettingsRemoveAllAction": "Remove All",
   "downloadsSettingsQualitySection": "Quality",
   "downloadsSettingsQualityLabel": "Download Quality",
   "downloadsSettingsQualityAsk": "Ask Every Time",
@@ -1900,7 +1908,6 @@
     }
   },
   "downloadsTitle": "Downloads",
-  "downloadsTabSettings": "Settings",
   "downloadsTabQueue": "Queue",
   "downloadsTabDownloaded": "Downloaded",
   "downloadsQueueEmpty": "No Pending Downloads",

@@ -2,13 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/song_sheet_header.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
-import 'package:navis/src/common_widgets/navis_slider.dart';
-import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/downloads/presentation/custom_download_folder_controller.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
@@ -36,18 +35,10 @@ import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
-import 'package:navis/src/features/downloads/data/download_service.dart'
-    show expectedDownloadBytes, isCacheQualityCompatible;
-import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
-import 'package:navis/src/features/downloads/presentation/download_missing_section.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
-import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:navis/src/features/downloads/data/download_directory_picker.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
-import 'package:navis/src/features/downloads/presentation/download_reconciliation_screen.dart';
-import 'package:navis/src/features/downloads/presentation/manual_download_matching_provider.dart';
-import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/format_utils.dart';
@@ -82,7 +73,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this)
+    _tabController = TabController(length: 2, vsync: this)
       ..addListener(() => setState(() {}));
   }
 
@@ -122,14 +113,12 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final l10n = AppLocalizations.of(context)!;
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final tab = _tabController.index;
-    final showSearch = tab != 2;
     final searchHint = tab == 0
         ? l10n.downloadsQueueSearchHint
         : l10n.downloadsSearchHint;
     final tabLabels = <String>[
       l10n.downloadsTabQueue,
       l10n.downloadsTabDownloaded,
-      l10n.downloadsTabSettings,
     ];
     final tabs = <Widget>[for (final label in tabLabels) Tab(text: label)];
     return LayoutBuilder(
@@ -163,13 +152,12 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                     gutter: gutter,
                     showTitle: desktopMode,
                     searchController: _searchController,
-                    showSearch: showSearch,
                     searchHint: searchHint,
                     query: _query,
                     onSearchChanged: (value) => setState(() => _query = value),
                     onClearSearch: _clearSearch,
                   )
-                else if (showSearch)
+                else
                   ListFilterField(
                     pill: true,
                     controller: _searchController,
@@ -186,9 +174,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                               padding: EdgeInsets.symmetric(
                                 horizontal: wide ? gutter - 16 : 0,
                               ),
-                              child: _DownloadFolderHoldBanner(
-                                problem: problem,
-                              ),
+                              child: DownloadFolderHoldBanner(problem: problem),
                             ),
                       loading: () => const SizedBox.shrink(),
                       error: (_, _) => const SizedBox.shrink(),
@@ -209,7 +195,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                         onClearQuery: _clearSearch,
                         gutter: gutter,
                       ),
-                      _DownloadSettingsTab(gutter: gutter),
                     ],
                   ),
                 ),
@@ -231,7 +216,6 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
     required this.gutter,
     required this.showTitle,
     required this.searchController,
-    required this.showSearch,
     required this.searchHint,
     required this.query,
     required this.onSearchChanged,
@@ -243,7 +227,6 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
   final double gutter;
   final bool showTitle;
   final TextEditingController searchController;
-  final bool showSearch;
   final String searchHint;
   final String query;
   final ValueChanged<String> onSearchChanged;
@@ -277,8 +260,10 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
                     icon: const Icon(Icons.arrow_back),
                     tooltip: MaterialLocalizations.of(context)
                         .backButtonTooltip,
-                    onPressed: () =>
-                        NavService.back(context, fallback: AppRoutes.settings),
+                    onPressed: () => NavService.back(
+                      context,
+                      fallback: SettingsPage.downloads.location,
+                    ),
                   ),
                   const SizedBox(width: 4),
                 ],
@@ -301,45 +286,35 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
               tabs: tabs,
             ),
           ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: !showSearch
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    // The field flexes and the last button ends on the
-                    // measure edge; where they do not fit (large text, a
-                    // narrow pane) the buttons go under the field.
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final stacked = constraints.maxWidth < 600 * scale;
-                        if (controller.index != 0) return search;
-                        final actions = _QueueActions(
-                          query: query,
-                          expanded: stacked,
-                        );
-                        return stacked
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: <Widget>[
-                                  search,
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: actions,
-                                  ),
-                                ],
-                              )
-                            : Row(
-                                children: <Widget>[
-                                  Expanded(child: search),
-                                  actions,
-                                ],
-                              );
-                      },
-                    ),
-                  ),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            // The field flexes and the last button ends on the
+            // measure edge; where they do not fit (large text, a
+            // narrow pane) the buttons go under the field.
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 600 * scale;
+                if (controller.index != 0) return search;
+                final actions = _QueueActions(query: query, expanded: stacked);
+                return stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          search,
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: actions,
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: <Widget>[
+                          Expanded(child: search),
+                          actions,
+                        ],
+                      );
+              },
+            ),
           ),
         ],
       ),
@@ -347,13 +322,13 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
   }
 }
 
-Future<void> _toggleCustomDownloadFolder(
+Future<void> toggleCustomDownloadFolder(
   BuildContext context,
   WidgetRef ref,
   bool enabled,
 ) async {
   if (enabled) {
-    await _pickCustomDownloadFolder(context, ref);
+    await pickCustomDownloadFolder(context, ref);
     return;
   }
   final path = ref.read(customDownloadFolderPathProvider);
@@ -373,7 +348,7 @@ Future<void> _toggleCustomDownloadFolder(
   await _applyCustomDownloadFolder(context, ref, enabled: false);
 }
 
-Future<void> _pickCustomDownloadFolder(
+Future<void> pickCustomDownloadFolder(
   BuildContext context,
   WidgetRef ref,
 ) async {
@@ -433,7 +408,7 @@ String downloadFolderProblemMessage(
   DownloadFolderProblem.noSpace => l10n.downloadsFolderHoldNoSpace,
 };
 
-class _DownloadFolderHoldBanner extends ConsumerWidget {
+class DownloadFolderHoldBanner extends ConsumerWidget {
   const new({required this.problem});
   final DownloadFolderProblem problem;
   @override
@@ -462,13 +437,13 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
               ),
               onPressed: busy
                   ? null
-                  : () => _pickCustomDownloadFolder(context, ref),
+                  : () => pickCustomDownloadFolder(context, ref),
               child: Text(l10n.downloadsFolderHoldChoose),
             ),
             TextButton(
               onPressed: busy
                   ? null
-                  : () => _toggleCustomDownloadFolder(context, ref, false),
+                  : () => toggleCustomDownloadFolder(context, ref, false),
               child: Text(l10n.downloadsFolderHoldUseAppStorage),
             ),
           ],
@@ -1648,12 +1623,6 @@ class _DownloadedTrackTile extends ConsumerWidget {
   }
 }
 
-/// iOS keeps permanent downloads in the app's Documents folder, which the
-/// Files app shows. There is no folder to choose (no security-scoped
-/// bookmarks), so the settings show a note instead of the custom-folder
-/// controls.
-final downloadsInFilesAppProvider = Provider<bool>((ref) => Platform.isIOS);
-
 enum _DownloadedTrackAction {
   playNow,
   changeQuality,
@@ -1661,671 +1630,4 @@ enum _DownloadedTrackAction {
   addToPlaylist,
   openFolder,
   removeDownload,
-}
-
-// ---------------------------------------------------------------------------
-// Download Settings tab
-// ---------------------------------------------------------------------------
-
-class _DownloadSettingsTab extends ConsumerStatefulWidget {
-  const new({required this.gutter});
-
-  final double gutter;
-
-  @override
-  ConsumerState<_DownloadSettingsTab> createState() =>
-      _DownloadSettingsTabState();
-}
-
-class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
-  bool _clearing = false;
-
-  /// Only picks the busy text: manual import registers files in place.
-  bool _importingManual = false;
-
-  bool get _supportsCustomDownloadFolderSelection =>
-      Platform.isAndroid ||
-      Platform.isLinux ||
-      Platform.isMacOS ||
-      Platform.isWindows;
-
-  Future<bool> _confirmCellularAutoDownload() async {
-    final l10n = AppLocalizations.of(context)!;
-    final confirm = await showConfirmDialog(
-      context,
-      title: l10n.cacheSettingsAutoDownloadCellularWarningTitle,
-      message: l10n.cacheSettingsAutoDownloadCellularWarning,
-      confirmLabel: l10n.cacheSettingsAutoDownloadCellularWarningContinue,
-    );
-    return confirm;
-  }
-
-  Future<void> _updateWifiOnlyDownloads(bool enabled) async {
-    if (!enabled && ref.read(autoDownloadStarredOnWifiProvider)) {
-      final confirmed = await _confirmCellularAutoDownload();
-      if (!confirmed || !mounted) {
-        return;
-      }
-    }
-    await ref
-        .read(navisDatabaseProvider)
-        .appSettingsDao
-        .updateWifiOnlyDownloads(enabled: enabled);
-  }
-
-  /// True while a confirmation is loading or open; further taps are ignored.
-  bool _confirmingAutoDownloadLiked = false;
-
-  Future<void> _updateAutoDownloadLiked(bool enabled) async {
-    if (_confirmingAutoDownloadLiked) return;
-    final db = ref.read(navisDatabaseProvider);
-    if (enabled) {
-      _confirmingAutoDownloadLiked = true;
-      try {
-        if (!await _confirmAutoDownloadLiked(db)) return;
-      } finally {
-        _confirmingAutoDownloadLiked = false;
-      }
-      if (!mounted) return;
-    }
-    await db.appSettingsDao.updateAutoDownloadStarredOnWifi(enabled: enabled);
-  }
-
-  /// Asks before Auto-Download Liked queues the liked library, with the song
-  /// count and an estimated size and, off Wi-Fi-only, the mobile-data warning
-  /// in the same dialog. With nothing to download only the warning (when it
-  /// applies) is asked, as before.
-  Future<bool> _confirmAutoDownloadLiked(NavisDatabase db) async {
-    final List<SongsTableData> candidates;
-    final String? quality;
-    try {
-      // The quality and format the dispatcher uses off mobile data.
-      final saved =
-          (await db.appSettingsDao.getDownloadQualityPreference()).savedChoice;
-      quality = saved?.quality;
-      final liked = await db.libraryDao.getLikedDownloadCandidates();
-      final cached = await db.cacheDao.getCachedTracksForSongIds(
-        liked.map((song) => song.id),
-      );
-      // A permanent download of a compatible quality is skipped, as the
-      // download service skips it.
-      candidates = liked
-          .where((song) {
-            final track = cached[song.id];
-            return track == null ||
-                track.cacheType != CacheType.permanent ||
-                !isCacheQualityCompatible(
-                  track,
-                  quality,
-                  saved?.format,
-                  song: song,
-                );
-          })
-          .toList(growable: false);
-    } on Object catch (error, stackTrace) {
-      AppLogger.warning(
-        'Auto-Download Liked candidates failed to load. $error\n$stackTrace',
-      );
-      if (!mounted) return false;
-      return ref.read(wifiOnlyDownloadsProvider) ||
-          await _confirmCellularAutoDownload();
-    }
-    if (!mounted) return false;
-    if (candidates.isEmpty) {
-      return ref.read(wifiOnlyDownloadsProvider) ||
-          await _confirmCellularAutoDownload();
-    }
-    final bytes = candidates.fold<int>(
-      0,
-      (sum, song) => sum + expectedDownloadBytes(song, quality),
-    );
-    final l10n = AppLocalizations.of(context)!;
-    final cellularWarning = !ref.read(wifiOnlyDownloadsProvider)
-        ? '\n\n${l10n.cacheSettingsAutoDownloadCellularWarning}'
-        : '';
-    final summary = bytes > 0
-        ? l10n.downloadsAutoDownloadLikedConfirmMessage(formatBytes(bytes))
-        : l10n.downloadsAutoDownloadLikedConfirmMessageNoSize;
-    return await showConfirmDialog(
-      context,
-      title: l10n.downloadsAutoDownloadLikedConfirmTitle(candidates.length),
-      message: '$summary$cellularWarning',
-      confirmLabel: l10n.downloadsAutoDownloadLikedConfirmAction,
-      confirmKey: const ValueKey<String>('downloadsAutoDownloadLikedConfirm'),
-    );
-  }
-
-  Future<void> _clearDownloads() async {
-    final l10n = AppLocalizations.of(context)!;
-    final confirm = await showConfirmDialog(
-      context,
-      title: l10n.cacheSettingsClearPermanent,
-      message: l10n.cacheSettingsClearPermanentConfirm,
-      confirmLabel: l10n.cacheSettingsClearPermanent,
-      destructive: true,
-    );
-    if (!confirm || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      final tracks = await ref
-          .read(navisDatabaseProvider)
-          .cacheDao
-          .watchCachedTracksByType(CacheType.permanent)
-          .first;
-      await ref
-          .read(downloadServiceProvider)
-          .removeDownloadedTracks(tracks.map((t) => t.songId));
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _rescanCustomDownloadFolder() async {
-    try {
-      final result = await ref
-          .read(customDownloadFolderControllerProvider.notifier)
-          .rescan();
-      if (result == null || !mounted) return;
-      showAppNotice(
-        context,
-        message: AppLocalizations.of(context)!
-            .downloadsRescanImported(result.importedCount),
-        level: AppNoticeLevel.success,
-      );
-    } on Object catch (error, stackTrace) {
-      AppLogger.warning('Download folder rescan failed. $error\n$stackTrace');
-      if (mounted) {
-        showAppNotice(
-          context,
-          message: AppLocalizations.of(context)!.downloadsScanError,
-          level: AppNoticeLevel.error,
-        );
-      }
-    }
-  }
-
-  Future<void> _openManualMatching() async {
-    final matching = ref.read(manualDownloadMatchingProvider);
-    final preview = matching.preview;
-    if (preview == null || !matching.needsManualMatching) return;
-    final manualSongIds = await Navigator.of(context).push<Map<String, String>>(
-      MaterialPageRoute<Map<String, String>>(
-        builder: (_) => DownloadReconciliationScreen(
-          preview: preview,
-          automaticallyImported: matching.automaticallyImported,
-          pendingPaths: matching.pendingPaths,
-        ),
-      ),
-    );
-    if (manualSongIds == null || manualSongIds.isEmpty || !mounted) return;
-    // Read before the await: `ref` throws once this tab is disposed, but the
-    // import still commits and its entries must leave the pending list.
-    final folder = ref.read(customDownloadFolderControllerProvider.notifier);
-    final matchingNotifier = ref.read(manualDownloadMatchingProvider.notifier);
-    _importingManual = true;
-    try {
-      await folder.importManual(preview, manualSongIds);
-      matchingNotifier.markImported(manualSongIds.keys);
-    } on Object catch (error, stackTrace) {
-      AppLogger.warning('Manual download import failed. $error\n$stackTrace');
-      if (mounted) {
-        showAppNotice(
-          context,
-          message: AppLocalizations.of(context)!.downloadsScanError,
-          level: AppNoticeLevel.error,
-        );
-      }
-    } finally {
-      _importingManual = false;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final permanentStats = ref.watch(permanentCacheStatsProvider);
-    final inFilesApp = ref.watch(downloadsInFilesAppProvider);
-    final customFolderEnabled =
-        !inFilesApp && ref.watch(customDownloadFolderEnabledProvider);
-    final customFolderPath = ref.watch(customDownloadFolderPathProvider);
-    final manualMatching = ref.watch(manualDownloadMatchingProvider);
-    final updatingFolder = ref
-        .watch(customDownloadFolderControllerProvider)
-        .busy;
-
-    if (_clearing || updatingFolder) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            Text(
-              !updatingFolder
-                  ? l10n.downloadsRemoving
-                  : _importingManual
-                  ? l10n.downloadsImporting
-                  : l10n.downloadsCustomFolderUpdating,
-            ),
-          ],
-        ),
-      );
-    }
-
-    final settings = <Widget>[
-      const _DownloadQualitySettings(),
-      const _ConcurrentDownloadsTile(),
-      if (!isDesktopRuntime)
-        NavisSwitchListTile(
-          title: Text(l10n.cacheSettingsWifiOnlyDownloads),
-          subtitle: Text(l10n.cacheSettingsWifiOnlyDownloadsSub),
-          value: ref.watch(wifiOnlyDownloadsProvider),
-          onChanged: _updateWifiOnlyDownloads,
-        ),
-      NavisSwitchListTile(
-        key: const ValueKey<String>('downloadsAutoDownloadLikedSwitch'),
-        title: Text(l10n.cacheSettingsAutoDownloadStarred),
-        subtitle: Text(l10n.cacheSettingsAutoDownloadStarredSub),
-        value: ref.watch(autoDownloadStarredOnWifiProvider),
-        onChanged: _updateAutoDownloadLiked,
-      ),
-      if (inFilesApp)
-        ListTile(
-          key: const ValueKey<String>('downloadsFilesAppTile'),
-          leading: const Icon(Icons.folder_outlined),
-          title: Text(l10n.downloadsFilesAppTitle),
-          subtitle: Text(l10n.downloadsFilesAppSubtitle),
-        )
-      else
-        NavisSwitchListTile(
-          key: const ValueKey<String>('downloadsCustomFolderSwitch'),
-          title: Text(l10n.downloadsCustomFolderTitle),
-          subtitle:
-              _supportsCustomDownloadFolderSelection &&
-                  customFolderEnabled &&
-                  customFolderPath != null
-              ? _CustomFolderLabel(path: customFolderPath)
-              : Text(
-                  _supportsCustomDownloadFolderSelection
-                      ? l10n.downloadsCustomFolderSubtitle
-                      : l10n.downloadsCustomFolderUnsupported,
-                ),
-          value: customFolderEnabled,
-          onChanged: _supportsCustomDownloadFolderSelection
-              ? (enabled) => _toggleCustomDownloadFolder(context, ref, enabled)
-              : null,
-        ),
-      if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
-        ListTile(
-          leading: const Icon(Icons.folder_open_outlined),
-          title: Text(l10n.downloadsCustomFolderChooseAction),
-          subtitle: _CustomFolderLabel(path: customFolderPath),
-          onTap: () => _pickCustomDownloadFolder(context, ref),
-        ),
-      if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
-        ListTile(
-          leading: const Icon(Icons.manage_search_outlined),
-          title: Text(l10n.downloadsRescanTitle),
-          subtitle: Text(l10n.downloadsRescanSubtitle),
-          onTap: _rescanCustomDownloadFolder,
-        ),
-      if (_supportsCustomDownloadFolderSelection && customFolderEnabled)
-        ListTile(
-          enabled: manualMatching.needsManualMatching,
-          leading: const Icon(Icons.rule_folder_outlined),
-          title: Text(l10n.downloadsManualMatchingTitle),
-          subtitle: Text(
-            manualMatching.needsManualMatching
-                ? l10n.downloadsManualMatchingPending(
-                    manualMatching.pendingCount,
-                  )
-                : l10n.downloadsManualMatchingNone,
-          ),
-          trailing: _ManualMatchingCount(
-            count: manualMatching.pendingCount,
-            enabled: manualMatching.needsManualMatching,
-          ),
-          onTap: manualMatching.needsManualMatching
-              ? _openManualMatching
-              : null,
-        ),
-    ];
-    final theme = Theme.of(context);
-    // The storage figure: big, with the song count under it.
-    final storage = permanentStats.when(
-      data: (stats) => Card.filled(
-        key: const ValueKey<String>('downloadsStorageCard'),
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      formatBytes(stats.totalBytes),
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n.cacheSettingsPermanentTrackCount(stats.trackCount),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.download_done_outlined,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
-      ),
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => const SizedBox.shrink(),
-    );
-    final clearAll = ListTile(
-      leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-      title: Text(
-        l10n.cacheSettingsClearPermanent,
-        style: TextStyle(color: theme.colorScheme.error),
-      ),
-      onTap: _clearDownloads,
-    );
-    final gutter = widget.gutter;
-    const section = SizedBox(height: 24);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Wide: the storage, missing downloads and Clear All beside the
-        // settings group card.
-        if (constraints.maxWidth >= 1000) {
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 24),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Expanded(
-                  flex: 2,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      storage,
-                      section,
-                      const DownloadMissingSection(),
-                      section,
-                      clearAll,
-                    ],
-                  ),
-                ),
-                SizedBox(width: gutter),
-                Expanded(
-                  flex: 3,
-                  child: Card.filled(
-                    key: const ValueKey<String>('downloadsSettingsCard'),
-                    margin: EdgeInsets.zero,
-                    child: Column(children: settings),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        return ListView(
-          padding: EdgeInsets.only(bottom: gutter),
-          children: <Widget>[
-            ...settings,
-            section,
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: gutter - 8),
-              child: storage,
-            ),
-            section,
-            const DownloadMissingSection(),
-            section,
-            clearAll,
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// The saved download quality and the transcode format.
-class _DownloadQualitySettings extends ConsumerWidget {
-  const new();
-
-  static const String _ask = 'ask';
-  static const String _original = 'original';
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final preference =
-        ref.watch(downloadQualityPreferenceProvider).asData?.value ??
-        const DownloadQualityPreference();
-    final dao = ref.read(navisDatabaseProvider).appSettingsDao;
-    final selected = switch (preference.mode) {
-      DownloadQualityMode.ask => _ask,
-      DownloadQualityMode.original => _original,
-      DownloadQualityMode.transcode => '${preference.bitRate}',
-    };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            l10n.downloadsSettingsQualitySection,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey<String>('downloadQualityMode:$selected'),
-            isExpanded: true,
-            initialValue: selected,
-            decoration: InputDecoration(
-              labelText: l10n.downloadsSettingsQualityLabel,
-            ),
-            items: <DropdownMenuItem<String>>[
-              DropdownMenuItem<String>(
-                value: _ask,
-                child: Text(l10n.downloadsSettingsQualityAsk),
-              ),
-              DropdownMenuItem<String>(
-                value: _original,
-                child: Text(l10n.downloadQualityOriginal),
-              ),
-              for (final kbps in kDownloadBitRateOptions)
-                DropdownMenuItem<String>(
-                  value: '$kbps',
-                  child: Text(
-                    downloadQualityLabel(
-                      l10n,
-                      DownloadQualityChoice(
-                        quality: '$kbps',
-                        format: preference.format,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-            onChanged: (value) {
-              if (value == null || value == selected) return;
-              unawaited(switch (value) {
-                _ask => dao.updateDownloadQuality(
-                  mode: DownloadQualityMode.ask,
-                ),
-                _original => dao.updateDownloadQuality(
-                  mode: DownloadQualityMode.original,
-                ),
-                _ => dao.updateDownloadQuality(
-                  mode: DownloadQualityMode.transcode,
-                  bitRate: int.parse(value),
-                ),
-              });
-              // Choosing here answers the one-time question too.
-              unawaited(dao.updateDownloadQualityPrompted(prompted: true));
-            },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey<String>('downloadFormat:${preference.format}'),
-            isExpanded: true,
-            initialValue: preference.format,
-            decoration: InputDecoration(
-              labelText: l10n.downloadsSettingsFormatLabel,
-              helperText: l10n.downloadsSettingsFormatHelper,
-            ),
-            items: <DropdownMenuItem<String>>[
-              for (final format in kDownloadFormatOptions)
-                DropdownMenuItem<String>(
-                  value: format,
-                  child: Text(downloadFormatLabel(format)),
-                ),
-            ],
-            onChanged: preference.mode == DownloadQualityMode.original
-                ? null
-                : (value) {
-                    if (value == null || value == preference.format) return;
-                    unawaited(dao.updateDownloadFormat(value));
-                  },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// How many downloads transfer at once.
-class _ConcurrentDownloadsTile extends ConsumerStatefulWidget {
-  const new();
-
-  @override
-  ConsumerState<_ConcurrentDownloadsTile> createState() =>
-      _ConcurrentDownloadsTileState();
-}
-
-class _ConcurrentDownloadsTileState
-    extends ConsumerState<_ConcurrentDownloadsTile> {
-  /// The value while the slider is dragged; null shows the saved value.
-  double? _dragValue;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final saved =
-        ref.watch(maxConcurrentDownloadsProvider).asData?.value ??
-        kDefaultConcurrentDownloads;
-    final value = _dragValue ?? saved.toDouble();
-    final count = value.round();
-    final description = l10n.downloadsSettingsConcurrentValue(count);
-    return ListTile(
-      key: const ValueKey<String>('downloadsConcurrentTile'),
-      title: Text(l10n.downloadsSettingsConcurrentTitle),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            isDesktopRuntime
-                ? description
-                : l10n.downloadsSettingsConcurrentCellular(description),
-          ),
-          NavisSlider(
-            sliderKey: const ValueKey<String>('downloadsConcurrentSlider'),
-            min: 1,
-            max: kMaxConcurrentDownloads.toDouble(),
-            divisions: kMaxConcurrentDownloads - 1,
-            value: value,
-            label: '$count',
-            onChanged: (next) => setState(() => _dragValue = next),
-            onChangeEnd: (next) {
-              setState(() => _dragValue = null);
-              unawaited(
-                ref
-                    .read(downloadServiceProvider)
-                    .setMaxConcurrentDownloads(next.round()),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A tree URI is intentionally opaque. Android users see the provider's
-/// folder name, while desktop platforms retain the useful filesystem path.
-/// Names of SAF folders already looked up, so rebuilding the Downloads
-/// settings does not query the folder's provider again.
-final Map<String, Future<AndroidSafTree>> _safFolderDetails =
-    <String, Future<AndroidSafTree>>{};
-
-class _CustomFolderLabel extends StatelessWidget {
-  const new({required this.path});
-
-  final String? path;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = path;
-    if (!Platform.isAndroid ||
-        value == null ||
-        !value.startsWith('content://')) {
-      return Text(value ?? '');
-    }
-    return FutureBuilder<AndroidSafTree>(
-      future: _safFolderDetails[value] ??= const AndroidSafStorage()
-          .inspectTree(value)
-          .catchError((Object error) {
-            // Look the folder up again next time instead of caching a failure.
-            unawaited(_safFolderDetails.remove(value));
-            Error.throwWithStackTrace(error, StackTrace.current);
-          }),
-      builder: (context, snapshot) => Text(
-        snapshot.data?.displayName ??
-            AppLocalizations.of(context)!.downloadsCustomFolderSelected,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
-
-class _ManualMatchingCount extends StatelessWidget {
-  const new({required this.count, required this.enabled});
-
-  final int count;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final colorStyle = NavisColorStyleData.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: enabled
-            ? colorStyle.tonalControlFill(colors)
-            : colors.surfaceContainerHighest,
-        borderRadius: NavisShapeData.of(context).controlAll,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        child: Text(
-          '$count',
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: enabled
-                ? colorStyle.onTonalControlFill(colors)
-                : colors.onSurfaceVariant,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -6333,6 +6333,42 @@ abstract class AppLocalizations {
   /// **'{message} · {quality}'**
   String downloadQueuedWithQuality(String message, String quality);
 
+  /// No description provided for @downloadsSettingsUsageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} downloaded'**
+  String downloadsSettingsUsageTitle(String size);
+
+  /// No description provided for @downloadsSettingsOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get downloadsSettingsOpen;
+
+  /// No description provided for @downloadsSettingsAutomaticSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get downloadsSettingsAutomaticSection;
+
+  /// No description provided for @downloadsSettingsAdvancedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get downloadsSettingsAdvancedTitle;
+
+  /// No description provided for @downloadsSettingsRemoveAllBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Deletes every downloaded track ({size}) from this device. Streaming and your library stay.'**
+  String downloadsSettingsRemoveAllBody(String size);
+
+  /// No description provided for @downloadsSettingsRemoveAllAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove All'**
+  String get downloadsSettingsRemoveAllAction;
+
   /// No description provided for @downloadsSettingsQualitySection.
   ///
   /// In en, this message translates to:
@@ -6428,12 +6464,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Downloads'**
   String get downloadsTitle;
-
-  /// No description provided for @downloadsTabSettings.
-  ///
-  /// In en, this message translates to:
-  /// **'Settings'**
-  String get downloadsTabSettings;
 
   /// No description provided for @downloadsTabQueue.
   ///
