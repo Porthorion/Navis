@@ -29,6 +29,7 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/genre_detail_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
+import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
@@ -1318,6 +1319,25 @@ void main() {
       );
     }
 
+    // Every Integrations service opens its own detail page, e.g. the
+    // `/settings/integrations/last-fm` deep link.
+    expect(IntegrationsPage.lastFm.location, '/settings/integrations/last-fm');
+    for (final page in IntegrationsPage.values) {
+      router.go(page.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, page.location);
+      expect(
+        tester
+            .widgetList<IntegrationServiceScreen>(
+              find.byType(IntegrationServiceScreen),
+            )
+            .last
+            .page,
+        page,
+      );
+    }
+
     // Flush any pending Riverpod retry timers (e.g. from the artist provider
     // failing its HTTP call in the test environment) to avoid a pending-timer
     // assertion after widget disposal.
@@ -2125,6 +2145,7 @@ void main() {
       AppRoutes.licenses,
       for (final page in SettingsPage.values) page.location,
       for (final page in AppearancePage.values) page.location,
+      for (final page in IntegrationsPage.values) page.location,
     ];
     for (final location in locations) {
       final match = configuration.findMatch(Uri.parse(location));
@@ -2195,6 +2216,9 @@ void main() {
     expect(configuredLocations, contains('/settings/playback'));
     expect(configuredLocations, contains('/settings/appearance'));
     for (final page in AppearancePage.values) {
+      expect(configuredLocations, contains(page.location));
+    }
+    for (final page in IntegrationsPage.values) {
       expect(configuredLocations, contains(page.location));
     }
     expect(configuredLocations, contains('/settings/interface'));

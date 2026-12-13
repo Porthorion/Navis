@@ -61,10 +61,11 @@ final _unindexed = <String, Map<String, String>>{
       'Automatic (-8 dB)',
     ]),
     ..._because('match flow is not indexed (brief)', ['Match Flow']),
-    ..._because("heading of the section in an indexed row's path", [
-      'Lyrics',
-      'Scrobbling',
-    ]),
+    ..._because("heading of the section in an indexed row's path", ['Lyrics']),
+    ..._because(
+      'link row to the Scrobbling entry, which now lives in Integrations',
+      ['Scrobbling'],
+    ),
   },
   'sync': _because('sync status or detail, reached through the Sync category', [
     'Auto-Sync Interval',

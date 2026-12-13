@@ -332,7 +332,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         cellularMaxBitRate: Value(defaultCellularBitRate),
         cellularFormat: Value(defaultCellularFormat),
         cachedPlaybackFirst: Value(false),
-        scrobbleEnabled: Value(true),
         gaplessEnabled: Value(true),
         fastSeekingEnabled: Value(true),
         prefetchNextOnMobileData: Value(true),

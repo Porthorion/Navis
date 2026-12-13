@@ -13,6 +13,7 @@ import 'package:navis/src/features/changelog/presentation/changelog_screen.dart'
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
+import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_settings_screen.dart';
 import 'package:navis/src/features/library/presentation/album_detail_screen.dart';
 import 'package:navis/src/features/library/presentation/artist_detail_screen.dart';
@@ -531,6 +532,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         focus: _settingsFocus(state),
                       ),
                     ),
+                    routes: [
+                      for (final page in IntegrationsPage.values)
+                        GoRoute(
+                          path: page.segment,
+                          pageBuilder: (context, state) => buildSlideFadePage(
+                            context: context,
+                            key: state.pageKey,
+                            child: IntegrationServiceScreen(
+                              page: page,
+                              focus: _settingsFocus(state),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   GoRoute(
                     path: AppRoutes.settingsUnavailableItemsSegment,

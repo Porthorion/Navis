@@ -13817,7 +13817,8 @@ void main() {
         (SettingsPage.playback, const Size(1920, 1080), 2),
         (SettingsPage.playback, const Size(2560, 1440), 3),
         (SettingsPage.integrations, const Size(1920, 1080), 2),
-        (SettingsPage.integrations, const Size(2560, 1440), 3),
+        // Integrations has only two even halves, so it stays at two columns.
+        (SettingsPage.integrations, const Size(2560, 1440), 2),
       ]) {
         testWidgets('${page.name} columns balance at ${size.width.toInt()}', (
           tester,

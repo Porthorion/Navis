@@ -304,6 +304,13 @@ abstract final class NavService {
     AppearancePage page,
   ) => _drillIn(context, ref, page.location);
 
+  /// Open one Integrations service's detail page from the list.
+  static void openIntegrationService(
+    BuildContext context,
+    WidgetRef ref,
+    IntegrationsPage page,
+  ) => _drillIn(context, ref, page.location);
+
   /// Open the Settings page of [item] scrolled to its row, pushed so a
   /// search on the Settings root is still there on back.
   static void openSettingsTarget(

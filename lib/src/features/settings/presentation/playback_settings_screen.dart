@@ -77,7 +77,6 @@ class _PlaybackSettingsScreenState
   int? _cellularBitRate;
   String? _cellularFormat;
   bool _cachedPlaybackFirst = false;
-  bool _scrobbleEnabled = true;
   bool _gaplessEnabled = true;
   bool _fastSeekingEnabled = true;
   bool _prefetchNextOnMobileData = true;
@@ -649,21 +648,22 @@ class _PlaybackSettingsScreenState
                           ),
                         ),
                       ),
-                      _sectionHeader(
-                        l10n.playbackSettingsScrobblingSectionTitle,
-                      ),
-                      SettingsSearchTarget(
-                        item: SettingsSearchItem.scrobbling,
-                        child: NavisSwitchListTile(
-                          key: const ValueKey('playbackSettingsScrobbleToggle'),
-                          contentPadding: EdgeInsets.zero,
-                          value: _scrobbleEnabled,
-                          onChanged: _isSaving
-                              ? null
-                              : (value) =>
-                                    setState(() => _scrobbleEnabled = value),
-                          title: Text(l10n.playbackSettingsScrobbleTitle),
-                          subtitle: Text(l10n.playbackSettingsScrobbleSubtitle),
+                      // Scrobbling lives in Integrations: Playback's autosave
+                      // writes the whole row, so it must not hold the value.
+                      ListTile(
+                        key: const ValueKey('playbackSettingsScrobbleLink'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          l10n.playbackSettingsScrobblingSectionTitle,
+                        ),
+                        subtitle: Text(
+                          l10n.playbackSettingsScrobblingManagedIn,
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => NavService.openSettingsTarget(
+                          context,
+                          ref,
+                          SettingsSearchItem.scrobbling,
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -1002,7 +1002,6 @@ class _PlaybackSettingsScreenState
     _cellularBitRate = settings.cellularMaxBitRate;
     _cellularFormat = settings.cellularFormat;
     _cachedPlaybackFirst = settings.cachedPlaybackFirst;
-    _scrobbleEnabled = settings.scrobbleEnabled;
     _gaplessEnabled = settings.gaplessEnabled || settings.crossfadeEnabled;
     _fastSeekingEnabled = settings.fastSeekingEnabled;
     _prefetchNextOnMobileData = settings.prefetchNextOnMobileData;
@@ -1046,7 +1045,6 @@ class _PlaybackSettingsScreenState
       _cellularBitRate,
       _cellularFormat,
       _cachedPlaybackFirst,
-      _scrobbleEnabled,
       _gaplessEnabled,
       _fastSeekingEnabled,
       _prefetchNextOnMobileData,
@@ -1106,7 +1104,6 @@ class _PlaybackSettingsScreenState
         cellularFormat: cellularFormat,
         clearCellularFormat: cellularFormat == null,
         cachedPlaybackFirst: _cachedPlaybackFirst,
-        scrobbleEnabled: _scrobbleEnabled,
         gaplessEnabled: _gaplessEnabled || _crossfadeEnabled,
         fastSeekingEnabled: _fastSeekingEnabled,
         prefetchNextOnMobileData: _prefetchNextOnMobileData,

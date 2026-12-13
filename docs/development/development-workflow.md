@@ -1463,8 +1463,8 @@ settings screen saves, or what restarts weekly ListenBrainz discovery:
 
 It signs an isolated clone in to the local loopback fixture, with the
 ListenBrainz account, unmetered-only background sync off and the desktop volume
-seeded before launch. It flips Scrobbling on the mounted Playback settings
-screen, then requires those three settings to survive the autosave and a clean
+seeded before launch. It flips Scrobbling on the mounted Integrations settings
+screen, then requires those three settings to survive the targeted write and a clean
 restart. The authenticated clone-only `GET/POST /v1/presentation/playback-settings`
 endpoint accepts exactly one `toggle`, `scrobble`, which invokes the keyed
 production switch's own callback; it returns only Scrobbling, unmetered-only

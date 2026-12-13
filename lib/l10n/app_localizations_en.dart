@@ -2155,10 +2155,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get integrationsGroupListeningHistory => 'Listening History';
 
   @override
-  String get integrationsGroupNowPlaying => 'Now Playing';
+  String get integrationsGroupLyricsRadio => 'Lyrics & Radio';
 
   @override
-  String get integrationsGroupApp => 'App';
+  String get integrationsGroupNavis => 'Navis';
+
+  @override
+  String integrationsFeaturesOn(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count features on',
+      one: '1 feature on',
+      zero: 'No features on',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get playbackSettingsScrobblingManagedIn => 'Managed in Integrations';
 
   @override
   String get integrationsServiceUpdates => 'Updates';

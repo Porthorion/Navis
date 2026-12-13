@@ -845,8 +845,17 @@
   "integrationsMasterSubtitle": "Off: Navis only talks to your server.",
   "integrationsGroupDiscovery": "Discovery",
   "integrationsGroupListeningHistory": "Listening History",
-  "integrationsGroupNowPlaying": "Now Playing",
-  "integrationsGroupApp": "App",
+  "integrationsGroupLyricsRadio": "Lyrics & Radio",
+  "integrationsGroupNavis": "Navis",
+  "integrationsFeaturesOn": "{count, plural, =0{No features on} =1{1 feature on} other{{count} features on}}",
+  "@integrationsFeaturesOn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playbackSettingsScrobblingManagedIn": "Managed in Integrations",
   "integrationsServiceUpdates": "Updates",
   "integrationsServiceRadio": "Internet Radio",
   "integrationsServiceArtwork": "Artwork",

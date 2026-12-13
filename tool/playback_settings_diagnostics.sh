@@ -200,7 +200,7 @@ DISCOVER_BUILDS="$(settled_discover_builds "$OUTPUT_ROOT/discover-initial.json")
 api POST /v1/playback/volume '{"value":0.37}' > "$OUTPUT_ROOT/volume-set.json"
 assert_settings true "$OUTPUT_ROOT/settings-seeded.json"
 assert_discover_builds "$DISCOVER_BUILDS" "$OUTPUT_ROOT/discover-after-volume.json"
-api POST /v1/presentation/navigate '{"location":"/settings/playback"}' \
+api POST /v1/presentation/navigate '{"location":"/settings/integrations"}' \
   > "$OUTPUT_ROOT/navigate-playback.json"
 wait_for_ready
 api POST /v1/presentation/playback-settings '{"toggle":"scrobble"}' \
@@ -216,7 +216,7 @@ api GET /v1/health > "$OUTPUT_ROOT/health-restart.json"
 wait_for_ready
 assert_settings false "$OUTPUT_ROOT/settings-after-restart.json"
 DISCOVER_BUILDS="$(settled_discover_builds "$OUTPUT_ROOT/discover-restart.json")"
-api POST /v1/presentation/navigate '{"location":"/settings/playback"}' \
+api POST /v1/presentation/navigate '{"location":"/settings/integrations"}' \
   > "$OUTPUT_ROOT/navigate-playback-restart.json"
 wait_for_ready
 api POST /v1/presentation/playback-settings '{"toggle":"scrobble"}' \

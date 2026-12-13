@@ -28,7 +28,7 @@ enum SettingsSearchItem {
   cachedPlayback(SettingsPage.playback),
   prefetchNext(SettingsPage.playback),
   lyrics(SettingsPage.playback),
-  scrobbling(SettingsPage.playback),
+  scrobbling(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
   rollingCache(SettingsPage.cache),
   coverArtCache(SettingsPage.cache),
@@ -143,7 +143,7 @@ enum SettingsSearchItem {
       ),
       scrobbling => (
         title: l.playbackSettingsScrobbleTitle,
-        path: p(playback, l.playbackSettingsScrobblingSectionTitle),
+        path: p(l.integrationsTitle, l.integrationsGroupListeningHistory),
         keywords: l.settingsSearchKeywordsScrobbling,
       ),
       syncMobileData => (

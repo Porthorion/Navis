@@ -885,7 +885,8 @@ void main() {
         );
         expect(settings.cellularFormat, AppSettingsDao.defaultCellularFormat);
         expect(settings.cachedPlaybackFirst, isFalse);
-        expect(settings.scrobbleEnabled, isTrue);
+        // Scrobbling is owned by Integrations: the Playback reset leaves it.
+        expect(settings.scrobbleEnabled, isFalse);
         expect(settings.gaplessEnabled, isTrue);
         expect(settings.crossfadeEnabled, isFalse);
         expect(settings.crossfadeDurationSeconds, 5);
