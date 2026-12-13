@@ -816,6 +816,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   }
 }
 
+/// LY1: the room between the lyrics band and the title block below it.
+const double _lyricsBandGap = 12;
+
 /// The strip above the Now Playing body: the drag handle, the cast entry at
 /// the end and (on the rail host) room for the chevron at the start. It is
 /// only as tall as the handle unless one of them needs the room.
@@ -2935,6 +2938,27 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             !supportsSplitPanelOverlay &&
             !widget.desktopStage &&
             !widget.touchLyricsMode;
+        // The inline lyrics (LY1): faded at both ends, never framed square.
+        Widget inlineLyricsContent() => PlaybackLyricsContent(
+          key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
+          songId: playback.currentSongId!,
+          fadeEdges: true,
+        );
+        // The layer that fills the room above the title block on the phone
+        // Classic, Up Next and Just the Music bodies; the cover fades out
+        // under it (see [buildArtOrLyrics]'s `lyricsInBand`).
+        final lyricsBandLayer = AnimatedSwitcher(
+          key: const ValueKey<String>('nowPlayingLyricsBandSwitcher'),
+          duration: motion.track,
+          transitionBuilder: artLyricsToggleTransitionBuilder,
+          layoutBuilder: (current, previous) => Stack(
+            fit: StackFit.expand,
+            children: <Widget>[...previous, ?current],
+          ),
+          child: showInlineLyrics
+              ? inlineLyricsContent()
+              : const SizedBox.shrink(key: ValueKey<String>('lyrics-band-off')),
+        );
         // [bleed] (Cover First): fill the band edge to edge, the cover ignoring
         // its shape, the lyrics clear of the status bar and the controls.
         // [wideLyrics] (Cover with What's Next): the lyrics fill the slot the
@@ -2944,6 +2968,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           double size, {
           ({Size band, double overlap})? bleed,
           bool wideLyrics = false,
+          bool lyricsInBand = false,
         }) {
           final band = bleed?.band;
           final artSide = band == null
@@ -2976,33 +3001,31 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ),
           );
           Widget lyrics() {
+            if (band == null) {
+              final content = PlaybackLyricsContent(
+                key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
+                songId: playback.currentSongId!,
+                maxSize: wideLyrics ? null : size,
+                fadeEdges: true,
+              );
+              return wideLyrics ? SizedBox.expand(child: content) : content;
+            }
+            // LY1: from just under the drag handle to 12 dp above the title
+            // block (the controls start [overlap] up into the band), 24 dp
+            // side margins, faded at both ends.
             final clear = MediaQuery.paddingOf(context).top + 18;
-            final side = band == null
-                ? size
-                : math.max<double>(
-                    0,
-                    math.min(
-                      band.width - 48,
-                      band.height - clear - bleed!.overlap,
-                    ),
-                  );
-            final content = PlaybackLyricsContent(
-              key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
-              songId: playback.currentSongId!,
-              maxSize: wideLyrics ? null : side,
+            return SizedBox.fromSize(
+              size: band,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  clear,
+                  24,
+                  bleed!.overlap + _lyricsBandGap,
+                ),
+                child: inlineLyricsContent(),
+              ),
             );
-            return band == null
-                ? (wideLyrics ? SizedBox.expand(child: content) : content)
-                : SizedBox.fromSize(
-                    size: band,
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: clear),
-                        child: SizedBox.square(dimension: side, child: content),
-                      ),
-                    ),
-                  );
           }
 
           return isRadio
@@ -3012,11 +3035,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   duration: motion.track,
                   layoutBuilder: _coverArtSwitcherLayoutBuilder,
                   transitionBuilder: artLyricsToggleTransitionBuilder,
-                  child: showInlineLyrics
+                  child: showInlineLyrics && !lyricsInBand
                       ? lyrics()
                       : KeyedSubtree(
-                          key: const ValueKey<String>('art-shell'),
-                          child: artSwitcher,
+                          key: ValueKey<String>(
+                            showInlineLyrics ? 'art-hidden' : 'art-shell',
+                          ),
+                          child: showInlineLyrics
+                              ? const SizedBox.shrink()
+                              : artSwitcher,
                         ),
                 );
         }
@@ -3025,7 +3052,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final upNextLyrics = showInlineLyrics && upNextFit != null;
         final artOrLyrics = classicWide
             ? const SizedBox.shrink()
-            : buildArtOrLyrics(artMaxSize, wideLyrics: upNextLyrics);
+            : buildArtOrLyrics(
+                artMaxSize,
+                wideLyrics: upNextLyrics,
+                lyricsInBand: phoneLayout != null,
+              );
 
         final infoPanel =
             isRadio ||
@@ -3660,24 +3691,40 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, room) {
-                      final side = math.min(
-                        constraints.maxWidth - 2 * m,
-                        room.maxHeight - 48,
-                      );
-                      return side < 80
-                          ? const SizedBox.shrink()
-                          : Center(
-                              child: SizedBox.square(
-                                dimension: side,
-                                child: entrance(
-                                  NowPlayingEntranceGroup.cover,
-                                  buildArtOrLyrics(side),
-                                ),
-                              ),
-                            );
-                    },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      LayoutBuilder(
+                        builder: (context, room) {
+                          final side = math.min(
+                            constraints.maxWidth - 2 * m,
+                            room.maxHeight - 48,
+                          );
+                          return side < 80
+                              ? const SizedBox.shrink()
+                              : Center(
+                                  child: SizedBox.square(
+                                    dimension: side,
+                                    child: entrance(
+                                      NowPlayingEntranceGroup.cover,
+                                      buildArtOrLyrics(
+                                        side,
+                                        lyricsInBand: true,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                        },
+                      ),
+                      // LY1: the lyrics fill the room above the title.
+                      Positioned(
+                        left: m,
+                        right: m,
+                        top: 0,
+                        bottom: _lyricsBandGap,
+                        child: lyricsBandLayer,
+                      ),
+                    ],
                   ),
                 ),
                 Padding(
@@ -3773,6 +3820,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               transportControls,
             )!,
             actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
+            lyricsBand: lyricsBandLayer,
             // The sheet (below) draws the panel; the column keeps its height.
             peek: upNextFit == null
                 ? null

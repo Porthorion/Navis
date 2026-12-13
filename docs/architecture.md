@@ -3003,10 +3003,13 @@ The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
 `npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
 phone player drag is off while the queue is open, and `showQueueOnly` with Now
 Playing collapsed keeps the overlay. Radio, Classic and Cover First keep the
-overlay; rotating to landscape closes the queue as before. While inline lyrics show, they fill
-the content column (phone: screen less 24 each side; stack form: `g.column`) by the
-cover's height, centred where the cover was (`buildArtOrLyrics(wideLyrics: true)`,
-the stack delegate's `coverWidth`), and no control moves. Touch tablet: as many rows as the height allows, never fewer than 2, with
+overlay; rotating to landscape closes the queue as before. While inline lyrics show
+on a phone layout (LY1), they fill a band from the drag handle (+18 dp) to
+`_lyricsBandGap` (12 dp) above the title block, 24 dp side margins, with the
+cover hidden under it and no control moving; the band fades its top and bottom
+`lyricsFadeShare` (17%, one alpha mask shared by every lyrics surface). Tablet and
+desktop inline lyrics keep their square slot (`buildArtOrLyrics`, `wideLyrics`
+for Up Next) with the same 17% mask. Touch tablet: as many rows as the height allows, never fewer than 2, with
 no cap (`NowPlayingUpNextFit` with `minRows: 2`, no `maxRows`; the desktop stage's
 lists keep their 6 and 10). Side form: `n = max(2, floor((room - controls - 20 -
 header) / rowH))` in the controls column, which leaves 20 + two rows for the list
@@ -3097,8 +3100,8 @@ layouts keep their own geometry. With cast available the phone top bar is
   (`FittedBox`) to the room above the controls. Nothing in the phone body
   scrolls: a scroll view there took the swipe-down-to-dismiss drag (reported
   with Arabic titles) and there is no height at which the controls flatten
-  into one scroll view. (The inline lyrics list scrolls inside its own cover
-  square by design.)
+  into one scroll view. (The inline lyrics list scrolls inside its own band,
+  or cover square on tablet and desktop, by design.)
 - **Script-independent text.** The title, artist and album lines render with a
   forced strut at the modelled line height (`titleStrut`, `artistStrut`,
   `albumStrut`, built from the style so the Latin pixels are unchanged), so an
@@ -3109,8 +3112,9 @@ layouts keep their own geometry. With cast available the phone top bar is
   height. Anything the model leaves over collects above the cover, and a few
   dp of misjudged height are clipped,
   never an overflow.
-- **Exact squares.** The cover, its placeholder, radio art and the inline
-  lyrics slot render in a `SizedBox.square` of the computed size.
+- **Exact squares.** The cover, its placeholder and radio art render in a
+  `SizedBox.square` of the computed size; so does the tablet and desktop inline
+  lyrics slot (the phone lyrics fill the band above the title instead).
 
 Why: Gramophone, Auxio, Namida, Retro, Metrolist and Symfonium all give the
 controls their real size at the bottom and let the cover absorb height ("the
@@ -3149,7 +3153,8 @@ Features:
   alpha over five lines (Cover Stays 0.5 to 0.14 before and 0.36 to 0.10 after
   the current line; Immersive flat 0.5 / 0.36). The reading column is the
   style's `maxWidth` (no 6% padding), the current line rests at its
-  `followAlignment`, a 24 px fade masks the pane's top and bottom edges and the
+  `followAlignment`, a fade of `lyricsFadeShare` (17%, capped at 96 px, `lyricsStageFadeMaxPx`) masks the
+  pane's top and bottom edges and the
   source and attribution labels start-align with the lines. Unsynced text is
   plain start-aligned text. Instrumental, none, error and loading are the same
   views.

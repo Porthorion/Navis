@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +41,32 @@ Duration lyricsActiveLinePosition(LyricsList? lyrics, Duration position) {
   }
   if (active == null) return beforeFirstLine;
   return Duration(milliseconds: lines[active].start ?? 0);
+}
+
+/// The share of the lyrics pane that fades out at each end (LY1: one rule on
+/// every surface).
+const double lyricsFadeShare = 0.17;
+
+/// The desktop stage's pane is tall (about 880 px at 1920x1080), so its fade
+/// stops at this many px rather than eating three or four lines per end.
+const double lyricsStageFadeMaxPx = 96;
+
+/// The alpha mask of a lyrics pane: clear at both ends, opaque in between.
+/// [maxFadePx] caps the fade length on tall panes (the stage).
+LinearGradient lyricsFadeGradient(double height, {double? maxFadePx}) {
+  var edge = height > 48 ? lyricsFadeShare : 0.0;
+  if (edge > 0 && maxFadePx != null) edge = math.min(edge, maxFadePx / height);
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: const [
+      Colors.transparent,
+      Colors.black,
+      Colors.black,
+      Colors.transparent,
+    ],
+    stops: [0, edge, 1 - edge, 1],
+  );
 }
 
 /// The desktop stage's lyrics look (N5c): bigger start-aligned lines, the
@@ -86,6 +113,7 @@ class LyricsDisplayWidget extends StatefulWidget {
     this.attribution,
     this.instrumental = false,
     this.stageStyle,
+    this.fadeEdges = false,
     super.key,
   });
 
@@ -98,6 +126,10 @@ class LyricsDisplayWidget extends StatefulWidget {
 
   /// The desktop stage's look; null keeps the N3 look.
   final LyricsStageStyle? stageStyle;
+
+  /// Fade the top and bottom [lyricsFadeShare] of the pane (the stage look
+  /// always does), so a scrolling list does not cut its edge lines hard.
+  final bool fadeEdges;
 
   @override
   State<LyricsDisplayWidget> createState() => _LyricsDisplayWidgetState();
@@ -508,27 +540,33 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
           20.0,
           56.0,
         );
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            24,
-            horizontalPadding,
-            24,
-          ),
-          child: _readingColumn(
-            Column(
-              children: <Widget>[
-                Text(
-                  unsyncedLyrics,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyLarge
-                      ?.copyWith(height: 1.8, fontSize: fontSize),
-                ),
-                if (hasFooter) ...<Widget>[
-                  const SizedBox(height: 20),
-                  _buildFooter(context),
+        // The first and last lines rest clear of the fade.
+        final edge = widget.fadeEdges
+            ? math.max(24.0, constraints.maxHeight * lyricsFadeShare)
+            : 24.0;
+        return _stageFade(
+          SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              edge,
+              horizontalPadding,
+              edge,
+            ),
+            child: _readingColumn(
+              Column(
+                children: <Widget>[
+                  Text(
+                    unsyncedLyrics,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyLarge
+                        ?.copyWith(height: 1.8, fontSize: fontSize),
+                  ),
+                  if (hasFooter) ...<Widget>[
+                    const SizedBox(height: 20),
+                    _buildFooter(context),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         );
@@ -583,26 +621,18 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
     );
   }
 
-  /// The stage look fades the pane's top and bottom 24 px, so a scrolling
-  /// list does not cut its edge lines hard. N3 lyrics stay unmasked.
+  /// Fades the pane's top and bottom [lyricsFadeShare] (alpha mask, not an
+  /// overlay) in the stage look and when [LyricsDisplayWidget.fadeEdges] is
+  /// set (the stage's fade is capped at [lyricsStageFadeMaxPx]); other panes
+  /// stay unmasked.
   Widget _stageFade(Widget list) {
-    if (widget.stageStyle == null) return list;
+    if (widget.stageStyle == null && !widget.fadeEdges) return list;
     return ShaderMask(
       blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) {
-        final edge = rect.height > 48 ? 24 / rect.height : 0.0;
-        return LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [
-            Colors.transparent,
-            Colors.black,
-            Colors.black,
-            Colors.transparent,
-          ],
-          stops: [0, edge, 1 - edge, 1],
-        ).createShader(rect);
-      },
+      shaderCallback: (rect) => lyricsFadeGradient(
+        rect.height,
+        maxFadePx: widget.stageStyle == null ? null : lyricsStageFadeMaxPx,
+      ).createShader(rect),
       child: list,
     );
   }
