@@ -64,11 +64,13 @@ const double nowPlayingUpNextRowGap = 14;
 /// How many rows the phone peek gets and the layout that leaves room for it.
 ///
 /// [layout] is computed at the full body height ([bodyHeight]; so the tier and
-/// the album line do not change); the cover gives up the peek's height and the
-/// [nowPlayingUpNextRowGap] above it. Rows drop 2, 1, 0 while the cover would
-/// fall under [NowPlayingPhoneLayout.artFloorMin]; a body under 700 dp, or one
-/// that already scales its upper part, gets the header-only peek (it still
-/// opens the queue) and drops the info line.
+/// the album line do not change). The peek and the [nowPlayingUpNextRowGap]
+/// above it are paid from the slack first (every gap down to its minimum, the
+/// cover-side gaps first) and only then from the cover, so a normal phone
+/// rests on a large cover. Rows drop 2, 1, 0 while the cover would fall under
+/// [NowPlayingPhoneLayout.artFloorMin]; a body under 700 dp, or one that
+/// already scales its upper part, gets the header-only peek (it still opens
+/// the queue) and drops the info line.
 ({int rows, NowPlayingPhoneLayout layout}) nowPlayingUpNextPhoneFit(
   BuildContext context,
   NowPlayingPhoneLayout layout, {
@@ -76,12 +78,14 @@ const double nowPlayingUpNextRowGap = 14;
 }) {
   if (!layout.scalesUpper && bodyHeight >= 700) {
     for (final n in const <int>[2, 1]) {
-      final cover =
-          layout.artSize -
-          nowPlayingUpNextPeekHeight(context, n, compact: true) -
-          nowPlayingUpNextRowGap;
-      if (cover >= NowPlayingPhoneLayout.artFloorMin) {
-        return (rows: n, layout: _withArt(layout, cover));
+      final fit = _slackFirst(
+        layout,
+        nowPlayingUpNextPeekHeight(context, n, compact: true) +
+            nowPlayingUpNextRowGap -
+            layout.bottom,
+      );
+      if (fit.art >= NowPlayingPhoneLayout.artFloorMin) {
+        return (rows: n, layout: _withArt(layout, fit));
       }
     }
   }
@@ -89,23 +93,92 @@ const double nowPlayingUpNextRowGap = 14;
     rows: 0,
     layout: _withArt(
       layout,
-      layout.artSize -
-          nowPlayingUpNextPeekHeight(context, 0, compact: true) -
-          nowPlayingUpNextRowGap +
-          layout.infoBlock +
-          layout.afterInfo,
+      _slackFirst(
+        layout,
+        nowPlayingUpNextPeekHeight(context, 0, compact: true) +
+            nowPlayingUpNextRowGap -
+            layout.bottom -
+            layout.infoBlock -
+            layout.afterInfo,
+      ),
       headerOnly: true,
     ),
   );
 }
 
+/// [layout]'s gaps and cover after taking [need] dp, in this order: the
+/// slack that sat above and under the cover, then the control gaps down to
+/// their range minima, then the cover. The cover-side gaps keep their regular
+/// size, so the cover never sits tight against the top. A negative [need] only
+/// grows the cover.
+({
+  double art,
+  double aboveArt,
+  double artToTitle,
+  double afterTitle,
+  double afterInfo,
+  double afterSeek,
+  double afterTransport,
+})
+_slackFirst(NowPlayingPhoneLayout layout, double need) {
+  var left = need;
+  double take(double gap, double min) {
+    if (left <= 0) return gap;
+    final cut = math.min(left, math.max<double>(0, gap - min));
+    left -= cut;
+    return gap - cut;
+  }
+
+  final fromSlack = math.max<double>(0, math.min(left, layout.slack));
+  left -= fromSlack;
+  final aboveArt =
+      layout.aboveArt - fromSlack * NowPlayingPhoneLayout.slackAboveArtShare;
+  final artToTitle =
+      layout.artToTitle -
+      fromSlack * (1 - NowPlayingPhoneLayout.slackAboveArtShare);
+  final afterTitle = take(
+    layout.afterTitle,
+    NowPlayingPhoneLayout.afterTitleRange.$1,
+  );
+  final afterInfo = take(
+    layout.afterInfo,
+    layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
+  );
+  final afterSeek = take(
+    layout.afterSeek,
+    NowPlayingPhoneLayout.afterSeekRange.$1,
+  );
+  final afterTransport = take(
+    layout.afterTransport,
+    NowPlayingPhoneLayout.afterTransportRange.$1,
+  );
+  return (
+    art: layout.artSize - left,
+    aboveArt: aboveArt,
+    artToTitle: artToTitle,
+    afterTitle: afterTitle,
+    afterInfo: afterInfo,
+    afterSeek: afterSeek,
+    afterTransport: afterTransport,
+  );
+}
+
 NowPlayingPhoneLayout _withArt(
   NowPlayingPhoneLayout l,
-  double art, {
+  ({
+    double art,
+    double aboveArt,
+    double artToTitle,
+    double afterTitle,
+    double afterInfo,
+    double afterSeek,
+    double afterTransport,
+  })
+  fit, {
   bool headerOnly = false,
 }) => NowPlayingPhoneLayout(
   tier: l.tier,
-  artSize: art,
+  artSize: fit.art,
   artMargin: l.artMargin,
   t: l.t,
   slack: l.slack,
@@ -123,12 +196,12 @@ NowPlayingPhoneLayout _withArt(
   seekBlock: l.seekBlock,
   transportBlock: l.transportBlock,
   actionBlock: l.actionBlock,
-  aboveArt: l.aboveArt,
-  artToTitle: l.artToTitle,
-  afterTitle: l.afterTitle,
-  afterInfo: headerOnly ? 0 : l.afterInfo,
-  afterSeek: l.afterSeek,
-  afterTransport: l.afterTransport,
+  aboveArt: fit.aboveArt,
+  artToTitle: fit.artToTitle,
+  afterTitle: fit.afterTitle,
+  afterInfo: headerOnly ? 0 : fit.afterInfo,
+  afterSeek: fit.afterSeek,
+  afterTransport: fit.afterTransport,
   bottom: nowPlayingUpNextRowGap,
 );
 

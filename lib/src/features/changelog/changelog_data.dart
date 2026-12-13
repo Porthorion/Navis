@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Cover with What\'s Next rests on a larger cover on phones, with the '
+        'next songs in a sheet under it. The info line is gone from it: hold '
+        'the title for Track Info.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Playback settings is one flat page: choices such as the queue end, '
         'ReplayGain mode, loudness and streaming quality are rows that open a '
         'short list, and an Equalizer row sits at the top.',

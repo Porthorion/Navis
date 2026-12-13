@@ -5511,7 +5511,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNowPlayingLayoutUpNextSub =>
-      'Classic, with the next songs under the controls.';
+      'A large cover with the next songs in a sheet you can pull up.';
 
   @override
   String get appearanceNowPlayingLayoutClassicSubDesktop =>

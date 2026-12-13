@@ -2776,6 +2776,21 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // Portrait phones size the cover, text and gaps from the body height
         // (see NowPlayingPhoneLayout); standard, split and embedded layouts
         // keep their own geometry.
+        // Cover First and Cover with What's Next (phone body) hide the info
+        // chip: the cover is the point. Track Info opens from the title.
+        final hidesInfoChip =
+            isCoverFirst ||
+            (widget.layout == _NpLayout.upNext &&
+                !isRadio &&
+                layoutMode == _NowPlayingLayoutMode.compact &&
+                !widget.wideEmbeddedMode);
+        // Unlike Cover First, What's Next keeps the info block while any cast
+        // session is active (connecting included): its "Playing on X" page
+        // lives in the chip, so the info must not pop in and out.
+        final upNextCasting =
+            widget.layout == _NpLayout.upNext &&
+            !isRadio &&
+            ref.watch(castActiveDeviceNameProvider) != null;
         final fullPhoneLayout =
             layoutMode == _NowPlayingLayoutMode.compact &&
                 (!widget.wideEmbeddedMode || coverFirst != null)
@@ -2786,9 +2801,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 isRadio: isRadio,
                 isExternalSource: !isRadio && (song?.isExternal ?? false),
                 castHint: !isRadio && ref.watch(castRenderedProvider),
-                // Cover First leaves the cover unobstructed: only the cast
-                // next-track hint keeps the info block.
-                showInfoChip: !isCoverFirst,
+                // The cover stays unobstructed: only the cast next-track hint
+                // keeps the info block.
+                showInfoChip: !hidesInfoChip || upNextCasting,
               )
             : null;
         // N2c: Cover with What's Next gives the phone cover's room to the peek
@@ -2992,7 +3007,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             : buildArtOrLyrics(artMaxSize, wideLyrics: upNextLyrics);
 
         final infoPanel =
-            isRadio || (isCoverFirst && !ref.watch(castRenderedProvider))
+            isRadio ||
+                (hidesInfoChip &&
+                    !upNextCasting &&
+                    !ref.watch(castRenderedProvider))
             ? null
             : _NowPlayingInfoPanel(
                 key: ValueKey<String>('info-panel-$nowPlayingVisualKey'),
@@ -3027,7 +3045,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               phone: phoneLayout,
               startAligned: phoneLayout != null && titleStart,
               scriptAligned: true,
-              holdForInfo: isCoverFirst,
+              holdForInfo: hidesInfoChip,
             ),
           ),
         );
