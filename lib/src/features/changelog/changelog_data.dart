@@ -219,8 +219,8 @@ const List<ChangelogVersion> changelogs = [
     entries: [
       ChangelogEntry(
         'Cover with What\'s Next rests on a larger cover on phones, with the '
-        'next songs in a sheet under it. The info line is gone from it: hold '
-        'the title for Track Info.',
+        'next songs in a sheet under it that you pull up to the full queue. The '
+        'info line is gone from it: hold the title for Track Info.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

@@ -44,6 +44,7 @@ import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
@@ -4695,6 +4696,32 @@ void main() {
         ),
       );
     }, skip: !sqliteAvailable);
+
+    // NPW1 P2b: the full What's Next sheet. Shell-less, the sheet follows the
+    // queue route, so the test raises it the way the Queue button does.
+    for (final casting in const <bool>[false, true]) {
+      testWidgets('golden phone 390x844 queue sheet full'
+          '${casting ? ' casting' : ''}', (tester) async {
+        final p = await pump(
+          tester,
+          const Size(390, 844),
+          cast: casting,
+          casting: casting,
+        );
+        final stack = p.container.read(playerOverlayStackProvider.notifier);
+        stack.expand();
+        stack.showQueue();
+        await tester.pumpAndSettle();
+        expect(find.byType(QueueSheet), findsOneWidget);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile(
+            'goldens/now_playing_up_next_phone_390x844_full'
+            '${casting ? '_casting' : ''}.png',
+          ),
+        );
+      }, skip: !sqliteAvailable);
+    }
 
     testWidgets('golden tablet 1280x800', (tester) async {
       await upNextGolden(

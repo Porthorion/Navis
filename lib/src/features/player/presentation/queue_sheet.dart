@@ -268,7 +268,7 @@ class _QueueSheetHeader extends ConsumerWidget {
     );
     final collapse = collapseButton
         ? IconButton(
-            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            tooltip: l10n.nowPlayingQueueCollapse,
             icon: const Icon(Icons.expand_more),
             onPressed: () {
               NavService.dismissKeyboard(context);

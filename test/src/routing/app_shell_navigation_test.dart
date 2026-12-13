@@ -109,6 +109,7 @@ import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
@@ -15719,7 +15720,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a fling down on the peek still collapses the sheet', (
+    // NPW1 P2b: the sheet claims vertical drags on itself (1:1 tracking), so
+    // a downward drag on the peek no longer collapses the player; drags above
+    // the sheet (the cover) still do.
+    testWidgets('a fling down on the peek leaves the player open', (
       tester,
     ) async {
       final container = await open(tester);
@@ -15730,7 +15734,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(queueOpen(container), isFalse);
-      expect(container.read(playerSheetExpandedProvider), isFalse);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
       expect(tester.takeException(), isNull);
     });
 
@@ -15739,6 +15743,377 @@ void main() {
       await tester.tap(queueButton);
       await tester.pumpAndSettle();
       expect(queueOpen(container), isTrue);
+    });
+  });
+
+  group('NPW1 P2b What\'s Next queue sheet', () {
+    const playback = PlaybackSnapshot(
+      queueSongIds: <String>['song-1', 'song-2', 'song-3', 'song-4', 'song-5'],
+      currentSongId: 'song-2',
+      currentIndex: 1,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration(seconds: 42),
+      duration: Duration(minutes: 3, seconds: 30),
+      bufferedPosition: Duration(minutes: 1),
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+    const radio = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+      radioStation: RadioStationMetadata(
+        stationId: 'r1',
+        stationName: 'Test Radio',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    final header = find.text('Up Next');
+    final overlay = find.byKey(
+      const ValueKey<String>('queueOverlayTranslation'),
+    );
+    final sheetRow = find.byKey(
+      const ValueKey<String>('nowPlayingQueueSheetRow'),
+    );
+    final queueButton = find.byKey(
+      const ValueKey<String>('nowPlayingUpNextQueueButton'),
+    );
+
+    Future<ProviderContainer> open(
+      WidgetTester tester, {
+      PlaybackSnapshot snapshot = playback,
+      Size size = const Size(390, 844),
+      bool expand = true,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(playback: snapshot),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                nowPlayingLayout: 'upNext',
+              ),
+            ),
+          ),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream.value(
+              SongsTableData(
+                id: id,
+                title: 'Track $id',
+                artistName: 'Row Artist',
+                albumName: 'Row Album',
+                duration: 180,
+                isProvisional: false,
+                isExternal: false,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      if (expand) {
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+      }
+      return container;
+    }
+
+    bool queueOpen(ProviderContainer container) =>
+        container.read(queueOverlayVisibleProvider);
+    bool expanded(ProviderContainer container) =>
+        container.read(playerSheetExpandedProvider);
+
+    testWidgets('the Queue button raises the sheet to full, with no overlay', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      expect(sheetRow, findsNothing, reason: 'peek: no queue yet');
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(sheetRow, findsOneWidget);
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(overlay, findsNothing, reason: 'the sheet hosts the queue');
+      expect(find.byIcon(Icons.expand_more), findsWidgets);
+      expect(find.byTooltip('Collapse Queue'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('queue-only with Now Playing collapsed keeps the overlay, '
+        'expanding hands the queue to the sheet', (tester) async {
+      final container = await open(tester, expand: false);
+      container.read(playerOverlayStackProvider.notifier).showQueueOnly();
+      await tester.pumpAndSettle();
+      expect(overlay, findsOneWidget);
+      expect(sheetRow, findsNothing);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      expect(overlay, findsNothing);
+      expect(sheetRow, findsOneWidget);
+      expect(queueOpen(container), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Back at full returns to the peek, a second Back collapses', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue);
+      expect(sheetRow, findsNothing);
+      expect(header, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+    });
+
+    testWidgets('one haptic per open and per close: button, drag, Back', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final spy = HapticsSpy.install(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(await spy.take(tester), ['dragEnd'], reason: 'button open');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(await spy.take(tester), ['dragEnd'], reason: 'Back close');
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'drag open');
+      await tester.flingFrom(
+        tester.getTopLeft(sheetRow) + const Offset(100, -16),
+        const Offset(0, 400),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'drag close');
+    });
+
+    testWidgets('drag up on the peek opens, a drag down on the header closes '
+        'without collapsing the player', (tester) async {
+      final container = await open(tester);
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(sheetRow, findsOneWidget);
+      await tester.flingFrom(
+        tester.getCenter(sheetRow),
+        const Offset(0, 500),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue);
+      expect(sheetRow, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a drag down on the cover still collapses the player', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.flingFrom(
+        tester.getCenter(find.byType(NowPlayingCover)),
+        const Offset(0, 500),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+    });
+
+    testWidgets('a list drag at full never moves the player sheet', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      // The five-row queue has no scroll extent: the list takes no drag, so
+      // the player's own drag would see it were it not switched off.
+      await tester.dragFrom(
+        tester.getCenter(find.byType(QueueTrackRow).first),
+        const Offset(0, 40),
+      );
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      await tester.flingFrom(
+        tester.getCenter(find.byType(QueueTrackRow).last),
+        const Offset(0, -200),
+        800,
+      );
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      expect(queueOpen(container), isTrue);
+    });
+
+    testWidgets('a provider-side close (tab change, quick search) at full '
+        'returns to the peek with the player open', (tester) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(sheetRow, findsOneWidget);
+      container.read(playerOverlayStackProvider.notifier).hideQueue();
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      expect(sheetRow, findsNothing);
+      expect(header, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a pull at the list top drags the sheet down, a swipe on a '
+        'row and a reorder handle grab leave it at full', (tester) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      final firstRow = tester.getCenter(find.byType(QueueTrackRow).first);
+      await tester.dragFrom(firstRow, const Offset(-60, 0));
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue, reason: 'a horizontal swipe');
+      await tester.flingFrom(
+        tester.getCenter(find.byType(QueueTrackRow).first),
+        const Offset(0, 500),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse, reason: 'pull at the top');
+      expect(expanded(container), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a slow drag to the top and a touch during the open settle '
+        'both end with the route and the sheet agreeing', (tester) async {
+      final container = await open(tester);
+      final gesture = await tester.startGesture(tester.getCenter(header));
+      for (var i = 0; i < 14; i++) {
+        await gesture.moveBy(const Offset(0, -50));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue, reason: 'slow drag past full');
+      expect(sheetRow, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(sheetRow, findsNothing, reason: 'the sheet followed the route');
+      expect(expanded(container), isTrue);
+      // A finger lands while the open settle is still running.
+      await tester.tap(queueButton);
+      await tester.pump(const Duration(milliseconds: 60));
+      final touch = await tester.startGesture(const Offset(200, 500));
+      await touch.moveBy(const Offset(0, 120));
+      await touch.up();
+      await tester.pumpAndSettle();
+      expect(
+        queueOpen(container),
+        sheetRow.evaluate().isNotEmpty,
+        reason: 'route and sheet agree after an interrupted settle',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Now Playing tickers run at full and the settle ends', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(
+        TickerMode.of(tester.element(find.byType(NowPlayingScreen))),
+        isTrue,
+      );
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('rotating at full closes the queue, portrait is at the peek', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      setAdaptiveTestViewport(tester, const Size(844, 390));
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(overlay, findsNothing);
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpAndSettle();
+      expect(sheetRow, findsNothing);
+      expect(header, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a radio has no sheet: the overlay opens as before', (
+      tester,
+    ) async {
+      final container = await open(tester, snapshot: radio);
+      expect(header, findsNothing);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(overlay, findsOneWidget);
+      expect(sheetRow, findsNothing);
+    });
+
+    testWidgets('the sheet names itself and offers Expand and Collapse', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final handle = tester.ensureSemantics();
+      final peekNode = tester.getSemantics(
+        find.byKey(const ValueKey<String>('nowPlayingUpNextQueueButton')),
+      );
+      expect(peekNode, isNotNull);
+      final sheet = find.ancestor(
+        of: header,
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Up Next',
+        ),
+      );
+      expect(sheet, findsOneWidget);
+      final actions = tester
+          .widget<Semantics>(sheet)
+          .properties
+          .customSemanticsActions!;
+      final expand = actions.entries
+          .firstWhere((e) => e.key.label == 'Expand Queue')
+          .value;
+      final collapse = actions.entries
+          .firstWhere((e) => e.key.label == 'Collapse Queue')
+          .value;
+      expect(tester.widget<Semantics>(sheet).properties.value, 'Collapsed');
+      expand();
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      collapse();
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      handle.dispose();
     });
   });
 

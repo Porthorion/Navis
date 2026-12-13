@@ -62,6 +62,7 @@ import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider
 import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
+import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
@@ -419,6 +420,8 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
+    this.onHostsQueueChanged,
+    this.onHideQueue,
     this.desktopStage = false,
     this.initialShowLyrics = false,
     this.topBarTrailing = const <Widget>[],
@@ -462,6 +465,15 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   final BackInterceptorSetter? onBackInterceptorChanged;
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
   final ValueChanged<VoidCallback?>? onCompactWideQueueRequestChanged;
+
+  /// Told (after the frame) whether the phone body hosts the queue in its
+  /// What's Next sheet. While true and Now Playing is open the shell leaves the
+  /// queue to the sheet instead of mounting its 95% overlay.
+  final ValueChanged<bool>? onHostsQueueChanged;
+
+  /// Closes the queue the way the shell's Back does (haptic, focus restore),
+  /// for the sheet's own gestures. Null falls back to hiding the route.
+  final VoidCallback? onHideQueue;
 
   @override
   ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
@@ -639,6 +651,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     widget.onCompactWideOverlayActiveChanged,
                 onCompactWideQueueRequestChanged:
                     widget.onCompactWideQueueRequestChanged,
+                onHostsQueueChanged: widget.onHostsQueueChanged,
+                onHideQueue: widget.onHideQueue,
                 desktopStage: widget.desktopStage,
                 touchLyricsMode: touchLyricsMode,
                 initialShowLyrics: widget.initialShowLyrics,
@@ -1350,6 +1364,8 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
+    this.onHostsQueueChanged,
+    this.onHideQueue,
     this.desktopStage = false,
     this.touchLyricsMode = false,
     this.initialShowLyrics = false,
@@ -1395,6 +1411,8 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   final BackInterceptorSetter? onBackInterceptorChanged;
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
   final ValueChanged<VoidCallback?>? onCompactWideQueueRequestChanged;
+  final ValueChanged<bool>? onHostsQueueChanged;
+  final VoidCallback? onHideQueue;
 
   @override
   ConsumerState<_NowPlayingBody> createState() => _NowPlayingBodyState();
@@ -3725,7 +3743,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         }
 
         if (phoneLayout != null) {
-          return _PhoneNowPlayingColumn(
+          final column = _PhoneNowPlayingColumn(
             layout: phoneLayout,
             art: entrance(
               NowPlayingEntranceGroup.cover,
@@ -3752,17 +3770,55 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               transportControls,
             )!,
             actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
-            peek: entrance(
-              NowPlayingEntranceGroup.actions,
-              upNextFit == null
-                  ? null
-                  : NowPlayingUpNextPeek(
-                      rows: upNextFit.rows,
-                      compactRows: true,
-                      onOpenQueue: showQueue,
-                      bottomBleed: widget.bottomInset,
+            // The sheet (below) draws the panel; the column keeps its height.
+            peek: upNextFit == null
+                ? null
+                : SizedBox(
+                    height: nowPlayingUpNextPeekHeight(
+                      context,
+                      upNextFit.rows,
+                      compact: true,
                     ),
-            ),
+                  ),
+          );
+          if (upNextFit == null) return column;
+          // Full ⇔ the queue route; the column's tickers (the title marquee)
+          // pause under it, the sheet's own controller keeps running.
+          final full =
+              ref.watch(queueOverlayVisibleProvider) &&
+              ref.watch(playerSheetExpandedProvider);
+          return Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              Positioned.fill(
+                child: TickerMode(enabled: !full, child: column),
+              ),
+              Positioned.fill(
+                child: entrance(
+                  NowPlayingEntranceGroup.actions,
+                  NowPlayingQueueSheet(
+                    peekRows: upNextFit.rows,
+                    peekHeight: nowPlayingUpNextPeekHeight(
+                      context,
+                      upNextFit.rows,
+                      compact: true,
+                    ),
+                    bodyHeight: constraints.maxHeight,
+                    bottomInset: widget.bottomInset,
+                    onOpenQueue: showQueue,
+                    onCloseQueue:
+                        widget.onHideQueue ??
+                        () {
+                          NavisHaptics.dragEnd(HapticCategory.playerGestures);
+                          ref
+                              .read(playerOverlayStackProvider.notifier)
+                              .hideQueue();
+                        },
+                    onHostedChanged: widget.onHostsQueueChanged,
+                  ),
+                )!,
+              ),
+            ],
           );
         }
 
