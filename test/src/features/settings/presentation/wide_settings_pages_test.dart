@@ -165,7 +165,7 @@ void main() {
       await pump(tester, const Size(1920, 1080), server);
       expect(
         left(tester, find.text('Account')) -
-            left(tester, find.text('example.com')),
+            left(tester, find.text('Addresses')),
         second,
       );
       expect(
@@ -178,7 +178,7 @@ void main() {
       await pump(tester, const Size(1280, 800), server);
       expect(
         left(tester, find.text('Account')),
-        left(tester, find.text('example.com')),
+        left(tester, find.text('Addresses')),
       );
       expect(
         tester.getTopLeft(find.text('Account').first).dy,
@@ -190,7 +190,7 @@ void main() {
       await pump(tester, const Size(412, 800), server, pane: false);
       expect(
         left(tester, find.text('Account')),
-        left(tester, find.text('example.com')),
+        left(tester, find.text('Addresses')),
       );
     });
   });

@@ -102,10 +102,10 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                   )
                 : Text(l10n.serverSettingsTestConnection),
           );
-          final signOutAction = FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.error,
-              foregroundColor: cs.onError,
+          final signOutAction = OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: cs.error,
+              side: BorderSide(color: cs.error),
             ),
             onPressed: _isBusy ? null : () => _showSignOutConfirmation(context),
             child: _isSigningOut
@@ -117,7 +117,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                         width: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: cs.onError,
+                          color: cs.error,
                         ),
                       ),
                       if (transition.phaseText(l10n)
@@ -130,10 +130,15 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                 : Text(l10n.serverSettingsSignOut),
           );
           final hasSecond = config.alternateUrl != null;
-          final name = config.name;
-          final singleStatus = hasSecond
+          final secondRole = opposite(primaryRole(config));
+          final fingerprint = storedServerFingerprint(config.capabilitiesJson);
+          final serverKind = fingerprint == null
               ? null
-              : _addressStatus[primaryRole(config)];
+              : [
+                  if (fingerprint.type case final type?)
+                    '${type[0].toUpperCase()}${type.substring(1)}',
+                  ?fingerprint.serverVersion,
+                ].join(' ');
 
           return SettingsFocusScope(
             focus: widget.focus,
@@ -157,48 +162,60 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: <Widget>[
-                              // ── Identity: name, URL and the connection test
-                              Padding(
-                                padding: const EdgeInsetsDirectional.fromSTEB(
-                                  16,
-                                  8,
-                                  16,
-                                  0,
+                              // ── Status hero: server, connection, test
+                              Card(
+                                key: const ValueKey<String>('server-hero'),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 16,
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      name ?? config.url,
-                                      style: theme.textTheme.headlineSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: cs.onSurface,
-                                          ),
-                                    ),
-                                    if (name != null)
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
                                       Text(
-                                        config.url,
-                                        style: _valueStyle(theme),
+                                        config.name ??
+                                            parseServerUrl(config.url)?.host ??
+                                            config.url,
+                                        style: theme.textTheme.headlineSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: cs.onSurface,
+                                            ),
                                       ),
-                                    const SizedBox(height: 12),
-                                    Wrap(
-                                      spacing: 12,
-                                      runSpacing: 8,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: <Widget>[
-                                        testConnectionAction,
-                                        // One address: its result sits by
-                                        // the button that produced it.
-                                        if (singleStatus != null)
-                                          _addressResultChip(
-                                            l10n,
-                                            singleStatus,
-                                          ),
+                                      if (serverKind != null &&
+                                          serverKind.isNotEmpty)
+                                        Text(
+                                          serverKind,
+                                          style: _valueStyle(theme),
+                                        ),
+                                      if (hasSecond) ...<Widget>[
+                                        const SizedBox(height: 12),
+                                        Row(
+                                          children: <Widget>[
+                                            Icon(
+                                              Icons.circle,
+                                              size: 10,
+                                              color: cs.primary,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Text(
+                                                l10n.serverSettingsConnectedVia(
+                                                  _roleLabel(l10n, activeRole),
+                                                ),
+                                                style:
+                                                    theme.textTheme.bodyLarge,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ],
-                                    ),
-                                  ],
+                                      const SizedBox(height: 12),
+                                      Center(child: testConnectionAction),
+                                    ],
+                                  ),
                                 ),
                               ),
                               if (isInsecureRemoteHttpUrl(
@@ -222,54 +239,48 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                 level: AppearanceHeadingLevel.section,
                               ),
                               if (!hasSecond)
-                                _ServerInfoRow(
+                                _AddressRow(
+                                  role: primaryRole(config),
                                   label: l10n.serverSettingsUrlLabel,
-                                  value: config.url,
+                                  url: config.url,
+                                  status: _addressStatus[primaryRole(config)],
+                                  testing: _isTestingConnection,
+                                  l10n: l10n,
                                 )
                               else
                                 for (final role in const [
                                   ServerAddressRole.internal,
                                   ServerAddressRole.external,
                                 ])
-                                  _ServerInfoRow(
-                                    key: ValueKey<String>(
-                                      'server-address-${role.name}',
-                                    ),
-                                    label: role == ServerAddressRole.internal
-                                        ? l10n.loginRoleHome
-                                        : l10n.loginRoleOutside,
-                                    value: urlFor(config, role),
-                                    trailing: role == activeRole
-                                        ? _AddressStatusChip(
-                                            label:
-                                                l10n.serverSettingsAddressInUse,
-                                            icon: Icons.link,
-                                            tonal: true,
-                                          )
+                                  _AddressRow(
+                                    role: role,
+                                    label: _roleLabel(l10n, role),
+                                    url: urlFor(config, role),
+                                    status: _addressStatus[role],
+                                    testing: _isTestingConnection,
+                                    inUse: role == activeRole,
+                                    onEdit: role == secondRole && !_isBusy
+                                        ? () => _editSecondAddress(config)
                                         : null,
-                                    badges: <Widget>[
-                                      if (_addressStatus[role]
-                                          case final status?)
-                                        _addressResultChip(l10n, status),
-                                    ],
+                                    l10n: l10n,
                                   ),
-                              ListTile(
-                                key: const ValueKey<String>(
-                                  'server-second-address',
+                              if (!hasSecond)
+                                ListTile(
+                                  key: const ValueKey<String>(
+                                    'server-second-address',
+                                  ),
+                                  contentPadding:
+                                      const EdgeInsetsDirectional.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                  enabled: !_isBusy,
+                                  onTap: () => _editSecondAddress(config),
+                                  leading: Icon(Icons.add, color: cs.primary),
+                                  title: Text(
+                                    l10n.serverSettingsAddSecondAddress,
+                                    style: TextStyle(color: cs.primary),
+                                  ),
                                 ),
-                                contentPadding:
-                                    const EdgeInsetsDirectional.symmetric(
-                                      horizontal: 16,
-                                    ),
-                                enabled: !_isBusy,
-                                onTap: () => _editSecondAddress(config),
-                                title: Text(
-                                  hasSecond
-                                      ? l10n.serverSettingsEditSecondAddress
-                                      : l10n.serverSettingsAddSecondAddress,
-                                ),
-                                trailing: const Icon(Icons.chevron_right),
-                              ),
                             ],
                           ),
                         ),
@@ -331,22 +342,10 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
     );
   }
 
-  Widget _addressResultChip(AppLocalizations l10n, AddressProbeStatus status) =>
-      _AddressStatusChip(
-        label: switch (status) {
-          AddressProbeStatus.ok => l10n.serverSettingsAddressReachable,
-          AddressProbeStatus.authFailed =>
-            l10n.serverSettingsAddressSignInFailed,
-          AddressProbeStatus.differentServer =>
-            l10n.serverSettingsAddressDifferentServer,
-          AddressProbeStatus.unverified => l10n.serverSettingsAddressUnverified,
-          _ => l10n.serverSettingsAddressNotReachable,
-        },
-        icon: status == AddressProbeStatus.ok
-            ? Icons.check_circle_outline
-            : Icons.error_outline,
-        isError: status == AddressProbeStatus.authFailed,
-      );
+  String _roleLabel(AppLocalizations l10n, ServerAddressRole role) =>
+      role == ServerAddressRole.internal
+      ? l10n.loginRoleHome
+      : l10n.loginRoleOutside;
 
   Future<void> _testConnection(ServerConfigModel config) async {
     final l10n = AppLocalizations.of(context)!;
@@ -388,6 +387,13 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
       );
     } on Object catch (error) {
       if (!mounted) return;
+      setState(
+        () => _addressStatus = {
+          primaryRole(config): error is SubsonicAuthException
+              ? AddressProbeStatus.authFailed
+              : AddressProbeStatus.unreachable,
+        },
+      );
       showAppNotice(
         context,
         message: _toUserMessage(error, l10n),
@@ -792,22 +798,10 @@ TextStyle? _valueStyle(ThemeData theme) => theme.textTheme.bodyMedium?.copyWith(
 );
 
 class _ServerInfoRow extends StatelessWidget {
-  const new({
-    required this.label,
-    required this.value,
-    this.trailing,
-    this.badges = const [],
-    super.key,
-  });
+  const new({required this.label, required this.value});
 
   final String label;
   final String value;
-
-  /// Sits at the end of the row ("In use").
-  final Widget? trailing;
-
-  /// Status chips under the value ("Reachable", ...).
-  final List<Widget> badges;
 
   @override
   Widget build(BuildContext context) {
@@ -819,27 +813,11 @@ class _ServerInfoRow extends StatelessWidget {
           horizontal: 16,
           vertical: 8,
         ),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(label, style: theme.textTheme.bodyLarge),
-                  Text(value, style: _valueStyle(theme)),
-                  if (badges.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Wrap(spacing: 8, runSpacing: 4, children: badges),
-                    ),
-                ],
-              ),
-            ),
-            if (trailing != null) ...<Widget>[
-              const SizedBox(width: 12),
-              trailing!,
-            ],
+            Text(label, style: theme.textTheme.bodyLarge),
+            Text(value, style: _valueStyle(theme)),
           ],
         ),
       ),
@@ -847,42 +825,134 @@ class _ServerInfoRow extends StatelessWidget {
   }
 }
 
-/// Compact status badge: tonal colour plus icon plus text, never colour alone.
-class _AddressStatusChip extends StatelessWidget {
+/// One address: heading with its status glyph and the "In use" tag, the URL
+/// below, a text line for a failure, and the edit pencil on the second one.
+class _AddressRow extends StatelessWidget {
   const new({
+    required this.role,
     required this.label,
-    required this.icon,
-    this.isError = false,
-    this.tonal = false,
+    required this.url,
+    required this.status,
+    required this.testing,
+    required this.l10n,
+    this.inUse = false,
+    this.onEdit,
   });
+
+  final ServerAddressRole role;
+  final String label;
+  final String url;
+  final AddressProbeStatus? status;
+
+  /// A test is running: every address shows a spinner.
+  final bool testing;
+  final bool inUse;
+  final VoidCallback? onEdit;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final ok = status == AddressProbeStatus.ok;
+    final failure = switch (status) {
+      null || AddressProbeStatus.ok => null,
+      AddressProbeStatus.authFailed => l10n.serverSettingsAddressSignInFailed,
+      AddressProbeStatus.differentServer =>
+        l10n.serverSettingsAddressDifferentServer,
+      AddressProbeStatus.unverified => l10n.serverSettingsAddressUnverified,
+      _ => l10n.serverSettingsAddressNotReachable,
+    };
+    final glyph = testing
+        ? const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : status == null
+        ? null
+        : Icon(
+            ok ? Icons.check_circle_outline : Icons.error_outline,
+            size: 20,
+            color: ok ? cs.primary : cs.error,
+            // A failure is read from the text line under the URL.
+            semanticLabel: ok ? l10n.serverSettingsAddressReachable : null,
+          );
+    return Padding(
+      key: ValueKey<String>('server-address-${role.name}'),
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 16,
+        vertical: 8,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Text(label, style: theme.textTheme.bodyLarge),
+                      if (glyph != null)
+                        KeyedSubtree(
+                          key: ValueKey<String>(
+                            'server-address-status-${role.name}',
+                          ),
+                          child: glyph,
+                        ),
+                      if (inUse)
+                        _AddressStatusChip(
+                          label: l10n.serverSettingsAddressInUse,
+                          icon: Icons.link,
+                        ),
+                    ],
+                  ),
+                  Text(url, style: _valueStyle(theme)),
+                  if (failure != null && !testing)
+                    Text(
+                      failure,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.error,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (onEdit != null)
+            IconButton(
+              tooltip: l10n.serverSettingsEditSecondAddress,
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: onEdit,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The "In use" tag.
+class _AddressStatusChip extends StatelessWidget {
+  const new({required this.label, required this.icon});
 
   final String label;
   final IconData icon;
 
-  /// Sign-in failed: the only error-coloured chip.
-  final bool isError;
-
-  /// "In use": the one chip that stands out. Others are neutral outlines.
-  final bool tonal;
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final ink = isError
-        ? cs.onErrorContainer
-        : tonal
-        ? cs.onSecondaryContainer
-        : cs.onSurfaceVariant;
     return Chip(
-      avatar: Icon(icon, size: 16, color: ink),
+      avatar: Icon(icon, size: 16, color: cs.onSecondaryContainer),
       label: Text(label),
-      labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: ink),
-      backgroundColor: isError
-          ? cs.errorContainer
-          : tonal
-          ? cs.secondaryContainer
-          : Colors.transparent,
-      side: isError || tonal ? BorderSide.none : BorderSide(color: cs.outline),
+      labelStyle: Theme.of(context).textTheme.labelMedium
+          ?.copyWith(color: cs.onSecondaryContainer),
+      backgroundColor: cs.secondaryContainer,
+      side: BorderSide.none,
       visualDensity: VisualDensity.compact,
     );
   }

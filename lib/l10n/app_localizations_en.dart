@@ -142,6 +142,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get serverSettingsEditSecondAddress => 'Edit second address';
 
   @override
+  String serverSettingsConnectedVia(String address) {
+    return 'Connected via $address';
+  }
+
+  @override
   String get serverSettingsYourOutsideAddressLabel => 'Your outside address';
 
   @override

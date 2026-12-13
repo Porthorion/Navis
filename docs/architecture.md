@@ -2079,7 +2079,7 @@ target-selection rules.
     above and otherwise a pinned column beside the options, its top level with
     the first option row (`kSectionPreviewColumnTop`); options are at most 720
     wide and the column follows them, so slack falls on the end side. Playback,
-    Integrations, Sync, Storage & Cache, Server Information (identity and
+    Integrations, Sync, Storage & Cache, Server Information (status hero and
     addresses, then Account) and the Appearance root (Colors and Layout, then
     Shape; one row per column from three) split into fixed 560 wide columns
     (`kSettingsColumnWidth`, `kSettingsColumnGap` 48, start-aligned) from an area
@@ -3354,7 +3354,12 @@ Settings):
 - `/library/liked-albums`, `/library/liked-artists` - Full liked lists
 - `/search` - Search
 - `/settings` - Settings
-- `/settings/server` (Server Information), `/settings/integrations` (with one
+- `/settings/server` (Server Information: a status hero card with the host, the
+  stored ping fingerprint as "Navidrome 0.55.0" (host only without one),
+  "Connected via <address in use>" and Test Connection; each address row shows a
+  check, "!" or spinner glyph for the existing check, an "In use" tag, a failure
+  line, and an edit pencil on the second address only, or an "Add a home or
+  outside address" row; Sign Out is an outlined button at the end of Account), `/settings/integrations` (with one
   detail page per service: `/deezer`, `/last-fm`, `/listenbrainz`, `/lrclib`,
   `/radio`, `/linked-artwork`, `/updates`, `/autoeq`; the credential state and
   the service's feature switches live on the detail page, and the server

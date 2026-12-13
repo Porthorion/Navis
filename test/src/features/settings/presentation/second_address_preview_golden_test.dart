@@ -140,8 +140,8 @@ void main() {
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/second_address_card_$tag.png'),
         );
-        await tester.ensureVisible(find.text('Edit second address'));
-        await tester.tap(find.text('Edit second address'));
+        await tester.ensureVisible(find.byTooltip('Edit second address'));
+        await tester.tap(find.byTooltip('Edit second address'));
         await tester.pumpAndSettle();
         await expectLater(
           find.byType(MaterialApp),

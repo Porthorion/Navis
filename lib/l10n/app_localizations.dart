@@ -340,6 +340,12 @@ abstract class AppLocalizations {
   /// **'Edit second address'**
   String get serverSettingsEditSecondAddress;
 
+  /// No description provided for @serverSettingsConnectedVia.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected via {address}'**
+  String serverSettingsConnectedVia(String address);
+
   /// No description provided for @serverSettingsYourOutsideAddressLabel.
   ///
   /// In en, this message translates to:
