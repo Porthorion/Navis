@@ -170,7 +170,10 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     // The editor's own route: a dialog opened on top meanwhile closes with it.
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    if (route != null) navigator.popUntil((r) => r == route);
+    // A second close during the exit transition finds the route popped:
+    // popUntil would then unwind every route below it.
+    if (route == null || !route.isActive) return;
+    navigator.popUntil((r) => r == route);
     navigator.pop();
   }
 

@@ -3292,7 +3292,6 @@
   "eqCalculatingOutput": "Calculating output response…",
   "eqAttenuation": "Automatic Attenuation",
   "eqEffectiveOutput": "Effective Output Gain",
-  "eqOutputSettings": "Output Settings",
   "eqNumericPreview": "Live preview. Choose Done to keep this value or Cancel to restore it.",
   "eqNotApplicable": "Not Applicable",
   "eqFixed": "Fixed",
@@ -3320,6 +3319,8 @@
   "eqEdit": "Edit",
   "eqEditHint": "Double-tap to edit",
   "eqResumeEditing": "Resume Editing",
+  "eqPresetDeleted": "Deleted {name}",
+  "@eqPresetDeleted": {"placeholders": {"name": {"type": "String"}}},
   "eqOutput": "Output",
   "eqDiscardSessionTitle": "Discard Changes?",
   "eqDiscardSessionBody": "Keep your edits as a draft to resume later, or discard them.",
@@ -3344,7 +3345,6 @@
       "parameter": {"type": "String"}
     }
   },
-  "eqCloseLibrary": "Close Presets",
   "onboardingSaveFailed": "Could not save setup. Try again.",
   "onboardingSkipDialogTitle": "Skip Customization?",
   "onboardingSkipDialogMessage": "Your current settings will be kept. You can reopen this from Settings at any time.",

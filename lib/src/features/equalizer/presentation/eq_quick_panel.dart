@@ -333,7 +333,7 @@ class EqQuickCard extends ConsumerWidget {
 }
 
 /// Gives [child] its own notice scope and host, for routes that sit above the
-/// shell's (the full-window editor, the wide preset library dialog): without it
+/// shell's (the full-window editor, the Mini Player's root-navigator page): without it
 /// `showAppNotice` from inside them reaches no visible host.
 class EqNoticeFrame extends StatefulWidget {
   const new({super.key, required this.child});

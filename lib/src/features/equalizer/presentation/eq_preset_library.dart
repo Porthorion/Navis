@@ -29,7 +29,7 @@ Future<String?> eqPromptName(BuildContext context, String initial) =>
 /// Saves the current curve (or [preset], a duplicate) under a new name.
 ///
 /// [host] is the long-lived owner (the Equalizer page): the commit applies
-/// while it is mounted even if [context]'s sheet or dialog was closed under
+/// while it is mounted even if [context] was rebuilt elsewhere or its dialog closed under
 /// the name prompt. Defaults to [context].
 Future<void> eqSaveAs(
   BuildContext context,
@@ -138,8 +138,10 @@ class EqPresetMenu extends ConsumerWidget {
           );
           if (action == null || !host.mounted) return;
           if (action == 'save') {
+            // The row may be gone by now (the view re-laid out): ask on the
+            // long-lived host.
             final name = await eqPromptName(
-              context,
+              host,
               controller.suggestedName(preset.name),
             );
             if (name == null ||
@@ -177,25 +179,16 @@ class EqPresetMenu extends ConsumerWidget {
   }
 }
 
-/// The preset library: AutoEQ, import, save as, drafts, user and built-in
-/// presets. [panel] is the docked side panel (stays open on selection);
-/// otherwise it is a sheet that calls [close] after a selection.
+/// The preset library, inline on the Equalizer page (which scrolls it): AutoEQ,
+/// import, save as, drafts, user and built-in presets. Selecting a preset
+/// applies it and stays on the page.
 class EqPresetLibrary extends ConsumerStatefulWidget {
-  const new({
-    super.key,
-    this.panel = false,
-    required this.close,
-    this.onDeleted,
-    this.host,
-    this.importing,
-  });
-
-  final bool panel;
-  final VoidCallback close;
+  const new({super.key, this.onDeleted, this.host, this.importing});
 
   /// The long-lived owner (the Equalizer page). Rename, duplicate, Save as and
-  /// import commit while it is mounted, even if this sheet or dialog was
-  /// closed under their prompt. Defaults to this widget's own context.
+  /// import commit, and their dialogs open, while it is mounted even if this
+  /// library was rebuilt elsewhere (the page re-laid out) under their prompt.
+  /// Defaults to this widget's own context.
   final BuildContext? host;
 
   /// Whether an import is running, owned by [host] so a reopened library
@@ -241,8 +234,6 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
   Widget build(BuildContext context) {
     final value = ref.watch(equalizerProvider).asData?.value;
     if (value == null) return const Center(child: CircularProgressIndicator());
-    final panel = widget.panel;
-    final close = widget.close;
     final theme = Theme.of(context);
     Widget section(String title) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
@@ -282,10 +273,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        onTap: () {
-          unawaited(controller.selectPreset(preset));
-          if (!panel) close();
-        },
+        onTap: () => unawaited(controller.selectPreset(preset)),
         trailing: EqPresetMenu(
           preset: preset,
           onDeleted: widget.onDeleted,
@@ -295,26 +283,17 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
     }
 
     final user = value.presets;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+    // Import and Save as share a row; large text stacks them.
+    final stack = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final importButton = _importButton();
+    final saveAs = OutlinedButton.icon(
+      onPressed: () => unawaited(eqSaveAs(context, ref, host: widget.host)),
+      icon: const Icon(Icons.add),
+      label: Text(l10n.eqSaveAs),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: Text(l10n.eqPresets, style: theme.textTheme.titleLarge),
-              ),
-            ),
-            if (panel)
-              IconButton(
-                tooltip: l10n.eqCloseLibrary,
-                onPressed: close,
-                icon: const Icon(Icons.close),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
         FilledButton.tonalIcon(
           style: NavisColorStyleData.tonalStyleOf(context),
           key: const ValueKey('eq-autoeq'),
@@ -323,19 +302,18 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
           label: Text(l10n.eqAutoEq),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _importButton(),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  unawaited(eqSaveAs(context, ref, host: widget.host)),
-              icon: const Icon(Icons.add),
-              label: Text(l10n.eqSaveAs),
-            ),
-          ],
-        ),
+        if (stack) ...[
+          importButton,
+          const SizedBox(height: 8),
+          saveAs,
+        ] else
+          Row(
+            children: [
+              Expanded(child: importButton),
+              const SizedBox(width: 8),
+              Expanded(child: saveAs),
+            ],
+          ),
         if (value.hasDraft(eqCustomWorkspace)) ...[
           section(l10n.eqUnsavedWork),
           ListTile(
@@ -347,10 +325,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
             ),
             title: Text('${l10n.eqCustom}*'),
             selected: value.selectedPresetId == null,
-            onTap: () {
-              unawaited(controller.selectCustom());
-              if (!panel) close();
-            },
+            onTap: () => unawaited(controller.selectCustom()),
           ),
         ],
         if (user.isNotEmpty) ...[
@@ -385,7 +360,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
 
   Future<void> _import(String action) async {
     // Everything after an await goes through these and the host: this state
-    // may be gone by then (sheet or dialog closed under a prompt).
+    // may be gone by then (the page re-laid out under a prompt).
     final l10n = this.l10n;
     final controller = this.controller;
     final host = _host;
@@ -396,7 +371,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
       EqImportResult? imported;
       if (action == 'autoeq') {
         final preset = await showDialog<EqPreset>(
-          context: context,
+          context: host,
           builder: (_) => const EqAutoEqDialog(),
         );
         if (preset != null) {
@@ -407,7 +382,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
         }
       } else if (action == 'paste') {
         imported = await showDialog<EqImportResult>(
-          context: context,
+          context: host,
           builder: (_) => const EqPasteDialog(),
         );
       } else {
@@ -441,7 +416,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
       if (imported != null && host.mounted) {
         final preset = imported.preset;
         final choice = await showDialog<(String, bool)>(
-          context: context,
+          context: host,
           builder: (_) => EqImportPreviewDialog(
             preset: preset,
             name: controller.suggestedName(preset.name),

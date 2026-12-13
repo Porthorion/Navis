@@ -93,13 +93,15 @@ Future<ProviderContainer> mountView(
   bool desktop = false,
   double scale = 1,
   EqConfiguration? configuration,
+  ThemeData? theme,
   Widget Function(Widget child)? wrap,
 }) => mount(
   tester,
   wrap: wrap,
+  theme: theme,
   size: size,
   desktop: desktop,
   scale: scale,
   configuration: configuration,
-  home: const EqualizerScreen(),
+  home: const EqNoticeFrame(child: EqualizerScreen()),
 );
