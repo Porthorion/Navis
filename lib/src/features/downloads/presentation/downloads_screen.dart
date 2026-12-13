@@ -22,6 +22,7 @@ import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/status_card.dart';
@@ -68,6 +69,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
+  final GlobalKey _fieldKey = GlobalKey();
   String _query = '';
 
   @override
@@ -125,6 +127,36 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       builder: (context, constraints) {
         final wide = desktopMode || constraints.maxWidth >= _kDownloadsWideMin;
         final gutter = _downloadsGutter(constraints.maxWidth);
+        // Portrait phone: the field sits in the bottom dock card, like
+        // Settings and Search; landscape has no room with the keyboard up.
+        final inDock =
+            !wide && MediaQuery.orientationOf(context) == Orientation.portrait;
+        final field = ListFilterField(
+          fieldKey: _fieldKey,
+          pill: true,
+          controller: _searchController,
+          hint: searchHint,
+          onChanged: (value) => setState(() => _query = value),
+          onClear: _clearSearch,
+          inDock: inDock,
+        );
+        final tabViews = TabBarView(
+          controller: _tabController,
+          children: <Widget>[
+            _QueueTab(
+              query: _query,
+              onClearQuery: _clearSearch,
+              gutter: gutter,
+              // Phones keep the actions in a bar at the thumb.
+              bottomBar: !wide,
+            ),
+            _DownloadedTab(
+              query: _query,
+              onClearQuery: _clearSearch,
+              gutter: gutter,
+            ),
+          ],
+        );
         return Scaffold(
           appBar: desktopMode
               ? null
@@ -156,14 +188,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                     onSearchChanged: (value) => setState(() => _query = value),
                     onClearSearch: _clearSearch,
                   )
-                else
-                  ListFilterField(
-                    pill: true,
-                    controller: _searchController,
-                    hint: searchHint,
-                    onChanged: (value) => setState(() => _query = value),
-                    onClear: _clearSearch,
-                  ),
+                else if (!inDock)
+                  field,
                 ref
                     .watch(downloadFolderProblemProvider)
                     .when(
@@ -179,24 +205,24 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                       error: (_, _) => const SizedBox.shrink(),
                     ),
                 Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: <Widget>[
-                      _QueueTab(
-                        query: _query,
-                        onClearQuery: _clearSearch,
-                        gutter: gutter,
-                        // Phones keep the actions in a bar at the thumb.
-                        bottomBar: !wide,
-                      ),
-                      _DownloadedTab(
-                        query: _query,
-                        onClearQuery: _clearSearch,
-                        gutter: gutter,
-                      ),
-                    ],
-                  ),
+                  // In the dock the card takes the shell's slot: the lists
+                  // clear its halo (the flat Docked block has none) instead.
+                  child: inDock
+                      ? MediaQuery(
+                          data: MediaQuery.of(context).copyWith(
+                            padding: MediaQuery.paddingOf(context).copyWith(
+                              bottom:
+                                  (DockFrame.maybeOf(context)?.docked ?? false)
+                                  ? 0
+                                  : kDockHaloReach,
+                            ),
+                          ),
+                          child: tabViews,
+                        )
+                      : tabViews,
                 ),
+                // Pinned above the keyboard (the Scaffold shrinks the body).
+                if (inDock) DockFieldCard(field: field),
               ],
             ),
           ),
