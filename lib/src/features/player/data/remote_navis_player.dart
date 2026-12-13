@@ -206,6 +206,9 @@ class RemoteNavisPlayer implements NavisPlayer {
         });
       }
     }
+    // An Apply now render in flight is rejected: release its caller too.
+    final applying = _applying;
+    if (applying != null) _endApply(applying);
     _emit();
   }
 
@@ -1064,7 +1067,6 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (current == null) return;
     if (_waitingGen == _gen || _pending(current)) return _wait(current);
     _loaded = true;
-    final next = _handable(_next);
     final play = _playing;
     final gen = _gen;
     _startBuffering();
@@ -1076,7 +1078,8 @@ class RemoteNavisPlayer implements NavisPlayer {
       final entry = held != null && identical(held.source, current.source)
           ? held
           : current;
-      await _handOver(_swapped(entry), next, position, play);
+      // Re-read at run time: a stop of rendering may have swapped the next.
+      await _handOver(_swapped(entry), _handable(_next), position, play);
     });
   }
 

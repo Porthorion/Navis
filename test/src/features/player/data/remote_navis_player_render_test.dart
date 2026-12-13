@@ -1658,5 +1658,80 @@ void main() {
       expect(player.currentIndex, 1);
       expect(player.speed, 1, reason: 'the passthrough plays at 1x');
     });
+
+    test('r11d-6 a retry load queued behind a hung call hands over the next '
+        'as it is when it runs, not as it was when queued', () async {
+      final player = build(callTimeout: const Duration(milliseconds: 300));
+      await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      await finishJobOf('b', _min3);
+      await settle();
+      await finishJobOf('a', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      final refused = transport.loads.single.current;
+      expect(transport.loads.single.next?.media.renderedFile, isNotNull);
+      transport.hung = true;
+      unawaited(player.pause()); // the lane is busy for callTimeout
+      await settle();
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await Future<void>.delayed(Duration.zero);
+      player.stopRendering(); // lands before the queued retry load runs
+      transport.hung = false;
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNull);
+      expect(
+        transport.loads.last.next?.media.renderedFile,
+        isNull,
+        reason: 'a rendered next was presented after stopRendering',
+      );
+      expect(transport.loads.last.next, isNotNull);
+    });
+
+    test('r11d-7 an Apply now render in flight is cancelled and its caller '
+        'released by stopRendering', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6)]);
+      unawaited(player.play());
+      await until(() => jobs.length == 1);
+      await finishJobOf('a', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      await player.setSpeed(1.25);
+      var done = false;
+      unawaited(player.applyProcessingNow().then((_) => done = true));
+      await until(() => jobs.length == 2);
+      player.stopRendering(); // the Apply now job is never finished
+      await until(() => done);
+      await until(() => jobs[1].cancelled);
+      expect(transport.loads, hasLength(1), reason: 'no restart as a WAV');
+    });
+
+    test('r11d-8 a plain next queued by stopRendering does not resurrect a '
+        'next a queue edit removed meanwhile', () async {
+      final player = build(callTimeout: const Duration(milliseconds: 300));
+      await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      await finishJobOf('b', _min3);
+      await settle();
+      await finishJobOf('a', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      expect(transport.loads.single.next?.media.renderedFile, isNotNull);
+      transport.hung = true;
+      unawaited(player.pause()); // the lane is busy for callTimeout
+      await settle();
+      player.stopRendering(); // queues the plain setNext behind the hang
+      await player.removeAudioSourceAt(1); // no gen bump, next is gone
+      transport.hung = false;
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(
+        transport.setNexts.where((e) => e != null),
+        isEmpty,
+        reason: 'the removed next was set again',
+      );
+      expect(transport.next, isNull);
+    });
   });
 }
