@@ -105,3 +105,9 @@ Future<ProviderContainer> mountView(
   configuration: configuration,
   home: const EqNoticeFrame(child: EqualizerScreen()),
 );
+
+/// Expands the docked band panel of the portrait phone editor.
+Future<void> expandPanel(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('eq-band-panel-toggle')));
+  await tester.pumpAndSettle();
+}

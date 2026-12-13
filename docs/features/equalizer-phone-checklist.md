@@ -48,7 +48,7 @@ Use music you know, and save any existing work before testing discard or delete.
 - **Layouts and access:** test portrait/landscape (landscape should place the
   controls beside the graph), 200% text, light/dark themes, long preset names,
   and an open keyboard. All selected-band, Done/Cancel, and
-  Save/Discard controls should remain reachable. With TalkBack, verify band
+  Undo/Redo/Save and the band panel (collapsed and expanded) should remain reachable. With TalkBack, verify band
   selection, labels/units, numeric entry, and increment/decrement actions.
 - **Real devices and performance:** try your headphones, Bluetooth connection,
   and speaker route; check interruptions and reconnects. Drag continuously in

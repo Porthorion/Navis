@@ -8369,4 +8369,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get castSonosTokenUnavailable =>
       'Sonos plays through Navis, so password token mode isn\'t available.';
+
+  @override
+  String get eqShowBandControls => 'Show Band Controls';
+
+  @override
+  String get eqHideBandControls => 'Hide Band Controls';
+
+  @override
+  String get eqDiscardDraft => 'Discard Draft';
 }

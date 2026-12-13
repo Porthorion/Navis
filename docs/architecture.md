@@ -6846,7 +6846,7 @@ persistent draft only on Done; cancel restores the previous curve. One gesture i
 one Undo step. Graph geometry maps authored parameters independently of headroom
 and resolves overlapping pointer targets; import previews reuse its renderer.
 `EqualizerScreen` composes presentation-only pieces — `EqGraphEditor` with its
-`EqGraphPainter`, `EqBandInspector`, `EqNumberEditor`, and `EqActionBar` — and
+`EqGraphPainter`, `EqBandInspector`, `EqNumberEditor`, and `EqEditorTopBar` — and
 chooses stacked or side-by-side layouts from `AdaptiveContext` and constraints;
 none of them own persistent state or issue native commands directly. The root
 hydrates EQ before audio creation; general settings saves omit its fields.

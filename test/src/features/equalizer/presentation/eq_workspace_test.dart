@@ -18,6 +18,16 @@ import 'eq_test_harness.dart';
 
 const _desktop = Size(1280, 900);
 
+VoidCallback? Function(String) _tapOf(WidgetTester tester) =>
+    (parameter) => tester
+        .widget<InkWell>(
+          find.descendant(
+            of: find.byKey(ValueKey('eq-input-$parameter')),
+            matching: find.byType(InkWell),
+          ),
+        )
+        .onTap;
+
 ChoiceChip _chip(WidgetTester tester, int index) => tester.widget<ChoiceChip>(
   find.descendant(
     of: find.byKey(ValueKey('eq-band-chip-$index')),
@@ -77,8 +87,8 @@ void main() {
     (const Size(390, 844), 2.0),
     (const Size(320, 844), 2.0),
   ]) {
-    testWidgets('at $scale text on $size the header and mode row do not '
-        'overlap and the last row clears the action bar', (tester) async {
+    testWidgets('at $scale text on $size the top bar and mode row do not '
+        'overlap and the last row stays inside the panel', (tester) async {
       await mount(
         tester,
         size: size,
@@ -92,6 +102,7 @@ void main() {
         find.byKey(const ValueKey('eq-mode-selector')),
       );
       expect(mode.top, greaterThanOrEqualTo(preset.bottom));
+      await expandPanel(tester);
       final last = find.byKey(const ValueKey('eq-edit-advanced'));
       await tester.scrollUntilVisible(
         last,
@@ -105,17 +116,17 @@ void main() {
       );
       await tester.ensureVisible(last);
       await tester.pumpAndSettle();
-      final bar = tester.getRect(find.byType(EqActionBar));
-      expect(tester.getRect(last).bottom, lessThanOrEqualTo(bar.top));
+      final panel = tester.getRect(find.byKey(const ValueKey('eq-band-panel')));
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(panel.bottom));
       expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
   }
 
-  testWidgets('phone page keeps its action bar above the floating dock', (
+  testWidgets('phone page keeps its band panel above the floating dock', (
     tester,
   ) async {
-    // A fixed layout, not a scroll view: its bottom bar's SafeArea turns the
-    // dock slot into space, so the bar sits above the card.
+    // The route's SafeArea turns the dock slot into space, so the panel sits
+    // above the card.
     const padding = FakeViewPadding(bottom: 76);
     tester.view.padding = padding;
     tester.view.viewPadding = padding;
@@ -125,7 +136,7 @@ void main() {
     });
     await mount(tester);
     expect(
-      tester.getRect(find.byType(EqActionBar)).bottom,
+      tester.getRect(find.byKey(const ValueKey('eq-band-panel'))).bottom,
       lessThanOrEqualTo(844 - 76),
     );
   });
@@ -196,29 +207,20 @@ void main() {
       tester,
       configuration: EqConfiguration.flat(mode: EqMode.tenBand),
     );
-    ListTile tile(String parameter) =>
-        tester.widget<ListTile>(find.byKey(ValueKey('eq-input-$parameter')));
-    expect(tile('frequency').onTap, isNull);
-    expect(tile('q').onTap, isNull);
-    expect(tile('gain').onTap, isNotNull);
-    // Fixed rows say so in the value and carry an info icon; editable ones a
-    // chevron.
+    final tap = _tapOf(tester);
+    expect(tap('frequency'), isNull);
+    expect(tap('q'), isNull);
+    expect(tap('gain'), isNotNull);
+    // Fixed cells say so in the value.
     for (final parameter in ['frequency', 'q']) {
       expect(
         find.descendant(
           of: find.byKey(ValueKey('eq-input-$parameter')),
-          matching: find.byIcon(Icons.info_outline),
+          matching: find.textContaining('Fixed'),
         ),
         findsOneWidget,
       );
     }
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('eq-input-gain')),
-        matching: find.byIcon(Icons.chevron_right),
-      ),
-      findsOneWidget,
-    );
     expect(find.byKey(const ValueKey('eq-graph-q')), findsNothing);
     await container
         .read(equalizerProvider.notifier)
@@ -231,9 +233,10 @@ void main() {
           ),
         );
     await tester.pumpAndSettle();
-    expect(tile('gain').onTap, isNull);
+    expect(tap('gain'), isNull);
     expect(find.text('Not Applicable'), findsOneWidget);
-    expect(tile('frequency').onTap, isNotNull);
+    expect(tap('frequency'), isNotNull);
+    await expandPanel(tester);
     await _revealQ(tester);
     expect(find.byKey(const ValueKey('eq-graph-q')), findsOneWidget);
   }, skip: !sqliteAvailable);
@@ -253,6 +256,14 @@ void main() {
         const ValueKey('eq-input-preamp'),
         skipOffstage: false,
       );
+      if (preamp.evaluate().isEmpty &&
+          find
+              .byKey(const ValueKey('eq-band-panel-toggle'))
+              .evaluate()
+              .isNotEmpty) {
+        // The portrait panel keeps the preamp row with the expanded controls.
+        await expandPanel(tester);
+      }
       if (preamp.evaluate().isEmpty) {
         await tester.scrollUntilVisible(
           find.byKey(const ValueKey('eq-input-preamp')),
@@ -275,6 +286,7 @@ void main() {
   ) async {
     final container = await mount(tester);
     final before = container.read(equalizerProvider).requireValue.configuration;
+    await expandPanel(tester);
     await _revealQ(tester);
     await tester.drag(
       find.byKey(const ValueKey('eq-graph-q')),
@@ -421,15 +433,12 @@ void main() {
     tester,
   ) async {
     final container = await mount(tester, size: _desktop, desktop: true);
-    expect(find.textContaining('Draft saved on this device'), findsOneWidget);
     expect(find.text('Save as New'), findsOneWidget);
-    expect(find.text('Discard'), findsOneWidget);
     final controller = container.read(equalizerProvider.notifier);
     await controller.saveAs('Studio monitors');
     await tester.pumpAndSettle();
     expect(find.textContaining('Studio monitors'), findsWidgets);
     expect(find.byKey(const ValueKey('eq-save')), findsNothing);
-    expect(find.textContaining('Draft saved on this device'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('eq-input-gain')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('eq-edit-gain')), '-2');
@@ -552,6 +561,8 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
       expect(
         tester.getRect(tile).bottom,
         lessThanOrEqualTo(size.height),
@@ -642,7 +653,6 @@ void main() {
         isButton: true,
         isEnabled: true,
         hasEnabledState: true,
-        hasSelectedState: true,
         isFocusable: true,
         hasTapAction: true,
         hasFocusAction: true,
@@ -653,10 +663,7 @@ void main() {
     expect(
       tester.getSemantics(find.byKey(const ValueKey('eq-input-frequency'))),
       matchesSemantics(
-        isEnabled: true,
         hasEnabledState: true,
-        hasSelectedState: true,
-        hasLongPressAction: true,
         label: 'Frequency\n63 Hz · Fixed',
         hint: 'Fixed in this mode. Use Edit in Advanced to change it.',
       ),
@@ -694,6 +701,12 @@ void _addBandRowFits() {
         );
         final list = find.byKey(const ValueKey('eq-band-controls'));
         final addBand = find.byKey(const ValueKey('eq-add-band'));
+        if (find
+            .byKey(const ValueKey('eq-band-panel-toggle'))
+            .evaluate()
+            .isNotEmpty) {
+          await expandPanel(tester);
+        }
         if (scrolls) {
           await tester.dragUntilVisible(addBand, list, const Offset(0, -50));
           await tester.drag(list, const Offset(0, -500));

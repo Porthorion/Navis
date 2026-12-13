@@ -5,16 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
-import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_top_bar.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 /// The full-window editor route, pushed on the root navigator so it covers
 /// the shell, the Settings pane and the Mini Player alike.
@@ -76,6 +77,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   String? _openedId;
   bool _openedHadDraft = false;
   bool _closing = false;
+  bool _panelExpanded = false;
 
   void _snapshot(EqState value) {
     if (_opened != null) return;
@@ -205,20 +207,22 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       _CloseChoice.keepEditing;
 
   /// Back to how the workspace was at open. With no draft then, that is the
-  /// saved preset. In a Resume Editing session `discardChanges` would also
-  /// wipe the older draft, so its curves are written back instead (UI level;
-  /// the controller is unchanged).
+  /// saved preset. In a Resume Editing session `discardChanges` also wipes the
+  /// older draft, so its curves are written back afterwards (UI level; the
+  /// controller is unchanged).
   Future<void> _discardSession() async {
     final opened = _opened;
     if (!_openedHadDraft || opened == null) {
       await controller.discardChanges();
       return;
     }
-    final enabled = ref
-        .read(equalizerProvider)
-        .requireValue
-        .configuration
-        .enabled;
+    final current = ref.read(equalizerProvider).requireValue;
+    final enabled = current.configuration.enabled;
+    // `discardChanges` also clears this workspace's Undo and Redo history, so
+    // the discarded edits cannot return through Undo once the older draft is
+    // written back below. A Custom workspace has no saved preset to land on,
+    // so it keeps its history.
+    if (current.selected != null) await controller.discardChanges();
     // The active mode goes last, so the workspace ends on its mode.
     final modes = [
       ...opened.curves.keys.where((mode) => mode != opened.mode),
@@ -457,60 +461,57 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   bool _wide(double width) =>
       width >= 760 && MediaQuery.textScalerOf(context).scale(1) <= 1.4;
 
+  static const _pagePadding = EdgeInsets.symmetric(horizontal: 16);
+
   Widget _workspace(EqState value, {required bool wide}) {
     final editing = _parameter != null;
-    return Padding(
+    return Column(
       key: const ValueKey('eq-editor'),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: LayoutBuilder(
-        builder: (context, outer) {
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          final sideBySide =
-              wide ||
-              (outer.maxWidth >= 640 &&
-                  scale <= 1.4 &&
-                  (outer.maxWidth >= kAdaptiveExpandedWidth ||
-                      outer.maxHeight < outer.maxWidth * .75));
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!editing || sideBySide)
-                ExcludeFocus(
-                  excluding: editing,
-                  child: AbsorbPointer(
-                    absorbing: editing,
-                    child: AnimatedOpacity(
-                      opacity: editing ? .5 : 1,
-                      duration: const Duration(milliseconds: 120),
-                      child: _header(
-                        value,
-                        inline:
-                            outer.maxWidth >= kAdaptiveMediumWidth &&
-                            scale <= 1.3,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _topBar(value),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, outer) {
+              final scale = MediaQuery.textScalerOf(context).scale(1);
+              final sideBySide =
+                  wide ||
+                  (outer.maxWidth >= 640 &&
+                      scale <= 1.4 &&
+                      (outer.maxWidth >= kAdaptiveExpandedWidth ||
+                          outer.maxHeight < outer.maxWidth * .75));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: _pagePadding,
+                    child: Column(
+                      children: [EqNotices(value), const CastNextTrackHint()],
+                    ),
+                  ),
+                  Expanded(
+                    child: SafeArea(
+                      top: false,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => sideBySide
+                            ? Padding(
+                                padding: _pagePadding.copyWith(bottom: 6),
+                                child: _sideBySide(
+                                  value,
+                                  constraints.deflate(_pagePadding),
+                                  wide: wide,
+                                ),
+                              )
+                            : _stacked(value, constraints, editing: editing),
                       ),
                     ),
                   ),
-                ),
-              EqNotices(value),
-              const CastNextTrackHint(),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => sideBySide
-                      ? _sideBySide(value, constraints, wide: wide)
-                      : _stacked(value, constraints),
-                ),
-              ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: _actions(value),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -539,14 +540,17 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     EqState value, {
     required bool showPreamp,
     bool wide = false,
+    bool dock = false,
   }) {
     final config = value.configuration;
     final selected = _selected(value);
     return EqBandInspector(
-      top: _modeInList() ? _modeRow(value) : null,
       configuration: config,
       selected: selected,
       wide: wide,
+      dock: dock,
+      collapsed: !_panelExpanded,
+      onToggle: () => setState(() => _panelExpanded = !_panelExpanded),
       showPreamp: showPreamp,
       onSelect: selectBand,
       onEdit: editNumber,
@@ -612,59 +616,82 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     );
   }
 
-  // Inspector heights at 1x text (band strip, heading, three flat rows, then
-  // the Add Band row or the switch and Edit in Advanced rows) and the gap
-  // between graph and inspector.
-  static const double _advancedInspectorHeight = 430;
-  static const double _simpleInspectorHeight = 380;
-  static const double _inspectorGap = 12;
+  // The collapsed panel's height at 1x text (handle, band strip, three cells,
+  // summary row) and the gap between graph and panel. The panel scrolls if
+  // large text needs more.
+  static const double _collapsedPanelHeight = 214;
+  static const double _panelGap = 8;
 
-  Widget _stacked(EqState value, BoxConstraints constraints) {
-    final editing = _parameter != null;
+  Widget _stacked(
+    EqState value,
+    BoxConstraints constraints, {
+    required bool editing,
+  }) {
     final height = constraints.maxHeight;
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     if (editing) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: _graphEditor(value, compact: true)),
-          const SizedBox(height: 12),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: height * .6),
-            child: SingleChildScrollView(
-              child: _numberEditor(dense: height < 360),
+      return Padding(
+        padding: _pagePadding.copyWith(bottom: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _graphEditor(value, compact: true)),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height * .6),
+              child: SingleChildScrollView(
+                child: _numberEditor(dense: height < 360),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
-    final advanced = value.configuration.mode == EqMode.advanced;
-    final inspector =
-        ((advanced ? _advancedInspectorHeight : _simpleInspectorHeight) +
-            _inspectorGap) *
-        (1 + (scale - 1) * .5);
-    final compactGraph = scale > 1.4 || height < 400;
-    final preferred = compactGraph
-        ? math.min(200, height * .42)
-        : (height - inspector)
-              .clamp(
-                math.min(220, height * .5),
-                math.min(560, constraints.maxWidth * .75),
-              )
-              .toDouble();
-    final graphHeight = math
-        .max(0, math.min(preferred, height - 96 * scale))
-        .toDouble();
-    final toolbar = !compactGraph && graphHeight >= 200;
+    final panel = _panelExpanded
+        ? height * .62
+        : math.min(
+            _collapsedPanelHeight * (1 + (scale - 1) * .8),
+            height * .55,
+          );
+    final graphHeight = math.max(0, height - panel - _panelGap).toDouble();
+    final toolbar = scale <= 1.4 && height >= 400 && graphHeight >= 200;
+    final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: graphHeight,
-          child: _graphEditor(value, compact: !toolbar),
+        Expanded(
+          child: Padding(
+            padding: _pagePadding,
+            child: _graphEditor(value, compact: !toolbar),
+          ),
         ),
-        const SizedBox(height: _inspectorGap),
-        Expanded(child: _inspector(value, showPreamp: !toolbar)),
+        const SizedBox(height: _panelGap),
+        SizedBox(
+          height: panel,
+          child: Material(
+            key: const ValueKey('eq-band-panel'),
+            color: colors.surfaceContainerLow,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(NavisRadius.xl),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                EqDockHandle(
+                  expanded: _panelExpanded,
+                  onChanged: (expanded) =>
+                      setState(() => _panelExpanded = expanded),
+                ),
+                Expanded(
+                  child: _inspector(value, showPreamp: !toolbar, dock: true),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -685,147 +712,23 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     );
   }
 
-  /// Large text moves the mode row from the header into the scrolling
-  /// inspector, so the header cannot push the graph off the page.
-  bool _modeInList() => MediaQuery.textScalerOf(context).scale(1) > 1.3;
+  List<EqMode> _modes(EqState value) => [
+    EqMode.simple,
+    EqMode.tenBand,
+    EqMode.advanced,
+    if (value.configuration.mode == EqMode.importedFixed ||
+        value.workspace.curves.containsKey(EqMode.importedFixed))
+      EqMode.importedFixed,
+  ];
 
-  Widget _modeRow(EqState value) {
-    final config = value.configuration;
-    final modes = [
-      EqMode.simple,
-      EqMode.tenBand,
-      EqMode.advanced,
-      if (config.mode == EqMode.importedFixed ||
-          value.workspace.curves.containsKey(EqMode.importedFixed))
-        EqMode.importedFixed,
-    ];
-    return EqModeSelector(
-      mode: config.mode,
-      modes: modes,
-      onChanged: (mode) => unawaited(controller.changeMode(mode)),
-    );
-  }
-
-  Widget _header(EqState value, {required bool inline}) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final config = value.configuration;
-    final hasDraft = value.hasDraft(value.workspaceId);
-    final unsaved = hasDraft && !value.draftPersisted && !value.pending;
-    final applied = value.application?.applied.enabled == true;
-    final status = [
-      eqApplicationStatusLabel(value, l10n),
-      if (hasDraft && value.draftPersisted)
-        l10n.eqDraftSaved
-      else if (hasDraft && value.pending)
-        l10n.eqDraftSaving
-      else if (hasDraft)
-        l10n.eqDraftNotSaved,
-    ].join(' · ');
-    final name = value.displayName(l10n.eqCustom);
-    final title = Row(
-      children: [
-        IconButton(
-          key: const ValueKey('eq-editor-close'),
-          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-          onPressed: () => unawaited(requestClose()),
-          icon: const Icon(Icons.close),
-        ),
-        Expanded(
-          child: Tooltip(
-            message: name,
-            child: Column(
-              key: const ValueKey('eq-editor-title'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium,
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: applied ? colors.primary : null,
-                        border: Border.all(
-                          color: applied ? colors.primary : colors.outline,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        status,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: unsaved
-                              ? colors.error
-                              : colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-    final mode = _modeRow(value);
-    final enable = Semantics(
-      label: l10n.eqEnable,
-      child: NavisSwitch.adaptive(
-        key: const ValueKey('eq-enable'),
-        value: config.enabled,
-        onChanged: (enabled) =>
-            unawaited(controller.setEnabled(enabled: enabled)),
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: inline
-          ? Row(
-              children: [
-                Expanded(child: title),
-                const SizedBox(width: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 380),
-                  child: mode,
-                ),
-                const SizedBox(width: 4),
-                enable,
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: title),
-                    enable,
-                  ],
-                ),
-                if (!_modeInList()) ...[const SizedBox(height: 6), mode],
-              ],
-            ),
-    );
-  }
-
-  Widget _actions(EqState value) {
+  Widget _topBar(EqState value) {
     final hasDraft = value.hasDraft(value.workspaceId);
     final userPreset = value.selected?.builtIn == false;
-    return EqActionBar(
-      editingNumber: _parameter != null,
+    return EqEditorTopBar(
+      name: value.displayName(l10n.eqCustom),
+      mode: value.configuration.mode,
+      modes: _modes(value),
+      onMode: (mode) => unawaited(controller.changeMode(mode)),
       canUndo: controller.canUndo,
       canRedo: controller.canRedo,
       onUndo: () => unawaited(controller.undo()),
@@ -838,9 +741,15 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
           : userPreset
           ? () => unawaited(controller.updatePreset())
           : () => unawaited(eqSaveAs(context, ref)),
-      onDiscard: hasDraft && !value.pending ? _discard : null,
+      editingNumber: _parameter != null,
       onCancelNumber: () => unawaited(cancelNumber()),
       onDoneNumber: () => unawaited(finishNumber()),
+      onClose: () => unawaited(requestClose()),
+      // A Resume Editing session with no new change never reaches the Close
+      // dialog, so the old draft is discarded from here.
+      onDiscardDraft: hasDraft && !value.pending && !_editedSinceOpen(value)
+          ? _discard
+          : null,
     );
   }
 
@@ -909,6 +818,11 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       confirmLabel: l10n.eqDiscardChanges,
       cancelLabel: l10n.eqCancel,
     );
-    if (discard && mounted) await controller.discardChanges();
+    if (!discard || !mounted) return;
+    await controller.discardChanges();
+    // The discarded draft is no longer the session's starting point.
+    _opened = null;
+    final value = ref.read(equalizerProvider).asData?.value;
+    if (value != null) _snapshot(value);
   }
 }
