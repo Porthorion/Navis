@@ -209,24 +209,28 @@ class _PlaybackSettingsScreenState
                         l10n.playbackSettingsQueueSectionTitle,
                         item: SettingsSearchItem.queue,
                       ),
-                      SettingsChoiceRow<bool>(
-                        key: const ValueKey('playbackSettingsQueueEnd'),
-                        keyPrefix: 'playbackSettingsQueueEnd',
-                        title: l10n.playbackSettingsQueueEndLabel,
-                        description: l10n.playbackSettingsQueueEndHint,
-                        current: _queueEndStartAgain,
-                        choices: <SettingsChoice<bool>>[
-                          SettingsChoice(
-                            true,
-                            l10n.playbackSettingsQueueEndStartAgain,
-                          ),
-                          SettingsChoice(
-                            false,
-                            l10n.playbackSettingsQueueEndStop,
-                          ),
-                        ],
-                        onChanged: (value) =>
-                            _edit(() => _queueEndStartAgain = value),
+                      _locked(
+                        _isSaving,
+                        l10n.playbackSettingsQueueEndLabel,
+                        SettingsChoiceRow<bool>(
+                          key: const ValueKey('playbackSettingsQueueEnd'),
+                          keyPrefix: 'playbackSettingsQueueEnd',
+                          title: l10n.playbackSettingsQueueEndLabel,
+                          description: l10n.playbackSettingsQueueEndHint,
+                          current: _queueEndStartAgain,
+                          choices: <SettingsChoice<bool>>[
+                            SettingsChoice(
+                              true,
+                              l10n.playbackSettingsQueueEndStartAgain,
+                            ),
+                            SettingsChoice(
+                              false,
+                              l10n.playbackSettingsQueueEndStop,
+                            ),
+                          ],
+                          onChanged: (value) =>
+                              _edit(() => _queueEndStartAgain = value),
+                        ),
                       ),
                       NavisSwitchListTile(
                         contentPadding: _rowPadding,
@@ -315,26 +319,30 @@ class _PlaybackSettingsScreenState
                                           ),
                                   ),
                                 ),
-                                SettingsChoiceRow<String>(
-                                  keyPrefix: 'crossfade-type',
-                                  title:
-                                      l10n.playbackSettingsCrossfadeTypeLabel,
-                                  subtitle: _crossfadeType == 'smart'
-                                      ? l10n.playbackSettingsCrossfadeTypeSmartDescription
-                                      : l10n.playbackSettingsCrossfadeTypeNormalDescription,
-                                  current: _crossfadeType,
-                                  choices: <SettingsChoice<String>>[
-                                    SettingsChoice(
-                                      'normal',
-                                      l10n.playbackSettingsCrossfadeTypeNormal,
-                                    ),
-                                    SettingsChoice(
-                                      'smart',
-                                      l10n.playbackSettingsCrossfadeTypeSmart,
-                                    ),
-                                  ],
-                                  onChanged: (value) =>
-                                      _edit(() => _crossfadeType = value),
+                                _locked(
+                                  _isSaving,
+                                  l10n.playbackSettingsCrossfadeTypeLabel,
+                                  SettingsChoiceRow<String>(
+                                    keyPrefix: 'crossfade-type',
+                                    title:
+                                        l10n.playbackSettingsCrossfadeTypeLabel,
+                                    subtitle: _crossfadeType == 'smart'
+                                        ? l10n.playbackSettingsCrossfadeTypeSmartDescription
+                                        : l10n.playbackSettingsCrossfadeTypeNormalDescription,
+                                    current: _crossfadeType,
+                                    choices: <SettingsChoice<String>>[
+                                      SettingsChoice(
+                                        'normal',
+                                        l10n.playbackSettingsCrossfadeTypeNormal,
+                                      ),
+                                      SettingsChoice(
+                                        'smart',
+                                        l10n.playbackSettingsCrossfadeTypeSmart,
+                                      ),
+                                    ],
+                                    onChanged: (value) =>
+                                        _edit(() => _crossfadeType = value),
+                                  ),
                                 ),
                               ],
                             ],
@@ -370,7 +378,8 @@ class _PlaybackSettingsScreenState
                       ),
                       const SizedBox(height: 8),
                       _locked(
-                        castNoReplayGain,
+                        castNoReplayGain || _isSaving,
+                        l10n.playbackSettingsReplayGainModeLabel,
                         SettingsChoiceRow<String>(
                           keyPrefix: 'replay-gain-mode',
                           title: l10n.playbackSettingsReplayGainModeLabel,
@@ -681,10 +690,19 @@ class _PlaybackSettingsScreenState
     setState(change);
   }
 
-  /// A row the casting receiver cannot honour: dimmed and out of reach.
-  Widget _locked(bool locked, Widget child) => locked
-      ? ExcludeFocus(
-          child: IgnorePointer(child: Opacity(opacity: 0.38, child: child)),
+  /// A value row that cannot be used now (a reset is running, or the casting
+  /// receiver cannot honour it): dimmed, out of reach and announced disabled
+  /// under [title] (the row's own node would still read as enabled).
+  Widget _locked(bool locked, String title, Widget child) => locked
+      ? Semantics(
+          container: true,
+          enabled: false,
+          label: title,
+          child: ExcludeSemantics(
+            child: ExcludeFocus(
+              child: IgnorePointer(child: Opacity(opacity: 0.38, child: child)),
+            ),
+          ),
         )
       : child;
 
@@ -696,19 +714,23 @@ class _PlaybackSettingsScreenState
     String keyPrefix,
     int? value,
     void Function(int?) assign,
-  ) => SettingsChoiceRow<int>(
-    keyPrefix: keyPrefix,
-    title: title,
-    current: value ?? 0,
-    // A stored rate the list no longer offers still reads as a rate.
-    currentLabel: _qualityOptions.contains(value)
-        ? null
-        : _qualityLabel(l10n, value),
-    choices: <SettingsChoice<int>>[
-      for (final option in _qualityOptions)
-        SettingsChoice(option ?? 0, _qualityLabel(l10n, option)),
-    ],
-    onChanged: (picked) => _edit(() => assign(picked == 0 ? null : picked)),
+  ) => _locked(
+    _isSaving,
+    title,
+    SettingsChoiceRow<int>(
+      keyPrefix: keyPrefix,
+      title: title,
+      current: value ?? 0,
+      // A stored rate the list no longer offers still reads as a rate.
+      currentLabel: _qualityOptions.contains(value)
+          ? null
+          : _qualityLabel(l10n, value),
+      choices: <SettingsChoice<int>>[
+        for (final option in _qualityOptions)
+          SettingsChoice(option ?? 0, _qualityLabel(l10n, option)),
+      ],
+      onChanged: (picked) => _edit(() => assign(picked == 0 ? null : picked)),
+    ),
   );
 
   Widget _formatRow(
@@ -717,18 +739,23 @@ class _PlaybackSettingsScreenState
     String keyPrefix,
     String? value,
     void Function(String?) assign,
-  ) => SettingsChoiceRow<String>(
-    keyPrefix: keyPrefix,
-    title: title,
-    current: value ?? '',
-    currentLabel: _formatOptions.contains(value)
-        ? null
-        : _formatLabel(l10n, value),
-    choices: <SettingsChoice<String>>[
-      for (final option in _formatOptions)
-        SettingsChoice(option ?? '', _formatLabel(l10n, option)),
-    ],
-    onChanged: (picked) => _edit(() => assign(picked.isEmpty ? null : picked)),
+  ) => _locked(
+    _isSaving,
+    title,
+    SettingsChoiceRow<String>(
+      keyPrefix: keyPrefix,
+      title: title,
+      current: value ?? '',
+      currentLabel: _formatOptions.contains(value)
+          ? null
+          : _formatLabel(l10n, value),
+      choices: <SettingsChoice<String>>[
+        for (final option in _formatOptions)
+          SettingsChoice(option ?? '', _formatLabel(l10n, option)),
+      ],
+      onChanged: (picked) =>
+          _edit(() => assign(picked.isEmpty ? null : picked)),
+    ),
   );
 
   String _qualityLabel(AppLocalizations l10n, int? value) {
@@ -1277,20 +1304,24 @@ class _PlaybackSettingsScreenState
             children: <Widget>[
               // Values are the enum names: the sheet keys its tiles
               // `loudness-<name>`.
-              SettingsChoiceRow<String>(
-                key: const ValueKey('playbackSettingsLoudness'),
-                keyPrefix: 'loudness',
-                title: l10n.playbackSettingsLoudnessLabel,
-                subtitle: tiles
-                    .firstWhere((t) => t.$1 == _replayGainLoudness)
-                    .$3,
-                current: _replayGainLoudness.name,
-                choices: <SettingsChoice<String>>[
-                  for (final (value, title, subtitle) in tiles)
-                    SettingsChoice(value.name, title, subtitle: subtitle),
-                ],
-                onChanged: (name) =>
-                    _chooseLoudness(ReplayGainLoudness.values.byName(name)),
+              _locked(
+                _isSaving,
+                l10n.playbackSettingsLoudnessLabel,
+                SettingsChoiceRow<String>(
+                  key: const ValueKey('playbackSettingsLoudness'),
+                  keyPrefix: 'loudness',
+                  title: l10n.playbackSettingsLoudnessLabel,
+                  subtitle: tiles
+                      .firstWhere((t) => t.$1 == _replayGainLoudness)
+                      .$3,
+                  current: _replayGainLoudness.name,
+                  choices: <SettingsChoice<String>>[
+                    for (final (value, title, subtitle) in tiles)
+                      SettingsChoice(value.name, title, subtitle: subtitle),
+                  ],
+                  onChanged: (name) =>
+                      _chooseLoudness(ReplayGainLoudness.values.byName(name)),
+                ),
               ),
               if (adornment != null)
                 Padding(

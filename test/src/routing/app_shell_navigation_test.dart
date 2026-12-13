@@ -7,7 +7,6 @@ import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
@@ -14630,7 +14629,7 @@ void main() {
       expect(location(container), SettingsPage.sync.location);
     });
 
-    testWidgets('a menu opened from a page stays inside the pane', (
+    testWidgets('a choice popover opened from a page lands inside the pane', (
       tester,
     ) async {
       await pumpSettings(

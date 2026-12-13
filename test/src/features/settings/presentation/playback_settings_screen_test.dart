@@ -1,7 +1,7 @@
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:async';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -286,6 +286,23 @@ void main() {
         );
         expect(crossfade.onChanged, isNull);
         expect(find.byType(PlaybackAdjustmentPanel), findsNothing);
+        // The ReplayGain mode row is out of reach and announced disabled.
+        final handle = tester.ensureSemantics();
+        final modeRow = _row('ReplayGain Mode');
+        expect(
+          find.semantics
+              .byLabel('ReplayGain Mode')
+              .evaluate()
+              .single
+              .getSemanticsData()
+              .flagsCollection
+              .isEnabled,
+          Tristate.isFalse,
+        );
+        await tester.tap(modeRow, warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(find.byType(RadioGroup<String>), findsNothing);
+        handle.dispose();
         // Gapless is not a cast-capability row here and stays editable.
         expect(
           tester
@@ -1982,6 +1999,49 @@ void main() {
           ),
           findsOneWidget,
         );
+      });
+
+      testWidgets('value rows are disabled while a reset waits', (
+        tester,
+      ) async {
+        saveGate = Completer<void>();
+        await pumpScreen(tester);
+        await editWifiBitRate(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await tapReset(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        final handle = tester.ensureSemantics();
+        final row = _row('Max Bitrate');
+        expect(
+          find.ancestor(
+            of: row,
+            matching: find.byWidgetPredicate(
+              (w) => w is IgnorePointer && w.ignoring,
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.semantics
+              .byLabel('Max Bitrate')
+              .evaluate()
+              .first
+              .getSemanticsData()
+              .flagsCollection
+              .isEnabled,
+          Tristate.isFalse,
+        );
+        await tester.tap(row, warnIfMissed: false);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(RadioGroup<int>), findsNothing);
+        handle.dispose();
+        saveGate!.complete();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        // The rows are usable again once the reset is done.
+        await _pick(tester, row, '256 kbps');
+        await tester.pumpAndSettle();
+        expect(find.byType(RadioGroup<int>), findsNothing);
       });
 
       testWidgets('reset waits for an in-flight autosave and is not '
