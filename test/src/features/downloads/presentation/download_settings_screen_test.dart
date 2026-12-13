@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
@@ -131,6 +134,30 @@ void main() {
     expect(find.text('Downloaded'), findsWidgets);
   });
 
+  testWidgets('Transcode Format is announced disabled at Original quality', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.runAsync(
+      () => database.appSettingsDao.updateDownloadQuality(
+        mode: DownloadQualityMode.original,
+      ),
+    );
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.semantics
+          .byLabel('Transcode Format')
+          .evaluate()
+          .single
+          .getSemanticsData()
+          .flagsCollection
+          .isEnabled,
+      Tristate.isFalse,
+    );
+    handle.dispose();
+  });
+
   group('Remove All Downloads', () {
     Future<void> tapRemoveAll(WidgetTester tester) async {
       final button = find.byKey(const ValueKey('downloadsRemoveAllButton'));
@@ -152,7 +179,28 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
     });
 
-    testWidgets('confirming removes the downloads once', (tester) async {
+    testWidgets('confirming removes exactly the permanent downloads once', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        for (final (id, type) in <(String, CacheType)>[
+          ('perm-a', CacheType.permanent),
+          ('perm-b', CacheType.permanent),
+          ('rolling', CacheType.rolling),
+        ]) {
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: '/fake/$id.mp3',
+              fileSize: 1,
+              format: 'mp3',
+              cacheType: type,
+              downloadStatus: DownloadStatus.complete,
+              lastAccessedAt: DateTime(2026),
+            ),
+          );
+        }
+      });
       await pump(tester);
       await tapRemoveAll(tester);
       await tester.tap(
@@ -166,7 +214,12 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
       await tester.pumpAndSettle();
-      verify(() => service.removeDownloadedTracks(any())).called(1);
+      final scope =
+          verify(() => service.removeDownloadedTracks(captureAny()))
+                  .captured
+                  .single
+              as Iterable<String>;
+      expect(scope.toSet(), <String>{'perm-a', 'perm-b'});
     });
   });
 

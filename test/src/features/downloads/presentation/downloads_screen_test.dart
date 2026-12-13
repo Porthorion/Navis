@@ -39,6 +39,7 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -1307,6 +1308,81 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  // Manage is a drill-in under Download Settings, so the two-pane Settings
+  // shows its back control too (the pane root has none).
+  for (final desktop in <bool>[true, false]) {
+    testWidgets('Manage keeps its back control inside the two-pane Settings '
+        '(${desktop ? 'desktop strip' : 'touch app bar'})', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      final size = desktop ? const Size(1280, 800) : const Size(390, 844);
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final scoped = SettingsPaneScope(
+        pageColumn: 900,
+        previewColumn: null,
+        child: Builder(
+          builder: (context) => desktop
+              ? const DownloadsScreen()
+              : Scaffold(
+                  body: TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DownloadsScreen(),
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: withTestDatabase(
+            database,
+            overrides: [
+              downloadFolderProblemProvider.overrideWithValue(
+                const AsyncData(null),
+              ),
+              downloadQueueProvider.overrideWithValue(
+                const AsyncData(<DownloadQueueTableData>[]),
+              ),
+              permanentCachedTracksProvider.overrideWithValue(
+                const AsyncData(<CachedTracksTableData>[]),
+              ),
+            ],
+          ),
+          child: MaterialApp(
+            theme: testTheme(),
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AdaptiveContextScope(
+              adaptiveContext: resolveAdaptiveContext(
+                desktopRuntime: desktop,
+                viewportSize: size,
+                safePadding: EdgeInsets.zero,
+              ),
+              child: scoped,
+            ),
+          ),
+        ),
+      );
+      if (!desktop) {
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+      }
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey<String>('desktopDownloadsBackButton')),
+        desktop ? findsOneWidget : findsNothing,
+      );
+      expect(find.byType(BackButton), desktop ? findsNothing : findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'desktop downloaded-track menu separates the destructive action',

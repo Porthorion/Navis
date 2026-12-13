@@ -129,7 +129,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
           appBar: desktopMode
               ? null
               : AppBar(
-                  automaticallyImplyLeading: !settingsInPane(context),
                   title: Text(l10n.downloadsTitle),
                   // Wide touch pages put the tabs under the title, left-aligned.
                   bottom: wide
@@ -254,19 +253,16 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
           if (showTitle)
             Row(
               children: <Widget>[
-                if (!settingsInPane(context)) ...<Widget>[
-                  IconButton(
-                    key: const ValueKey<String>('desktopDownloadsBackButton'),
-                    icon: const Icon(Icons.arrow_back),
-                    tooltip: MaterialLocalizations.of(context)
-                        .backButtonTooltip,
-                    onPressed: () => NavService.back(
-                      context,
-                      fallback: SettingsPage.downloads.location,
-                    ),
+                IconButton(
+                  key: const ValueKey<String>('desktopDownloadsBackButton'),
+                  icon: const Icon(Icons.arrow_back),
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed: () => NavService.back(
+                    context,
+                    fallback: SettingsPage.downloads.location,
                   ),
-                  const SizedBox(width: 4),
-                ],
+                ),
+                const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     l10n.downloadsTitle,
