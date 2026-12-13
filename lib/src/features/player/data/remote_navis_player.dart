@@ -61,10 +61,12 @@ class RemoteNavisPlayer implements NavisPlayer {
        _crossfadeLead = crossfadeLead,
        _lockTimeout =
            lockTimeout ??
-           (crossfadeLead - const Duration(seconds: 3) <
-                   const Duration(seconds: 5)
-               ? crossfadeLead - const Duration(seconds: 3)
-               : const Duration(seconds: 5)) {
+           Duration(
+             milliseconds: (crossfadeLead.inMilliseconds - 3000).clamp(
+               1000,
+               5000,
+             ),
+           ) {
     _subscription = _transport.events.listen(_onTransportEvent);
     _icySub = icyTitles?.listen((title) {
       if (_detached || _closed) return;
@@ -110,7 +112,8 @@ class RemoteNavisPlayer implements NavisPlayer {
   final Duration _nextRenderWait;
 
   /// A tail lock (render wait + mix) the session waits for before serving
-  /// the plain tail: min(5 s, lead - 3 s), so a lock never outlasts the lead.
+  /// the plain tail: min(5 s, lead - 3 s) but at least 1 s (a lead under 4 s
+  /// gets the 1 s floor), so a lock does not outlast the lead.
   /// The deck gives up earlier (`_lockTimeout * 0.8`) and never swaps T after.
   final Duration _lockTimeout;
   StreamSubscription<RemoteTransportEvent>? _subscription;
@@ -148,6 +151,10 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// The mixed tail bytes of the current entry's lock, while T is the next.
   ({int token, Uint8List bytes})? _mixedFor;
+
+  /// The lock of a token in flight: a second slot for the same current joins
+  /// it instead of mixing again.
+  ({int token, Future<Uint8List?> bytes})? _locking;
 
   @visibleForTesting
   int get trimCount => _trims.length;
@@ -598,12 +605,14 @@ class RemoteNavisPlayer implements NavisPlayer {
     _anchor(to);
     if (finished) _state = ProcessingState.ready;
     _emit(reason: PositionDiscontinuityReason.seek);
-    if (_loaded && (finished || !canSeek)) {
-      _load(to);
+    if (_loaded && (finished || !canSeek || _inHead(to))) {
+      _load(to); // a seek into a baked entry's skipped head reloads it whole
     } else if (_loaded) {
-      // The rate is read in the lane: an Apply now ahead of this seek may
-      // have swapped the current entry (and its rate) by then.
-      _runCurrent(() => _transport.seek(_toRenderer(to, _rate(_current))));
+      // The entry (rate, trim) is read in the lane: an Apply now ahead of this
+      // seek may have swapped the current entry by then.
+      _runCurrent(
+        () => _transport.seek(_atLeastZero(_entryToRenderer(_current, to))),
+      );
     }
   }
 
@@ -876,6 +885,15 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   double _rate(RemoteEntry? entry) => _rates[entry?.token] ?? 1;
 
+  /// The one place a baked entry's head trim meets the speed: [entry]'s
+  /// renderer time to source time, and back (negative: inside the skipped
+  /// head, so the full file is needed).
+  Duration _entryToSource(RemoteEntry? entry, Duration renderer) =>
+      _toSource(renderer + _trimTime(entry), _rate(entry));
+
+  Duration _entryToRenderer(RemoteEntry? entry, Duration source) =>
+      _toRenderer(source, _rate(entry)) - _trimTime(entry);
+
   /// The head a baked entry skips, in its own (renderer) time.
   Duration _trimTime(RemoteEntry? entry) {
     final frames = _trims[entry?.token];
@@ -898,9 +916,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// A rendered entry's duration is renderer time: back to source time.
   Duration? _sourceDuration(RemoteEntry? entry) {
     final length = entry?.media.duration;
-    return length == null
-        ? null
-        : _toSource(length + _trimTime(entry), _rate(entry));
+    return length == null ? null : _entryToSource(entry, length);
   }
 
   /// The spec [source] would be rendered with now; a native-rate transport
@@ -1102,7 +1118,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// The renderer's playhead in the frames of the current entry's file.
   int _playheadFrame(int rate) {
     final current = _current;
-    final time = _toRenderer(position, _rate(current)) - _trimTime(current);
+    final time = _entryToRenderer(current, position);
     if (time <= Duration.zero) return 0;
     return (time.inMicroseconds * rate / Duration.microsecondsPerSecond)
         .round();
@@ -1131,6 +1147,42 @@ class RemoteNavisPlayer implements NavisPlayer {
       _gapless &&
       (_readbackConfirmed?.call() ?? true);
 
+  /// Where a hand-back to the phone resumes (row 14): the index and source
+  /// time the local deck loads. Before the midpoint of a baked fade it is the
+  /// current track where the renderer is; past it, the next track at the
+  /// elapsed fade time (its head is what is heard), with no fade of its own.
+  /// On T this is just the deck's index and position.
+  ({int? index, Duration position}) get handBackPoint {
+    final here = (index: _index, position: position);
+    final current = _current;
+    final tail = current?.media.tail;
+    final next = _next;
+    final length = current?.media.duration;
+    final following = _nextIndex();
+    if (tail == null ||
+        length == null ||
+        following == null ||
+        next == null ||
+        !_trims.containsKey(next.token)) {
+      return here;
+    }
+    final rate = tail.sampleRate;
+    final start = tail.startFrame;
+    final fade =
+        (length.inMicroseconds * rate / Duration.microsecondsPerSecond)
+            .round() -
+        start;
+    final elapsed = _playheadFrame(rate) - start;
+    if (elapsed * 2 <= fade) return here;
+    return (
+      index: following,
+      position: _toSource(
+        _framesToTime(math.min(elapsed, fade), rate),
+        _rate(next),
+      ),
+    );
+  }
+
   String? _albumOf(AudioSource source) {
     final tag = source is IndexedAudioSource ? source.tag : null;
     return tag is MediaItem ? (tag.extras?['albumId'] as String?) : null;
@@ -1140,6 +1192,21 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// eligible, rendered and the renderer will take T, else null (plain tail).
   /// Never throws: the session serves plain on any failure.
   Future<Uint8List?> _lockTail(
+    int token,
+    RenderedTrack out,
+    CrossfadeSpec spec,
+  ) {
+    final running = _locking;
+    if (running != null && running.token == token) return running.bytes;
+    late final Future<Uint8List?> bytes;
+    bytes = _lockNow(token, out, spec).whenComplete(() {
+      if (identical(_locking?.bytes, bytes)) _locking = null;
+    });
+    _locking = (token: token, bytes: bytes);
+    return bytes;
+  }
+
+  Future<Uint8List?> _lockNow(
     int token,
     RenderedTrack out,
     CrossfadeSpec spec,
@@ -1278,8 +1345,18 @@ class RemoteNavisPlayer implements NavisPlayer {
   void _untrimNext() {
     final trimmed = _next;
     if (trimmed == null || !_trims.containsKey(trimmed.token)) return;
+    _remember(trimmed);
+    // A flip to T now is a miss: the current plays a plain tail, F s lost.
+    _bakedReplaced.add(trimmed.token);
+    _next = _fullOf(trimmed);
+    _gc();
+  }
+
+  /// The full entry of [trimmed]'s source under a fresh token: its rendered
+  /// file (held again) with an unlocked tail, or a new render when the cache
+  /// lost the file.
+  RemoteEntry _fullOf(RemoteEntry trimmed, {bool urgent = false}) {
     final track = _renders[trimmed.token]?.track;
-    RemoteEntry? full;
     if (track != null) {
       final fresh = RemoteEntry(
         token: ++_tokens,
@@ -1287,14 +1364,10 @@ class RemoteNavisPlayer implements NavisPlayer {
         media: _map(trimmed.source),
       );
       if (_cloneRow(trimmed.token, fresh.token, track)) {
-        full = _withTrack(fresh, track);
+        return _withTrack(fresh, track);
       }
     }
-    _remember(trimmed);
-    // A flip to T now is a miss: the current plays a plain tail, F s lost.
-    _bakedReplaced.add(trimmed.token);
-    _next = full ?? _entry(trimmed.source);
-    _gc();
+    return _entry(trimmed.source, urgent: urgent);
   }
 
   /// A render finished: only a next entry has work (the current one is
@@ -1432,6 +1505,8 @@ class RemoteNavisPlayer implements NavisPlayer {
   }
 
   void _load(Duration position) {
+    if (_inHead(position)) _fullCurrent();
+    _untrimNext(); // the renderer gets the full next; a lock makes T again
     final current = _current;
     if (current == null) return;
     if (_waitingGen == _gen || _pending(current)) return _wait(current);
@@ -1462,6 +1537,26 @@ class RemoteNavisPlayer implements NavisPlayer {
     return _current!;
   }
 
+  Duration _atLeastZero(Duration d) => d < Duration.zero ? Duration.zero : d;
+
+  /// [position] (source time) lies in the head the current baked entry (T)
+  /// skips: only the full file can play it.
+  bool _inHead(Duration position) =>
+      _trims.containsKey(_current?.token) &&
+      _entryToRenderer(_current, position) < Duration.zero;
+
+  /// The current is T and the listener went back into the head it skips: the
+  /// full entry takes its place under a new token (the `_retryPassthrough`
+  /// shape) with a fresh unlocked tail. The caller loads it.
+  void _fullCurrent() {
+    final trimmed = _current;
+    if (trimmed == null) return;
+    _bump(); // queued hand-overs of the old entry drop themselves
+    _untrimNext(); // T's own next was baked for T's tail
+    _current = _fullOf(trimmed, urgent: true);
+    _gc();
+  }
+
   /// The renderer takes [current] at the source-time [position]; the rate of
   /// the entry actually handed converts it.
   Future<void> _handOver(
@@ -1475,7 +1570,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     return _transport.load(
       current,
       next,
-      position: _toRenderer(position, rate),
+      position: _atLeastZero(_entryToRenderer(current, position)),
       play: play,
     );
   }
@@ -1523,6 +1618,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       _run(cap: _loadTimeout, () async {
         // Re-read at run time: a skip or stop queued behind a hung call wins.
         if (gen != _gen) return;
+        _untrimNext();
         await _handOver(entry, _handable(_next), _anchorPosition, _playing);
       });
     } finally {
@@ -1682,7 +1778,7 @@ class RemoteNavisPlayer implements NavisPlayer {
         _advance(token);
       case RemotePositionChanged(:final position):
         if (_inWindow) return;
-        _anchor(_toSource(position + _trimTime(_current), _rate(_current)));
+        _anchor(_entryToSource(_current, position));
         if (_state == ProcessingState.buffering) _state = ProcessingState.ready;
         _emit();
       case RemoteStateChanged(:final state):
@@ -1748,7 +1844,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (_transport is! RemoteRateControl) _speed = _rate(entry);
     // A baked boundary lands past the fade the mixed tail already played.
     final baked = _trims.containsKey(entry.token);
-    _anchor(baked ? _toSource(_trimTime(entry), _rate(entry)) : Duration.zero);
+    _anchor(_entryToSource(entry, Duration.zero));
     if (_bakedReplaced.remove(entry.token)) {
       onBakedBoundary?.call(false);
     } else if (baked) {
