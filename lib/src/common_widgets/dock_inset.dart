@@ -91,7 +91,9 @@ BoxShadow dockHaloShadow(BuildContext context) => BoxShadow(
 /// A page's bottom field and, while the mini player merges into it, the band
 /// the shell's transparent mini card shows through, all on one
 /// [MiniDockCard]. The field sits at a fixed child index so its focus and
-/// text survive the band coming and going.
+/// text survive the band coming and going. With [DockFrame.docked] it is one
+/// flat full-width block instead (no corners, halo or band; the divider
+/// replaces the band and the strip stays its own row below the page).
 class DockFieldCard extends StatelessWidget {
   const new({required this.field, super.key});
 

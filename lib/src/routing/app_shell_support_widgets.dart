@@ -341,7 +341,9 @@ class _KeyboardFold extends StatelessWidget {
 /// the card. The inset is the slot, not the sheet progress: nothing is laid
 /// out again while the player moves. A null [slot] leaves [child] untouched.
 /// With a [frame] (the bottom-nav dock) the slot is 0 while the keyboard is up
-/// and the pages get the [DockFrame] of the one-dock card.
+/// and the pages get the [DockFrame] of the one-dock card; a frame is built
+/// even without a slot (Docked, nothing playing), so the tree never flips. A
+/// null [slot] without a frame leaves [child] untouched.
 class _ScrollUnderInset extends StatelessWidget {
   const new({
     required this.slot,
