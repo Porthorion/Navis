@@ -163,6 +163,7 @@ void main() {
       AppNoticeController? notices,
       bool updateFails = false,
       Future<UpdateInfo?>? updateFuture,
+      Future<UpdateInfo?> Function()? updateBuilder,
       Size? size,
       List<Override> extraOverrides = const <Override>[],
     }) async {
@@ -196,6 +197,7 @@ void main() {
             ),
             updateProvider.overrideWith((ref) async {
               if (updateFuture != null) return updateFuture;
+              if (updateBuilder != null) return updateBuilder();
               if (updateFails) throw Exception('offline');
               return updateInfo;
             }),
@@ -570,38 +572,39 @@ void main() {
       expect(notices.notice, isNull);
     });
 
-    testWidgets('a failed Check now shows an error notice and the failed pill', (
-      tester,
-    ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final notices = AppNoticeController();
-      addTearDown(notices.dispose);
-      try {
-        await pumpAbout(
-          tester,
-          updateInfo: null,
-          notices: notices,
-          updateFails: true,
-        );
-        final l10n = lookupAppLocalizations(const Locale('en'));
-        expect(find.text(l10n.updatePillFailed), findsOneWidget);
-        expect(notices.notice, isNull);
+    testWidgets(
+      'a failed Check now shows an error notice and the failed pill',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final notices = AppNoticeController();
+        addTearDown(notices.dispose);
+        try {
+          await pumpAbout(
+            tester,
+            updateInfo: null,
+            notices: notices,
+            updateFails: true,
+          );
+          final l10n = lookupAppLocalizations(const Locale('en'));
+          expect(find.text(l10n.updatePillFailed), findsOneWidget);
+          expect(notices.notice, isNull);
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('about-check-updates')),
-        );
-        // The provider retries a failed check on timers, not frames.
-        await tester.pump(const Duration(seconds: 60));
-        await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey<String>('about-check-updates')),
+          );
+          // The provider retries a failed check on timers, not frames.
+          await tester.pump(const Duration(seconds: 60));
+          await tester.pumpAndSettle();
 
-        expect(notices.notice?.message, l10n.updateCheckFailed);
-        expect(notices.notice?.level, AppNoticeLevel.error);
-        expect(find.text(l10n.updatePillFailed), findsOneWidget);
-        notices.dismiss();
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
-    });
+          expect(notices.notice?.message, l10n.updateCheckFailed);
+          expect(notices.notice?.level, AppNoticeLevel.error);
+          expect(find.text(l10n.updatePillFailed), findsOneWidget);
+          notices.dismiss();
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
 
     testWidgets('an up-to-date Check now raises no notice', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -940,6 +943,33 @@ void main() {
           expect(tester.widget<FilledButton>(pill).onPressed, isNotNull);
         });
       });
+
+      testWidgets(
+        'retrying after a failure shows Checking…, not the old error',
+        (tester) async {
+          await android(tester, () async {
+            var calls = 0;
+            final pending = Completer<UpdateInfo?>();
+            await pumpAbout(
+              tester,
+              updateInfo: null,
+              updateBuilder: () {
+                if (++calls == 1) throw Exception('offline');
+                return pending.future;
+              },
+            );
+            expect(find.text(l10n.updatePillFailed), findsOneWidget);
+            await tester.tap(pill);
+            await tester.pump();
+            await tester.pump();
+            expect(find.text(l10n.updateChecking), findsOneWidget);
+            expect(find.text(l10n.updatePillFailed), findsNothing);
+            expect(tester.widget<FilledButton>(pill).onPressed, isNull);
+            pending.complete(null);
+            await tester.pumpAndSettle();
+          });
+        },
+      );
 
       testWidgets('checks off: dimmed Check for Updates and the note', (
         tester,

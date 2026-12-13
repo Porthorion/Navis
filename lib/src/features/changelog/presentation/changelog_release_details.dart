@@ -202,7 +202,12 @@ class ChangelogTypeChips extends ConsumerWidget {
     }
 
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: NavisSpace.md),
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        NavisSpace.md,
+        NavisSpace.md,
+        NavisSpace.md,
+        0,
+      ),
       child: Wrap(
         key: const ValueKey<String>('changelogTypeChips'),
         spacing: NavisSpace.xs,

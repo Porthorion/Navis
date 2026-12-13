@@ -256,7 +256,6 @@ class _ReleaseBodyState extends State<_ReleaseBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         ChangelogReleaseHeader(version: version),
-        const SizedBox(height: NavisSpace.md),
         // Under the hero, in thumb reach. They filter "All Changes" below;
         // Highlights stay as they are.
         ChangelogTypeChips(

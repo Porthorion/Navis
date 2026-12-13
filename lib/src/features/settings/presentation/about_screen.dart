@@ -487,7 +487,7 @@ class _AboutHero extends StatelessWidget {
 /// single pill (Check for Updates, Checking…, Up to date · Check again,
 /// Update to X, Check failed · Try again). While an update is waiting a quiet
 /// "Check again" stays under it.
-class _UpdatePill extends StatelessWidget {
+class _UpdatePill extends StatefulWidget {
   const new({
     required this.checksAllowed,
     required this.update,
@@ -501,10 +501,31 @@ class _UpdatePill extends StatelessWidget {
   final VoidCallback? onInstall;
 
   @override
+  State<_UpdatePill> createState() => _UpdatePillState();
+}
+
+class _UpdatePillState extends State<_UpdatePill> {
+  /// The person asked for a check that has not settled yet.
+  bool _asked = false;
+
+  bool get checksAllowed => widget.checksAllowed;
+  AsyncValue<UpdateInfo?> get update => widget.update;
+  VoidCallback? get onInstall => widget.onInstall;
+
+  void onCheckNow() {
+    setState(() => _asked = true);
+    widget.onCheckNow();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
-    final checking = update.isLoading && !update.hasError;
+    if (!update.isLoading) _asked = false;
+    // The provider retries a failed check on its own timers, which also reads
+    // as loading with the old error attached: that is not shown as Checking…,
+    // the person's own retry is.
+    final checking = update.isLoading && (!update.hasError || _asked);
     final info = update.asData?.value;
     const size = Size(0, 48);
 
