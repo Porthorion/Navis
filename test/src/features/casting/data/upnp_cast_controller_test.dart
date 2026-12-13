@@ -1618,6 +1618,39 @@ void main() {
       },
     );
 
+    test('crossfade: caps follow the deck, a stored no_crossfade starts off '
+        'and 12 misses in 20 baked boundaries turn it off (BE-31 C)', () async {
+      final r = await rendering();
+      await r.connect();
+      await deckOf(r).setCrossfade(
+        const CrossfadeSpec(duration: Duration(seconds: 5), type: 'normal'),
+      );
+      await pumpEventQueue();
+      expect(r.controller.session.capabilities.crossfade, isTrue);
+      final hit = deckOf(r).onBakedBoundary!;
+      for (var i = 0; i < 20; i++) {
+        hit(i >= 11);
+      }
+      await pumpEventQueue();
+      expect(r.controller.session.capabilities.crossfade, isTrue);
+      for (var i = 0; i < 20; i++) {
+        hit(i >= 12);
+      }
+      await until(() => !r.controller.session.capabilities.crossfade);
+      expect((await r.store.read('uuid:tv')).noCrossfade, isTrue);
+    });
+
+    test('a live no_crossfade id keeps crossfade off at connect', () async {
+      final r = await rendering();
+      await r.store.markNoCrossfade('uuid:tv');
+      await r.connect();
+      await deckOf(r).setCrossfade(
+        const CrossfadeSpec(duration: Duration(seconds: 5), type: 'normal'),
+      );
+      await pumpEventQueue();
+      expect(r.controller.session.capabilities.crossfade, isFalse);
+    });
+
     test('direct mode, off, no_rendered and a non-render OS: no cache, all '
         'flags false', () async {
       final cases = <String, Future<Rig> Function()>{

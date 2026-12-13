@@ -393,6 +393,8 @@ class CastDeviceSettings {
     this.availableFlags = const [],
     this.audioProcessing = CastAudioProcessing.auto,
     this.noRendered = false,
+    this.noCrossfade = false,
+    this.crossfadeStall = false,
   });
 
   final String deviceId;
@@ -409,6 +411,13 @@ class CastDeviceSettings {
   /// Read-only: set by `markNoRendered`, kept by `write`, cleared by writing
   /// [audioProcessing] `off`.
   final bool noRendered;
+
+  /// Read-only: a live dated `no_crossfade:<day>` id (30 days); cleared by
+  /// writing [audioProcessing] `off`.
+  final bool noCrossfade;
+
+  /// Read-only: a live dated `xf_stall:<day>` id (14 days).
+  final bool crossfadeStall;
 }
 
 enum CastApiKeyState { unsupported, navisManaged, pasteRequired, rejected }

@@ -1,10 +1,12 @@
 // ignore_for_file: type_annotate_public_apis, the spy overrides are test-local.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/render/pcm_wav.dart';
 import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
@@ -398,6 +400,102 @@ void main() {
       expect(cache.holds, 1, reason: 'the presentation did start');
       expect(wav.existsSync(), isFalse);
       expect(session.unregistered, [_wavUrl]);
+    });
+  });
+
+  group('crossfade slices (BE-31 C)', () {
+    const frames = 1000;
+    const bpf = 4; // stereo 16-bit
+    late List<int> pcm;
+
+    setUp(() {
+      pcm = [for (var i = 0; i < frames * bpf; i++) i % 251];
+      wav.writeAsBytesSync([
+        ...pcmWavHeader(channels: 2, sampleRate: 8000, dataLen: pcm.length),
+        ...pcm,
+      ]);
+    });
+
+    RemoteEntry baked(int token, Future<List<int>?> Function() lock) =>
+        RemoteEntry(
+          token: token,
+          source: _source(),
+          media: RemoteMedia(
+            url: Uri.parse('navis-source://queue/$token'),
+            mime: 'audio/wav',
+            duration: const Duration(milliseconds: 112),
+            ranged: true,
+            renderedFile: wav,
+            headTrim: 100,
+            tail: RemoteTail(
+              startFrame: 700,
+              sampleRate: 8000,
+              lock: () async => (await lock()) == null
+                  ? null
+                  : Uint8List.fromList((await lock())!),
+              allowedEndFrame: (_) => 1 << 30,
+              farFromTail: () => false,
+              lockTimeout: const Duration(seconds: 5),
+            ),
+          ),
+        );
+
+    Future<List<int>> get(Uri url) async {
+      final client = HttpClient();
+      addTearDown(client.close);
+      final res = await (await client.getUrl(url)).close();
+      expect(res.statusCode, 200);
+      return [for (final chunk in await res.toList()) ...chunk];
+    }
+
+    test(
+      'a head-trimmed entry is a slice with its own header and tail',
+      () async {
+        final b = bridge(await realSession());
+        final p = await b.present(baked(5, () async => List.filled(800, 9)));
+        final body = await get(p.url);
+        expect(body, hasLength(44 + 900 * bpf));
+        expect(
+          body.sublist(0, 44),
+          pcmWavHeader(channels: 2, sampleRate: 8000, dataLen: 900 * bpf),
+        );
+        expect(
+          body.sublist(44, 44 + 700 * bpf),
+          pcm.sublist(100 * bpf, 800 * bpf),
+        );
+        expect(body.sublist(44 + 700 * bpf), List.filled(800, 9));
+        expect(p.served!.headTrim, 100, reason: 'the transport reads it');
+        expect(p.served!.tail, isNotNull);
+      },
+    );
+
+    test(
+      'every present of the same token gets a fresh slot (note 1)',
+      () async {
+        final b = bridge(await realSession());
+        var value = 9;
+        final entry = baked(5, () async => List.filled(800, value));
+        final first = await b.present(entry);
+        expect((await get(first.url)).last, 9);
+        value = 4; // the lock decided again for the re-presented current
+        final second = await b.present(entry);
+        expect(second.url, isNot(first.url));
+        expect((await get(second.url)).last, 4);
+        expect((await get(first.url)).last, 9, reason: 'a locked slot stays');
+      },
+    );
+
+    test('a mixed tail of the wrong length is served plain (note 2)', () async {
+      final b = bridge(await realSession());
+      final p = await b.present(baked(5, () async => List.filled(799, 9)));
+      final body = await get(p.url);
+      expect(body.sublist(44 + 700 * bpf), pcm.sublist(800 * bpf, 1000 * bpf));
+    });
+
+    test('an entry with neither is still the whole file', () async {
+      final session = _WavSession();
+      await bridge(session).present(rendered(1));
+      expect(session.files, [wav]);
     });
   });
 }

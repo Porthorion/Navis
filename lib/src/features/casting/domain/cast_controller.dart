@@ -52,6 +52,14 @@ abstract interface class CastDeviceSettingsStore {
   /// until its processing is set to off (which clears it). Idempotent.
   Future<void> markNoRendered(String deviceId);
 
+  /// Crossfade tripped its auto-off on [deviceId]: stored dated, ignored
+  /// after 30 days; setting processing to off clears it.
+  Future<void> markNoCrossfade(String deviceId);
+
+  /// A first crossfade stall trip (dated, 14 days); a second one within that
+  /// window is a [markNoCrossfade].
+  Future<void> markCrossfadeStall(String deviceId);
+
   /// Devices that were connected or added by hand, newest [CastDevice.lastSeen]
   /// first. A device whose settings were written but that was never remembered
   /// is not listed.

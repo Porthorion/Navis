@@ -50,6 +50,29 @@ const _audioProcessingOffId = 'audio_processing_off';
 /// `off` clears it, so a later `auto` renders again).
 const _noRenderedId = 'no_rendered';
 
+/// Dated like [_noRenderedId] (`<prefix><epochDay>`), so a device is retried
+/// after a firmware update: crossfade tripped its auto-off (A2).
+const _noCrossfadePrefix = 'no_crossfade:';
+const _noCrossfadeDays = 30;
+const _xfStallPrefix = 'xf_stall:';
+const _xfStallDays = 14;
+
+bool _dated(String id) =>
+    id.startsWith(_noCrossfadePrefix) || id.startsWith(_xfStallPrefix);
+
+/// The ids of [stored] that carry [prefix] and are at most [days] old.
+Iterable<String> _live(
+  Iterable<String> stored,
+  String prefix,
+  int days,
+  int today,
+) => stored.where((id) {
+  final day = id.startsWith(prefix)
+      ? int.tryParse(id.substring(prefix.length))
+      : null;
+  return day != null && today - day <= days;
+});
+
 final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};
 
 int _clampStep(int step) => step.clamp(1, 25);
@@ -58,9 +81,13 @@ int _clampStep(int step) => step.clamp(1, 25);
 /// never touches the identity columns and `remember` never touches the
 /// settings, so each can run first.
 class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
-  const new(this._db);
+  const new(this._db, {this._now = DateTime.now});
 
   final NavisDatabase _db;
+  final DateTime Function() _now;
+
+  int get _today =>
+      _now().toUtc().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
 
   $CastDevicesTableTable get _table => _db.castDevicesTable;
 
@@ -96,6 +123,18 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
           ? CastAudioProcessing.off
           : CastAudioProcessing.auto,
       noRendered: row?.enabledFlags.contains(_noRenderedId) ?? false,
+      noCrossfade: _live(
+        row?.enabledFlags ?? const [],
+        _noCrossfadePrefix,
+        _noCrossfadeDays,
+        _today,
+      ).isNotEmpty,
+      crossfadeStall: _live(
+        row?.enabledFlags ?? const [],
+        _xfStallPrefix,
+        _xfStallDays,
+        _today,
+      ).isNotEmpty,
     );
   }
 
@@ -114,6 +153,30 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
   });
 
   @override
+  Future<void> markNoCrossfade(String deviceId) =>
+      _mark(deviceId, _noCrossfadePrefix);
+
+  @override
+  Future<void> markCrossfadeStall(String deviceId) =>
+      _mark(deviceId, _xfStallPrefix);
+
+  Future<void> _mark(String deviceId, String prefix) =>
+      _db.transaction(() async {
+        final stored = (await _row(deviceId))?.enabledFlags ?? const [];
+        await _db
+            .into(_table)
+            .insertOnConflictUpdate(
+              CastDevicesTableCompanion.insert(
+                id: deviceId,
+                enabledFlags: Value([
+                  ...stored.where((id) => !id.startsWith(prefix)),
+                  '$prefix$_today',
+                ]),
+              ),
+            );
+      });
+
+  @override
   Future<void> write(CastDeviceSettings settings) => _db.transaction(() async {
     final stored = (await _row(settings.deviceId))?.enabledFlags ?? const [];
     await _db
@@ -127,11 +190,16 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
                 (id) =>
                     !_knownFlagIds.contains(id) &&
                     id != _audioProcessingOffId &&
-                    id != _noRenderedId,
+                    id != _noRenderedId &&
+                    !_dated(id),
               ),
               if (settings.audioProcessing == CastAudioProcessing.auto &&
                   stored.contains(_noRenderedId))
                 _noRenderedId,
+              if (settings.audioProcessing == CastAudioProcessing.auto) ...[
+                ..._live(stored, _noCrossfadePrefix, _noCrossfadeDays, _today),
+                ..._live(stored, _xfStallPrefix, _xfStallDays, _today),
+              ],
               if (settings.audioProcessing == CastAudioProcessing.off)
                 _audioProcessingOffId,
               ...settings.enabledFlagIds,

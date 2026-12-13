@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/crossfade_auto_off.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
@@ -1181,6 +1182,10 @@ class UpnpCastController implements CastController {
         servedBytes: hostSession?.servedBytes,
       );
       _wire(transport, hostSession);
+      final upnp = transport is UpnpTransport ? transport : null;
+      upnp
+        ?..onStall = _onXfadeStall
+        ..onBakedManualAdvance = () => _xfadeManual = true;
       final sonos = _sonos = link?.client;
       if (sonos != null) {
         await _sonosSettling;
@@ -1220,6 +1225,12 @@ class UpnpCastController implements CastController {
         groups: link?.group != null,
         hasHost: hostSession != null,
         overtaken: overtaken,
+        gaplessNow: upnp == null ? null : () => upnp.setNextSupported,
+        readbackConfirmed: upnp == null
+            ? null
+            : () =>
+                  !upnp.readbackWorks ||
+                  upnp.confirmedRemaining > Duration.zero,
       );
       // A hand-back in the gap after the casting emit must not re-arm the poll.
       if (!live || overtaken()) return;
@@ -1700,6 +1711,8 @@ class UpnpCastController implements CastController {
     required bool groups,
     required bool hasHost,
     required bool Function() overtaken,
+    bool Function()? gaplessNow,
+    bool Function()? readbackConfirmed,
   }) async {
     final hasVolume = volume != null;
     _switchAttempted = true;
@@ -1714,7 +1727,12 @@ class UpnpCastController implements CastController {
         icyTitles: icyTitles,
         render: _renderStopped ? null : _render,
         onPassthroughRetry: _onPassthroughRetry,
+        onBakedBoundary: _onBakedBoundary,
+        gaplessNow: gaplessNow,
+        readbackConfirmed: readbackConfirmed,
       );
+      // A stored or tripped auto-off holds for every deck of the session.
+      if (_xfadeBlocked) built.stopCrossfade();
       if (!overtaken()) _adoptDeck(built);
       return built;
     });
@@ -1770,6 +1788,7 @@ class UpnpCastController implements CastController {
           rendered: caps?.rendered ?? false,
           applyNow: caps?.applyNow ?? false,
           renderable: caps?.renderable ?? false,
+          crossfade: caps?.crossfade ?? false,
           groups: groups,
           memberVolume: groups,
         ),
@@ -2203,11 +2222,12 @@ class UpnpCastController implements CastController {
     bool? rendered,
     bool? applyNow,
     bool? renderable,
+    bool? crossfade,
   }) => CastCapabilities(
     seek: seek ?? c.seek,
     gapless: c.gapless,
     volume: volume ?? c.volume,
-    crossfade: c.crossfade,
+    crossfade: crossfade ?? c.crossfade,
     replayGain: replayGain ?? c.replayGain,
     eq: eq ?? c.eq,
     speed: speed ?? c.speed,
@@ -2514,6 +2534,9 @@ class UpnpCastController implements CastController {
     String deviceId,
     bool Function() overtaken,
   ) async {
+    _xfadeBlocked = settings.noCrossfade;
+    _xfadeStallPrior = settings.crossfadeStall;
+    _xfadeAuto = CrossfadeAutoOff();
     final make = _makeRender;
     if (make == null ||
         host == null ||
@@ -2545,7 +2568,50 @@ class UpnpCastController implements CastController {
     if (kind == RefusalKind.refused) _retryTokens.add(retry);
   }
 
+  // ---- crossfade auto-off (BE-31 A2) ---------------------------------------
+
+  var _xfadeAuto = CrossfadeAutoOff();
+  var _xfadeBlocked = false;
+  var _xfadeStallPrior = false;
+  var _xfadeManual = false;
+
+  /// A baked boundary resolved. A manual advance onto T reads as a landing to
+  /// the deck but is a miss here.
+  void _onBakedBoundary(bool landedOnT) {
+    final manual = _xfadeManual;
+    _xfadeManual = false;
+    if (_xfadeAuto.boundary(landedOnT: landedOnT && !manual)) {
+      _xfadeOff(stall: false);
+    }
+  }
+
+  void _onXfadeStall({required bool paced}) {
+    if (_xfadeAuto.stall(paced: paced)) _xfadeOff(stall: true);
+  }
+
+  /// Crossfade off for the session; a first stall trip stores `xf_stall`, a
+  /// miss trip or a second stall trip within its 14 days `no_crossfade`.
+  void _xfadeOff({required bool stall}) {
+    _xfadeBlocked = true;
+    _deck?.stopCrossfade();
+    final id = _renderDevice;
+    if (id != null) {
+      final mark = stall && !_xfadeStallPrior
+          ? _store.markCrossfadeStall(id)
+          : _store.markNoCrossfade(id);
+      unawaited(
+        mark.catchError(
+          (Object e) =>
+              AppLogger.warning('crossfade auto-off write failed: $e'),
+        ),
+      );
+    }
+    _xfadeStallPrior = true;
+    _syncCapabilities();
+  }
+
   void _onStarted(int token) {
+    _xfadeAuto.start(paced: _deck?.capabilities.crossfade ?? false);
     if (!_retryTokens.remove(token) || ++_confirmedRefusals != 3) return;
     final id = _renderDevice;
     if (id != null) {
@@ -2595,13 +2661,15 @@ class UpnpCastController implements CastController {
     final rendered = d?.rendered ?? c.rendered;
     final applyNow = d?.applyNow ?? c.applyNow;
     final renderable = d?.renderable ?? c.renderable;
+    final crossfade = d?.crossfade ?? c.crossfade;
     if (seek == c.seek &&
         speed == c.speed &&
         replayGain == c.replayGain &&
         eq == c.eq &&
         rendered == c.rendered &&
         applyNow == c.applyNow &&
-        renderable == c.renderable) {
+        renderable == c.renderable &&
+        crossfade == c.crossfade) {
       return;
     }
     _emit(
@@ -2616,6 +2684,7 @@ class UpnpCastController implements CastController {
           rendered: rendered,
           applyNow: applyNow,
           renderable: renderable,
+          crossfade: crossfade,
         ),
       ),
     );

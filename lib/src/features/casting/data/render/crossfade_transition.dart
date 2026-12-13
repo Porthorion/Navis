@@ -30,11 +30,19 @@ Future<Uint8List?> mixRenderedFiles(
   final take = math.min(want, b.frames);
   final tail = await _read(out.file, a, a.frames - fOut, fOut);
   final head = await _read(incoming.file, b, 0, take);
-  return await crossfadeMixIsolated(
+  final mixed = await crossfadeMixIsolated(
     (pcm: tail, channels: a.channels, sampleRate: a.rate),
     (pcm: head, channels: b.channels, sampleRate: b.rate),
     curve: curve,
   );
+  // The slot replaces N's last fOut frames byte for byte; a mix in another
+  // layout or length would corrupt the served file.
+  if (mixed != null && mixed.length != fOut * a.channels * 2) {
+    throw StateError(
+      'mixed tail ${mixed.length} B, want ${fOut * a.channels * 2}',
+    );
+  }
+  return mixed;
 }
 
 typedef _Fmt = ({int channels, int rate, int frames});

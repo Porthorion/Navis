@@ -34,6 +34,9 @@ class ScriptedRenderer implements RendererClient {
   var trackUri = '';
   var currentUri = '';
   var nextUri = '';
+
+  /// What GetMediaInfo reports as NextURI instead of [nextUri] (null: the real one).
+  String? mediaNext;
   var position = Duration.zero;
   Duration? duration = const Duration(seconds: 180);
 
@@ -199,7 +202,7 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<RendererMedia> mediaInfo() async {
     await _act('mediaInfo');
-    return (currentUri: currentUri, nextUri: nextUri);
+    return (currentUri: currentUri, nextUri: mediaNext ?? nextUri);
   }
 
   @override
@@ -295,6 +298,7 @@ class Rig {
       servedBytes: (url) => served[url.toString()],
       clock: () => async.elapsed,
     );
+    t.onStall = ({required paced}) => stalls.add(paced);
     t.events.listen(events.add);
   }
 
@@ -319,6 +323,10 @@ class Rig {
 
   /// Tokens whose entries carry a rendered WAV.
   final rendered = <int>{};
+
+  /// Tokens that are a baked T (head-trimmed, with a tail slot): rendered too.
+  final baked = <int>{};
+  final stalls = <bool>[];
   var presentDelay = Duration.zero;
   final presented = <int, List<String>>{};
   late final UpnpTransport t;
@@ -340,8 +348,19 @@ class Rig {
       duration: live ? null : Duration(seconds: seconds),
       ranged: ranged && !live,
       live: live,
-      renderedFile: rendered.contains(token)
+      renderedFile: rendered.contains(token) || baked.contains(token)
           ? File('/render/$token.wav')
+          : null,
+      headTrim: baked.contains(token) ? 220500 : null,
+      tail: baked.contains(token)
+          ? RemoteTail(
+              startFrame: 1000,
+              sampleRate: 44100,
+              lock: () async => null,
+              allowedEndFrame: (_) => 1 << 30,
+              farFromTail: () => true,
+              lockTimeout: const Duration(seconds: 5),
+            )
           : null,
     ),
   );
@@ -817,6 +836,57 @@ void main() {
       rig.seconds(3);
       expect(rig.persisted, [false]);
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('end-ignored on a baked boundary after a readback 10 s+ early: '
+        'SetNext stays supported, T is loaded by hand (BE-31 C)', (rig) {
+      rig.baked.add(2);
+      rig.load(1);
+      rig.seconds(4);
+      expect(
+        rig.t.confirmedRemaining,
+        greaterThan(const Duration(seconds: 10)),
+      );
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.persisted, isEmpty);
+      expect(rig.t.setNextSupported, isFalse, reason: 'this session only');
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('readbackWorks follows GetMediaInfo (BE-31 C)', (rig) {
+      expect(rig.t.readbackWorks, isTrue);
+      rig.r.mediaNext = 'NOT_IMPLEMENTED';
+      rig.load(1);
+      rig.seconds(4);
+      expect(rig.t.readbackWorks, isFalse);
+      expect(rig.t.confirmedRemaining, Duration.zero);
+    });
+
+    rigTest('a flip onto T that never reaches PLAYING refuses T neverStarted '
+        '(BE-31 C note 4)', (rig) {
+      rig.baked.add(2);
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.playResults.addAll(List.filled(12, TransportState.stopped));
+      rig.flip(2);
+      rig.r.state = TransportState.transitioning;
+      rig.seconds(120);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (2, RefusalKind.neverStarted),
+      ]);
+      expect(rig.stalls, everyElement(isTrue), reason: 'T is a paced entry');
+      expect(rig.stalls, isNotEmpty);
+    });
+
+    rigTest('a stall on a plain entry reports unpaced (BE-31 C)', (rig) {
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.stalled = true;
+      rig.seconds(40);
+      expect(rig.stalls, isNotEmpty);
+      expect(rig.stalls, everyElement(isFalse));
     });
 
     rigTest('gapless off: no SetNext, manual advance at the end', (rig) {

@@ -21,14 +21,17 @@ CastDevice _device(
 );
 
 const kReservedOff = 'audio_processing_off';
+var today = DateTime.utc(2026, 12, 13);
+int day(DateTime d) => d.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
 
 void main() {
   if (!sqliteAvailable) return;
+  setUp(() => today = DateTime.utc(2026, 12, 13));
   late NavisDatabase db;
   late DriftCastDeviceSettingsStore store;
   setUp(() {
     db = createTestDatabase();
-    store = DriftCastDeviceSettingsStore(db);
+    store = DriftCastDeviceSettingsStore(db, now: () => today);
   });
   tearDown(() => db.close());
 
@@ -160,6 +163,60 @@ void main() {
       expect(await raw(), containsAll(['gone_flag', kReservedOff]));
       await store.write(const CastDeviceSettings(deviceId: 'a'));
       expect(await raw(), ['gone_flag']);
+    });
+  });
+
+  group('no_crossfade and xf_stall (BE-31 C, A2)', () {
+    Future<List<String>> raw() async =>
+        (await db.select(db.castDevicesTable).getSingle()).enabledFlags;
+
+    test('marks are dated, read live and kept by unrelated writes', () async {
+      await store.markNoCrossfade('a');
+      await store.markCrossfadeStall('a');
+      await store.markNoCrossfade('a'); // replaces, never duplicates
+      var s = await store.read('a');
+      expect((s.noCrossfade, s.crossfadeStall), (true, true));
+      expect(s.enabledFlagIds, isEmpty);
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+      final ids = await raw();
+      expect(ids, hasLength(2));
+      expect(ids, contains('no_crossfade:${day(today)}'));
+      expect(ids, contains('xf_stall:${day(today)}'));
+      s = await store.read('a');
+      expect((s.noCrossfade, s.crossfadeStall), (true, true));
+    });
+
+    test(
+      'no_crossfade expires after 30 days, xf_stall after 14; write drops them',
+      () async {
+        await store.markNoCrossfade('a');
+        await store.markCrossfadeStall('a');
+        today = today.add(const Duration(days: 14));
+        var s = await store.read('a');
+        expect((s.noCrossfade, s.crossfadeStall), (true, true));
+        today = today.add(const Duration(days: 1));
+        s = await store.read('a');
+        expect((s.noCrossfade, s.crossfadeStall), (true, false));
+        today = today.add(const Duration(days: 16));
+        s = await store.read('a');
+        expect((s.noCrossfade, s.crossfadeStall), (false, false));
+        await store.write(const CastDeviceSettings(deviceId: 'a'));
+        expect(await raw(), isEmpty);
+      },
+    );
+
+    test('processing off clears both, auto afterwards stays clear', () async {
+      await store.markNoCrossfade('a');
+      await store.markCrossfadeStall('a');
+      await store.write(
+        const CastDeviceSettings(
+          deviceId: 'a',
+          audioProcessing: CastAudioProcessing.off,
+        ),
+      );
+      final s = await store.read('a');
+      expect((s.noCrossfade, s.crossfadeStall), (false, false));
+      expect(await raw(), [kReservedOff]);
     });
   });
 

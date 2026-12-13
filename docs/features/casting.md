@@ -47,6 +47,30 @@ the reserved id `no_rendered` for that device (read-only
 `audioProcessing: off`) and the deck stops rendering for the session. A
 `neverStarted` stall or a lost link never counts.
 
+Crossfade while casting (BE-31, UPnP, rendering decks only; Cast is phase E):
+with crossfade on every cast track is rendered (even an identity spec), and
+the deck serves N as a composite: N's WAV up to its last fade-out, then a
+late-bound tail slot. The slot locks the first time a read of the current
+token needs a tail byte, either the mixed tail (N faded out plus N+1's head
+faded in, `crossfade_mix.dart`, resampled when the rates differ) or N's plain
+tail; a locked slot always serves its locked bytes. The deck then queues T, N+1
+trimmed by the fade (`RemoteMedia.headTrim`), as the next entry. The bridge
+(`proxyPresenter`) registers a composite or slice with
+`CastMediaSession.registerSlices` on **every** present, even for the same
+token, so a re-presented current gets a fresh, unlocked slot; reads are paced
+to the renderer's playhead plus a lead. The deck's `capabilities.crossfade`
+(SetNext supported now, readback confirmed or known unusable, setting on) feeds
+the session capability; the handler never starts its local two-deck fade on a
+remote deck and pushes the setting with `NavisPlayer.setCrossfade`. A
+hand-back takes the deck's `handBackPoint` (index and position as a pair).
+Auto-off (UPnP, counted on baked boundaries only): 12 misses in a block of 20
+(`CrossfadeAutoOff`) turns crossfade off for the session and stores the dated
+id `no_crossfade:<epochDay>` (30 days); repeated paced stalls store
+`xf_stall:<epochDay>` (14 days), a second trip inside it `no_crossfade`. Both
+are read-only (`CastDeviceSettings.noCrossfade`/`crossfadeStall`), expire on
+read, and `audioProcessing: off` clears them. An ignored SetNext on a baked
+boundary never stores `supportsSetNext = false`.
+
 Render contract (shared, BE-owned): `CastCapabilities.rendered` (the current track is
 Navis-rendered, so EQ/speed/ReplayGain changes apply from the next track) and
 `applyNow` ("Apply now" is offered; only while `rendered`, never on Cast), both

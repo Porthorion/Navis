@@ -140,6 +140,29 @@ class _RateDeck extends _Deck {
       );
 }
 
+/// A remote deck that claims crossfade (a rendering UPnP deck) and records
+/// what the handler pushes.
+class _XDeck extends _Deck {
+  new(super.transport, {this.point});
+  final pushed = <CrossfadeSpec?>[];
+  ({int? index, Duration position})? point;
+
+  @override
+  CastCapabilities get capabilities =>
+      const CastCapabilities(seek: true, gapless: true, crossfade: true);
+
+  @override
+  ({int? index, Duration position}) get handBackPoint =>
+      point ?? super.handBackPoint;
+
+  @override
+  Future<void> setCrossfade(CrossfadeSpec? spec) {
+    _calls.add('deck.setCrossfade');
+    pushed.add(spec);
+    return super.setCrossfade(spec);
+  }
+}
+
 /// A remote deck whose renderer refuses every queue.
 class _RefusingDeck extends _Deck {
   new(super.transport);
@@ -310,6 +333,120 @@ void main() {
       expect(fade(handler)['enabled'], isFalse);
     },
   );
+
+  group('crossfade on a rendering remote deck (BE-31 C)', () {
+    _XDeck x() => decks.last as _XDeck;
+
+    Future<void> makeX({bool Function()? on}) => make(
+      crossfade: true,
+      readCrossfade: on,
+      build: () {
+        final built = ControllableAudioPlayer()..simulateProgress = true;
+        localDecks.add(built);
+        return built;
+      },
+    );
+
+    test(
+      'a deck that reports crossfade never gets a local fade player',
+      () async {
+        await makeX();
+        await start();
+        await handler.switchOutput(() {
+          final built = _XDeck(transport);
+          decks.add(built);
+          return built;
+        });
+        expect(handler.debugInactiveDeck, isNull);
+        expect(fade(handler)['enabled'], isFalse);
+      },
+    );
+
+    test('the deck gets the spec before its first load', () async {
+      await makeX();
+      await start();
+      transport.calls.clear();
+      await handler.switchOutput(() {
+        final built = _XDeck(transport);
+        decks.add(built);
+        return built;
+      });
+      expect(x().pushed.single?.duration, const Duration(seconds: 5));
+      expect(x().pushed.single?.type, 'normal');
+      expect(
+        transport.calls.indexOf('deck.setCrossfade'),
+        lessThan(transport.calls.indexOf('load')),
+      );
+    });
+
+    test('setting off mid-cast reaches the deck', () async {
+      var on = true;
+      await makeX(on: () => on);
+      await start();
+      await handler.switchOutput(() {
+        final built = _XDeck(transport);
+        decks.add(built);
+        return built;
+      });
+      on = false;
+      await handler.applyRuntimeSettings();
+      expect(x().pushed.last, isNull);
+      on = true;
+      await handler.applyRuntimeSettings();
+      expect(x().pushed.last, isNotNull);
+    });
+
+    test(
+      'hand-back takes index AND position from the deck point (note 3)',
+      () async {
+        await makeX();
+        await start();
+        await handler.switchOutput(() {
+          final built = _XDeck(
+            transport,
+            point: (index: 2, position: const Duration(seconds: 3)),
+          );
+          decks.add(built);
+          return built;
+        });
+        await handler.switchOutput(null);
+        await pumpEventQueue(times: 30);
+        expect(handler.debugActivePlayer.isRemote, isFalse);
+        expect(handler.debugActivePlayer.currentIndex, 2);
+        expect(handler.currentMediaItem?.id, 'song-2');
+        expect(
+          handler.debugActivePlayer.position.inMilliseconds,
+          closeTo(3000, 500),
+        );
+        // note 5: the phone starts N+1 itself, with no fade of its own.
+        expect(handler.debugInactiveDeck?.volume ?? 0, 0);
+        expect(
+          (handler.debugActivePlayer as ControllableAudioPlayer).volume,
+          closeTo(1, 0.001),
+        );
+      },
+    );
+
+    test('an explicit hand-back position keeps the deck index', () async {
+      await makeX();
+      await start();
+      await handler.switchOutput(() {
+        final built = _XDeck(
+          transport,
+          point: (index: 2, position: const Duration(seconds: 3)),
+        );
+        decks.add(built);
+        return built;
+      });
+      await handler.switchOutput(null, position: const Duration(seconds: 7));
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer.currentIndex, 1);
+      expect(
+        handler.debugActivePlayer.position.inMilliseconds,
+        closeTo(7000, 500),
+      );
+    });
+  });
 
   group('equalizer', () {
     test('is unavailable on a remote deck', () async {
