@@ -575,3 +575,21 @@ disable before the sink flushes) clears the carry. A fresh start fills the histo
 frame, not zeros. Tests:
 `JustAudioPitchQualityTest` (the app module takes `media3-exoplayer` as `testImplementation`
 for the types).
+
+Android offline track render (BE-32 A, casting R3). A second method channel,
+`com.navis.just_audio/render` (`render`, `cancel`), registered next to the main one by `JustAudioPlugin`
+(detach cancels every job in flight and releases its codec), renders one track to a canonical 44-byte
+16-bit WAV at the source rate, untimed, so a cast receiver plays what the phone would (ReplayGain, EQ,
+speed). `NavisTrackRenderer` is the engine: a `PcmSource` (`NavisCodecSource`: `MediaExtractorCompat` plus
+the decoder `MediaCodecAudioRenderer` would pick, configured with the same keys and never with the
+extractor's `encoder-delay`/`encoder-padding`) feeds one trim (delay + padding once, none for Opus), then
+`ToInt16`, Sonic (speed only, never a resample) and `NavisEqualizerProcessor` (RG via
+`replaceLevels` + `noteStream` + `streamOffsetChanged`), every decoder buffer reaching `queueInput` whole
+for limiter parity. Raw PCM skips the decoder; 24-bit and float are truncated by ToInt16 as local does.
+Fail-fast codes: `rate` (> 48 kHz), `channels` (> 2), `thermal` (status >= SEVERE), `empty`, `format`
+(PCM format changed after output), `codec`, `io`, `stall` (60 s without progress), `cancelled`; the output
+file is deleted on any failure. Media3 1.4.1's `MediaExtractorCompat` forgets END_OF_INPUT and
+`FlacExtractor` then re-emits its last frame forever, so end of input is `advance()` false or a sample time
+that does not increase; the extractor format has no duration, so nothing depends on one. Pure parts in
+`NavisRenderPlan`; extractor/MediaCodec adapters and the channel handler in `NavisRenderAndroid`. Tests:
+`NavisTrackRendererTest` (the app module).

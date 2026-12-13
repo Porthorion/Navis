@@ -1,0 +1,533 @@
+package com.ryanheise.just_audio
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.ToInt16PcmAudioProcessor
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * BE-32 phase A: the offline render engine. The real engine, pipeline, equalizer, Sonic and trimmer
+ * run; only the extractor, MediaCodec and the clock are fakes.
+ */
+class NavisTrackRendererTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val s16 = C.ENCODING_PCM_16BIT
+
+    // ---- fixtures
+
+    private fun sine16(frames: Int, ch: Int, rate: Int = 48000, amp: Double = 0.4, hz: Double = 440.0, from: Int = 0): ByteBuffer {
+        val b = ByteBuffer.allocate(frames * ch * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (f in from until from + frames) for (c in 0 until ch) {
+            b.putShort((Math.sin(2 * Math.PI * hz * (c + 1) * f / rate) * amp * 32767).toInt().toShort())
+        }
+        return b.flip() as ByteBuffer
+    }
+
+    private fun sine24(frames: Int, ch: Int): ByteBuffer {
+        val b = ByteBuffer.allocate(frames * ch * 3).order(ByteOrder.LITTLE_ENDIAN)
+        for (f in 0 until frames) for (c in 0 until ch) {
+            val v = (Math.sin(2 * Math.PI * 440.0 * (c + 1) * f / 48000) * 0.4 * 8388607).toInt()
+            b.put(v.toByte()).put((v shr 8).toByte()).put((v shr 16).toByte())
+        }
+        return b.flip() as ByteBuffer
+    }
+
+    private fun sineFloat(frames: Int, ch: Int): ByteBuffer {
+        val b = ByteBuffer.allocate(frames * ch * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for (f in 0 until frames) for (c in 0 until ch) {
+            b.putFloat((Math.sin(2 * Math.PI * 440.0 * (c + 1) * f / 48000) * 0.4).toFloat())
+        }
+        return b.flip() as ByteBuffer
+    }
+
+    private fun bytes(b: ByteBuffer): ByteArray = ByteArray(b.remaining()).also { b.duplicate().get(it) }
+    private fun concat(parts: List<ByteBuffer>): ByteArray =
+        parts.fold(ByteArray(0)) { acc, p -> acc + bytes(p) }
+
+    private fun info(mime: String = "audio/flac", rate: Int = 48000, ch: Int = 2, enc: Int = s16) =
+        PcmSource.Info().apply { this.mime = mime; sampleRate = rate; channels = ch; pcmEncoding = enc }
+
+    /** PcmSource fake: a FORMAT event, the buffers, END. [onNext] runs before each call. */
+    private inner class FakeSource(
+        val info: PcmSource.Info,
+        events: List<PcmSource.Event>,
+        val onNext: (Int) -> Unit = {},
+    ) : PcmSource {
+        val queue = ArrayDeque(events)
+        var nexts = 0
+        var opens = 0
+        var closed = 0
+        override fun open(): PcmSource.Info { opens++; return info }
+        override fun next(): PcmSource.Event {
+            onNext(nexts++)
+            return queue.removeFirstOrNull() ?: PcmSource.Event.end()
+        }
+        override fun close() { closed++ }
+    }
+
+    private fun pcmEvents(rate: Int, ch: Int, buffers: List<ByteBuffer>, enc: Int = s16) =
+        listOf(PcmSource.Event.format(rate, ch, enc)) + buffers.map { PcmSource.Event.data(it.duplicate(), false) }
+
+    private fun renderer(
+        source: PcmSource,
+        clock: () -> Long = { System.nanoTime() / 1_000_000 },
+        thermal: () -> Int = { 0 },
+    ) = NavisTrackRenderer(
+        NavisTrackRenderer.SourceFactory { source },
+        java.util.function.LongSupplier { clock() },
+        java.util.function.IntSupplier { thermal() },
+    )
+
+    private fun request(out: File = File(tmp.root, "out.wav.part")) =
+        NavisTrackRenderer.Request("file:///in", out.absolutePath)
+
+    private fun run(source: PcmSource, req: NavisTrackRenderer.Request = request(), cancel: AtomicBoolean = AtomicBoolean()) =
+        renderer(source).render(req, cancel)
+
+    private fun wavPayload(f: File): ByteArray = f.readBytes().copyOfRange(44, f.length().toInt())
+
+    /** What the pipeline's last stages do to the same buffers fed straight in: the reference. */
+    private fun direct(
+        rate: Int, ch: Int, enc: Int, buffers: List<ByteBuffer>, rgDb: Double? = null,
+    ): ByteArray {
+        val toInt16 = ToInt16PcmAudioProcessor()
+        val inFmt = AudioProcessor.AudioFormat(rate, ch, enc)
+        val mid = if (enc == s16) inFmt else toInt16.configure(inFmt) // ToInt16 is inactive for s16
+        toInt16.flush()
+        val eq = NavisEqualizerProcessor(NavisTrackRenderer.identityEq())
+        if (rgDb != null) eq.replaceLevels(mapOf("t" to rgDb))
+        eq.configure(mid)
+        eq.flush()
+        if (rgDb != null) { eq.noteStream(0, "t", C.TIME_UNSET); eq.streamOffsetChanged(0) }
+        val out = ArrayList<ByteBuffer>()
+        for (b in buffers) {
+            val src = b.duplicate().order(ByteOrder.LITTLE_ENDIAN) // duplicate() resets the order
+            val conv = if (enc == s16) src else { toInt16.queueInput(src); toInt16.output }
+            eq.queueInput(conv)
+            val o = eq.output
+            out.add(ByteBuffer.allocate(o.remaining()).put(o).flip() as ByteBuffer)
+        }
+        return concat(out)
+    }
+
+    // ---- tests (plan 3 A list)
+
+    @Test fun identityOutputEqualsInput() {
+        val bufs = (0 until 5).map { sine16(1000, 2, from = it * 1000) }
+        val out = File(tmp.root, "a.part")
+        val r = run(FakeSource(info(), pcmEvents(48000, 2, bufs)), request(out))
+        assertEquals(r.detail, "ok", r.code)
+        assertArrayEquals(concat(bufs), wavPayload(out))
+        assertEquals(5000L, r.frames)
+    }
+
+    @Test fun replayGainMinus6EqualsProcessorFedDirectly() {
+        val bufs = (0 until 4).map { sine16(1500, 2, amp = 0.8, from = it * 1500) }
+        val out = File(tmp.root, "rg.part")
+        val req = request(out).apply { rgDb = -6.0 }
+        val r = run(FakeSource(info(), pcmEvents(48000, 2, bufs)), req)
+        assertEquals(r.detail, "ok", r.code)
+        val expected = direct(48000, 2, s16, bufs, rgDb = -6.0)
+        assertArrayEquals(expected, wavPayload(out))
+        assertFalse("gain must actually change the signal", expected.contentEquals(concat(bufs)))
+    }
+
+    @Test fun bufferSizesReachQueueInputOneToOne() {
+        val sizes = listOf(2048, 4096, 1000, 3000) // frames; not multiples of the 4096 limiter block
+        val bufs = sizes.mapIndexed { i, n -> sine16(n, 2, from = i * 5000) }
+        val seen = ArrayList<Int>()
+        val tap = object : BaseAudioProcessor() {
+            override fun onConfigure(f: AudioProcessor.AudioFormat) = f
+            override fun queueInput(b: ByteBuffer) { if (b.hasRemaining()) seen.add(b.remaining()); replaceOutputBuffer(b.remaining()).put(b).flip() }
+        }
+        val rr = renderer(FakeSource(info(), pcmEvents(48000, 2, bufs)))
+        rr.tap = tap
+        val r = rr.render(request(), AtomicBoolean())
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(sizes.map { it * 4 }, seen)
+    }
+
+    @Test fun codecKeysHaveTheRendererSetAndNoEncoderDelayOrPadding() {
+        val csd = listOf(byteArrayOf(1, 2, 3), byteArrayOf(4))
+        val k = NavisRenderPlan.codecKeys("audio/mp4a-latm", 2, 44100, csd, 8192, 33)
+        assertEquals("audio/mp4a-latm", k["mime"])
+        assertEquals(2, k["channel-count"])
+        assertEquals(44100, k["sample-rate"])
+        assertEquals(8192, k["max-input-size"])
+        assertEquals(2, k["max-output-channel-count"])
+        assertEquals(csd, k["csd"])
+        assertFalse(k.containsKey("encoder-delay"))
+        assertFalse(k.containsKey("encoder-padding"))
+        assertFalse(k.containsKey("pcm-encoding"))
+        assertFalse(k.containsKey("operating-rate"))
+        val old = NavisRenderPlan.codecKeys("audio/flac", 1, 8000, emptyList(), -1, 30)
+        assertEquals(setOf("mime", "channel-count", "sample-rate"), old.keys)
+    }
+
+    @Test fun trimRemovesExactlyDelayPlusPaddingOnce() {
+        assertArrayEquals(intArrayOf(1105, 700), NavisRenderPlan.trim("audio/mpeg", 1105, 700))
+        assertArrayEquals(intArrayOf(0, 0), NavisRenderPlan.trim("audio/mpeg", -5, -1))
+        val bufs = listOf(sine16(200, 2), sine16(200, 2, from = 200), sine16(200, 2, from = 400))
+        val out = File(tmp.root, "trim.part")
+        val inf = info("audio/mpeg").apply { encoderDelay = 100; encoderPadding = 50 }
+        val r = run(FakeSource(inf, pcmEvents(48000, 2, bufs)), request(out))
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(450L, r.frames)
+        assertArrayEquals(concat(bufs).copyOfRange(100 * 4, (600 - 50) * 4), wavPayload(out))
+    }
+
+    @Test fun trimSpansBuffersSmallerThanTheTrim() {
+        val bufs = (0 until 10).map { sine16(30, 2, from = it * 30) }
+        val out = File(tmp.root, "trim2.part")
+        val inf = info("audio/mpeg").apply { encoderDelay = 100; encoderPadding = 70 }
+        val r = run(FakeSource(inf, pcmEvents(48000, 2, bufs)), request(out))
+        assertEquals(130L, r.frames)
+        assertArrayEquals(concat(bufs).copyOfRange(100 * 4, 230 * 4), wavPayload(out))
+    }
+
+    @Test fun opusHasNoTrim() {
+        assertArrayEquals(intArrayOf(0, 0), NavisRenderPlan.trim("audio/opus", 312, 100))
+        val bufs = listOf(sine16(500, 2))
+        val out = File(tmp.root, "opus.part")
+        val inf = info("audio/opus").apply { encoderDelay = 312; encoderPadding = 100 }
+        val r = run(FakeSource(inf, pcmEvents(48000, 2, bufs)), request(out))
+        assertEquals(500L, r.frames)
+        assertArrayEquals(concat(bufs), wavPayload(out))
+    }
+
+    @Test fun decoderPickIsTheFirstOfTheSortedList() {
+        assertEquals("c2.android.flac.decoder", NavisRenderPlan.pickDecoder(listOf("c2.android.flac.decoder", "OMX.google.flac.decoder")))
+        assertNull(NavisRenderPlan.pickDecoder(emptyList<String>()))
+    }
+
+    // ---- fakes for the extractor + codec layer
+
+    /** The extractor: [samples] with times 1000 * index. repeatLast = Media3 1.4.1's FlacExtractor at EOF. */
+    private inner class FakeSamples(
+        val info: PcmSource.Info,
+        val samples: List<ByteBuffer>,
+        val repeatLast: Boolean = false,
+        val failReadAt: Int = -1,
+    ) : NavisCodecSource.Samples {
+        var idx = 0
+        var reads = 0
+        var closed = 0
+        override fun info() = info
+        override fun read(b: ByteBuffer): Int {
+            if (reads++ == failReadAt) throw IOException("revoked")
+            if (idx >= samples.size) return -1
+            val s = samples[idx].duplicate()
+            val n = s.remaining()
+            b.put(s)
+            return n
+        }
+        override fun timeUs(): Long = if (idx >= samples.size) -1 else idx * 1000L
+        override fun advance(): Boolean {
+            if (repeatLast) { if (idx < samples.size - 1) idx++; return true }
+            idx++
+            return idx < samples.size
+        }
+        override fun close() { closed++ }
+    }
+
+    /** Identity decoder: output buffer == input buffer, FORMAT first. */
+    private inner class FakeCodec(val rate: Int, val ch: Int, val enc: Int = s16, val failOutputAt: Int = -1) : NavisCodecSource.Codec {
+        val out = ArrayDeque<PcmSource.Event>()
+        val input = ByteBuffer.allocate(1 shl 20)
+        var formatSent = false
+        var outputs = 0
+        var closed = 0
+        override fun dequeueInput(): Int = 0
+        override fun inputBuffer(i: Int): ByteBuffer = input
+        override fun queueInput(i: Int, size: Int, timeUs: Long, eos: Boolean) {
+            if (eos) { out.add(PcmSource.Event.end()); return }
+            val copy = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+            copy.put(input.array(), 0, size).flip()
+            out.add(PcmSource.Event.data(copy, false))
+        }
+        override fun dequeueOutput(): PcmSource.Event {
+            if (outputs++ == failOutputAt) throw IllegalStateException("codec reclaimed")
+            if (!formatSent) { formatSent = true; return PcmSource.Event.format(rate, ch, enc) }
+            return out.removeFirstOrNull() ?: PcmSource.Event.idle()
+        }
+        override fun close() { closed++ }
+    }
+
+    private fun codecSource(samples: FakeSamples, codec: FakeCodec?) = NavisCodecSource(samples) { _ ->
+        codec ?: throw AssertionError("raw PCM must not open a decoder")
+    }
+
+    @Test fun rawPcm16_24_floatNeedNoDecoderAndMatchToInt16() {
+        val cases = listOf(
+            Triple(s16, 2, sine16(900, 2)),
+            Triple(C.ENCODING_PCM_24BIT, 2, sine24(900, 2)),
+            Triple(C.ENCODING_PCM_FLOAT, 1, sineFloat(900, 1)),
+        )
+        for ((enc, ch, data) in cases) {
+            val chunks = listOf(bytes(data).let { ByteBuffer.wrap(it, 0, it.size / 2) }, bytes(data).let { ByteBuffer.wrap(it, it.size / 2, it.size - it.size / 2) })
+            val out = File(tmp.root, "raw$enc.part")
+            val samples = FakeSamples(info("audio/raw", 48000, ch, enc), chunks)
+            val r = run(codecSource(samples, null), request(out))
+            assertEquals("enc $enc: ${r.detail}", "ok", r.code)
+            assertArrayEquals("enc $enc", direct(48000, ch, enc, chunks), wavPayload(out))
+            assertEquals(1, samples.closed)
+        }
+    }
+
+    @Test fun flac24BitDecoderOutputIsTruncatedToS16LikeLocal() {
+        val data = sine24(1200, 2)
+        val samples = FakeSamples(info("audio/flac", 48000, 2, C.ENCODING_PCM_24BIT), listOf(data))
+        val out = File(tmp.root, "f24.part")
+        val r = run(codecSource(samples, FakeCodec(48000, 2, C.ENCODING_PCM_24BIT)), request(out))
+        assertEquals(r.detail, "ok", r.code)
+        assertArrayEquals(direct(48000, 2, C.ENCODING_PCM_24BIT, listOf(data)), wavPayload(out))
+        assertEquals(1200L, r.frames)
+    }
+
+    @Test fun repeatedLastSampleEndsTheJobWithNoDuplicate() { // runaway-cause.md: FlacExtractor re-emits its last frame
+        val frames = (0 until 5).map { sine16(100, 2, from = it * 100) }
+        val samples = FakeSamples(info(), frames, repeatLast = true)
+        val codec = FakeCodec(48000, 2)
+        val out = File(tmp.root, "dup.part")
+        val r = run(codecSource(samples, codec), request(out))
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(500L, r.frames)
+        assertArrayEquals(concat(frames), wavPayload(out))
+        assertEquals("the source must not be read again after end of input", 5, samples.reads)
+        assertEquals(1, codec.closed)
+        assertEquals(1, samples.closed)
+    }
+
+    @Test fun advanceFalseEndsTheJobToo() {
+        val frames = (0 until 3).map { sine16(100, 2, from = it * 100) }
+        val r = run(codecSource(FakeSamples(info(), frames), FakeCodec(48000, 2)))
+        assertEquals(300L, r.frames)
+    }
+
+    @Test fun rawSourceRepeatingItsLastSampleAlsoEnds() {
+        val frames = (0 until 4).map { sine16(100, 2, from = it * 100) }
+        val samples = FakeSamples(info("audio/raw"), frames, repeatLast = true)
+        val r = run(codecSource(samples, null))
+        assertEquals(400L, r.frames)
+        assertEquals(4, samples.reads)
+    }
+
+    @Test fun formatChangeBeforeFirstOutputReconfigures() {
+        val events = listOf(
+            PcmSource.Event.format(22050, 2, s16),
+            PcmSource.Event.format(44100, 2, s16),
+            PcmSource.Event.data(sine16(1000, 2, 44100), false),
+        )
+        val out = File(tmp.root, "he.part")
+        val r = run(FakeSource(info(rate = 22050), events), request(out))
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(44100, r.sampleRate)
+        val h = ByteBuffer.wrap(out.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(44100, h.getInt(24))
+        assertEquals(1000L, r.frames)
+    }
+
+    @Test fun formatChangeAfterOutputFailsFormat() {
+        val rate = FakeSource(info(), listOf(
+            PcmSource.Event.format(22050, 2, s16), PcmSource.Event.data(sine16(100, 2), false),
+            PcmSource.Event.format(44100, 2, s16), PcmSource.Event.data(sine16(100, 2), false)))
+        assertEquals("format", run(rate).code)
+        val ch = FakeSource(info(ch = 1), listOf(
+            PcmSource.Event.format(48000, 1, s16), PcmSource.Event.data(sine16(100, 1), false),
+            PcmSource.Event.format(48000, 2, s16), PcmSource.Event.data(sine16(100, 2), false)))
+        val out = File(tmp.root, "chg.part")
+        assertEquals("format", run(ch, request(out)).code)
+        assertFalse(out.exists())
+        assertEquals(1, ch.closed)
+    }
+
+    @Test fun codecExceptionMidJobIsCodecAndReleases() {
+        val samples = FakeSamples(info(), (0 until 5).map { sine16(100, 2, from = it * 100) })
+        val codec = FakeCodec(48000, 2, failOutputAt = 3)
+        val out = File(tmp.root, "cx.part")
+        val r = run(codecSource(samples, codec), request(out))
+        assertEquals("codec", r.code)
+        assertEquals(1, codec.closed)
+        assertEquals(1, samples.closed)
+        assertFalse(out.exists())
+    }
+
+    @Test fun ioExceptionMidJobIsIoAndClosesTheSource() {
+        val samples = FakeSamples(info(), (0 until 5).map { sine16(100, 2, from = it * 100) }, failReadAt = 2)
+        val codec = FakeCodec(48000, 2)
+        val out = File(tmp.root, "io.part")
+        val r = run(codecSource(samples, codec), request(out))
+        assertEquals("io", r.code)
+        assertEquals(1, samples.closed)
+        assertEquals(1, codec.closed)
+        assertFalse(out.exists())
+    }
+
+    @Test fun cancelMidStreamIsCancelledAndTheFileIsGone() {
+        val cancel = AtomicBoolean()
+        val src = FakeSource(info(), pcmEvents(48000, 2, (0 until 50).map { sine16(500, 2) })) { if (it == 10) cancel.set(true) }
+        val out = File(tmp.root, "cancel.part")
+        val r = run(src, request(out), cancel)
+        assertEquals("cancelled", r.code)
+        assertFalse(out.exists())
+        assertEquals(1, src.closed)
+        assertTrue("stops promptly", src.nexts < 14)
+    }
+
+    private fun spinning(closedFlag: AtomicBoolean? = null) = object : PcmSource {
+        override fun open() = info()
+        override fun next(): PcmSource.Event { Thread.sleep(1); return PcmSource.Event.idle() }
+        override fun close() { closedFlag?.set(true) }
+    }
+
+    @Test fun detachWithAJobInFlightCancelsItAndReleases() {
+        val closed = AtomicBoolean()
+        val rr = renderer(spinning(closed))
+        val done = CountDownLatch(1)
+        var result: NavisTrackRenderer.Result? = null
+        rr.start("a", request()) { result = it; done.countDown() }
+        Thread.sleep(50)
+        rr.dispose()
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals("cancelled", result!!.code)
+        assertTrue(closed.get())
+    }
+
+    @Test fun noProgressForSixtySecondsIsStall() {
+        val now = AtomicLong()
+        val src = FakeSource(info(), emptyList()) { }
+        val idle = object : PcmSource {
+            override fun open() = info()
+            override fun next(): PcmSource.Event { now.addAndGet(20_000); return PcmSource.Event.idle() }
+            override fun close() { src.closed++ }
+        }
+        val out = File(tmp.root, "stall.part")
+        val r = renderer(idle, clock = { now.get() }).render(request(out), AtomicBoolean())
+        assertEquals("stall", r.code)
+        assertFalse(out.exists())
+        assertEquals(1, src.closed)
+    }
+
+    @Test fun slowButProgressingIsNotAStall() {
+        val now = AtomicLong()
+        val src = FakeSource(info(), pcmEvents(48000, 2, (0 until 10).map { sine16(100, 2) })) { now.addAndGet(50_000) }
+        assertEquals("ok", renderer(src, clock = { now.get() }).render(request(), AtomicBoolean()).code)
+    }
+
+    @Test fun thermalSevereFailsBeforeAnyOpen() {
+        var created = 0
+        val rr = NavisTrackRenderer(
+            NavisTrackRenderer.SourceFactory { created++; FakeSource(info(), emptyList()) },
+            java.util.function.LongSupplier { 0 },
+            java.util.function.IntSupplier { NavisRenderPlan.THERMAL_SEVERE },
+        )
+        assertEquals("thermal", rr.render(request(), AtomicBoolean()).code)
+        assertEquals(0, created)
+        assertEquals("empty", renderer(FakeSource(info(), emptyList()), thermal = { 2 }).render(request(), AtomicBoolean()).code) // SEVERE is the threshold
+    }
+
+    @Test fun sourcesAbove48kFailRateBeforeDecoding() {
+        val src = FakeSource(info(rate = 96000), pcmEvents(96000, 2, listOf(sine16(100, 2))))
+        val r = run(src)
+        assertEquals("rate", r.code)
+        assertEquals("no decode started", 0, src.nexts)
+        assertEquals(1, src.closed)
+        assertEquals("ok", run(FakeSource(info(rate = 48000), pcmEvents(48000, 2, listOf(sine16(100, 2))))).code)
+    }
+
+    @Test fun decoderOutputAbove48kAlsoFailsRate() {
+        assertEquals("rate", run(FakeSource(info(), pcmEvents(88200, 2, listOf(sine16(100, 2))))).code)
+    }
+
+    @Test fun moreThanTwoChannelsFailChannels() {
+        val src = FakeSource(info(ch = 6), pcmEvents(48000, 6, listOf(sine16(100, 6))))
+        assertEquals("channels", run(src).code)
+        assertEquals(0, src.nexts)
+    }
+
+    @Test fun halfASecondSourceKeepsEveryFrame() {
+        val bufs = (0 until 6).map { sine16(4000, 2, from = it * 4000) }
+        val r = run(FakeSource(info(), pcmEvents(48000, 2, bufs)))
+        assertEquals(24000L, r.frames) // 0.5 s
+    }
+
+    @Test fun zeroLengthIsEmptyWhetherNoFramesOrAnEofBeforeTheFirstFrame() {
+        val none = File(tmp.root, "none.part")
+        assertEquals("empty", run(FakeSource(info(), emptyList()), request(none)).code)
+        assertFalse(none.exists())
+        assertEquals("empty", run(FakeSource(info(), listOf(PcmSource.Event.format(48000, 2, s16))), request(none)).code)
+        val eof = object : PcmSource {
+            override fun open(): PcmSource.Info = throw NavisTrackRenderer.RenderFailure("empty", "eof before first frame")
+            override fun next() = PcmSource.Event.end()
+            override fun close() {}
+        }
+        assertEquals("empty", run(eof, request(none)).code)
+    }
+
+    @Test fun wavHeaderIsCanonical44BytesForMonoAndStereo() {
+        for (ch in 1..2) {
+            val out = File(tmp.root, "h$ch.part")
+            val r = run(FakeSource(info(ch = ch), pcmEvents(44100, ch, listOf(sine16(700, ch)))), request(out))
+            assertEquals("ok", r.code)
+            val b = out.readBytes()
+            val h = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+            val data = 700 * ch * 2
+            assertEquals(44 + data, b.size)
+            assertEquals("RIFF", String(b, 0, 4)); assertEquals("WAVE", String(b, 8, 4))
+            assertEquals("fmt ", String(b, 12, 4)); assertEquals("data", String(b, 36, 4))
+            assertEquals(b.size - 8, h.getInt(4))
+            assertEquals(16, h.getInt(16)); assertEquals(1, h.getShort(20).toInt())
+            assertEquals(ch, h.getShort(22).toInt()); assertEquals(44100, h.getInt(24))
+            assertEquals(44100 * ch * 2, h.getInt(28)); assertEquals(ch * 2, h.getShort(32).toInt())
+            assertEquals(16, h.getShort(34).toInt()); assertEquals(data, h.getInt(40))
+        }
+    }
+
+    @Test fun speed125ShortensTheOutputByTheSpeed() {
+        val bufs = (0 until 24).map { sine16(2000, 2, from = it * 2000) }
+        val req = request().apply { speed = 1.25f }
+        val r = run(FakeSource(info(), pcmEvents(48000, 2, bufs)), req)
+        assertEquals(r.detail, "ok", r.code)
+        val expected = 48000 / 1.25 // 38400 frames
+        assertEquals(expected, r.frames.toDouble(), expected * 0.01)
+    }
+
+    @Test fun twoConcurrentJobsFinishAndCancellingOneLeavesTheOther() {
+        val a = File(tmp.root, "a.part"); val b = File(tmp.root, "b.part")
+        val slowClosed = AtomicBoolean()
+        val rr = NavisTrackRenderer(
+            NavisTrackRenderer.SourceFactory { req ->
+                if (req.out == a.absolutePath) spinning(slowClosed) else FakeSource(info(), pcmEvents(48000, 2, listOf(sine16(1000, 2))))
+            },
+            java.util.function.LongSupplier { System.nanoTime() / 1_000_000 },
+            java.util.function.IntSupplier { 0 },
+        )
+        val doneA = CountDownLatch(1); val doneB = CountDownLatch(1)
+        var ra: NavisTrackRenderer.Result? = null; var rb: NavisTrackRenderer.Result? = null
+        rr.start("a", request(a)) { ra = it; doneA.countDown() }
+        Thread.sleep(50) // let a start spinning
+        rr.start("b", request(b)) { rb = it; doneB.countDown() }
+        assertTrue(doneB.await(5, TimeUnit.SECONDS))
+        assertEquals("ok", rb!!.code)
+        assertEquals(1, doneA.count)
+        rr.cancel("a")
+        assertTrue(doneA.await(5, TimeUnit.SECONDS))
+        assertEquals("cancelled", ra!!.code)
+        assertTrue(slowClosed.get())
+        assertTrue(b.exists()); assertFalse(a.exists())
+        rr.dispose()
+    }
+}

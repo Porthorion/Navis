@@ -17,6 +17,8 @@ import io.flutter.plugin.common.MethodChannel.Result;
 public class JustAudioPlugin implements FlutterPlugin {
     private MethodChannel channel;
     private MainMethodCallHandler methodCallHandler;
+    private MethodChannel renderChannel;
+    private NavisRenderAndroid renderHandler;
 
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding binding) {
@@ -26,6 +28,10 @@ public class JustAudioPlugin implements FlutterPlugin {
 
         channel = new MethodChannel(messenger, "com.ryanheise.just_audio.methods");
         channel.setMethodCallHandler(methodCallHandler);
+        // BE-32: offline track render for casting (NAVIS_CHANGES.md).
+        renderHandler = new NavisRenderAndroid(applicationContext);
+        renderChannel = new MethodChannel(messenger, "com.navis.just_audio/render");
+        renderChannel.setMethodCallHandler(renderHandler);
         @SuppressWarnings("deprecation")
         FlutterEngine engine = binding.getFlutterEngine();
         engine.addEngineLifecycleListener(new EngineLifecycleListener() {
@@ -46,5 +52,8 @@ public class JustAudioPlugin implements FlutterPlugin {
         methodCallHandler = null;
 
         channel.setMethodCallHandler(null);
+        renderChannel.setMethodCallHandler(null);
+        renderHandler.dispose(); // cancels every job in flight and releases its codec
+        renderHandler = null;
     }
 }
