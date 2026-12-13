@@ -12,6 +12,12 @@ Use music you know, and save any existing work before testing discard or delete.
   The selected band should be obvious (shaded curve, large numbered handle)
   in your usual theme. Q should move smoothly between Wider and Narrower. One
   drag should require one Undo; Redo should restore it.
+- **Editor route:** from Equalizer tap Edit; the editor covers the whole window.
+  Change a curve, then Close, Back and (desktop) Escape: each asks Discard
+  Changes? with Keep Editing, Keep Draft and Discard. Keep Draft leaves a
+  Resume Editing button on the view; Discard restores the sound from before.
+  Without a curve change they close silently. Kill Navis Dev mid-edit and
+  confirm Resume Editing returns. Presets and Output open from the view.
 - **Exact values:** tap Frequency, Gain, Q, and Preamp. Enter a precise value,
   then Done. Cancel and Back should restore the sound from before editing.
   Incomplete or invalid text should retain the last valid preview and prevent
