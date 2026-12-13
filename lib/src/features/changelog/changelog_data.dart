@@ -399,7 +399,8 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Track Info now starts with a Shortcuts card: Queue, Release Date, '
         'Speed & Pitch and Rating in one place. Tap a row to jump to it, tap a '
-        'star to rate, or hold the Rating row for larger stars.',
+        'star to rate, or hold the Rating row for larger stars. The Rating row '
+        'stays on one line.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

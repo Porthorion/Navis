@@ -5265,6 +5265,12 @@ abstract class AppLocalizations {
   /// **'Lyrics'**
   String get nowPlayingLyrics;
 
+  /// No description provided for @nowPlayingFullScreenLyrics.
+  ///
+  /// In en, this message translates to:
+  /// **'Full-Screen Lyrics'**
+  String get nowPlayingFullScreenLyrics;
+
   /// No description provided for @nowPlayingQueue.
   ///
   /// In en, this message translates to:

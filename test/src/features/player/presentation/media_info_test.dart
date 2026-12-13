@@ -912,31 +912,61 @@ void main() {
           expect(size.width, greaterThanOrEqualTo(48), reason: 'star $i');
           expect(size.height, greaterThanOrEqualTo(48), reason: 'star $i');
         }
-        // "Not Liked • No Rating" does not fit beside the stars at 412: they
-        // stack under the text.
+        // The row is one line at 412: the stars sit beside the label.
         expect(
-          tester.getTopLeft(targets.first).dy,
-          greaterThan(tester.getBottomLeft(find.text('Rating')).dy),
+          tester.getCenter(targets.first).dy,
+          closeTo(tester.getCenter(find.text('Rating')).dy, 1),
         );
       });
 
-      testWidgets('412: a short value keeps the stars on the label line', (
-        tester,
-      ) async {
-        await pump(
-          tester,
-          desktop: false,
-          size: const Size(412, 915),
-          song: _song.copyWith(starred: Value(DateTime(2026))),
-          rating: 4,
-        );
-        expect(find.textContaining('Liked • 4/5'), findsOneWidget);
-        expect(
-          tester
-              .getCenter(find.byKey(const ValueKey('trackInfoRatingStars')))
-              .dy,
-          closeTo(tester.getCenter(find.text('Rating')).dy, 24),
-        );
+      testWidgets('one line: stars inline on the right, no value text, the '
+          'rating stays in semantics', (tester) async {
+        for (final width in <double>[390, 412, 800, 1280]) {
+          final handle = tester.ensureSemantics();
+          await pump(
+            tester,
+            desktop: false,
+            size: Size(width, 915),
+            song: _song.copyWith(starred: Value(DateTime(2026))),
+            rating: 4,
+          );
+          expect(find.textContaining('Liked'), findsNothing, reason: '$width');
+          expect(find.textContaining('4/5'), findsNothing, reason: '$width');
+          final stars = tester.getRect(
+            find.byKey(const ValueKey('trackInfoRatingStars')),
+          );
+          final label = tester.getRect(find.text('Rating'));
+          expect(
+            stars.center.dy,
+            closeTo(label.center.dy, 1),
+            reason: '$width',
+          );
+          expect(
+            stars.left,
+            greaterThanOrEqualTo(label.right),
+            reason: '$width',
+          );
+          // Same height as the other one-line rows.
+          double rowHeight(String text) => tester
+              .getSize(
+                find.ancestor(
+                  of: find.text(text),
+                  matching: find.byType(InkWell),
+                ),
+              )
+              .height;
+          expect(
+            rowHeight('Rating'),
+            rowHeight('Release Date'),
+            reason: '$width',
+          );
+          expect(
+            find.bySemanticsLabel(RegExp(r'^Rating: .*4/5')),
+            findsOneWidget,
+            reason: '$width',
+          );
+          handle.dispose();
+        }
       });
 
       testWidgets('tap a star rates, the same star clears', (tester) async {
@@ -1043,56 +1073,79 @@ void main() {
         );
       });
 
-      testWidgets('412 wide: the rating value never wraps beside the stars', (
-        tester,
-      ) async {
-        for (final scale in <double>[1, 1.15, 1.3, 1.5, 2]) {
+      testWidgets(
+        'rating row: no overflow from 320 to 412 at every text scale; '
+        'stars beside the label or under it, never over it',
+        (tester) async {
+          for (final width in <double>[320, 360, 390, 412]) {
+            for (final scale in <double>[1, 1.3, 2]) {
+              await pump(
+                tester,
+                desktop: false,
+                size: Size(width, 915),
+                textScale: scale,
+                rating: 4,
+              );
+              expectNoOverflow(tester);
+              final stars = tester.getRect(
+                find.byKey(const ValueKey('trackInfoRatingStars')),
+              );
+              expect(stars.height, greaterThanOrEqualTo(48));
+              final label = tester.getRect(find.text('Rating'));
+              expect(
+                stars.top >= label.bottom - 1 || stars.left >= label.right,
+                isTrue,
+                reason: 'stars overlap the label at $width / $scale',
+              );
+            }
+          }
+        },
+      );
+
+      testWidgets('360 wide at text 1.0 keeps Rating on one line, RTL puts the '
+          'stars at the start (left)', (tester) async {
+        for (final rtl in [false, true]) {
           await pump(
             tester,
             desktop: false,
-            size: const Size(412, 915),
-            textScale: scale,
+            size: const Size(360, 780),
             rating: 4,
+            rtl: rtl,
           );
           expectNoOverflow(tester);
-          final value = find.textContaining('4/5');
-          expect(
-            tester.getSize(value).height,
-            lessThan(tester.getSize(find.text('Rating')).height * 1.6),
-            reason: 'one line at text scale $scale',
-          );
           final stars = tester.getRect(
             find.byKey(const ValueKey('trackInfoRatingStars')),
           );
-          expect(stars.height, greaterThanOrEqualTo(48));
-          // Beside the text only if it all fits; else under the value.
           expect(
-            stars.top >= tester.getBottomLeft(value).dy - 1 ||
-                tester.getTopRight(value).dx <= stars.left,
+            stars.center.dy,
+            closeTo(tester.getCenter(find.text('Rating')).dy, 1),
+            reason: 'rtl $rtl',
+          );
+          expect(
+            rtl
+                ? stars.right <= tester.getRect(find.text('Rating')).left + 1
+                : stars.left >= tester.getRect(find.text('Rating')).right - 1,
             isTrue,
-            reason: 'stars neither under nor beside the value at $scale',
+            reason: 'rtl $rtl',
           );
         }
       });
 
-      testWidgets('360 wide: no overflow, the stars wrap under the label', (
-        tester,
-      ) async {
+      testWidgets('320 wide at text 2.0: the stars stack under the label as '
+          'the last resort', (tester) async {
         await pump(
           tester,
           desktop: false,
-          size: const Size(360, 780),
-          snapshot: queue,
-          replayGain: gain,
+          size: const Size(320, 780),
+          textScale: 2,
           rating: 4,
-          adjustments: const PlaybackAdjustments(speed: 1.5, pitchSemitones: 2),
         );
         expectNoOverflow(tester);
         expect(
           tester
               .getTopLeft(find.byKey(const ValueKey('trackInfoRatingStars')))
               .dy,
-          greaterThan(tester.getBottomLeft(find.text('Rating')).dy),
+          greaterThan(tester.getBottomLeft(find.text('Rating')).dy - 1),
         );
       });
 

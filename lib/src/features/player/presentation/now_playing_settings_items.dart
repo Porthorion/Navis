@@ -125,7 +125,7 @@ List<Widget> _nowPlayingSettingsItems(
     if (onOpenFullscreenLyrics != null)
       ListTile(
         leading: const Icon(Icons.lyrics_outlined),
-        title: Text(l10n.nowPlayingLyrics),
+        title: Text(l10n.nowPlayingFullScreenLyrics),
         onTap: onOpenFullscreenLyrics,
       ),
     if (song != null)

@@ -3347,6 +3347,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingLyrics => 'Lyrics';
 
   @override
+  String get nowPlayingFullScreenLyrics => 'Full-Screen Lyrics';
+
+  @override
   String get nowPlayingQueue => 'Queue';
 
   @override

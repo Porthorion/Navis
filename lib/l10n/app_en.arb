@@ -1443,6 +1443,7 @@
   "nowPlayingRepeatAll": "Repeat All",
   "nowPlayingRepeatOne": "Repeat One",
   "nowPlayingLyrics": "Lyrics",
+  "nowPlayingFullScreenLyrics": "Full-Screen Lyrics",
   "nowPlayingQueue": "Queue",
   "nowPlayingUpNextTitle": "Up Next",
   "nowPlayingUpNextEmpty": "Nothing Up Next",
