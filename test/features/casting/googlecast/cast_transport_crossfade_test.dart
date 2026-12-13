@@ -366,6 +366,17 @@ void main() {
         expect(gaps.single.inMilliseconds.abs(), lessThan(50));
       });
 
+      _t('a receiver that reports rate 0 is read as 1x (E re-check)', (
+        t,
+        _,
+        gaps,
+      ) {
+        t.load(entry(1), baked(2));
+        t.fake.rate = 0;
+        landAtOneX(t);
+        expect(gaps.single.inMilliseconds.abs(), lessThan(50));
+      });
+
       _t('a status before N does not feed the gap of N (E review N1)', (
         t,
         _,

@@ -450,7 +450,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     if (id != null && _statusIds.contains(id)) return;
     if (json['type'] == 'MEDIA_STATUS') {
       for (final status in CastMediaChannel.parseMediaStatuses(json)) {
-        _seenRate = status.playbackRate;
+        _seenRate = status.playbackRate > 0 ? status.playbackRate : 1;
         _act(_reducer.onStatus(status), seen: status.mediaSessionId);
         _checkRate(status);
       }
