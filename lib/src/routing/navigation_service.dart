@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
@@ -17,6 +18,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:navis/src/routing/navigation_history_provider.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 
 /// Tracks the last back-press timestamp for double-back-to-exit.
 DateTime? _lastBackPress;
@@ -447,6 +449,13 @@ abstract final class NavService {
           .then(restoreOrigin),
     );
   }
+
+  /// Opens the full-window curve editor above everything, the shell and the
+  /// Mini Player included. It closes itself through its own Close handler.
+  static Future<void> openEqualizerEditor(BuildContext context) => Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(eqEditorRoute(reduceMotion: MotionPolicy.of(context).reduceMotion));
 
   /// Leave the Equalizer page after persisting in-progress edits, returning
   /// to wherever it was opened from (Settings when there is no history).

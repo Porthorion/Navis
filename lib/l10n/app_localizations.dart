@@ -11397,6 +11397,48 @@ abstract class AppLocalizations {
   /// **'Unsaved Work'**
   String get eqUnsavedWork;
 
+  /// No description provided for @eqEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get eqEdit;
+
+  /// No description provided for @eqResumeEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume Editing'**
+  String get eqResumeEditing;
+
+  /// No description provided for @eqOutput.
+  ///
+  /// In en, this message translates to:
+  /// **'Output'**
+  String get eqOutput;
+
+  /// No description provided for @eqDiscardSessionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard Changes?'**
+  String get eqDiscardSessionTitle;
+
+  /// No description provided for @eqDiscardSessionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your edits as a draft to resume later, or discard them.'**
+  String get eqDiscardSessionBody;
+
+  /// No description provided for @eqKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Editing'**
+  String get eqKeepEditing;
+
+  /// No description provided for @eqKeepDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Draft'**
+  String get eqKeepDraft;
+
   /// No description provided for @eqAutoEqHint.
   ///
   /// In en, this message translates to:

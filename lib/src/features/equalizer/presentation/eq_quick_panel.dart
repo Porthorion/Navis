@@ -330,3 +330,72 @@ class EqQuickCard extends ConsumerWidget {
     );
   }
 }
+
+/// The failure (with Retry) and "why the EQ is not applied" banners shared by
+/// the Equalizer page and the editor.
+class EqNotices extends ConsumerWidget {
+  const new(this.value, {super.key});
+  final EqState value;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    Widget notice(String text, {required bool error, VoidCallback? retry}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: error ? colors.errorContainer : colors.secondaryContainer,
+            borderRadius: NavisShapeData.of(context).mdAll,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+              child: Row(
+                children: [
+                  Icon(
+                    error ? Icons.error_outline : Icons.info_outline,
+                    size: 20,
+                    color: error
+                        ? colors.onErrorContainer
+                        : colors.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        text,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: error
+                              ? colors.onErrorContainer
+                              : colors.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (retry != null)
+                    TextButton(onPressed: retry, child: Text(l10n.commonRetry)),
+                ],
+              ),
+            ),
+          ),
+        );
+    final reason = value.application?.reason;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (value.failure != null)
+          notice(
+            value.failure!,
+            error: true,
+            retry: () =>
+                unawaited(ref.read(equalizerProvider.notifier).retry()),
+          ),
+        if (reason != null && value.configuration.enabled)
+          notice(reason, error: false),
+      ],
+    );
+  }
+}

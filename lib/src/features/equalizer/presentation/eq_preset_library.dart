@@ -50,6 +50,12 @@ Future<void> eqSaveAs(
 void _error(BuildContext context, String message) =>
     showAppNotice(context, message: message, level: AppNoticeLevel.error);
 
+/// Fixed layouts already state their band count; parametric ones need it.
+String eqPresetSummary(AppLocalizations l10n, EqConfiguration configuration) =>
+    configuration.mode == EqMode.simple || configuration.mode == EqMode.tenBand
+    ? eqModeLabel(l10n, configuration.mode)
+    : '${eqModeLabel(l10n, configuration.mode)} · ${l10n.eqFilterCount(configuration.filters.length)}';
+
 /// The per-preset overflow menu: duplicate, export, rename, delete.
 class EqPresetMenu extends ConsumerWidget {
   const new({super.key, required this.preset, this.onDeleted});
@@ -304,12 +310,8 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
     );
   }
 
-  /// Fixed layouts already state their band count; parametric ones need it.
   String _presetSummary(EqConfiguration configuration) =>
-      configuration.mode == EqMode.simple ||
-          configuration.mode == EqMode.tenBand
-      ? eqModeLabel(l10n, configuration.mode)
-      : '${eqModeLabel(l10n, configuration.mode)} · ${l10n.eqFilterCount(configuration.filters.length)}';
+      eqPresetSummary(l10n, configuration);
 
   Widget _importButton() => PopupMenuButton<String>(
     enabled: !_importing,

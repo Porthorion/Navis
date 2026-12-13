@@ -7176,6 +7176,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqUnsavedWork => 'Unsaved Work';
 
   @override
+  String get eqEdit => 'Edit';
+
+  @override
+  String get eqResumeEditing => 'Resume Editing';
+
+  @override
+  String get eqOutput => 'Output';
+
+  @override
+  String get eqDiscardSessionTitle => 'Discard Changes?';
+
+  @override
+  String get eqDiscardSessionBody =>
+      'Keep your edits as a draft to resume later, or discard them.';
+
+  @override
+  String get eqKeepEditing => 'Keep Editing';
+
+  @override
+  String get eqKeepDraft => 'Keep Draft';
+
+  @override
   String get eqAutoEqHint =>
       'Search measured headphone corrections. Works offline.';
 
