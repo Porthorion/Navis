@@ -543,6 +543,7 @@ class _Header {
           ? null
           : Semantics(
               label: '${l10n.unavailableReviewGroupRemoveAll}, $title',
+              container: true,
               button: true,
               excludeSemantics: true,
               onTap: onRemoveAll,
@@ -555,7 +556,7 @@ class _Header {
       // keeps its width.
       final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
       return Padding(
-        key: ValueKey<String>('unavailable-album-$title|$artist'),
+        key: ValueKey<String>('unavailable-album-$title\u0000$artist'),
         padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 2),
         child: Semantics(
           header: true,

@@ -622,10 +622,19 @@ void main() {
           await _review(database, serverId, id, id);
         }
 
+        final semantics = tester.ensureSemantics();
         await _pumpScreen(tester, database, serverId);
         final group = find.byKey(
-          const ValueKey<String>('unavailable-album-Alb A|'),
+          const ValueKey<String>('unavailable-album-Alb A\u0000'),
         );
+        // The heading stays a heading; Remove All is its own button node.
+        expect(
+          tester.getSemantics(
+            find.descendant(of: group, matching: find.text('Alb A')),
+          ),
+          isSemantics(isHeader: true, isButton: false),
+        );
+        semantics.dispose();
         await tester.tap(
           find.descendant(of: group, matching: find.text('Remove All')),
         );
