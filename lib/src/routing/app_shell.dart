@@ -1485,14 +1485,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     final scrollUnder = touchDock && !dockStyle.isDocked && showPlayer;
     // Settings, Search and the Downloads manager draw one card with the mini
     // player under their bottom field (S-M1, DL1); the shell then makes its
-    // own card transparent. Search always draws it; Settings and Downloads
-    // only in portrait, so landscape keeps the shell's opaque card (UX-29).
+    // own card transparent. Only the compact phone layout draws it (wider
+    // pages have no card); Search then always, Settings and Downloads only in
+    // portrait, so the rest keep the shell's opaque card (UX-29).
     final routePath = GoRouter.of(context).state.uri.path;
     final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
     final mergedDock =
         touchDock &&
         showPlayer &&
         !wideDock &&
+        adaptiveContext.adaptiveLayoutClass ==
+            AdaptiveLayoutClass.phoneCompact &&
         (routePath == AppRoutes.search ||
             (portrait &&
                 (routePath == AppRoutes.settings ||

@@ -738,7 +738,11 @@ void main() {
 
   // UX-29: Settings and Downloads draw their page card only in portrait, so a
   // landscape phone keeps the shell's own opaque mini card (no merged dock).
-  for (final size in <Size>[const Size(700, 500), const Size(580, 420)]) {
+  for (final size in <Size>[
+    const Size(700, 500),
+    const Size(640, 560),
+    const Size(580, 420),
+  ]) {
     for (final route in <String>[
       AppRoutes.settings,
       AppRoutes.downloadsManage,
@@ -753,11 +757,13 @@ void main() {
           find.byKey(const ValueKey<String>('bottomNavPlayerReserve')),
           findsOneWidget,
         );
-        if (route == AppRoutes.search) {
-          // Search always draws its own card, landscape included.
+        if (route == AppRoutes.search && size.width < 600) {
+          // Compact Search always draws its own card, landscape included.
+          expect(pageCard, findsOneWidget);
           expect(_miniMaterial(tester).type, MaterialType.transparency);
           return;
         }
+        // 600 dp and wider: Search's wide body has no card either.
         expect(pageCard, findsNothing);
         expect(_miniMaterial(tester).type, MaterialType.canvas);
         expect(
