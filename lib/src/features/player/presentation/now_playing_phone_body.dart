@@ -17,6 +17,7 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
     this.seek,
     this.actions,
     this.peek,
+    this.lyricsBand,
   });
 
   final NowPlayingPhoneLayout layout;
@@ -30,6 +31,10 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
   /// Cover with What's Next: the Up Next panel under the controls, full width.
   /// Null keeps the Classic tree.
   final Widget? peek;
+
+  /// LY1: the lyrics layer, filling the room above the title block (12 dp
+  /// clear of it). The cover fades out under it; null keeps the cover alone.
+  final Widget? lyricsBand;
 
   @override
   Widget build(BuildContext context) {
@@ -67,22 +72,48 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
                   ),
                 ],
               );
+              final Widget body;
+              var scale = 1.0;
               if (layout.scalesUpper) {
-                return FittedBox(
+                scale = math.min(
+                  1.0,
+                  viewport.maxHeight /
+                      (layout.aboveArt +
+                          layout.artSize +
+                          layout.artToTitle +
+                          layout.titleBlock),
+                );
+                body = FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.bottomCenter,
                   child: SizedBox(width: viewport.maxWidth, child: upper),
                 );
+              } else {
+                // Anything the model leaves over collects above the cover; a
+                // few dp of misjudged height are clipped, never an overflow.
+                body = ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.bottomCenter,
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    child: upper,
+                  ),
+                );
               }
-              // Anything the model leaves over collects above the cover; a
-              // few dp of misjudged height are clipped, never an overflow.
-              return ClipRect(
-                child: OverflowBox(
-                  alignment: Alignment.bottomCenter,
-                  minHeight: 0,
-                  maxHeight: double.infinity,
-                  child: upper,
-                ),
+              final lyrics = lyricsBand;
+              if (lyrics == null) return body;
+              return Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  body,
+                  Positioned(
+                    left: NowPlayingPhoneLayout.contentMargin,
+                    right: NowPlayingPhoneLayout.contentMargin,
+                    top: 0,
+                    bottom: layout.titleBlock * scale + _lyricsBandGap,
+                    child: lyrics,
+                  ),
+                ],
               );
             },
           ),

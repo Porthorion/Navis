@@ -147,6 +147,7 @@ void main() {
         );
         const swap = <String>{
           'nowPlayingArtLyricsSwitcher',
+          'nowPlayingLyricsBandSwitcher',
           'nowPlayingTrackInfoSwitcher',
           'compactWideNowPlayingArtLyricsSwitcher',
           'compactWideNowPlayingTrackInfoSwitcher',

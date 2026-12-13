@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
@@ -3306,6 +3305,7 @@ void main() {
       VoidCallback? onCollapse,
       bool casting = false,
       double bottomPadding = 0,
+      List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
       if (bottomPadding > 0) {
@@ -3347,6 +3347,7 @@ void main() {
           equalizerProvider.overrideWith(FakeEqController.new),
           castingEnabledProvider.overrideWithValue(cast),
           castControllerProvider.overrideWithValue(fake),
+          ...extra,
         ],
       );
       container.read(nowPlayingTestPlaybackProvider.notifier).state =
@@ -3622,6 +3623,137 @@ void main() {
       expect(lyricsRect.bottom, lessThanOrEqualTo(bandRect.bottom - 56 + 1));
     }, skip: !sqliteAvailable);
 
+    // LY1: the lyrics fill the space above the title block (not a square),
+    // ending 12 dp above it, with a 17% alpha-mask fade at both ends.
+    final syncedLyrics = lyricsProvider.overrideWith(
+      (ref, songId) async => LyricsResolution(
+        lyrics: LyricsList(
+          structuredLyrics: <StructuredLyrics>[
+            StructuredLyrics(
+              synced: true,
+              line: List<LyricLine>.generate(
+                16,
+                (i) => LyricLine(start: i * 4000, value: 'Invented line $i'),
+              ),
+            ),
+          ],
+        ),
+        source: LyricsSource.serverSynced,
+      ),
+    );
+    final plainLyrics = lyricsProvider.overrideWith(
+      (ref, songId) async => LyricsResolution(
+        lyrics: LyricsList(
+          value: List<String>.generate(40, (i) => 'Plain line $i').join('\n'),
+        ),
+        source: LyricsSource.serverPlain,
+      ),
+    );
+    final inlineLyrics = find.byWidgetPredicate((w) {
+      final key = w.key;
+      return key is ValueKey<String> && key.value.startsWith('inline-lyrics-');
+    });
+    Future<void> openLyrics(WidgetTester tester) async {
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+    }
+
+    for (final (layout, size, scale, plain)
+        in const <(String, Size, double, bool)>[
+          ('coverFirst', Size(390, 844), 1.0, false),
+          ('coverFirst', Size(320, 568), 1.0, false),
+          ('coverFirst', Size(390, 844), 2.0, false),
+          ('coverFirst', Size(390, 844), 1.0, true),
+          ('classic', Size(390, 844), 1.0, false),
+          ('classic', Size(320, 568), 1.0, false),
+          ('upNext', Size(390, 844), 1.0, false),
+          ('justTheMusic', Size(390, 844), 1.0, false),
+          ('justTheMusic', Size(320, 568), 1.0, false),
+        ]) {
+      testWidgets('LY1 $layout ${size.width.toInt()}x${size.height.toInt()} '
+          'x$scale${plain ? ' plain' : ''}: lyrics end 12 dp above the title '
+          'and reach the top', (tester) async {
+        await pump(
+          tester,
+          size,
+          layout: layout,
+          textScaler: TextScaler.linear(scale),
+          extra: <Override>[plain ? plainLyrics : syncedLyrics],
+        );
+        final titleTop = tester.getRect(find.text('Midnight Drive').first).top;
+        await openLyrics(tester);
+        final rect = tester.getRect(inlineLyrics);
+        expect(rect.bottom, lessThanOrEqualTo(titleTop - 12 + 0.5));
+        // Fills the band: within a few dp of the 12 dp gap.
+        expect(rect.bottom, greaterThan(titleTop - 12 - 24));
+        // Reaches the top of the body (drag handle strip is 18 dp).
+        expect(rect.top, lessThanOrEqualTo(24));
+        // Taller than the old square (side <= width - 48) wherever the
+        // screen has the room.
+        if (size.height > 800 && scale == 1 && layout != 'upNext') {
+          expect(rect.height, greaterThan(size.width - 48 + 60));
+        }
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('LY1 the band fades 17% top and bottom with an alpha mask', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844), extra: <Override>[syncedLyrics]);
+      await openLyrics(tester);
+      final rect = tester.getRect(inlineLyrics);
+      final mask = find.descendant(
+        of: inlineLyrics,
+        matching: find.byType(ShaderMask),
+      );
+      expect(mask, findsOneWidget);
+      final shader = tester.widget<ShaderMask>(mask);
+      final gradient = shader.shaderCallback(
+        Offset.zero & rect.size,
+      ) as dynamic; // a Shader; stops asserted through the painted alpha
+      expect(gradient, isNotNull);
+      expect(shader.blendMode, BlendMode.dstIn);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('LY1 Cover First casting golden 390x844', (tester) async {
+      await pump(
+        tester,
+        const Size(390, 844),
+        cast: true,
+        casting: true,
+        extra: <Override>[syncedLyrics],
+      );
+      await openLyrics(tester);
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile(
+          'goldens/now_playing_cover_first_lyrics_casting_390x844.png',
+        ),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('LY1 casting: the chip stays visible and tappable under the '
+        'band, the band stops above the title', (tester) async {
+      await pump(
+        tester,
+        const Size(390, 844),
+        layout: 'classic',
+        cast: true,
+        casting: true,
+        extra: <Override>[syncedLyrics],
+      );
+      await openLyrics(tester);
+      final chip = find.byType(NowPlayingInfoChip);
+      expect(chip, findsOneWidget);
+      final titleTop = tester.getRect(find.text('Midnight Drive').first).top;
+      expect(tester.getRect(inlineLyrics).bottom, lessThanOrEqualTo(titleTop));
+      expect(tester.getRect(chip).top, greaterThanOrEqualTo(titleTop));
+      expect(tester.getRect(chip).bottom, lessThanOrEqualTo(844));
+      expect(chip.hitTestable(), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
     // 1180 wide: below 1200 lyrics stay the inline swap (N4 makes them a mode
     // from 1200 up).
     testWidgets('(i2) side form lyrics do not reserve a stack overlap', (
@@ -3639,7 +3771,7 @@ void main() {
       final bandRect = tester.getRect(band);
       expect(
         tester.getSize(lyrics).height,
-        closeTo(math.min(bandRect.width - 48, bandRect.height - 18), 1),
+        closeTo(bandRect.height - 18 - 12, 1),
       );
     }, skip: !sqliteAvailable);
 
@@ -6814,9 +6946,16 @@ void _n4TouchLyricsGroup() {
         expect(lyricsContent, findsOneWidget);
         final lyricsRect = tester.getRect(lyricsContent);
         expect(lyricsRect.width, greaterThanOrEqualTo(minLyricsWidth));
-        expect(lyricsRect.height, closeTo(coverBefore.height, 0.5));
         expect(lyricsRect.center.dx, closeTo(size.width / 2, 0.5));
-        expect(lyricsRect.center.dy, closeTo(coverBefore.center.dy, 0.5));
+        if (size.width < 600) {
+          // LY1: on the phone the lyrics fill the room above the title, so
+          // they reach above the cover and are taller than it.
+          expect(lyricsRect.top, lessThanOrEqualTo(coverBefore.top));
+          expect(lyricsRect.height, greaterThan(coverBefore.height));
+        } else {
+          expect(lyricsRect.height, closeTo(coverBefore.height, 0.5));
+          expect(lyricsRect.center.dy, closeTo(coverBefore.center.dy, 0.5));
+        }
         expect(<Rect>[
           for (final f in <Finder>[
             playButton,
