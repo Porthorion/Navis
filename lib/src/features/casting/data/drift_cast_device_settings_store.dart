@@ -70,7 +70,8 @@ Iterable<String> _live(
   final day = id.startsWith(prefix)
       ? int.tryParse(id.substring(prefix.length))
       : null;
-  return day != null && today - day <= days;
+  // A future-dated id (the clock moved back) counts as expired.
+  return day != null && day <= today && today - day <= days;
 });
 
 final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};

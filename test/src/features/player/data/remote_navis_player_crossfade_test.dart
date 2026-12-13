@@ -369,6 +369,61 @@ void main() {
       },
     );
 
+    test('item 6a: T refused by the renderer, the tail stays plain', () async {
+      final player = await start([_song('a'), _song('b')]);
+      final bFull = transport.next!;
+      transport.failNext = StateError('present failed');
+      expect(await tailOf(transport.loads.single.current).lock(), isNull);
+      await until(() => newNexts().length == 2);
+      final back = newNexts().last!;
+      expect(back.source, bFull.source);
+      expect(back.media.headTrim, isNull);
+      expect(back.media.tail, isNotNull, reason: 'a full next, tail slot on');
+      expect(transport.next, same(back));
+      transport.emit(RemoteAdvanced(back.token));
+      await settle();
+      expect(player.currentIndex, 1);
+      expect(
+        player.position,
+        Duration.zero,
+        reason: 'no F lost, no double head',
+      );
+      expect(baked, isEmpty, reason: 'not a miss');
+    });
+
+    test('item 6b: T slower than the lock budget, plain and full', () async {
+      await start([_song('a'), _song('b')], lockTimeout: _ms(40));
+      transport.hung = true;
+      expect(await tailOf(transport.loads.single.current).lock(), isNull);
+      transport.hung = false;
+      await until(() => newNexts().length == 2);
+      expect(newNexts().last!.media.headTrim, isNull);
+      expect(transport.next!.media.headTrim, isNull);
+    });
+
+    test(
+      'item 6b: a lane busy behind a hung call, plain; T never goes',
+      () async {
+        final player = await start([
+          _song('a'),
+          _song('b'),
+        ], lockTimeout: _ms(40));
+        transport.hung = true;
+        unawaited(player.pause()); // holds the lane for 50 ms
+        await Future<void>.delayed(Duration.zero);
+        expect(await tailOf(transport.loads.single.current).lock(), isNull);
+        transport.hung = false;
+        await settle();
+        await settle();
+        expect(
+          newNexts().where((e) => e?.media.headTrim != null),
+          isEmpty,
+          reason: 'T was dropped from the lane, not issued late',
+        );
+        expect(transport.next?.media.headTrim, isNull);
+      },
+    );
+
     test(
       'a renderer that flips to the replaced full next is a miss (row 26)',
       () async {
@@ -798,10 +853,12 @@ void main() {
       // Hold the lane so setNext(T) is still queued when the renderer flips.
       transport.hung = true;
       unawaited(player.pause());
-      await tailOf(transport.loads.single.current).lock();
+      final lock = tailOf(transport.loads.single.current).lock();
+      await settle();
       transport.emit(RemoteAdvanced(full.token));
       await settle();
       transport.hung = false;
+      expect(await lock, isNull, reason: 'the flip ended the bake');
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(player.currentIndex, 1);
       expect(newNexts().where((e) => e?.media.headTrim != null), isEmpty);

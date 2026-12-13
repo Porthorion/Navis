@@ -205,6 +205,19 @@ void main() {
       },
     );
 
+    test(
+      'a future-dated mark (the clock moved back) counts as expired',
+      () async {
+        await store.markNoCrossfade('a');
+        await store.markCrossfadeStall('a');
+        today = today.subtract(const Duration(days: 1));
+        final s = await store.read('a');
+        expect((s.noCrossfade, s.crossfadeStall), (false, false));
+        await store.write(const CastDeviceSettings(deviceId: 'a'));
+        expect(await raw(), isEmpty);
+      },
+    );
+
     test('processing off clears both, auto afterwards stays clear', () async {
       await store.markNoCrossfade('a');
       await store.markCrossfadeStall('a');

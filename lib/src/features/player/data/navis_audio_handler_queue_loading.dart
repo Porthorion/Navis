@@ -586,16 +586,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
             .setEqualizer(_equalizerMessage(_desiredEqualizer))
             .timeout(_playerResetTimeout);
       }
-      // The same for the crossfade setting: the first entry is presented with
-      // its tail slot only if the deck knows it.
-      if (_player.isRemote) {
-        await _player.setCrossfade(_crossfadeSpec).timeout(_playerResetTimeout);
-      }
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
         'Failed to restore active player state after timeout recovery: '
         '$error\n$stackTrace',
       );
+    }
+    // The crossfade setting in its own try, so an earlier timeout (EQ, ...)
+    // cannot skip it: the first entry is presented with its tail slot only if
+    // the deck knows it.
+    if (_player.isRemote) {
+      try {
+        await _player.setCrossfade(_crossfadeSpec).timeout(_playerResetTimeout);
+      } on Object catch (error) {
+        AppLogger.warning('Failed to push the crossfade setting: $error');
+      }
     }
 
     _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;

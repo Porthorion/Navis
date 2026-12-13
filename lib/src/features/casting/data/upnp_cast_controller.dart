@@ -249,7 +249,10 @@ class UpnpSourceBridge {
 
   /// A rendered entry whose file is still live and on disk; any other
   /// outcome (file gone, not held, the presenter throws) is the passthrough
-  /// entry, as without rendering. Never waits for a render.
+  /// entry, as without rendering, except a head-trimmed one (T): the full file
+  /// would play the head the previous tail already served twice, so that
+  /// failure reaches the deck, which keeps the full next. Never waits for a
+  /// render.
   Future<UpnpPresentation> _presentRendered(
     RemoteEntry entry,
     File file,
@@ -268,9 +271,13 @@ class UpnpSourceBridge {
       } on Object catch (e) {
         AppLogger.warning('Rendered presentation failed: $e');
         _release(file);
+        if (entry.media.headTrim != null) rethrow;
       }
     } else {
       AppLogger.warning('Rendered file unavailable, passthrough');
+      if (entry.media.headTrim != null) {
+        throw StateError('Trimmed rendered entry cannot be presented');
+      }
     }
     final media = map(entry.source);
     final p = await present(
@@ -1185,6 +1192,8 @@ class UpnpCastController implements CastController {
       final upnp = transport is UpnpTransport ? transport : null;
       upnp
         ?..onStall = _onXfadeStall
+        ..onPacedStart = _onPacedStart
+        ..onSetNextOff = _syncCapabilities
         ..onBakedManualAdvance = () => _xfadeManual = true;
       final sonos = _sonos = link?.client;
       if (sonos != null) {
@@ -2536,6 +2545,7 @@ class UpnpCastController implements CastController {
   ) async {
     _xfadeBlocked = settings.noCrossfade;
     _xfadeStallPrior = settings.crossfadeStall;
+    _xfadeManual = false;
     _xfadeAuto = CrossfadeAutoOff();
     final make = _makeRender;
     if (make == null ||
@@ -2580,17 +2590,22 @@ class UpnpCastController implements CastController {
   void _onBakedBoundary(bool landedOnT) {
     final manual = _xfadeManual;
     _xfadeManual = false;
+    if (_xfadeBlocked) return;
     if (_xfadeAuto.boundary(landedOnT: landedOnT && !manual)) {
       _xfadeOff(stall: false);
     }
   }
 
+  void _onPacedStart() => _xfadeAuto.start(paced: true);
+
   void _onXfadeStall({required bool paced}) {
+    if (_xfadeBlocked) return; // trips at most once per session
     if (_xfadeAuto.stall(paced: paced)) _xfadeOff(stall: true);
   }
 
-  /// Crossfade off for the session; a first stall trip stores `xf_stall`, a
-  /// miss trip or a second stall trip within its 14 days `no_crossfade`.
+  /// Crossfade off for the session (trips once). A stall trip stores `xf_stall`,
+  /// or `no_crossfade` when a stored `xf_stall` (read at connect, so an
+  /// earlier session's) is still live; a miss trip stores `no_crossfade`.
   void _xfadeOff({required bool stall}) {
     _xfadeBlocked = true;
     _deck?.stopCrossfade();
@@ -2606,12 +2621,13 @@ class UpnpCastController implements CastController {
         ),
       );
     }
-    _xfadeStallPrior = true;
     _syncCapabilities();
   }
 
   void _onStarted(int token) {
-    _xfadeAuto.start(paced: _deck?.capabilities.crossfade ?? false);
+    // The boundary before this track is over: a manual flag whose deck advance
+    // never landed must not taint the next baked boundary.
+    _xfadeManual = false;
     if (!_retryTokens.remove(token) || ++_confirmedRefusals != 3) return;
     final id = _renderDevice;
     if (id != null) {

@@ -69,6 +69,27 @@ class _WavSession extends FakeSession {
   }
 }
 
+/// What the bridge hands the cast server for a slice entry.
+class _SliceSession extends _WavSession {
+  int? length;
+  CastTail? tail;
+  CastPacing? pacing;
+  @override
+  Uri registerSlices(
+    String format, {
+    required int length,
+    required Stream<List<int>> Function(int from, int to) open,
+    CastTail? tail,
+    CastPacing? pacing,
+  }) {
+    this
+      ..length = length
+      ..tail = tail
+      ..pacing = pacing;
+    return _wavUrl;
+  }
+}
+
 /// Polls [done] (real IO, no fixed sleep) for at most 5 s.
 Future<void> _until(bool Function() done) async {
   final end = DateTime.now().add(const Duration(seconds: 5));
@@ -416,29 +437,36 @@ void main() {
       ]);
     });
 
-    RemoteEntry baked(int token, Future<List<int>?> Function() lock) =>
-        RemoteEntry(
-          token: token,
-          source: _source(),
-          media: RemoteMedia(
-            url: Uri.parse('navis-source://queue/$token'),
-            mime: 'audio/wav',
-            duration: const Duration(milliseconds: 112),
-            ranged: true,
-            renderedFile: wav,
-            headTrim: 100,
-            tail: RemoteTail(
-              startFrame: 700,
-              sampleRate: 8000,
-              lock: () async => (await lock()) == null
-                  ? null
-                  : Uint8List.fromList((await lock())!),
-              allowedEndFrame: (_) => 1 << 30,
-              farFromTail: () => false,
-              lockTimeout: const Duration(seconds: 5),
-            ),
-          ),
-        );
+    RemoteEntry baked(
+      int token,
+      Future<List<int>?> Function() lock, {
+      bool withTail = true,
+      int Function(int)? allowedEnd,
+      Duration lockTimeout = const Duration(seconds: 5),
+    }) => RemoteEntry(
+      token: token,
+      source: _source(),
+      media: RemoteMedia(
+        url: Uri.parse('navis-source://queue/$token'),
+        mime: 'audio/wav',
+        duration: const Duration(milliseconds: 112),
+        ranged: true,
+        renderedFile: wav,
+        headTrim: 100,
+        tail: withTail
+            ? RemoteTail(
+                startFrame: 700,
+                sampleRate: 8000,
+                lock: () async => (await lock()) == null
+                    ? null
+                    : Uint8List.fromList((await lock())!),
+                allowedEndFrame: allowedEnd ?? (_) => 1 << 30,
+                farFromTail: () => false,
+                lockTimeout: lockTimeout,
+              )
+            : null,
+      ),
+    );
 
     Future<List<int>> get(Uri url) async {
       final client = HttpClient();
@@ -490,6 +518,92 @@ void main() {
       final p = await b.present(baked(5, () async => List.filled(799, 9)));
       final body = await get(p.url);
       expect(body.sublist(44 + 700 * bpf), pcm.sublist(800 * bpf, 1000 * bpf));
+    });
+
+    test(
+      'a trim without a tail is a trimmed, unpaced slice (2F-3F track)',
+      () async {
+        final session = _SliceSession();
+        await bridge(session)
+            .present(baked(5, () async => null, withTail: false));
+        expect(session.files, isEmpty, reason: 'not the whole file');
+        expect(session.length, 44 + 900 * bpf);
+        expect(session.tail, isNull);
+        expect(session.pacing, isNull);
+        final b = bridge(await realSession());
+        final p = await b.present(baked(6, () async => null, withTail: false));
+        final body = await get(p.url);
+        expect(body, hasLength(44 + 900 * bpf));
+        expect(body.sublist(44), pcm.sublist(100 * bpf));
+      },
+    );
+
+    test('pacing maps bytes to frames (44-byte header) and back', () async {
+      final session = _SliceSession();
+      final asked = <int>[];
+      await bridge(session).present(
+        baked(
+          5,
+          () async => null,
+          allowedEnd: (frame) {
+            asked.add(frame);
+            return frame + 50;
+          },
+          lockTimeout: const Duration(seconds: 3),
+        ),
+      );
+      final pacing = session.pacing!;
+      expect(pacing.allowedEnd(44 + 35 * bpf + 3), 44 + (35 + 50) * bpf);
+      expect(pacing.allowedEnd(10), 44 + 50 * bpf, reason: 'inside the header');
+      expect(asked, [35, 0]);
+      expect(session.tail!.start, 44 + 700 * bpf);
+      expect(session.tail!.lockTimeout, const Duration(seconds: 3));
+    });
+
+    test(
+      'row 22: Sonos gets the Navis-rendered crossfade slice, not an MP3',
+      () async {
+        final session = _SliceSession();
+        final p = await bridge(
+          session,
+          cast: false,
+          sonos: true,
+          mp3: true,
+        ).present(baked(5, () async => null));
+        expect(session.registered, isEmpty, reason: 'no queue source/MP3');
+        expect(session.files, isEmpty);
+        expect(session.length, 44 + 900 * bpf);
+        expect(session.tail, isNotNull);
+        expect(session.pacing, isNotNull);
+        expect(p.didl, contains('audio/wav'));
+      },
+    );
+
+    test('item 6: a trimmed entry that cannot be presented throws', () async {
+      // The deck must learn: a full-file fallback would play N+1's head twice.
+      wav.deleteSync();
+      await expectLater(
+        bridge(FakeSession()).present(baked(5, () async => null)),
+        throwsA(anything),
+      );
+      wav.writeAsBytesSync([
+        ...pcmWavHeader(channels: 2, sampleRate: 8000, dataLen: pcm.length),
+        ...pcm,
+      ]);
+      final session = FakeSession(); // no registerSlices: the presenter throws
+      await expectLater(
+        bridge(session).present(baked(6, () async => null)),
+        throwsA(anything),
+      );
+      expect(session.registered, isEmpty, reason: 'no passthrough registered');
+      expect(cache.releases, 1, reason: 'the hold is let go');
+    });
+
+    test('item 6: an untrimmed entry keeps the passthrough fallback', () async {
+      final session = FakeSession();
+      final p = await bridge(session).present(rendered(7));
+      expect(p.served!.renderedFile, isNull);
+      expect(session.registered, hasLength(1));
     });
 
     test('an entry with neither is still the whole file', () async {

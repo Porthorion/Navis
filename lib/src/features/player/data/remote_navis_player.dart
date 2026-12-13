@@ -240,7 +240,9 @@ class RemoteNavisPlayer implements NavisPlayer {
       replayGain: rendering,
       eq: rendering,
       rendered: rendered,
-      crossfade: _crossfadeOn && _gapless,
+      // The device/session can crossfade; whether the user wants it is the
+      // setting (the switch stays enabled either way).
+      crossfade: _rendering && !_noCrossfade && _gapless,
       renderable: rendering,
       applyNow: rendering && !native && current != null && _renderable(current),
     );
@@ -1274,9 +1276,25 @@ class RemoteNavisPlayer implements NavisPlayer {
       }
       final trimmed = _mintTrimmed(full, incoming, spec);
       if (trimmed == null) return null;
-      _mixedFor = (token: token, bytes: bytes);
       _swapNext(trimmed, full);
-      return bytes;
+      // Mixed bytes only once the renderer holds T: if presenting T fails the
+      // bridge must not have served a tail that already carries N+1's head.
+      final budget = _lockTimeout * 0.8 - started.elapsed;
+      if (await _setNextWithin(trimmed, budget) && _mayBake(token)) {
+        _mixedFor = (token: token, bytes: bytes);
+        return bytes;
+      }
+      AppLogger.info(
+        'Crossfade lock: next not presentable in time, plain tail',
+      );
+      if (identical(_next, trimmed)) {
+        // T never reached the renderer, which still holds the full next.
+        _bakedReplaced.remove(full.token);
+        _untrimNext();
+        final next = _handable(_next);
+        _runCurrent(() => _transport.setNext(next));
+      }
+      return null;
     } on Object catch (error) {
       AppLogger.warning('Crossfade lock failed, plain tail: $error');
       return null;
@@ -1334,13 +1352,30 @@ class RemoteNavisPlayer implements NavisPlayer {
     _remember(full);
     _bakedReplaced.add(full.token);
     _gc();
+  }
+
+  /// Hands [entry] to the renderer through the lane and reports whether that
+  /// worked within [budget]. A call that gave up (budget over, or still queued
+  /// behind a hung one) never runs late: the caller put the full next back,
+  /// so the identity guard skips it.
+  Future<bool> _setNextWithin(RemoteEntry entry, Duration budget) {
+    if (!_loaded) return Future.value(true); // the hand-over reads _next
+    final done = Completer<bool>();
     final gen = _gen;
-    if (!_loaded) return;
     _run(() async {
-      if (gen == _gen && identical(_next, trimmed)) {
-        await _transport.setNext(trimmed);
+      if (gen != _gen || !identical(_next, entry)) return done.complete(false);
+      try {
+        await _transport.setNext(entry);
+        if (!done.isCompleted) done.complete(true);
+      } on Object {
+        if (!done.isCompleted) done.complete(false);
+        rethrow; // the lane logs it, as for every other call
       }
     });
+    final timer = Timer(budget, () {
+      if (!done.isCompleted) done.complete(false);
+    });
+    return done.future.whenComplete(timer.cancel);
   }
 
   void _remember(RemoteEntry entry) {

@@ -294,6 +294,13 @@ class UpnpTransport implements RemoteTransport {
   /// A watchdog recovery began; [paced] = the entry has a crossfade tail slot.
   void Function({required bool paced})? onStall;
 
+  /// A track whose entry carries a crossfade tail slot started playing (the
+  /// denominator of the stall rate, same definition of "paced" as [onStall]).
+  void Function()? onPacedStart;
+
+  /// SetNext was switched off for this session (the gapless gate is gone).
+  void Function()? onSetNextOff;
+
   /// A baked boundary is being loaded by hand (the renderer ignored SetNext
   /// or stalled at the end): a miss, whatever the deck sees next.
   void Function()? onBakedManualAdvance;
@@ -531,6 +538,7 @@ class UpnpTransport implements RemoteTransport {
     final token = _cur?.entry.token;
     if (token == null || token == _startedToken) return;
     _startedToken = token;
+    if (_cur?.entry.media.tail != null) onPacedStart?.call();
     _emit(RemoteStarted(token));
   }
 
@@ -948,13 +956,15 @@ class UpnpTransport implements RemoteTransport {
     if (next == null) return;
     // Only an end-ignore after a readback confirmed the next well before the
     // end proves the renderer cannot do SetNext; a late race says nothing.
+    // A baked boundary's SetNext(T) is confirmed lead + F early, so its
+    // ignore proves nothing about the renderer: it is a miss for the A2 rate
+    // and SetNext stays on (else the rate could never fill a block).
     final baked = next.entry.media.headTrim != null;
-    if (_confirmedRemaining >= _confirmedEarly) {
-      // A baked boundary's SetNext(T) is confirmed lead + F early, so its
-      // ignore proves nothing about the renderer: this session only.
-      _disableSetNext(persist: !baked);
+    if (baked) {
+      onBakedManualAdvance?.call();
+    } else if (_confirmedRemaining >= _confirmedEarly) {
+      _disableSetNext(persist: true);
     }
-    if (baked) onBakedManualAdvance?.call();
     _playingSeen = false;
     _startNewTrack(next);
     _reducer.load(next.entry, null);
@@ -990,7 +1000,9 @@ class UpnpTransport implements RemoteTransport {
   // ---- SetNext ------------------------------------------------------------
 
   void _disableSetNext({required bool persist}) {
+    final was = _setNextOk;
     _setNextOk = false;
+    if (was) onSetNextOff?.call();
     if (!persist || _persisted) return;
     _persisted = true;
     final store = persistSupportsSetNext;
@@ -1054,10 +1066,18 @@ class UpnpTransport implements RemoteTransport {
 
   /// `GetMediaInfo` after a SetNext: did the renderer keep it?
   Future<void> _readback(int epoch) async {
-    final media = await _media();
-    final next = media?.nextUri?.trim() ?? 'NOT_IMPLEMENTED';
-    _readbackBroken = media == null || next == 'NOT_IMPLEMENTED';
-    if (media == null || _readbackBroken) return;
+    final RendererMedia media;
+    try {
+      media = await _c(_client.mediaInfo());
+    } on RendererException catch (e) {
+      // Only "not implemented" proves the readback useless; a timeout or IO
+      // error says nothing (the gate keeps waiting for a confirmation).
+      if (e.kind == RendererErrorKind.notImplemented) _readbackBroken = true;
+      return;
+    }
+    final next = media.nextUri?.trim() ?? 'NOT_IMPLEMENTED';
+    _readbackBroken = next == 'NOT_IMPLEMENTED';
+    if (_readbackBroken) return;
     if (next.isNotEmpty && next == _nxt?.url.toString()) {
       final total = _lastDuration ?? _cur?.entry.media.duration;
       _confirmedRemaining = total == null ? Duration.zero : total - _lastPos;
@@ -1273,6 +1293,7 @@ class UpnpTransport implements RemoteTransport {
   Future<void> _recover(int queuedAt, {bool reload = false}) async {
     // A load queued before this ran owns the renderer now.
     var loads = queuedAt;
+    var counted = false; // one stall per episode, not per attempt
     while (_active && loads == _loads) {
       // A stall in the last seconds of a track is its end: replaying would
       // end the same way. Not an end-ignore, so SetNext stays enabled.
@@ -1292,6 +1313,10 @@ class UpnpTransport implements RemoteTransport {
         }
         return;
       }
+      if (!counted) {
+        counted = true;
+        onStall?.call(paced: cur?.entry.media.tail != null);
+      }
       if (_recoveries >= _maxRecoveries) {
         // Never PLAYING for a rendered entry (the G9 shape): the deck retries.
         return cur != null &&
@@ -1302,7 +1327,6 @@ class UpnpTransport implements RemoteTransport {
       }
       _recoveries++;
       watchdogRecoveries++;
-      onStall?.call(paced: cur?.entry.media.tail != null);
       _lastRecoveryAt = _now();
       if (await _attempt()) {
         if (reload) _liveReloadAt = _now();
