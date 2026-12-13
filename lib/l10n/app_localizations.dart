@@ -235,19 +235,19 @@ abstract class AppLocalizations {
   /// No description provided for @loginSecondAddressTitle.
   ///
   /// In en, this message translates to:
-  /// **'Second address'**
+  /// **'Second Address'**
   String get loginSecondAddressTitle;
 
   /// No description provided for @loginRemoveSecondAddress.
   ///
   /// In en, this message translates to:
-  /// **'Remove second address'**
+  /// **'Remove Second Address'**
   String get loginRemoveSecondAddress;
 
   /// No description provided for @loginSecondAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Second address URL'**
+  /// **'Second Address URL'**
   String get loginSecondAddressLabel;
 
   /// No description provided for @loginRoleHome.
@@ -3145,13 +3145,13 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsTechnicalDetails.
   ///
   /// In en, this message translates to:
-  /// **'Technical details'**
+  /// **'Technical Details'**
   String get serverSettingsTechnicalDetails;
 
   /// No description provided for @serverSettingsRemoveSecondAddressTitle.
   ///
   /// In en, this message translates to:
-  /// **'Remove second address?'**
+  /// **'Remove Second Address?'**
   String get serverSettingsRemoveSecondAddressTitle;
 
   /// No description provided for @serverSettingsRemoveSecondAddressMessage.

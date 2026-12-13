@@ -284,11 +284,11 @@ void main() {
 
     testWidgets('API version and auth mode start collapsed', (tester) async {
       await pump(tester, initialConfig);
-      expect(find.text('Technical details'), findsOneWidget);
+      expect(find.text('Technical Details'), findsOneWidget);
       expect(find.text('API Version'), findsNothing);
       expect(find.text('Auth Mode'), findsNothing);
-      await tester.ensureVisible(find.text('Technical details'));
-      await tester.tap(find.text('Technical details'));
+      await tester.ensureVisible(find.text('Technical Details'));
+      await tester.tap(find.text('Technical Details'));
       await tester.pumpAndSettle();
       expect(find.text('API Version'), findsOneWidget);
       expect(find.text('1.16.1'), findsOneWidget);
@@ -298,8 +298,8 @@ void main() {
 
     testWidgets('shows the legacy password auth mode', (tester) async {
       await pump(tester, initialConfig.copyWith(useLegacyAuth: true));
-      await tester.ensureVisible(find.text('Technical details'));
-      await tester.tap(find.text('Technical details'));
+      await tester.ensureVisible(find.text('Technical Details'));
+      await tester.tap(find.text('Technical Details'));
       await tester.pumpAndSettle();
       expect(find.text('Legacy Password'), findsOneWidget);
     });
@@ -559,7 +559,7 @@ void main() {
       // Help under the title, then the chooser, field, and context.
       double top(Finder f) => tester.getTopLeft(f).dy;
       final order = [
-        top(find.text('Second address')),
+        top(find.text('Second Address')),
         top(find.textContaining('Navis uses your home address')),
         top(find.byKey(const ValueKey<String>('secondAddressRoleHome'))),
         top(find.byKey(const ValueKey<String>('secondAddressField'))),
@@ -997,7 +997,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
-      expect(find.text('Remove second address?'), findsOneWidget);
+      expect(find.text('Remove Second Address?'), findsOneWidget);
       expect(h.notifier.edit, isNull, reason: 'nothing removed before confirm');
       await tester.tap(
         find.descendant(
@@ -1006,7 +1006,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Remove second address?'), findsNothing);
+      expect(find.text('Remove Second Address?'), findsNothing);
       expect(h.notifier.edit, isNull);
       // The form is still open with its Remove button.
       expect(find.text('Remove'), findsOneWidget);
@@ -1022,7 +1022,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Remove'));
       await tester.pumpAndSettle();
-      expect(find.text('Remove second address?'), findsOneWidget);
+      expect(find.text('Remove Second Address?'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNWidgets(2));
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
@@ -1103,7 +1103,7 @@ void main() {
           greaterThanOrEqualTo(48),
         );
       }
-      expect(find.bySemanticsLabel('Remove second address'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove Second Address'), findsOneWidget);
     });
 
     testWidgets('test connection refreshes the stored fingerprint first', (
@@ -1160,8 +1160,8 @@ void main() {
         outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.unreachable},
       );
       await testConnection(tester);
-      await tester.ensureVisible(find.text('Technical details'));
-      await tester.tap(find.text('Technical details'));
+      await tester.ensureVisible(find.text('Technical Details'));
+      await tester.tap(find.text('Technical Details'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Sign Out'));
       expect(tester.takeException(), isNull);

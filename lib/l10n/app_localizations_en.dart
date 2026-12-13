@@ -83,13 +83,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Have a faster address at home? Add a home address';
 
   @override
-  String get loginSecondAddressTitle => 'Second address';
+  String get loginSecondAddressTitle => 'Second Address';
 
   @override
-  String get loginRemoveSecondAddress => 'Remove second address';
+  String get loginRemoveSecondAddress => 'Remove Second Address';
 
   @override
-  String get loginSecondAddressLabel => 'Second address URL';
+  String get loginSecondAddressLabel => 'Second Address URL';
 
   @override
   String get loginRoleHome => 'Home Network';
@@ -2029,10 +2029,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get serverSettingsAccountSection => 'Account';
 
   @override
-  String get serverSettingsTechnicalDetails => 'Technical details';
+  String get serverSettingsTechnicalDetails => 'Technical Details';
 
   @override
-  String get serverSettingsRemoveSecondAddressTitle => 'Remove second address?';
+  String get serverSettingsRemoveSecondAddressTitle => 'Remove Second Address?';
 
   @override
   String get serverSettingsRemoveSecondAddressMessage =>

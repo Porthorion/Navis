@@ -827,7 +827,7 @@ void main() {
       );
       final remove = find.widgetWithText(TextButton, 'Remove');
       expect(tester.getSize(remove).height, greaterThanOrEqualTo(48));
-      expect(find.bySemanticsLabel('Remove second address'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove Second Address'), findsOneWidget);
       await _disposeApp(tester);
     });
 
