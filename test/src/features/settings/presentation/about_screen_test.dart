@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -161,14 +162,18 @@ void main() {
       PlaybackRecoveryService? recovery,
       AppNoticeController? notices,
       bool updateFails = false,
+      Future<UpdateInfo?>? updateFuture,
+      Future<UpdateInfo?> Function()? updateBuilder,
+      Size? size,
       List<Override> extraOverrides = const <Override>[],
     }) async {
       await tester.binding.setSurfaceSize(
-        pane
-            ? const Size(1920, 1080)
-            : desktopMode
-            ? const Size(1280, 800)
-            : const Size(900, 1800),
+        size ??
+            (pane
+                ? const Size(1920, 1080)
+                : desktopMode
+                ? const Size(1280, 800)
+                : const Size(900, 1800)),
       );
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -191,6 +196,8 @@ void main() {
               ),
             ),
             updateProvider.overrideWith((ref) async {
+              if (updateFuture != null) return updateFuture;
+              if (updateBuilder != null) return updateBuilder();
               if (updateFails) throw Exception('offline');
               return updateInfo;
             }),
@@ -565,38 +572,39 @@ void main() {
       expect(notices.notice, isNull);
     });
 
-    testWidgets('a failed Check now shows an error notice and subtitle', (
-      tester,
-    ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final notices = AppNoticeController();
-      addTearDown(notices.dispose);
-      try {
-        await pumpAbout(
-          tester,
-          updateInfo: null,
-          notices: notices,
-          updateFails: true,
-        );
-        final l10n = lookupAppLocalizations(const Locale('en'));
-        expect(find.text(l10n.updateCheckFailedSub), findsOneWidget);
-        expect(notices.notice, isNull);
+    testWidgets(
+      'a failed Check now shows an error notice and the failed pill',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final notices = AppNoticeController();
+        addTearDown(notices.dispose);
+        try {
+          await pumpAbout(
+            tester,
+            updateInfo: null,
+            notices: notices,
+            updateFails: true,
+          );
+          final l10n = lookupAppLocalizations(const Locale('en'));
+          expect(find.text(l10n.updatePillFailed), findsOneWidget);
+          expect(notices.notice, isNull);
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('about-check-updates')),
-        );
-        // The provider retries a failed check on timers, not frames.
-        await tester.pump(const Duration(seconds: 60));
-        await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey<String>('about-check-updates')),
+          );
+          // The provider retries a failed check on timers, not frames.
+          await tester.pump(const Duration(seconds: 60));
+          await tester.pumpAndSettle();
 
-        expect(notices.notice?.message, l10n.updateCheckFailed);
-        expect(notices.notice?.level, AppNoticeLevel.error);
-        expect(find.text(l10n.updateCheckFailedSub), findsOneWidget);
-        notices.dismiss();
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
-    });
+          expect(notices.notice?.message, l10n.updateCheckFailed);
+          expect(notices.notice?.level, AppNoticeLevel.error);
+          expect(find.text(l10n.updatePillFailed), findsOneWidget);
+          notices.dismiss();
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
 
     testWidgets('an up-to-date Check now raises no notice', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -611,7 +619,7 @@ void main() {
         await tester.pump(const Duration(seconds: 8));
         // The result is the row's own subtitle, not a notice.
         expect(notices.notice, isNull);
-        expect(find.text(l10n.updateUpToDate), findsOneWidget);
+        expect(find.text(l10n.updatePillUpToDate), findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -652,7 +660,7 @@ void main() {
           updateFails: true,
         );
         final l10n = lookupAppLocalizations(const Locale('en'));
-        expect(find.text(l10n.updateCheckFailedSub), findsOneWidget);
+        expect(find.text(l10n.updatePillFailed), findsOneWidget);
         expect(notices.notice, isNull);
       } finally {
         debugDefaultTargetPlatformOverride = null;
@@ -713,8 +721,8 @@ void main() {
         await pumpAbout(tester, updateInfo: null);
 
         final l10n = lookupAppLocalizations(const Locale('en'));
-        expect(find.text(l10n.updateCheckTitle), findsOneWidget);
-        expect(find.text(l10n.updateUpToDate), findsOneWidget);
+        expect(find.text(l10n.updatePillUpToDate), findsOneWidget);
+        expect(find.text(l10n.updateCheckTitle), findsNothing);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -812,7 +820,7 @@ void main() {
 
       final l10n = lookupAppLocalizations(const Locale('en'));
       expect(find.text(l10n.aboutDataUsageTitle), findsOneWidget);
-      expect(find.text(l10n.updateCheckTitle), findsOneWidget);
+      expect(find.text(l10n.updatePillUpToDate), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -856,10 +864,166 @@ void main() {
         );
 
         final l10n = lookupAppLocalizations(const Locale('en'));
-        expect(find.text(l10n.updateDownload), findsOneWidget);
-        expect(find.text(l10n.updateInstall), findsNothing);
+        expect(find.text(l10n.updatePillDownload('2.0.0')), findsOneWidget);
+        expect(find.text(l10n.updatePillInstall('2.0.0')), findsNothing);
       } finally {
         debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    group('one update pill (OF2 AB2)', () {
+      const install = UpdateInfo(
+        sha256: null,
+        size: null,
+        tagName: 'v2.0.0',
+        htmlUrl: 'https://example.com/release',
+        delivery: UpdateDelivery.selfUpdate,
+      );
+      final pill = find.byKey(const ValueKey<String>('about-check-updates'));
+      final l10n = lookupAppLocalizations(const Locale('en'));
+
+      Future<void> android(
+        WidgetTester tester,
+        Future<void> Function() body,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        try {
+          await body();
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      }
+
+      testWidgets('up to date: one pill that checks again, no second chip', (
+        tester,
+      ) async {
+        await android(tester, () async {
+          await pumpAbout(tester, updateInfo: null);
+          expect(find.text(l10n.updatePillUpToDate), findsOneWidget);
+          expect(find.text(l10n.updateCheckTitle), findsNothing);
+          expect(find.byType(Chip), findsNothing);
+          expect(tester.widget<FilledButton>(pill).onPressed, isNotNull);
+        });
+      });
+
+      testWidgets('checking: disabled "Checking…" pill', (tester) async {
+        await android(tester, () async {
+          await pumpAbout(
+            tester,
+            updateInfo: null,
+            updateFuture: Completer<UpdateInfo?>().future,
+          );
+          expect(find.text(l10n.updateChecking), findsOneWidget);
+          expect(tester.widget<FilledButton>(pill).onPressed, isNull);
+        });
+      });
+
+      testWidgets('update available: accent pill plus a quiet Check again', (
+        tester,
+      ) async {
+        await android(tester, () async {
+          await pumpAbout(tester, updateInfo: install);
+          expect(find.text(l10n.updatePillInstall('2.0.0')), findsOneWidget);
+          expect(find.text(l10n.updateCheckAgain), findsOneWidget);
+          expect(find.byType(Chip), findsNothing);
+          expect(
+            tester.widget<TextButton>(pill).onPressed,
+            isNotNull,
+            reason: 'Check again stays reachable',
+          );
+        });
+      });
+
+      testWidgets('error: tinted "Check failed · Try again" that retries', (
+        tester,
+      ) async {
+        await android(tester, () async {
+          await pumpAbout(tester, updateInfo: null, updateFails: true);
+          expect(find.text(l10n.updatePillFailed), findsOneWidget);
+          expect(tester.widget<FilledButton>(pill).onPressed, isNotNull);
+        });
+      });
+
+      testWidgets(
+        'retrying after a failure shows Checking…, not the old error',
+        (tester) async {
+          await android(tester, () async {
+            var calls = 0;
+            final pending = Completer<UpdateInfo?>();
+            await pumpAbout(
+              tester,
+              updateInfo: null,
+              updateBuilder: () {
+                if (++calls == 1) throw Exception('offline');
+                return pending.future;
+              },
+            );
+            expect(find.text(l10n.updatePillFailed), findsOneWidget);
+            await tester.tap(pill);
+            await tester.pump();
+            await tester.pump();
+            expect(find.text(l10n.updateChecking), findsOneWidget);
+            expect(find.text(l10n.updatePillFailed), findsNothing);
+            expect(tester.widget<FilledButton>(pill).onPressed, isNull);
+            pending.complete(null);
+            await tester.pumpAndSettle();
+          });
+        },
+      );
+
+      testWidgets('checks off: dimmed Check for Updates and the note', (
+        tester,
+      ) async {
+        await android(tester, () async {
+          await pumpAbout(
+            tester,
+            updateInfo: null,
+            storedSettings: settings.copyWith(
+              disabledIntegrations: '["updates"]',
+            ),
+          );
+          expect(find.text(l10n.updateCheckTitle), findsOneWidget);
+          expect(tester.widget<FilledButton>(pill).onPressed, isNull);
+          expect(find.text(l10n.updateCheckOffInIntegrations), findsOneWidget);
+        });
+      });
+
+      testWidgets('iOS: no update UI at all', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          await pumpAbout(tester, updateInfo: install);
+          expect(pill, findsNothing);
+          expect(find.text(l10n.updatePillInstall('2.0.0')), findsNothing);
+          expect(find.text(l10n.updatePillUpToDate), findsNothing);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      for (final (width, scale) in <(double, double)>[
+        (320, 1.0),
+        (390, 2.0),
+        (320, 2.0),
+      ]) {
+        testWidgets('pill fits at ${width.toInt()} wide, text ${scale}x', (
+          tester,
+        ) async {
+          await android(tester, () async {
+            await pumpAbout(
+              tester,
+              updateInfo: install,
+              size: Size(width, 900),
+              textScaler: TextScaler.linear(scale),
+            );
+            expect(tester.takeException(), isNull);
+            final box = tester.getRect(
+              find.byKey(const ValueKey<String>('about-update-pill')),
+            );
+            expect(box.left, greaterThanOrEqualTo(0));
+            expect(box.right, lessThanOrEqualTo(width));
+            expect(box.height, greaterThanOrEqualTo(48));
+          });
+        });
       }
     });
   });

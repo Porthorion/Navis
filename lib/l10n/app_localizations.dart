@@ -8325,11 +8325,41 @@ abstract class AppLocalizations {
   /// **'Couldn\'t check for updates. Check your connection and try again.'**
   String get updateCheckFailed;
 
-  /// No description provided for @updateCheckFailedSub.
+  /// No description provided for @updateChecking.
   ///
   /// In en, this message translates to:
-  /// **'Update check failed. Tap to try again.'**
-  String get updateCheckFailedSub;
+  /// **'Checking…'**
+  String get updateChecking;
+
+  /// No description provided for @updatePillUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to date · Check again'**
+  String get updatePillUpToDate;
+
+  /// No description provided for @updatePillFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Check failed · Try again'**
+  String get updatePillFailed;
+
+  /// No description provided for @updatePillInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Update to {version}'**
+  String updatePillInstall(String version);
+
+  /// No description provided for @updatePillDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download {version}'**
+  String updatePillDownload(String version);
+
+  /// No description provided for @updateCheckAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get updateCheckAgain;
 
   /// No description provided for @updateAvailableTitle.
   ///

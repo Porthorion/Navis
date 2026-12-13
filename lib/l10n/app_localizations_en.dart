@@ -5312,7 +5312,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t check for updates. Check your connection and try again.';
 
   @override
-  String get updateCheckFailedSub => 'Update check failed. Tap to try again.';
+  String get updateChecking => 'Checking…';
+
+  @override
+  String get updatePillUpToDate => 'Up to date · Check again';
+
+  @override
+  String get updatePillFailed => 'Check failed · Try again';
+
+  @override
+  String updatePillInstall(String version) {
+    return 'Update to $version';
+  }
+
+  @override
+  String updatePillDownload(String version) {
+    return 'Download $version';
+  }
+
+  @override
+  String get updateCheckAgain => 'Check again';
 
   @override
   String get updateAvailableTitle => 'Update Available';

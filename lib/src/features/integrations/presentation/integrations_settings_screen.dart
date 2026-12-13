@@ -161,8 +161,8 @@ class IntegrationsSettingsScreen extends ConsumerWidget {
 /// How far the master switch dims the external services when it is off.
 const double _dimmed = 0.5;
 
-/// One service: icon, name, a status line, then the service switch. A tap
-/// opens the service's page.
+/// One service: icon, name, a status line, a chevron, then the service switch.
+/// A tap on the row opens the service's page.
 class _ServiceRow extends ConsumerWidget {
   const new({required this.service, required this.policy});
 
@@ -206,6 +206,10 @@ class _ServiceRow extends ConsumerWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          // Same cue as the Instant Mix row: the left of the row opens the
+          // page, the switch after the divider only toggles.
+          const Icon(Icons.chevron_right),
+          const SizedBox(width: NavisSpace.xs),
           const SizedBox(height: 32, child: VerticalDivider(width: 1)),
           const SizedBox(width: NavisSpace.xs),
           Semantics(

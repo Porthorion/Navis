@@ -435,13 +435,7 @@ class _AboutHero extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    final updateInfo = update.asData?.value;
-    // What the check last said, where it has no room in a chip.
-    final note = !checksAllowed
-        ? l10n.updateCheckOffInIntegrations
-        : update.hasError
-        ? l10n.updateCheckFailedSub
-        : null;
+    final note = checksAllowed ? null : l10n.updateCheckOffInIntegrations;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 8),
       child: Column(
@@ -468,48 +462,11 @@ class _AboutHero extends StatelessWidget {
           ),
           if (updatesVisible) ...<Widget>[
             const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                FilledButton.tonalIcon(
-                  key: const ValueKey<String>('about-check-updates'),
-                  // Disabled while checking: a spinner here would keep the
-                  // page animating for as long as the request hangs.
-                  onPressed:
-                      checksAllowed && !(update.isLoading && !update.hasError)
-                      ? onCheckNow
-                      : null,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: Text(l10n.updateCheckTitle),
-                ),
-                if (updateInfo != null) ...<Widget>[
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(l10n.updateAvailableBody(updateInfo.tagName)),
-                  ),
-                  FilledButton.icon(
-                    onPressed: onInstall,
-                    icon: Icon(switch (updateInfo.delivery) {
-                      UpdateDelivery.storeRedirect => Icons.shop_2_outlined,
-                      UpdateDelivery.releasePage => Icons.open_in_new,
-                      _ => Icons.install_mobile,
-                    }, size: 18),
-                    label: Text(switch (updateInfo.delivery) {
-                      UpdateDelivery.storeRedirect => l10n.updateOpenPlayStore,
-                      UpdateDelivery.releasePage => l10n.updateDownload,
-                      _ => l10n.updateInstall,
-                    }),
-                  ),
-                ] else if (checksAllowed && update.hasValue)
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: const Icon(Icons.check, size: 16),
-                    label: Text(l10n.updateUpToDate),
-                  ),
-              ],
+            _UpdatePill(
+              checksAllowed: checksAllowed,
+              update: update,
+              onCheckNow: onCheckNow,
+              onInstall: onInstall,
             ),
             if (note != null) ...<Widget>[
               const SizedBox(height: 8),
@@ -523,6 +480,119 @@ class _AboutHero extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The one update control under the version: its state and its button in a
+/// single pill (Check for Updates, Checking…, Up to date · Check again,
+/// Update to X, Check failed · Try again). While an update is waiting a quiet
+/// "Check again" stays under it.
+class _UpdatePill extends StatefulWidget {
+  const new({
+    required this.checksAllowed,
+    required this.update,
+    required this.onCheckNow,
+    required this.onInstall,
+  });
+
+  final bool checksAllowed;
+  final AsyncValue<UpdateInfo?> update;
+  final VoidCallback onCheckNow;
+  final VoidCallback? onInstall;
+
+  @override
+  State<_UpdatePill> createState() => _UpdatePillState();
+}
+
+class _UpdatePillState extends State<_UpdatePill> {
+  /// The person asked for a check that has not settled yet.
+  bool _asked = false;
+
+  bool get checksAllowed => widget.checksAllowed;
+  AsyncValue<UpdateInfo?> get update => widget.update;
+  VoidCallback? get onInstall => widget.onInstall;
+
+  void onCheckNow() {
+    setState(() => _asked = true);
+    widget.onCheckNow();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    if (!update.isLoading) _asked = false;
+    // The provider retries a failed check on its own timers, which also reads
+    // as loading with the old error attached: that is not shown as Checking…,
+    // the person's own retry is.
+    final checking = update.isLoading && (!update.hasError || _asked);
+    final info = update.asData?.value;
+    const size = Size(0, 48);
+
+    // Disabled while checking, with a still icon: a spinner would keep the
+    // page animating for as long as the request hangs.
+    Widget pill(
+      String label,
+      IconData icon,
+      VoidCallback? onPressed, {
+      ButtonStyle? style,
+    }) => FilledButton.tonalIcon(
+      key: const ValueKey<String>('about-check-updates'),
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(minimumSize: size).merge(style),
+      icon: Icon(icon, size: 18),
+      label: Text(label, textAlign: TextAlign.center),
+    );
+
+    if (!checksAllowed) {
+      return pill(l10n.updateCheckTitle, Icons.refresh, null);
+    }
+    if (checking) {
+      return pill(l10n.updateChecking, Icons.sync, null);
+    }
+    if (update.hasError) {
+      return pill(
+        l10n.updatePillFailed,
+        Icons.error_outline,
+        onCheckNow,
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.errorContainer,
+          foregroundColor: scheme.onErrorContainer,
+        ),
+      );
+    }
+    if (info != null) {
+      final version =
+          info.version ?? info.tagName.replaceFirst(RegExp('^v'), '');
+      return Column(
+        children: <Widget>[
+          FilledButton.icon(
+            key: const ValueKey<String>('about-update-pill'),
+            onPressed: onInstall,
+            style: FilledButton.styleFrom(minimumSize: size),
+            icon: Icon(switch (info.delivery) {
+              UpdateDelivery.storeRedirect => Icons.shop_2_outlined,
+              UpdateDelivery.releasePage => Icons.open_in_new,
+              _ => Icons.install_mobile,
+            }, size: 18),
+            label: Text(switch (info.delivery) {
+              UpdateDelivery.storeRedirect => l10n.updateOpenPlayStore,
+              UpdateDelivery.releasePage => l10n.updatePillDownload(version),
+              _ => l10n.updatePillInstall(version),
+            }, textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            key: const ValueKey<String>('about-check-updates'),
+            onPressed: onCheckNow,
+            style: TextButton.styleFrom(minimumSize: size),
+            icon: const Icon(Icons.refresh, size: 18),
+            label: Text(l10n.updateCheckAgain),
+          ),
+        ],
+      );
+    }
+    return pill(l10n.updatePillUpToDate, Icons.check, onCheckNow);
   }
 }
 

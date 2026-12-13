@@ -9,16 +9,22 @@ import 'package:navis/src/features/settings/presentation/appearance_layout.dart'
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
-/// Every change in a release: filter chips for All, New, Improved and Fixed,
-/// then one tagged, hairline-ruled paragraph per change (fixes folded past
+/// Every change in a release: one tagged, hairline-ruled paragraph per change (fixes folded past
 /// [collapsedFixCount]), then the release's thanks.
 ///
 /// Only entries for the running platform (and all-platform ones) are listed;
 /// the rest fold behind one line that expands them in place.
+///
+/// The type filter is owned by the caller, which shows [ChangelogTypeChips]
+/// under the release header.
 class ChangelogReleaseDetails extends ConsumerStatefulWidget {
-  const new({required this.version, super.key});
+  const new({required this.version, this.filter, super.key});
 
   final ChangelogVersion version;
+
+  /// The chosen type; null is All. Ignored when this platform has no entry of
+  /// that type (see [effectiveChangelogFilter]).
+  final ChangelogEntryType? filter;
 
   static const int collapsedFixCount = 5;
 
@@ -29,31 +35,18 @@ class ChangelogReleaseDetails extends ConsumerStatefulWidget {
 
 class _ChangelogReleaseDetailsState
     extends ConsumerState<ChangelogReleaseDetails> {
-  /// The chosen type chip; null is All.
-  ChangelogEntryType? _filter;
   bool _showAllFixes = false;
   bool _showOtherPlatforms = false;
 
   ChangelogPlatform get _platform => ref.read(changelogPlatformProvider);
 
-  List<ChangelogEntry> _relevant() => <ChangelogEntry>[
-    for (final entry in widget.version.entries)
-      if (entry.appliesTo(_platform)) entry,
-  ];
-
-  List<ChangelogEntryType> _presentTypes() {
-    final relevant = _relevant();
-    return <ChangelogEntryType>[
-      for (final type in changelogSectionOrder)
-        if (relevant.any((e) => e.type == type)) type,
-    ];
-  }
+  List<ChangelogEntry> _relevant() =>
+      changelogRelevantEntries(widget.version, _platform);
 
   @override
   void didUpdateWidget(covariant ChangelogReleaseDetails oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.version.version != widget.version.version) {
-      _filter = null;
       _showAllFixes = false;
       _showOtherPlatforms = false;
     }
@@ -66,33 +59,11 @@ class _ChangelogReleaseDetailsState
     final version = widget.version;
     final platform = ref.watch(changelogPlatformProvider);
     final relevant = _relevant();
-    final types = _presentTypes();
-    final showChips = types.length > 1;
-    // A filter whose type this platform no longer has falls back to All.
-    final selected = showChips && types.contains(_filter) ? _filter : null;
+    final types = changelogPresentTypes(version, platform);
+    final selected = effectiveChangelogFilter(widget.filter, types);
     final visibleTypes = selected == null
         ? types
         : <ChangelogEntryType>[selected];
-
-    Widget chip(String key, String label, int count, ChangelogEntryType? type) {
-      final isSelected = selected == type;
-      return FilterChip(
-        key: ValueKey<String>('changelogFilter-$key'),
-        showCheckmark: false,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-        selected: isSelected,
-        onSelected: (_) => setState(() => _filter = type),
-        label: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(label),
-            const SizedBox(width: 4),
-            // Quieter than the label, whatever the chip's fill.
-            Opacity(opacity: 0.7, child: Text('$count')),
-          ],
-        ),
-      );
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -102,27 +73,6 @@ class _ChangelogReleaseDetailsState
           level: AppearanceHeadingLevel.section,
           topPadding: NavisSpace.xl,
         ),
-        if (showChips)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: NavisSpace.md,
-            ),
-            child: Wrap(
-              key: const ValueKey<String>('changelogTypeChips'),
-              spacing: NavisSpace.xs,
-              runSpacing: NavisSpace.xs,
-              children: <Widget>[
-                chip('all', l10n.changelogFilterAll, relevant.length, null),
-                for (final type in types)
-                  chip(
-                    type.name,
-                    entryLabel(type, l10n),
-                    relevant.where((e) => e.type == type).length,
-                    type,
-                  ),
-              ],
-            ),
-          ),
         for (final type in visibleTypes)
           _EntrySection(
             key: ValueKey<String>(
@@ -177,6 +127,102 @@ class _ChangelogReleaseDetailsState
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Entries of [version] that apply on [platform].
+List<ChangelogEntry> changelogRelevantEntries(
+  ChangelogVersion version,
+  ChangelogPlatform platform,
+) => <ChangelogEntry>[
+  for (final entry in version.entries)
+    if (entry.appliesTo(platform)) entry,
+];
+
+/// Entry types [version] has on [platform], in section order.
+List<ChangelogEntryType> changelogPresentTypes(
+  ChangelogVersion version,
+  ChangelogPlatform platform,
+) {
+  final relevant = changelogRelevantEntries(version, platform);
+  return <ChangelogEntryType>[
+    for (final type in changelogSectionOrder)
+      if (relevant.any((e) => e.type == type)) type,
+  ];
+}
+
+/// A filter whose type this platform no longer has (or a release with a
+/// single type, which shows no chips) falls back to All.
+ChangelogEntryType? effectiveChangelogFilter(
+  ChangelogEntryType? filter,
+  List<ChangelogEntryType> types,
+) => types.length > 1 && types.contains(filter) ? filter : null;
+
+/// The All / New / Improved / Fixed filter chips, with counts. Nothing when
+/// the release has a single type.
+class ChangelogTypeChips extends ConsumerWidget {
+  const new({
+    required this.version,
+    required this.filter,
+    required this.onChanged,
+    super.key,
+  });
+
+  final ChangelogVersion version;
+  final ChangelogEntryType? filter;
+  final ValueChanged<ChangelogEntryType?> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final platform = ref.watch(changelogPlatformProvider);
+    final relevant = changelogRelevantEntries(version, platform);
+    final types = changelogPresentTypes(version, platform);
+    if (types.length < 2) return const SizedBox.shrink();
+    final selected = effectiveChangelogFilter(filter, types);
+
+    Widget chip(String key, String label, int count, ChangelogEntryType? type) {
+      return FilterChip(
+        key: ValueKey<String>('changelogFilter-$key'),
+        showCheckmark: false,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+        selected: selected == type,
+        onSelected: (_) => onChanged(type),
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(label),
+            const SizedBox(width: 4),
+            // Quieter than the label, whatever the chip's fill.
+            Opacity(opacity: 0.7, child: Text('$count')),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        NavisSpace.md,
+        NavisSpace.md,
+        NavisSpace.md,
+        0,
+      ),
+      child: Wrap(
+        key: const ValueKey<String>('changelogTypeChips'),
+        spacing: NavisSpace.xs,
+        runSpacing: NavisSpace.xs,
+        children: <Widget>[
+          chip('all', l10n.changelogFilterAll, relevant.length, null),
+          for (final type in types)
+            chip(
+              type.name,
+              entryLabel(type, l10n),
+              relevant.where((e) => e.type == type).length,
+              type,
+            ),
+        ],
+      ),
     );
   }
 }
