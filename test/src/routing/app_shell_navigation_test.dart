@@ -2555,6 +2555,72 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a root route over the shell ignores page shortcuts but keeps transport',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final handler = _TransportRecordingHandler();
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          audioHandlerProvider.overrideWithValue(handler),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      Future<void> ctrlF() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      final quickSearch = find.byKey(const ValueKey('desktopQuickSearchField'));
+      final navigator = Navigator.of(
+        tester.element(find.byType(StatefulNavigationShell)),
+        rootNavigator: true,
+      );
+      navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('rootRouteProbe')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('rootRouteProbe'), findsOneWidget);
+
+      await ctrlF();
+      // The overlay would sit offstage under the route, so look there too.
+      expect(quickSearch.hitTestable(), findsNothing);
+      expect(
+        find.byKey(
+          const ValueKey('desktopQuickSearchField'),
+          skipOffstage: false,
+        ),
+        findsNothing,
+      );
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(handler.calls, isNotEmpty);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('rootRouteProbe'), findsNothing);
+
+      await ctrlF();
+      expect(quickSearch, findsOneWidget);
+    },
+  );
+
   testWidgets('720x405 Mini Player uses the dedicated desktop surface', (
     tester,
   ) async {
