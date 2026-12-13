@@ -47,6 +47,28 @@ Duration lyricsActiveLinePosition(LyricsList? lyrics, Duration position) {
 /// every surface).
 const double lyricsFadeShare = 0.17;
 
+/// The desktop stage's pane is tall (about 880 px at 1920x1080), so its fade
+/// stops at this many px rather than eating three or four lines per end.
+const double lyricsStageFadeMaxPx = 96;
+
+/// The alpha mask of a lyrics pane: clear at both ends, opaque in between.
+/// [maxFadePx] caps the fade length on tall panes (the stage).
+LinearGradient lyricsFadeGradient(double height, {double? maxFadePx}) {
+  var edge = height > 48 ? lyricsFadeShare : 0.0;
+  if (edge > 0 && maxFadePx != null) edge = math.min(edge, maxFadePx / height);
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: const [
+      Colors.transparent,
+      Colors.black,
+      Colors.black,
+      Colors.transparent,
+    ],
+    stops: [0, edge, 1 - edge, 1],
+  );
+}
+
 /// The desktop stage's lyrics look (N5c): bigger start-aligned lines, the
 /// current one bold in the text colour, the rest falling off in alpha over
 /// five lines. Absent, the widget keeps its N3 look everywhere else.
@@ -601,25 +623,16 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
 
   /// Fades the pane's top and bottom [lyricsFadeShare] (alpha mask, not an
   /// overlay) in the stage look and when [LyricsDisplayWidget.fadeEdges] is
-  /// set; other panes stay unmasked.
+  /// set (the stage's fade is capped at [lyricsStageFadeMaxPx]); other panes
+  /// stay unmasked.
   Widget _stageFade(Widget list) {
     if (widget.stageStyle == null && !widget.fadeEdges) return list;
     return ShaderMask(
       blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) {
-        final edge = rect.height > 48 ? lyricsFadeShare : 0.0;
-        return LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [
-            Colors.transparent,
-            Colors.black,
-            Colors.black,
-            Colors.transparent,
-          ],
-          stops: [0, edge, 1 - edge, 1],
-        ).createShader(rect);
-      },
+      shaderCallback: (rect) => lyricsFadeGradient(
+        rect.height,
+        maxFadePx: widget.stageStyle == null ? null : lyricsStageFadeMaxPx,
+      ).createShader(rect),
       child: list,
     );
   }

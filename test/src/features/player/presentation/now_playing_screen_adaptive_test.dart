@@ -3666,6 +3666,9 @@ void main() {
           ('coverFirst', Size(320, 568), 1.0, false),
           ('coverFirst', Size(390, 844), 2.0, false),
           ('coverFirst', Size(390, 844), 1.0, true),
+          ('classic', Size(390, 844), 2.0, false),
+          ('upNext', Size(390, 844), 2.0, false),
+          ('justTheMusic', Size(390, 844), 2.0, false),
           ('classic', Size(390, 844), 1.0, false),
           ('classic', Size(320, 568), 1.0, false),
           ('upNext', Size(390, 844), 1.0, false),
@@ -3699,23 +3702,68 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    testWidgets('LY1 the band fades 17% top and bottom with an alpha mask', (
-      tester,
-    ) async {
-      await pump(tester, const Size(390, 844), extra: <Override>[syncedLyrics]);
-      await openLyrics(tester);
-      final rect = tester.getRect(inlineLyrics);
-      final mask = find.descendant(
-        of: inlineLyrics,
-        matching: find.byType(ShaderMask),
-      );
-      expect(mask, findsOneWidget);
-      final shader = tester.widget<ShaderMask>(mask);
-      // The mask's edge is the shared 17% rule (the shader itself is opaque).
-      expect(lyricsFadeShare, 0.17);
-      expect(shader.shaderCallback(Offset.zero & rect.size), isNotNull);
-      expect(shader.blendMode, BlendMode.dstIn);
-    }, skip: !sqliteAvailable);
+    testWidgets(
+      'LY1 the fade is the 17% rule (literal stops, 96 px stage cap)',
+      (tester) async {
+        expect(lyricsFadeGradient(600).stops, <double>[0, 0.17, 0.83, 1]);
+        // A pane too short to fade does not fade.
+        expect(lyricsFadeGradient(40).stops, <double>[0, 0, 1, 1]);
+        // The stage caps the fade at 96 px: 880 px tall -> 96/880, not 17%.
+        final stage = lyricsFadeGradient(880, maxFadePx: lyricsStageFadeMaxPx);
+        expect(stage.stops![1], closeTo(96 / 880, 1e-9));
+        expect(stage.stops![2], closeTo(1 - 96 / 880, 1e-9));
+        // Shorter than the cap allows: the 17% share wins.
+        expect(
+          lyricsFadeGradient(400, maxFadePx: lyricsStageFadeMaxPx).stops![1],
+          0.17,
+        );
+      },
+    );
+
+    for (final (layout, size) in const <(String, Size)>[
+      ('coverFirst', Size(390, 844)),
+      ('classic', Size(390, 844)),
+      ('upNext', Size(390, 844)),
+      ('justTheMusic', Size(390, 844)),
+      ('classic', Size(834, 1194)),
+      ('upNext', Size(834, 1194)),
+      ('justTheMusic', Size(834, 1194)),
+      ('classic', Size(1280, 800)),
+      ('upNext', Size(1280, 800)),
+      ('justTheMusic', Size(1280, 800)),
+    ]) {
+      testWidgets('LY1 $layout ${size.width.toInt()}x${size.height.toInt()}: '
+          'the lyrics carry the shared alpha mask', (tester) async {
+        await pump(
+          tester,
+          size,
+          layout: layout,
+          wide: size.width > 700,
+          extra: <Override>[syncedLyrics],
+        );
+        final titleTop = tester.getRect(find.text('Midnight Drive').first).top;
+        await openLyrics(tester);
+        // 1280 wide touch makes lyrics a mode (the stage look, same mask);
+        // the 834 slot sits above the title block.
+        final lyrics = find.byWidgetPredicate((w) {
+          final key = w.key;
+          return key is ValueKey<String> &&
+              (key.value.startsWith('inline-lyrics-') ||
+                  key.value.startsWith('stage-lyrics-'));
+        });
+        expect(lyrics, findsOneWidget);
+        if (size.width < 1200) {
+          expect(tester.getRect(lyrics).bottom, lessThan(titleTop + 0.5));
+        }
+        final mask = find.descendant(
+          of: lyrics,
+          matching: find.byType(ShaderMask),
+        );
+        expect(mask, findsOneWidget);
+        expect(tester.widget<ShaderMask>(mask).blendMode, BlendMode.dstIn);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
 
     testWidgets('LY1 Cover First casting golden 390x844', (tester) async {
       await pump(
@@ -3753,6 +3801,31 @@ void main() {
       expect(tester.getRect(chip).bottom, lessThanOrEqualTo(844));
       expect(chip.hitTestable(), findsOneWidget);
     }, skip: !sqliteAvailable);
+
+    for (final (size, wide) in const <(Size, bool)>[
+      (Size(390, 844), false),
+      (Size(834, 1100), true),
+    ]) {
+      testWidgets(
+        'LY1 Cover First casting with lyrics open ${size.width.toInt()}: '
+        'the cast control is tappable',
+        (tester) async {
+          await pump(
+            tester,
+            size,
+            wide: wide,
+            cast: true,
+            casting: true,
+            extra: <Override>[syncedLyrics],
+          );
+          await openLyrics(tester);
+          final cast = find.byType(CastButton);
+          expect(cast, findsOneWidget);
+          expect(cast.hitTestable(), findsOneWidget);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
 
     // 1180 wide: below 1200 lyrics stay the inline swap (N4 makes them a mode
     // from 1200 up).

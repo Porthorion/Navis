@@ -3006,6 +3006,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
                 songId: playback.currentSongId!,
                 maxSize: wideLyrics ? null : size,
+                fadeEdges: true,
               );
               return wideLyrics ? SizedBox.expand(child: content) : content;
             }
