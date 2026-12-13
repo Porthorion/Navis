@@ -273,7 +273,7 @@
   "privacyDiagnosticsTitle": "Diagnostics",
   "privacyDiagnosticsBody": "Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them. Recent warnings and errors stay in memory on this device until you save them.",
   "privacySummary": "Navis does not operate a central account service for your music library. Data is exchanged with your servers and with the online services you leave on in Settings › Integrations.",
-  "privacyReadFullPolicy": "Read the Full Privacy Policy",
+  "privacyReadFullPolicy": "Full Privacy Policy",
   "@privacyReadFullPolicy": {
     "description": "Link at the end of the in-app Privacy page that opens the full policy on the Navis website."
   },
@@ -2449,18 +2449,24 @@
       "count": { "type": "int" }
     }
   },
+  "aboutHelpLinksSection": "Help and Links",
   "aboutLicenses": "Open-Source Licenses",
-  "aboutLicensesSub": "View third-party software licenses.",
+  "aboutLicensesSub": "Navis is GPL v3.0 or later. Third-party licenses.",
+  "licensesLead": "© 2026 Porthorion. Packages with the same license text are grouped together.",
+  "licensesPackageCount": "{count, plural, =1{1 package} other{{count} packages}}",
+  "@licensesPackageCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "privacyTitle": "Privacy",
-  "privacySub": "How Navis handles your data and which online services it uses.",
-  "aboutDataUsageTitle": "Data Usage",
-  "aboutDataUsageSubtitle": "Local network usage estimates by feature and network type.",
+  "privacySub": "How Navis handles your data. Includes the full policy.",
+  "aboutDataUsageTitle": "Network Usage",
   "aboutDataUsageToday": "Today",
   "aboutDataUsageSevenDays": "Last 7 Days",
   "aboutDataUsageThirtyDays": "Last 30 Days",
   "aboutDataUsageBreakdown": "Last 7 Days by Feature",
   "aboutDataUsageEmpty": "No Usage Recorded Yet.",
-  "aboutDataUsageLoading": "Loading usage stats...",
   "aboutDataUsageUnavailable": "Usage stats unavailable.",
   "aboutDataUsageRequests": "{count, plural, =0{No requests} =1{1 request} other{{count} requests}}",
   "@aboutDataUsageRequests": {
@@ -2489,12 +2495,6 @@
   "aboutDataUsageCategoryOtherApi": "Other API",
 
   "updateCheckTitle": "Check for Updates",
-  "updateCheckSub": "Currently on {version}. Tap to check now.",
-  "@updateCheckSub": {
-    "placeholders": {
-      "version": { "type": "String" }
-    }
-  },
   "updateCheckFailed": "Couldn't check for updates. Check your connection and try again.",
   "updateCheckFailedSub": "Update check failed. Tap to try again.",
   "updateAvailableTitle": "Update Available",
@@ -2556,7 +2556,6 @@
   "updateOpenPlayStore": "Open in Play Store",
   "updatePlayStoreFallbackNotice": "Could not open Google Play. Opening the release page instead.",
 
-  "updatesSettingsSectionLabel": "Updates",
   "appearancePagesSectionLabel": "Page Visibility",
   "appearanceShowRadioPageSubtitle": "Show the Radio tab in the Library screen.",
   "appearanceShowPlaylistsPageSubtitle": "Show the Playlists tab in the Library screen.",

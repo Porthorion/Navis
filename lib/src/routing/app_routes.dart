@@ -178,6 +178,7 @@ abstract final class AppRoutes {
   static const matchFlowSearchSegment = ':flowId/search';
   static const changelogSegment = 'changelog';
   static const privacySegment = 'privacy';
+  static const licensesSegment = 'licenses';
 
   /// Retired Settings paths and the page each one now redirects to.
   static const retiredSettingsSegments = <String, SettingsPage>{
@@ -198,6 +199,8 @@ abstract final class AppRoutes {
   static String get changelog =>
       '${SettingsPage.about.location}/$changelogSegment';
   static String get privacy => '${SettingsPage.about.location}/$privacySegment';
+  static String get licenses =>
+      '${SettingsPage.about.location}/$licensesSegment';
 
   static String _encode(String segment) => Uri.encodeComponent(segment);
 

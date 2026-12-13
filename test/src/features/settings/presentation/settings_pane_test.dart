@@ -61,6 +61,7 @@ void main() {
       expect(at(AppearancePage.shape.location), SettingsPage.appearance);
       expect(at(AppRoutes.changelog), SettingsPage.about);
       expect(at(AppRoutes.privacy), SettingsPage.about);
+      expect(at(AppRoutes.licenses), SettingsPage.about);
       expect(at(AppRoutes.matchFlow), SettingsPage.playback);
       expect(at('${AppRoutes.equalizer}?x=1'), SettingsPage.equalizer);
     });

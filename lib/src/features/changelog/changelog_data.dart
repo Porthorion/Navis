@@ -479,6 +479,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Settings › About, Privacy and Open-Source Licenses are redesigned: '
+        'the update check sits under the version, network usage is a three-day '
+        'strip, Privacy opens one topic at a time and ends with the full '
+        'policy, and licenses are grouped by licence text on their own page.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On phones the mini player is now a card that floats above the '
         'navigation bar and fits around the cover. Choose Floating or Docked '
         'in Settings › Appearance › Layout; Compact is now a switch that works '

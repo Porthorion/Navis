@@ -371,6 +371,11 @@ abstract final class NavService {
     _drillIn(context, ref, AppRoutes.privacy);
   }
 
+  /// Open the open-source licenses page from About.
+  static void openLicenses(BuildContext context, WidgetRef ref) {
+    _drillIn(context, ref, AppRoutes.licenses);
+  }
+
   /// Re-run onboarding as a review from Settings.
   static void openOnboardingReview(BuildContext context, WidgetRef ref) {
     _drillIn(context, ref, AppRoutes.onboardingReview);

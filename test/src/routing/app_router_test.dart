@@ -2122,6 +2122,7 @@ void main() {
       AppRoutes.castDeviceSettings('tv/1'),
       AppRoutes.changelog,
       AppRoutes.privacy,
+      AppRoutes.licenses,
       for (final page in SettingsPage.values) page.location,
       for (final page in AppearancePage.values) page.location,
     ];
