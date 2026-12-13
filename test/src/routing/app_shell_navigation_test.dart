@@ -13844,31 +13844,30 @@ void main() {
         });
       }
 
-      // The rows inset their content 16 px from the column; the divider above
-      // Reset lines up with that inset instead of running to the column edge.
-      testWidgets(
-        'Storage & Cache divider above Reset lines up with its rows',
-        (tester) async {
-          await pumpSettings(
-            tester,
-            const Size(1280, 800),
-            location: SettingsPage.cache.location,
-          );
-          await widen(tester);
-          final rows = tester.getRect(
-            find.byKey(const ValueKey('deleteAllPresets')),
-          );
-          final divider = tester.getRect(
-            find.descendant(
-              of: find.byType(SettingsColumns),
-              matching: find.byType(Divider),
-            ),
-          );
-          expect(divider.left, rows.left + 16);
-          expect(divider.right, rows.right - 16);
-          await tester.pump(const Duration(seconds: 10));
-        },
-      );
+      // Reset starts with a heading, not a rule, and its rows stay inside the
+      // column.
+      testWidgets('Storage & Cache rows stay inside the column, with no rule', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: SettingsPage.cache.location,
+        );
+        await widen(tester);
+        final rows = tester.getRect(
+          find.byKey(const ValueKey('deleteAllPresets')),
+        );
+        expect(rows.width, lessThanOrEqualTo(kSettingsColumnWidth));
+        expect(
+          find.descendant(
+            of: find.byType(SettingsColumns),
+            matching: find.byType(Divider),
+          ),
+          findsNothing,
+        );
+        await tester.pump(const Duration(seconds: 10));
+      });
 
       testWidgets('Server splits into two columns at 1920 (F4)', (
         tester,

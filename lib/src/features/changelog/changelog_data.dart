@@ -626,6 +626,12 @@ const List<ChangelogVersion> changelogs = [
         'between a grid and a list, and on desktop the list is a sortable table.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Storage & Cache shows how much space Navis uses for streaming, cover '
+        'art and downloads, with a Clear button on each cache. Unavailable '
+        'Items has a Remove All button for each album.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

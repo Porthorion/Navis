@@ -4,15 +4,18 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// Pending review rows plus the saved song rows behind them (album names live
 /// on `songs`, which keeps tombstoned rows), read in one batched query.
@@ -197,7 +200,7 @@ bool _isRemovableLike(
 }
 
 class _AlbumGroup {
-  _AlbumGroup(this.title, this.artist);
+  new(this.title, this.artist);
 
   final String title;
   final String artist;
@@ -227,31 +230,74 @@ class _UnavailableReviewScreenState
             Center(child: Text(l10n.unavailableReviewLoadError)),
         data: (data) {
           if (data.rows.isEmpty) {
-            return Center(child: Text(l10n.unavailableReviewEmpty));
+            return EmptyState(
+              icon: Icons.check_circle_outline,
+              title: l10n.unavailableReviewEmptyTitle,
+              subtitle: l10n.unavailableReviewEmpty,
+            );
           }
-          final items = _items(l10n, data);
-          return ListView.builder(
-            itemCount: items.length,
-            itemBuilder: (context, index) => switch (items[index]) {
-              final _Header header => header.build(context),
-              final LibraryRecoveryReviewTableData row => _ReviewCard(
-                entry: row,
-                onKeep: () => _setDisposition(row, 'keptForLater'),
-                onRemoveFromLiked: _isRemovableLike(data, row)
-                    ? () => _removeFromLiked([row])
-                    : null,
+          final blocks = _blocks(l10n, data);
+          Widget item(Object entry) => switch (entry) {
+            final _Header header => header.build(context),
+            final LibraryRecoveryReviewTableData row => _ReviewCard(
+              entry: row,
+              onKeep: () => _setDisposition(row, 'keptForLater'),
+              onRemoveFromLiked: _isRemovableLike(data, row)
+                  ? () => _removeFromLiked([row])
+                  : null,
+            ),
+            _ => const SizedBox.shrink(),
+          };
+          // The lead spans the page. On a wide pane the blocks split in two
+          // columns after the block that passes half the entries; narrow
+          // pages keep the lazy list.
+          // ponytail: the wide split builds every block at once; a lazy two
+          // column list if reviews with thousands of rows turn up.
+          final lead = blocks.first;
+          final rest = blocks.skip(1).toList();
+          final total = rest.fold<int>(0, (sum, block) => sum + block.length);
+          var seen = 0;
+          final split = settingsTwoColumns(context) && rest.length > 1;
+          final breakAfter = rest.indexWhere(
+            (block) => (seen += block.length) * 2 >= total,
+          );
+          final children = <Widget>[
+            for (final entry in lead) item(entry),
+            ...split
+                ? SettingsColumns.split(context, <Widget>[
+                    for (var i = 0; i < rest.length; i++) ...<Widget>[
+                      for (final entry in rest[i]) item(entry),
+                      if (i == breakAfter.clamp(0, rest.length - 2))
+                        const SettingsColumnBreak(),
+                    ],
+                  ])
+                : <Widget>[
+                    for (final block in rest)
+                      for (final entry in block) item(entry),
+                  ],
+          ];
+          return SettingsPageWidth(
+            fill: split,
+            child: DockInsetBuilder(
+              builder: (context, dockInset) => ListView.builder(
+                padding: EdgeInsets.only(bottom: 16 + dockInset),
+                itemCount: children.length,
+                itemBuilder: (context, index) => children[index],
               ),
-              _ => const SizedBox.shrink(),
-            },
+            ),
           );
         },
       ),
     );
   }
 
-  /// Intro and bulk actions, then Albums, Artists, and songs under their
-  /// album (songs without an album name go last, under Other Songs).
-  List<Object> _items(AppLocalizations l10n, UnavailableReviewData data) {
+  /// The lead with its bulk actions, then one block per section: Albums,
+  /// Artists, each album's songs (songs without an album name go last, under
+  /// Other Songs). A block is its header and the rows under it.
+  List<List<Object>> _blocks(
+    AppLocalizations l10n,
+    UnavailableReviewData data,
+  ) {
     int byTitle(
       LibraryRecoveryReviewTableData a,
       LibraryRecoveryReviewTableData b,
@@ -285,33 +331,54 @@ class _UnavailableReviewScreenState
             ? byTitle
             : a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
       });
-    return <Object>[
-      _Header.actions(
-        intro: l10n.unavailableReviewIntro,
-        onKeepAll: _keepAll,
-        onRemoveAll: data.rows.any((r) => _isRemovableLike(data, r))
-            ? () => _removeFromLiked([
-                for (final r in data.rows)
-                  if (_isRemovableLike(data, r)) r,
-              ])
-            : null,
-      ),
-      if (albums.isNotEmpty) ...[
-        _Header.section(l10n.unavailableReviewSectionAlbums),
-        ...albums,
+    return <List<Object>>[
+      <Object>[
+        _Header.lead(
+          title: l10n.unavailableReviewLead(data.rows.length),
+          intro: l10n.unavailableReviewIntro,
+          onKeepAll: _keepAll,
+          onRemoveAll: data.rows.any((r) => _isRemovableLike(data, r))
+              ? () => _removeFromLiked([
+                  for (final r in data.rows)
+                    if (_isRemovableLike(data, r)) r,
+                ])
+              : null,
+        ),
       ],
-      if (artists.isNotEmpty) ...[
-        _Header.section(l10n.unavailableReviewSectionArtists),
-        ...artists,
-      ],
-      for (final group in sortedGroups) ...[
-        _Header.section(group.title, subtitle: group.artist),
-        ...group.rows,
-      ],
-      if (other.isNotEmpty) ...[
-        _Header.section(l10n.unavailableReviewSectionOtherSongs),
-        ...other,
-      ],
+      if (albums.isNotEmpty)
+        <Object>[
+          _Header.section(l10n.unavailableReviewSectionAlbums),
+          ...albums,
+        ],
+      if (artists.isNotEmpty)
+        <Object>[
+          _Header.section(l10n.unavailableReviewSectionArtists),
+          ...artists,
+        ],
+      for (final group in sortedGroups)
+        <Object>[
+          _Header.album(
+            group.title,
+            artist: group.artist,
+            subtitle: [
+              if (group.artist.isNotEmpty) group.artist,
+              l10n.unavailableReviewGroupSongs(group.rows.length),
+            ].join(' · '),
+            // Only the rows Remove from Liked covers; none, no button.
+            onRemoveAll: group.rows.any((r) => _isRemovableLike(data, r))
+                ? () => _removeFromLiked([
+                    for (final r in group.rows)
+                      if (_isRemovableLike(data, r)) r,
+                  ])
+                : null,
+          ),
+          ...group.rows,
+        ],
+      if (other.isNotEmpty)
+        <Object>[
+          _Header.section(l10n.unavailableReviewSectionOtherSongs),
+          ...other,
+        ],
     ];
   }
 
@@ -394,20 +461,34 @@ class _UnavailableReviewScreenState
   }
 }
 
-/// A non-row entry of the list: the intro with bulk actions, or a section or
-/// album header.
+/// A non-row entry of the list: the lead with bulk actions, a section
+/// header, or an album header with its own Remove All.
 class _Header {
-  const _Header.actions({
+  const new lead({
+    required String this.title,
     required String this.intro,
     required this.onKeepAll,
     required this.onRemoveAll,
-  }) : title = null,
-       subtitle = null;
+  }) : subtitle = null,
+       artist = null,
+       album = false;
 
-  const _Header.section(String this.title, {this.subtitle})
+  const new section(String this.title)
     : intro = null,
+      subtitle = null,
+      artist = null,
+      album = false,
       onKeepAll = null,
       onRemoveAll = null;
+
+  const new album(
+    String this.title, {
+    required String this.artist,
+    this.subtitle,
+    this.onRemoveAll,
+  }) : intro = null,
+       album = true,
+       onKeepAll = null;
 
   final String? intro;
   final Future<void> Function()? onKeepAll;
@@ -415,30 +496,41 @@ class _Header {
   final String? title;
   final String? subtitle;
 
+  /// The album's artist: with the title it keys the header, as two albums can share a title.
+  final String? artist;
+  final bool album;
+
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
     if (intro != null) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(intro!, style: theme.textTheme.bodyMedium),
-            const SizedBox(height: 8),
+            Text(title!, style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 4),
+            Text(
+              intro!,
+              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+            ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
-              runSpacing: 4,
+              runSpacing: 8,
               children: <Widget>[
+                if (onRemoveAll != null)
+                  FilledButton.icon(
+                    onPressed: onRemoveAll,
+                    icon: const Icon(Icons.favorite_border, size: 18),
+                    label: Text(l10n.unavailableReviewRemoveAllFromLiked),
+                  ),
                 OutlinedButton(
                   onPressed: onKeepAll,
                   child: Text(l10n.unavailableReviewKeepAll),
                 ),
-                if (onRemoveAll != null)
-                  TextButton(
-                    onPressed: onRemoveAll,
-                    child: Text(l10n.unavailableReviewRemoveAllFromLiked),
-                  ),
               ],
             ),
           ],
@@ -446,18 +538,83 @@ class _Header {
       );
     }
     final sub = subtitle;
+    if (album) {
+      final removeAll = onRemoveAll == null
+          ? null
+          : Semantics(
+              label: '${l10n.unavailableReviewGroupRemoveAll}, $title',
+              container: true,
+              button: true,
+              excludeSemantics: true,
+              onTap: onRemoveAll,
+              child: FilledButton.tonal(
+                onPressed: onRemoveAll,
+                child: Text(l10n.unavailableReviewGroupRemoveAll),
+              ),
+            );
+      // Under large text the button drops below the album, so the title
+      // keeps its width.
+      final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+      return Padding(
+        key: ValueKey<String>('unavailable-album-$title\u0000$artist'),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 2),
+        child: Semantics(
+          header: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: NavisShapeData.of(context).smAll,
+                    ),
+                    child: SizedBox.square(
+                      dimension: 48,
+                      child: Icon(Icons.music_note_outlined, color: muted),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(title!, style: theme.textTheme.titleSmall),
+                        if (sub != null && sub.isNotEmpty)
+                          Text(
+                            sub,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (removeAll != null && !stacked) ...<Widget>[
+                    const SizedBox(width: 8),
+                    removeAll,
+                  ],
+                ],
+              ),
+              if (removeAll != null && stacked)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 8),
+                    child: removeAll,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 2),
       child: Semantics(
         header: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(title!, style: theme.textTheme.titleSmall),
-            if (sub != null && sub.isNotEmpty)
-              Text(sub, style: theme.textTheme.bodySmall),
-          ],
-        ),
+        child: Text(title!, style: theme.textTheme.titleSmall),
       ),
     );
   }
@@ -488,9 +645,22 @@ class _ReviewCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              entry.savedTitle ?? l10n.unavailableReviewUnknownTitle,
-              style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    entry.savedTitle ?? l10n.unavailableReviewUnknownTitle,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (onRemoveFromLiked != null)
+                  IconButton(
+                    tooltip: l10n.unavailableReviewRemoveFromLiked,
+                    icon: const Icon(Icons.close),
+                    onPressed: onRemoveFromLiked,
+                  ),
+              ],
             ),
             if (subtitle != null && subtitle.isNotEmpty)
               Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
@@ -518,11 +688,6 @@ class _ReviewCard extends ConsumerWidget {
                   onPressed: onKeep,
                   child: Text(l10n.unavailableReviewKeepForLater),
                 ),
-                if (onRemoveFromLiked != null)
-                  TextButton(
-                    onPressed: onRemoveFromLiked,
-                    child: Text(l10n.unavailableReviewRemoveFromLiked),
-                  ),
               ],
             ),
           ],

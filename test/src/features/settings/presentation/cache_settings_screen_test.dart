@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
+    show coverArtCacheKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -98,6 +103,103 @@ void main() {
     expect(row.playbackPitchSemitones, 2);
   });
 
+  testWidgets('Clear Streaming Cache asks first and Cancel changes nothing', (
+    tester,
+  ) async {
+    final database = createTestDatabase();
+    final container = ProviderContainer(
+      overrides: withTestDatabase(
+        database,
+        overrides: <Override>[
+          rollingCacheStatsProvider.overrideWith(
+            (ref) =>
+                Stream.value(const CacheStats(trackCount: 0, totalBytes: 0)),
+          ),
+        ],
+      ),
+    );
+    addTearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+    await _pump(tester, container);
+
+    final row = find.widgetWithText(ListTile, 'Clear Streaming Cache');
+    final button = find.descendant(
+      of: row,
+      matching: find.widgetWithText(FilledButton, 'Clear'),
+    );
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Clear all cached streaming audio? This cannot be undone.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clearing cache…'), findsNothing);
+    expect(
+      find.text('Clear all cached streaming audio? This cannot be undone.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the usage hero sums streaming, cover art and downloads', (
+    tester,
+  ) async {
+    final database = createTestDatabase();
+    final container = ProviderContainer(
+      overrides: withTestDatabase(
+        database,
+        overrides: <Override>[
+          rollingCacheStatsProvider.overrideWith(
+            (ref) => Stream.value(
+              const CacheStats(trackCount: 2, totalBytes: 1024 * 1024),
+            ),
+          ),
+          permanentCacheStatsProvider.overrideWith(
+            (ref) => Stream.value(
+              const CacheStats(trackCount: 5, totalBytes: 2 * 1024 * 1024),
+            ),
+          ),
+        ],
+      ),
+    );
+    addTearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+    // The cover art scan is real file I/O: point it at a directory holding
+    // 512 bytes and let it finish outside fake time.
+    final temp = Directory.systemTemp.createTempSync('navis-cache-hero-');
+    File(p.join(temp.path, coverArtCacheKey, 'a.bin'))
+        .createSync(recursive: true);
+    File(p.join(temp.path, coverArtCacheKey, 'a.bin'))
+        .writeAsBytesSync(List<int>.filled(512, 1));
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => temp.path);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      temp.deleteSync(recursive: true);
+    });
+    await _pump(tester, container);
+    // Settings load, then the scan: each hop is real I/O.
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+
+    expect(find.text('3.0 MB in use'), findsOneWidget);
+    expect(find.text('Streaming 1.0 MB'), findsOneWidget);
+    expect(find.text('Cover art 512 B'), findsOneWidget);
+    expect(find.text('Downloads 2.0 MB'), findsOneWidget);
+  });
+
   testWidgets('clearing the cover art cache says what is happening', (
     tester,
   ) async {
@@ -134,7 +236,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Clear Cover Art Cache'), 400);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Clear Cover Art Cache'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -191,7 +294,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
 
-    expect(find.text('No cached tracks'), findsOneWidget);
+    expect(find.textContaining('No cached tracks'), findsOneWidget);
     expect(find.text('Caching current track… 25%'), findsOneWidget);
 
     statsController.add(const CacheStats(trackCount: 1, totalBytes: 4096));
@@ -200,7 +303,7 @@ void main() {
         .update(const RollingCacheActivity.idle());
     await tester.pump();
 
-    expect(find.text('1 cached track'), findsOneWidget);
+    expect(find.textContaining('1 cached track'), findsOneWidget);
     expect(find.textContaining('Caching current track'), findsNothing);
 
     await tester.drag(find.byType(ListView), const Offset(0, -1000));
@@ -263,6 +366,20 @@ void main() {
       matchesGoldenFile('goldens/cache_settings_desktop_workspace.png'),
     );
   });
+}
+
+Future<void> _pump(WidgetTester tester, ProviderContainer container) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const CacheSettingsScreen(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 class _ActiveRollingCacheActivityController
