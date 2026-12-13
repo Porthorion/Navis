@@ -4022,31 +4022,49 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    testWidgets('(a) 390x844: the album line and Classic metadata match the '
-        'no-peek layout', (tester) async {
-      await pump(tester, const Size(390, 844), layout: 'classic');
-      final album = tester.getTopLeft(find.textContaining('City Lights').first);
-      final title = tester.getTopLeft(find.text('Midnight Drive').first);
+    testWidgets('(a) 390x844 (NPW1 P1): a large cover, the album on its own '
+        'line, two rows, no info chip', (tester) async {
+      // A real phone loses the status and gesture bars.
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
       await pump(tester, const Size(390, 844));
       expect(find.textContaining('City Lights'), findsWidgets);
-      // The controls move up by exactly the two-row peek and the 14 dp gap
-      // above it.
-      final peek =
-          nowPlayingUpNextPeekHeight(
-            tester.element(find.byType(NowPlayingScreen)),
-            2,
-            compact: true,
-          ) +
-          nowPlayingUpNextRowGap;
-      expect(
-        tester.getTopLeft(find.textContaining('City Lights').first).dy,
-        closeTo(album.dy - peek, 1),
-      );
-      expect(
-        tester.getTopLeft(find.text('Midnight Drive').first).dy,
-        closeTo(title.dy - peek, 1),
-      );
+      expect(coverHeight(tester), closeTo(296, 8));
       expect(visibleRows(), 2);
+      expect(find.byType(NowPlayingInfoChip), findsNothing);
+      // Hold the title for Track Info.
+      await tester.longPress(find.text('Midnight Drive'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(MediaInfoView), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    for (final (name, size, minCover, rows)
+        in const <(String, Size, double, int)>[
+          ('412x915', Size(412, 915), 280.0, 2),
+        ]) {
+      testWidgets('(a2) $name: a large cover and $rows rows, no overflow', (
+        tester,
+      ) async {
+        await pump(tester, size);
+        expect(coverHeight(tester), greaterThanOrEqualTo(minCover));
+        expect(visibleRows(), rows);
+        expect(find.byType(NowPlayingInfoChip), findsNothing);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(a3) casting or connecting keeps the info block, an idle '
+        'player has none', (tester) async {
+      await pump(tester, const Size(390, 844), cast: true, casting: true);
+      expect(find.byType(NowPlayingInfoChip), findsOneWidget);
+      expect(find.byType(CastButton), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await pump(tester, const Size(390, 844), cast: true);
+      expect(find.byType(NowPlayingInfoChip), findsNothing);
     }, skip: !sqliteAvailable);
 
     testWidgets('(b) tapping row 3 plays queue index 3', (tester) async {
@@ -4658,6 +4676,16 @@ void main() {
         'now_playing_up_next_phone_390x844_end_of_queue',
         const Size(390, 844),
         playback: playbackAt(4),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden phone 390x844 casting', (tester) async {
+      await pump(tester, const Size(390, 844), cast: true, casting: true);
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile(
+          'goldens/now_playing_up_next_phone_390x844_casting.png',
+        ),
       );
     }, skip: !sqliteAvailable);
 
@@ -6731,7 +6759,7 @@ void _n4TouchLyricsGroup() {
     for (final (name, size, wide, coverSide, coverX, minLyricsWidth)
         in <(String, Size, bool, double, double, double)>[
           ('852x883 stack form', const Size(852, 883), true, 129, 361.5, 300),
-          ('390x844 phone', const Size(390, 844), false, 148, 121, 342),
+          ('390x844 phone', const Size(390, 844), false, 263, 63.5, 342),
         ]) {
       testWidgets("Cover with What's Next $name: lyrics take the column "
           'width and nothing else moves', (tester) async {

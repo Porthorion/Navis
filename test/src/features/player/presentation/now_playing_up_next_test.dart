@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 
@@ -132,5 +133,132 @@ void main() {
       expect(r.peekMax, minPeek);
       expect(r.cover.height, 0);
     });
+  });
+
+  // NPW1 P1: the peek is paid from the slack (gaps to their minima) before the
+  // cover shrinks, so a normal phone rests on a large cover.
+  group('nowPlayingUpNextPhoneFit (NPW1 P1)', () {
+    Future<void> fit(
+      WidgetTester tester, {
+      required double width,
+      required double body,
+      required void Function(
+        ({int rows, NowPlayingPhoneLayout layout}) fit,
+        double peekHeight,
+      )
+      check,
+      double scale = 1,
+      bool info = false,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Builder(
+              builder: (context) {
+                final full = NowPlayingPhoneLayout.compute(
+                  width: width,
+                  height: body,
+                  textScaler: TextScaler.linear(scale),
+                  showInfoChip: info,
+                );
+                final r = nowPlayingUpNextPhoneFit(
+                  context,
+                  full,
+                  bodyHeight: body,
+                );
+                check(
+                  r,
+                  nowPlayingUpNextPeekHeight(context, r.rows, compact: true),
+                );
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    // The column's blocks plus the peek add up to the body: no overflow and
+    // nothing left over above the cover.
+    double total(NowPlayingPhoneLayout l, double peek) =>
+        l.aboveArt +
+        l.artSize +
+        l.artToTitle +
+        l.titleBlock +
+        l.afterTitle +
+        l.infoBlock +
+        l.afterInfo +
+        l.seekBlock +
+        l.afterSeek +
+        l.transportBlock +
+        l.afterTransport +
+        l.actionBlock +
+        l.bottom +
+        peek;
+
+    testWidgets('390x844 (body 774): a ~296 cover, two rows, normal tier', (
+      tester,
+    ) async {
+      await fit(
+        tester,
+        width: 390,
+        body: 774,
+        check: (r, peek) {
+          expect(r.rows, 2);
+          expect(r.layout.tier, NowPlayingPhoneTier.normal);
+          expect(r.layout.foldAlbum, isFalse);
+          expect(r.layout.artSize, closeTo(296, 8));
+          expect(total(r.layout, peek), closeTo(774, 0.5));
+        },
+      );
+    });
+
+    testWidgets('412x915 (body 845): tall tier kept, two rows', (tester) async {
+      await fit(
+        tester,
+        width: 412,
+        body: 845,
+        check: (r, peek) {
+          expect(r.rows, 2);
+          expect(r.layout.tier, NowPlayingPhoneTier.tall);
+          expect(r.layout.titleSize, 24);
+          expect(r.layout.largeTransport, isTrue);
+          expect(r.layout.artSize, greaterThanOrEqualTo(280));
+          expect(total(r.layout, peek), closeTo(845, 0.5));
+        },
+      );
+    });
+
+    testWidgets('320x568: header-only peek, cover at least 170', (
+      tester,
+    ) async {
+      await fit(
+        tester,
+        width: 320,
+        body: 500,
+        check: (r, peek) {
+          expect(r.rows, 0);
+          expect(r.layout.artSize, greaterThanOrEqualTo(170));
+        },
+      );
+    });
+
+    testWidgets(
+      '390 at text 2.0: cover at least 120, rows only while it fits',
+      (tester) async {
+        await fit(
+          tester,
+          width: 390,
+          body: 774,
+          scale: 2,
+          check: (r, peek) {
+            expect(r.rows, inInclusiveRange(1, 2));
+            expect(r.layout.artSize, greaterThanOrEqualTo(120));
+            expect(total(r.layout, peek), closeTo(774, 0.5));
+          },
+        );
+      },
+    );
   });
 }

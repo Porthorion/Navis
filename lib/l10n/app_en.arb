@@ -2623,7 +2623,7 @@
   "appearanceNowPlayingLayoutCoverFirstSub": "The cover fills the top of the screen. Artwork shape does not apply.",
   "appearanceNowPlayingLayoutCoverFirstHint": "Looks best with Background set to Artwork.",
   "appearanceNowPlayingLayoutUpNext": "Cover with What's Next",
-  "appearanceNowPlayingLayoutUpNextSub": "Classic, with the next songs under the controls.",
+  "appearanceNowPlayingLayoutUpNextSub": "A large cover with the next songs in a sheet you can pull up.",
   "appearanceNowPlayingLayoutClassicSubDesktop": "Cover beside the controls.",
   "appearanceNowPlayingLayoutCoverFirstSubDesktop": "A big centred cover with the controls beneath.",
   "appearanceNowPlayingLayoutUpNextSubDesktop": "Classic, with the next songs beside it on wide windows and under the controls otherwise.",

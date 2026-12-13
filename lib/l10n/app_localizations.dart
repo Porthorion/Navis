@@ -8664,7 +8664,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingLayoutUpNextSub.
   ///
   /// In en, this message translates to:
-  /// **'Classic, with the next songs under the controls.'**
+  /// **'A large cover with the next songs in a sheet you can pull up.'**
   String get appearanceNowPlayingLayoutUpNextSub;
 
   /// No description provided for @appearanceNowPlayingLayoutClassicSubDesktop.
