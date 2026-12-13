@@ -77,6 +77,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
 import 'package:navis/src/features/player/presentation/queue_screen.dart';
 import 'package:navis/src/features/player/presentation/deferred_queue_restore_provider.dart';
 import 'package:navis/src/features/player/presentation/macos_dock_menu_provider.dart';

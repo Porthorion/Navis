@@ -14,11 +14,6 @@ class _QueueOverlayState extends State<_QueueOverlay>
     with SingleTickerProviderStateMixin {
   static const double _sheetHeightFactor = 0.95;
   static const Duration _openDuration = Duration(milliseconds: 230);
-  static const double _flingVelocityThreshold = 300;
-  // Minimum spring speed (sheet heights per second) for settling open or closed.
-  static const double _minSettleVelocity = 2.5;
-  static const double _scrollDismissDistance = 96;
-  static const Duration _scrollPullSettleDelay = Duration(milliseconds: 150);
 
   late final AnimationController _controller;
 
@@ -26,29 +21,29 @@ class _QueueOverlayState extends State<_QueueOverlay>
   // is at the top and a downward drag should move the sheet instead.
   final ScrollController _scrollController = ScrollController();
 
-  // Raw-pointer drag tracking — uses Listener (not GestureDetector) so it
-  // fires alongside the list's scroll recognizer without competing in the
-  // gesture arena.
-  VelocityTracker? _velocityTracker;
-  int? _activePointer;
-  Offset _pointerDownPosition = Offset.zero;
-  bool _draggingSheet = false;
+  late final QueueSheetDragTracker _drag;
   bool _dismissing = false;
-  bool _queueReorderActive = false;
-  bool _queueItemSwiping = false;
   bool _opened = false;
-  double _scrollPullDistance = 0;
-  Timer? _scrollPullSettleTimer;
-
-  // Cumulative displacement tracking — distinguishes horizontal swipes
-  // (e.g. Dismissible swipe-to-delete) from vertical sheet drags.
-  double _cumulativeDx = 0;
-  double _cumulativeDy = 0;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: _openDuration);
+    _drag = QueueSheetDragTracker(
+      isListAtTop: _listAtTopAt,
+      isDismissing: () => _dismissing,
+      onDragDelta: (dy) => _controller.value =
+          (_controller.value - dy / _sheetHeight).clamp(0.0, 1.0),
+      onDragEnd: _onDragEnd,
+      onDragCancel: _onDragCancel,
+      onPull: _onPull,
+      onSettle: () {
+        if (_controller.value < 0.999) _settleOpen();
+      },
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
   }
 
   @override
@@ -58,14 +53,8 @@ class _QueueOverlayState extends State<_QueueOverlay>
     // reorder or swipe in flight never reports its end; clear the gesture
     // flags or drag-to-dismiss stays disabled.
     if (oldWidget.floatingWindow != widget.floatingWindow) {
-      _queueReorderActive = false;
-      _queueItemSwiping = false;
-      _activePointer = null;
-      if (_draggingSheet) {
-        _draggingSheet = false;
-        if (!_dismissing) {
-          _controller.animateTo(1, curve: Curves.easeOutCubic);
-        }
+      if (_drag.resetForLayoutSwitch() && !_dismissing) {
+        _controller.animateTo(1, curve: Curves.easeOutCubic);
       }
     }
   }
@@ -89,7 +78,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
 
   @override
   void dispose() {
-    _scrollPullSettleTimer?.cancel();
+    _drag.dispose();
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -101,7 +90,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
   void _dismiss({double velocity = 0}) {
     if (_dismissing) return;
     NavisHaptics.dragEnd(HapticCategory.playerGestures);
-    _scrollPullSettleTimer?.cancel();
+    _drag.resetPull();
     _dismissing = true;
     if (MotionPolicy.of(context).reduceMotion) {
       _controller.value = 0;
@@ -111,7 +100,10 @@ class _QueueOverlayState extends State<_QueueOverlay>
     unawaited(
       _controller
           .fling(
-            velocity: -math.max(_minSettleVelocity, velocity / _sheetHeight),
+            velocity: -math.max(
+              QueueSheetDragTracker.minSettleVelocity,
+              velocity / _sheetHeight,
+            ),
           )
           .whenComplete(widget.onDismiss),
     );
@@ -121,105 +113,15 @@ class _QueueOverlayState extends State<_QueueOverlay>
 
   bool get isDismissing => _dismissing;
 
-  void _setDraggingSheet(bool value) {
-    if (_draggingSheet == value || !mounted) {
-      _draggingSheet = value;
-      return;
-    }
-    setState(() => _draggingSheet = value);
-  }
-
-  void _setQueueReorderActive(bool value) {
-    if (_queueReorderActive == value) return;
-    if (!mounted) {
-      _queueReorderActive = value;
-      return;
-    }
-    setState(() => _queueReorderActive = value);
-
-    // Lock sheet-dismiss gestures while list reordering is active.
-    if (value) {
-      _activePointer = null;
-      _velocityTracker = null;
-      _resetScrollPull(animateBack: true);
-      _setDraggingSheet(false);
-    }
-  }
-
-  void _setQueueItemSwiping(bool value) {
-    if (_queueItemSwiping == value) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          _queueItemSwiping = value;
-          return;
-        }
-        _setQueueItemSwiping(value);
-      });
-      return;
-    }
-    // If an item swipe starts while the sheet was tracking a drag, reset it.
-    if (value) {
-      _activePointer = null;
-      _velocityTracker = null;
-      _setDraggingSheet(false);
-    }
-    if (!mounted) {
-      _queueItemSwiping = value;
-      return;
-    }
-    setState(() => _queueItemSwiping = value);
-  }
-
-  void _resetScrollPull({bool animateBack = false}) {
-    _scrollPullSettleTimer?.cancel();
-    _scrollPullDistance = 0;
-    if (animateBack && !_dismissing && _controller.value < 0.999) {
-      _settleOpen();
-    }
-  }
-
-  void _onPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent ||
-        _dismissing ||
-        _queueReorderActive ||
-        _draggingSheet) {
-      return;
-    }
-    final dy = event.scrollDelta.dy;
-    if (dy >= -1) {
-      if (_scrollPullDistance > 0) {
-        _resetScrollPull(animateBack: true);
-      }
-      return;
-    }
-
-    if (!_listAtTopAt(event.position)) {
-      return;
-    }
-
-    final sheetHeight = _sheetHeight;
-    final dragDistance = -dy;
-    _scrollPullDistance += dragDistance;
-    _controller.value = (_controller.value - dragDistance / sheetHeight).clamp(
+  void _onPull(double dragDistance) {
+    _controller.value = (_controller.value - dragDistance / _sheetHeight).clamp(
       0.0,
       1.0,
     );
-
-    if (_scrollPullDistance >= _scrollDismissDistance ||
+    if (_drag.pullDistance >= QueueSheetDragTracker.pullDismissDistance ||
         _controller.value < 0.72) {
       _dismiss();
-      return;
     }
-
-    _scrollPullSettleTimer?.cancel();
-    _scrollPullSettleTimer = Timer(_scrollPullSettleDelay, () {
-      if (!mounted || _dismissing || _queueReorderActive || _draggingSheet) {
-        return;
-      }
-      _resetScrollPull(animateBack: true);
-    });
   }
 
   /// Whether a downward drag at [globalPosition] should move the sheet: the
@@ -236,80 +138,19 @@ class _QueueOverlayState extends State<_QueueOverlay>
     );
   }
 
-  // ---- Raw pointer handlers -----------------------------------------------
-
-  void _onPointerDown(PointerDownEvent event) {
-    if (_dismissing || _queueReorderActive) return;
-    _activePointer = event.pointer;
-    _pointerDownPosition = event.position;
-    _velocityTracker = VelocityTracker.withKind(event.kind);
-    _velocityTracker!.addPosition(event.timeStamp, event.position);
-    _resetScrollPull();
-    _setDraggingSheet(false);
-    _cumulativeDx = 0.0;
-    _cumulativeDy = 0.0;
-  }
-
-  void _onPointerMove(PointerMoveEvent event) {
-    if (_dismissing || _queueReorderActive || event.pointer != _activePointer) {
-      return;
-    }
-    if (_queueItemSwiping) return; // item swipe has claimed this gesture
-    _velocityTracker?.addPosition(event.timeStamp, event.position);
-
-    final dx = event.delta.dx;
-    final dy = event.delta.dy;
-
-    _cumulativeDx += dx.abs();
-    _cumulativeDy += dy.abs();
-
-    if (!_draggingSheet) {
-      // Capture the sheet only when the list is already at the top and the
-      // gesture is clearly vertical. Once captured, keep control until
-      // pointer-up so the user can reverse direction mid-swipe.
-      if (_cumulativeDx > _cumulativeDy * 1.5 && _cumulativeDx > 10) {
-        // Horizontal movement dominates — let the child handle it.
-        return;
-      }
-      if (dy <= 0) {
-        return;
-      }
-      if (!_listAtTopAt(_pointerDownPosition)) return;
-      _setDraggingSheet(true);
-    }
-
-    final sheetHeight = _sheetHeight;
-    _controller.value = (_controller.value - dy / sheetHeight).clamp(0.0, 1.0);
-  }
-
-  void _onPointerUp(PointerUpEvent event) {
-    if (_queueReorderActive) return;
-    if (event.pointer != _activePointer) return;
-    _activePointer = null;
-    _resetScrollPull();
-    final wasDragging = _draggingSheet;
-    _setDraggingSheet(false);
-    if (_dismissing || !wasDragging) return;
-
-    final velocity = _velocityTracker?.getVelocity().pixelsPerSecond.dy ?? 0.0;
+  void _onDragEnd(double velocity) {
     // A fast upward flick re-opens, however far the sheet was pulled down.
-    final flickedUp = velocity < -_flingVelocityThreshold;
+    final flickedUp = velocity < -QueueSheetDragTracker.flingVelocityThreshold;
     if (!flickedUp &&
-        (velocity > _flingVelocityThreshold || _controller.value < 0.7)) {
+        (velocity > QueueSheetDragTracker.flingVelocityThreshold ||
+            _controller.value < 0.7)) {
       _dismiss(velocity: velocity);
     } else {
       _settleOpen();
     }
   }
 
-  void _onPointerCancel(PointerCancelEvent event) {
-    if (_queueReorderActive) return;
-    if (event.pointer != _activePointer) return;
-    _activePointer = null;
-    _resetScrollPull();
-    final wasDragging = _draggingSheet;
-    _setDraggingSheet(false);
-    if (_dismissing) return;
+  void _onDragCancel(bool wasDragging) {
     // If the sheet was being dragged and is already partially down, dismiss.
     if (wasDragging && _controller.value < 0.85) {
       _dismiss();
@@ -323,7 +164,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
       _controller.value = 1;
       return;
     }
-    _controller.fling(velocity: _minSettleVelocity);
+    _controller.fling(velocity: QueueSheetDragTracker.minSettleVelocity);
   }
 
   // -------------------------------------------------------------------------
@@ -340,9 +181,9 @@ class _QueueOverlayState extends State<_QueueOverlay>
 
         final queueContent = QueueSheet(
           scrollController: _scrollController,
-          sheetDragActive: _draggingSheet,
-          onReorderDragChanged: _setQueueReorderActive,
-          onItemSwipeActiveChanged: _setQueueItemSwiping,
+          sheetDragActive: _drag.draggingSheet,
+          onReorderDragChanged: _drag.setReorderActive,
+          onItemSwipeActiveChanged: _drag.setItemSwiping,
           onClose: _dismiss,
           embeddedMode: useFloatingWindow,
         );
@@ -401,15 +242,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
                           translation: Offset(0, 1 - progress),
                           child: IgnorePointer(
                             ignoring: _dismissing,
-                            child: Listener(
-                              behavior: HitTestBehavior.translucent,
-                              onPointerDown: _onPointerDown,
-                              onPointerMove: _onPointerMove,
-                              onPointerUp: _onPointerUp,
-                              onPointerCancel: _onPointerCancel,
-                              onPointerSignal: _onPointerSignal,
-                              child: queueSurface,
-                            ),
+                            child: _drag.listener(child: queueSurface),
                           ),
                         ),
                       ),
@@ -427,15 +260,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
                       translation: Offset(0, 1 - progress),
                       child: IgnorePointer(
                         ignoring: _dismissing,
-                        child: Listener(
-                          behavior: HitTestBehavior.translucent,
-                          onPointerDown: _onPointerDown,
-                          onPointerMove: _onPointerMove,
-                          onPointerUp: _onPointerUp,
-                          onPointerCancel: _onPointerCancel,
-                          onPointerSignal: _onPointerSignal,
-                          child: queueSurface,
-                        ),
+                        child: _drag.listener(child: queueSurface),
                       ),
                     ),
                   ),
