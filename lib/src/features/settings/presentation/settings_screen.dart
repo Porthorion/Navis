@@ -89,6 +89,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (!desktopShell && !tabletMode) {
       final portraitPhone =
           MediaQuery.orientationOf(context) == Orientation.portrait;
+      final docked = DockFrame.maybeOf(context)?.docked ?? false;
       return Scaffold(
         appBar: portraitPhone ? null : AppBar(title: Text(l10n.settingsTitle)),
         body: SafeArea(
@@ -103,8 +104,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   controller: _scrollController,
                   padding: EdgeInsets.only(
                     top: 12,
-                    // Clears the halo of the dock card under the list end.
-                    bottom: portraitPhone ? kDockHaloReach : 0,
+                    // Clears the halo of the dock card under the list end;
+                    // the flat Docked block has none.
+                    bottom: portraitPhone && !docked ? kDockHaloReach : 0,
                   ),
                   children: <Widget>[
                     // Landscape has no room for a bottom field with the
