@@ -1001,4 +1001,73 @@ void main() {
       handle.dispose();
     });
   });
+
+  group('LanguageSelector', () {
+    Future<List<String?>> pumpSelector(
+      WidgetTester tester, {
+      required bool enabled,
+      String? appLocale,
+    }) async {
+      final picks = <String?>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: LanguageSelector(
+              appLocale: appLocale,
+              enabled: enabled,
+              onChanged: picks.add,
+            ),
+          ),
+        ),
+      );
+      return picks;
+    }
+
+    testWidgets('is a value row that opens the sheet, not a dropdown', (
+      tester,
+    ) async {
+      final picks = await pumpSelector(tester, enabled: true, appLocale: 'en');
+      expect(find.byType(DropdownButtonFormField<String?>), findsNothing);
+      expect(find.text(l10n.appearanceLanguageLabel), findsOneWidget);
+      expect(find.text(l10n.appearanceLanguageEnglish), findsOneWidget);
+      await tester.tap(find.text(l10n.appearanceLanguageLabel));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('interface-language-')),
+      );
+      await tester.pumpAndSettle();
+      expect(picks, <String?>[null], reason: 'System default is null');
+    });
+
+    testWidgets('is dimmed to 50%, says why and cannot be opened when off', (
+      tester,
+    ) async {
+      await pumpSelector(tester, enabled: false);
+      expect(find.text(l10n.appearanceLanguageUnavailable), findsOneWidget);
+      expect(
+        tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.text(l10n.appearanceLanguageLabel),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity,
+        0.5,
+      );
+      await tester.tap(
+        find.text(l10n.appearanceLanguageLabel),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('interface-language-')),
+        findsNothing,
+      );
+    });
+  });
 }

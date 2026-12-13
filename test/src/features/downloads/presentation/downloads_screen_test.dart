@@ -1924,7 +1924,7 @@ void main() {
     expect(
       tester
           .widgetList<IgnorePointer>(
-            find.ancestor(
+            find.descendant(
               of: find.byKey(const ValueKey<String>('downloadFormat')),
               matching: find.byType(IgnorePointer),
             ),

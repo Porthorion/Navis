@@ -4099,10 +4099,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsSettingsFormatLabel => 'Transcode Format';
 
   @override
-  String get downloadsSettingsFormatHelper =>
-      'Used for downloads below original quality';
-
-  @override
   String get downloadsSettingsConcurrentTitle => 'Concurrent Downloads';
 
   @override

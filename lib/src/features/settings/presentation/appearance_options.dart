@@ -25,6 +25,7 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:visibility_detector/visibility_detector.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 
 /// The setup highlights that were pending when the user entered an
 /// Appearance screen (Settings or the setup step).
@@ -367,42 +368,25 @@ class AutoLooksOption extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final inset = AppearanceLayout.subOptionInsetOf(context);
     final gutter = AppearanceLayout.gutterOf(context);
-    Widget dropdown(
+    // None is the empty id: the sheet's choices are non-null.
+    Widget lookRow(
       String key,
       String label,
       String? id,
       ValueChanged<String?> onChanged,
     ) {
       final shown = looks.any((look) => look.id == id) ? id : null;
-      return Padding(
+      return SettingsChoiceRow<String>(
         key: ValueKey<String>(key),
-        padding: EdgeInsetsDirectional.fromSTEB(
-          inset,
-          NavisSpace.xs,
-          gutter,
-          NavisSpace.xs,
-        ),
-        child: DropdownButtonFormField<String?>(
-          // A new key rebuilds the field when the saved choice changes.
-          key: ValueKey<String?>(shown),
-          initialValue: shown,
-          isExpanded: true,
-          decoration: InputDecoration(labelText: label),
-          items: <DropdownMenuItem<String?>>[
-            DropdownMenuItem<String?>(
-              child: Text(
-                l10n.appearanceAutoLooksNone,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            for (final look in looks)
-              DropdownMenuItem<String?>(
-                value: look.id,
-                child: Text(look.name, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: onChanged,
-        ),
+        keyPrefix: key,
+        contentPadding: EdgeInsetsDirectional.only(start: inset, end: gutter),
+        title: label,
+        current: shown ?? '',
+        choices: <SettingsChoice<String>>[
+          SettingsChoice<String>('', l10n.appearanceAutoLooksNone),
+          for (final look in looks) SettingsChoice<String>(look.id, look.name),
+        ],
+        onChanged: (picked) => onChanged(picked.isEmpty ? null : picked),
       );
     }
 
@@ -432,13 +416,13 @@ class AutoLooksOption extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                dropdown(
+                lookRow(
                   'autoLightLookDropdown',
                   l10n.appearanceAutoLooksLight,
                   lightId,
                   onLightChanged,
                 ),
-                dropdown(
+                lookRow(
                   'autoDarkLookDropdown',
                   l10n.appearanceAutoLooksDark,
                   darkId,

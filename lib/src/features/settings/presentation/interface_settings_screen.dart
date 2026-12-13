@@ -29,6 +29,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 
 class InterfaceSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, super.key});
@@ -304,8 +305,7 @@ class _InterfaceSettingsScreenState
             },
           ),
           if (languageControlVisible) ...[
-            AppearanceHeading(title: l10n.appearanceLanguageLabel),
-            _LanguageSelector(
+            LanguageSelector(
               appLocale: appLocale,
               enabled: languageControlEnabled,
               onChanged: (localeCode) async {
@@ -313,7 +313,6 @@ class _InterfaceSettingsScreenState
                 await db.appSettingsDao.updateAppLocale(localeCode);
               },
             ),
-            const SizedBox(height: 8),
           ],
         ],
       ),
@@ -443,7 +442,10 @@ String _localeLabel(Locale locale, AppLocalizations l10n) {
   }
 }
 
-class _LanguageSelector extends StatelessWidget {
+/// The app-language value row. Public for tests: the page shows it only when
+/// `NAVIS_SHOW_LANGUAGE_SETTINGS` is defined.
+@visibleForTesting
+class LanguageSelector extends StatelessWidget {
   const new({
     required this.appLocale,
     required this.enabled,
@@ -457,28 +459,23 @@ class _LanguageSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: DropdownButtonFormField<String?>(
-        isExpanded: true,
-        initialValue: appLocale,
-        decoration: InputDecoration(
-          helperText: enabled ? null : l10n.appearanceLanguageUnavailable,
-        ),
-        items: <DropdownMenuItem<String?>>[
-          DropdownMenuItem<String?>(
-            value: null,
-            child: Text(l10n.appearanceLanguageSystemDefault),
+    // System default is the empty code: the sheet's choices are non-null.
+    return SettingsChoiceRow<String>(
+      key: const ValueKey<String>('interfaceLanguage'),
+      keyPrefix: 'interface-language',
+      title: l10n.appearanceLanguageLabel,
+      subtitle: enabled ? null : l10n.appearanceLanguageUnavailable,
+      enabled: enabled,
+      current: appLocale ?? '',
+      choices: <SettingsChoice<String>>[
+        SettingsChoice<String>('', l10n.appearanceLanguageSystemDefault),
+        for (final locale in AppLocalizations.supportedLocales)
+          SettingsChoice<String>(
+            locale.languageCode,
+            _localeLabel(locale, l10n),
           ),
-          ...AppLocalizations.supportedLocales.map(
-            (locale) => DropdownMenuItem<String?>(
-              value: locale.languageCode,
-              child: Text(_localeLabel(locale, l10n)),
-            ),
-          ),
-        ],
-        onChanged: enabled ? onChanged : null,
-      ),
+      ],
+      onChanged: (code) => onChanged(code.isEmpty ? null : code),
     );
   }
 }

@@ -158,6 +158,55 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('quality and format are value rows that open the choice sheet, '
+      'with no dropdown and no helper text', (tester) async {
+    await pump(tester);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    expect(
+      find.text('Used for downloads below original quality'),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('downloadQualityMode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('download-quality-192')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('downloadFormat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('download-format-opus')));
+    await tester.pumpAndSettle();
+
+    final saved = await tester.runAsync(
+      database.appSettingsDao.getDownloadQualityPreference,
+    );
+    expect(saved?.mode, DownloadQualityMode.transcode);
+    expect(saved?.bitRate, 192);
+    expect(saved?.format, 'opus');
+  });
+
+  testWidgets('Transcode Format is dimmed to 50% and cannot be opened at '
+      'Original quality', (tester) async {
+    await tester.runAsync(
+      () => database.appSettingsDao.updateDownloadQuality(
+        mode: DownloadQualityMode.original,
+      ),
+    );
+    await pump(tester);
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('downloadFormat'));
+    expect(
+      tester
+          .widget<Opacity>(
+            find.descendant(of: row, matching: find.byType(Opacity)),
+          )
+          .opacity,
+      0.5,
+    );
+    await tester.tap(row, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('download-format-mp3')), findsNothing);
+  });
+
   group('Remove All Downloads', () {
     Future<void> tapRemoveAll(WidgetTester tester) async {
       final button = find.byKey(const ValueKey('downloadsRemoveAllButton'));

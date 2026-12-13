@@ -41,6 +41,7 @@ import 'package:navis/src/utils/external_url.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 
 /// A deliberately shell-free, one-time customization experience.
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -1208,27 +1209,20 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
               ),
             ),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: draft.crossfadeType,
-              decoration: InputDecoration(
-                labelText: l10n.onboardingCrossfadeType,
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: 'normal',
-                  child: Text(l10n.playbackSettingsCrossfadeTypeNormal),
+            SettingsChoiceRow<String>(
+              keyPrefix: 'onboarding-crossfade-type',
+              contentPadding: EdgeInsets.zero,
+              title: l10n.onboardingCrossfadeType,
+              current: draft.crossfadeType,
+              choices: <SettingsChoice<String>>[
+                SettingsChoice(
+                  'normal',
+                  l10n.playbackSettingsCrossfadeTypeNormal,
                 ),
-                DropdownMenuItem(
-                  value: 'smart',
-                  child: Text(l10n.onboardingCrossfadeTypeSmart),
-                ),
+                SettingsChoice('smart', l10n.onboardingCrossfadeTypeSmart),
               ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _draft = draft.copyWith(crossfadeType: value));
-                }
-              },
+              onChanged: (value) =>
+                  setState(() => _draft = draft.copyWith(crossfadeType: value)),
             ),
             const SizedBox(height: 8),
             Text(
@@ -1242,53 +1236,43 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
+  // The sheet's choices are non-null: 0 stands for Original quality.
   Widget _qualityField(String label, int? value, ValueChanged<int?> onChanged) {
     final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<int?>(
-        isExpanded: true,
-        initialValue: value,
-        decoration: InputDecoration(labelText: label),
-        items: [
-          DropdownMenuItem(
-            value: null,
-            child: Text(l10n.playbackSettingsFormatOriginal),
-          ),
-          for (final kbps in const [320, 256, 192, 128, 96])
-            DropdownMenuItem(
-              value: kbps,
-              child: Text(l10n.playbackSettingsQualityKbps(kbps)),
-            ),
-        ],
-        onChanged: (v) => onChanged(v),
-      ),
+    return SettingsChoiceRow<int>(
+      keyPrefix: 'onboarding-quality',
+      contentPadding: EdgeInsets.zero,
+      title: label,
+      current: value ?? 0,
+      choices: <SettingsChoice<int>>[
+        SettingsChoice(0, l10n.playbackSettingsFormatOriginal),
+        for (final kbps in const [320, 256, 192, 128, 96])
+          SettingsChoice(kbps, l10n.playbackSettingsQualityKbps(kbps)),
+      ],
+      onChanged: (picked) => onChanged(picked == 0 ? null : picked),
     );
   }
 
+  // The sheet's choices are non-null: '' stands for Original format.
   Widget _formatField(
     String label,
     String? value,
     ValueChanged<String?> onChanged,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: DropdownButtonFormField<String?>(
-      isExpanded: true,
-      initialValue: value,
-      decoration: InputDecoration(labelText: label),
-      items: [
-        DropdownMenuItem(
-          value: null,
-          child: Text(
-            AppLocalizations.of(context)!.playbackSettingsFormatOriginal,
-          ),
-        ),
-        const DropdownMenuItem(value: 'mp3', child: Text('MP3')),
-        const DropdownMenuItem(value: 'aac', child: Text('AAC')),
-        const DropdownMenuItem(value: 'opus', child: Text('Opus')),
-      ],
-      onChanged: onChanged,
-    ),
+  ) => SettingsChoiceRow<String>(
+    keyPrefix: 'onboarding-format',
+    contentPadding: EdgeInsets.zero,
+    title: label,
+    current: value ?? '',
+    choices: <SettingsChoice<String>>[
+      SettingsChoice(
+        '',
+        AppLocalizations.of(context)!.playbackSettingsFormatOriginal,
+      ),
+      const SettingsChoice('mp3', 'MP3'),
+      const SettingsChoice('aac', 'AAC'),
+      const SettingsChoice('opus', 'Opus'),
+    ],
+    onChanged: (picked) => onChanged(picked.isEmpty ? null : picked),
   );
 
   Widget _queueStep(BuildContext context, AppSettingsModel draft) {

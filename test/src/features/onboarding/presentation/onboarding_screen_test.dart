@@ -185,6 +185,103 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Crossfade Type'), findsOneWidget);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    // A value row: the sheet lists both types and picking one changes the
+    // description under the row.
+    await tester.tap(find.text('Crossfade Type'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('onboarding-crossfade-type-smart')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        lookupAppLocalizations(const Locale('en'))
+            .onboardingCrossfadeSmartDescription,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('listening step quality and format are value rows, no dropdown', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          externalScrobbleCredentialStoreProvider.overrideWithValue(
+            CloneDiagnosticsExternalScrobbleCredentialStore(),
+          ),
+          onboardingRequiredProvider.overrideWithValue(true),
+          appSettingsProvider.overrideWithValue(
+            const AsyncData(AppSettingsModel.defaults()),
+          ),
+          customColorPresetsProvider.overrideWithValue(
+            const AsyncData(<int>[]),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: OnboardingScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DropdownButtonFormField<int?>), findsNothing);
+    expect(find.byType(DropdownButtonFormField<String?>), findsNothing);
+    final quality = find.text(l10n.onboardingWifiQuality);
+    await tester.scrollUntilVisible(
+      quality,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(quality);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('onboarding-quality-192')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, l10n.onboardingWifiQuality),
+        matching: find.text(l10n.playbackSettingsQualityKbps(192)),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(l10n.onboardingWifiFormat));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('onboarding-format-opus')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, l10n.onboardingWifiFormat),
+        matching: find.text('Opus'),
+      ),
+      findsOneWidget,
+    );
+    // Original comes back through the same sheet.
+    await tester.tap(find.text(l10n.onboardingWifiFormat));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('onboarding-format-')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, l10n.onboardingWifiFormat),
+        matching: find.text(l10n.playbackSettingsFormatOriginal),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('step text follows the theme chosen in the first step', (
