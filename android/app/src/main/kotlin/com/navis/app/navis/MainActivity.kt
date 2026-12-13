@@ -1,5 +1,6 @@
 package com.navis.app.navis
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -52,6 +53,10 @@ class MainActivity : AudioServiceActivity() {
         const val CAST_WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
 
         val castLockEngineGuard = CastLockEngineGuard()
+
+        // Performance Mode's 60 Hz cap; process-wide so a recreated activity re-applies it.
+        @Volatile
+        var refreshRateCapped = false
 
         // Activity-free so the engine-destroy hook can call it after the activity is gone.
         fun releaseCastWifiLock() {
@@ -216,6 +221,13 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "getDeviceName" -> {
                     result.success(resolveDeviceName())
+                }
+                "getPerformanceProfile" -> result.success(performanceProfile())
+                "getPowerState" -> result.success(powerState())
+                "setRefreshRateCap" -> {
+                    refreshRateCapped = call.argument<Boolean>("capped") == true
+                    applyRefreshRateCap()
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }
@@ -943,6 +955,66 @@ class MainActivity : AudioServiceActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         releaseMulticastLock()
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyRefreshRateCap()
+    }
+
+    private fun performanceProfile(): Map<String, Any?> {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        @Suppress("DEPRECATION")
+        val maxHz = windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate }
+        val api31 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        return mapOf(
+            "isLowRamDevice" to am.isLowRamDevice,
+            "totalMemBytes" to info.totalMem,
+            "memoryClassMb" to am.memoryClass,
+            "cores" to Runtime.getRuntime().availableProcessors(),
+            "sdkInt" to Build.VERSION.SDK_INT,
+            // 0 when the OEM declares no class.
+            "mediaPerformanceClass" to if (api31) Build.VERSION.MEDIA_PERFORMANCE_CLASS else 0,
+            "socModel" to if (api31) Build.SOC_MODEL else null,
+            "maxRefreshHz" to maxHz?.toDouble(),
+        )
+    }
+
+    private fun powerState(): Map<String, Any> {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        // THERMAL_STATUS_*: 0 none, 1 light, 2 moderate, 3 severe, 4+ critical (API 29).
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            when (pm.currentThermalStatus) {
+                0 -> "none"
+                1 -> "light"
+                2 -> "moderate"
+                3 -> "severe"
+                else -> "critical"
+            }
+        } else "none"
+        return mapOf("thermal" to thermal, "powerSave" to pm.isPowerSaveMode)
+    }
+
+    // A preferred display mode is a hard window preference; 0 releases it. The
+    // mode keeps the current resolution and takes the highest rate at or below
+    // 61 Hz. A panel with no such mode stays uncapped.
+    private fun applyRefreshRateCap() {
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay
+        val current = display.mode
+        val id = if (!refreshRateCapped) 0 else display.supportedModes
+            .filter {
+                it.physicalWidth == current.physicalWidth &&
+                    it.physicalHeight == current.physicalHeight &&
+                    it.refreshRate <= 61f
+            }
+            .maxByOrNull { it.refreshRate }?.modeId ?: 0
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId != id) {
+            attrs.preferredDisplayModeId = id
+            window.attributes = attrs
+        }
     }
 
     override fun onStop() {
