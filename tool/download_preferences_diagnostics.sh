@@ -169,8 +169,11 @@ check "$OUTPUT_ROOT/initial.json" \
 
 # 2. The first download opens the picker, then asks once whether to always
 #    use the picked quality; "Always use" saves it.
-# Wide rows show the song's direct download control.
-api POST /v1/presentation/window '{"width":1440,"height":900}' >/dev/null
+# Wide rows show the song's direct download control. The album page splits
+# into an info column and a song pane; the rows are wide only from a 960 dp
+# row width (ContentLayout.trackMode), which a 1440 window (rows ~690 dp)
+# misses and 1920 (rows ~1100 dp) clears.
+api POST /v1/presentation/window '{"width":1920,"height":1080}' >/dev/null
 # The album opens once its songs are in the library; startup work may still
 # move the route, so navigate until the album stays current.
 deadline=$((SECONDS + 90))

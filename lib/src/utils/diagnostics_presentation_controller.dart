@@ -365,8 +365,11 @@ class DiagnosticsPresentationController {
           (element) =>
               element.widget is IconButton &&
               (element.widget as IconButton).icon is Icon &&
-              ((element.widget as IconButton).icon as Icon).icon ==
-                  Icons.more_vert,
+              // Touch rows use more_vert, desktop rows more_horiz_rounded.
+              const [
+                Icons.more_vert,
+                Icons.more_horiz_rounded,
+              ].contains(((element.widget as IconButton).icon as Icon).icon),
         );
         final callback = (button?.widget as IconButton?)?.onPressed;
         if (callback == null) throw const DiagnosticsPresentationUnavailable();
