@@ -1048,6 +1048,12 @@ abstract class AppLocalizations {
   /// **'lyrics style cover stays immersive karaoke full screen'**
   String get settingsSearchKeywordsLyricsModeStyle;
 
+  /// No description provided for @settingsSearchKeywordsPerformanceMode.
+  ///
+  /// In en, this message translates to:
+  /// **'battery saver smooth cooler hot warm lag slow animations motion effects album colors weak device'**
+  String get settingsSearchKeywordsPerformanceMode;
+
   /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
   ///
   /// In en, this message translates to:
@@ -7814,6 +7820,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Album art replaces your accent when a cover has one.'**
   String get appearanceDynamicAlbumColorSub;
+
+  /// No description provided for @appearanceDynamicAlbumColorPerformanceSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Off while Performance Mode is on'**
+  String get appearanceDynamicAlbumColorPerformanceSub;
+
+  /// No description provided for @performanceModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance Mode'**
+  String get performanceModeTitle;
+
+  /// No description provided for @performanceModeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Turns off motion effects and album colors so Navis runs smoother and cooler.'**
+  String get performanceModeDescription;
+
+  /// No description provided for @performanceModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get performanceModeAuto;
+
+  /// No description provided for @performanceModeOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get performanceModeOn;
+
+  /// No description provided for @performanceModeOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get performanceModeOff;
+
+  /// No description provided for @performanceModeStatusWeakDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On now: weak device'**
+  String get performanceModeStatusWeakDevice;
+
+  /// No description provided for @performanceModeStatusThermal.
+  ///
+  /// In en, this message translates to:
+  /// **'On now: device is warm'**
+  String get performanceModeStatusThermal;
+
+  /// No description provided for @performanceModeStatusBatterySaver.
+  ///
+  /// In en, this message translates to:
+  /// **'On now: battery saver'**
+  String get performanceModeStatusBatterySaver;
+
+  /// No description provided for @performanceModeStatusFullEffects.
+  ///
+  /// In en, this message translates to:
+  /// **'Full effects on this device'**
+  String get performanceModeStatusFullEffects;
 
   /// No description provided for @appearanceAlbumArtShadeLabel.
   ///

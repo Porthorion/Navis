@@ -663,7 +663,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const AppearanceSettingsScreen(),
+                      child: AppearanceSettingsScreen(
+                        focus: _settingsFocus(state),
+                      ),
                     ),
                     routes: [
                       for (final page in AppearancePage.values)
