@@ -4,7 +4,6 @@ import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/casting/presentation/cast_known_devices_section.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/equalizer/data/eq_platform_support.dart';
@@ -33,9 +32,11 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/routing/app_routes.dart';
-import 'package:navis/src/theme/navis_shape_data.dart';
-import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_entry.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
+import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 
 class PlaybackSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, super.key});
@@ -113,7 +114,6 @@ class _PlaybackSettingsScreenState
   /// unusable once dispose runs and the last change must still be saved.
   SettingsRepository? _saveRepository;
   NavisPlaybackHandler? _saveHandler;
-  bool _experimentalExpanded = false;
   String _lastSavedSignature = '';
   Timer? _autosaveDebounce;
   Completer<void>? _autosaveDone;
@@ -189,9 +189,9 @@ class _PlaybackSettingsScreenState
                   ? const ScrollCacheExtent.pixels(20000)
                   : null,
               padding: EdgeInsets.fromLTRB(
-                desktopMode ? 24 : 16,
-                desktopMode ? 24 : 16,
-                desktopMode ? 24 : 16,
+                desktopMode ? 8 : 0,
+                8,
+                desktopMode ? 8 : 0,
                 16 + dockInset,
               ),
               children: <Widget>[
@@ -200,47 +200,36 @@ class _PlaybackSettingsScreenState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: SettingsColumns.split(context, <Widget>[
-                      _sectionHeader(
-                        l10n.playbackSettingsQueueSectionTitle,
+                      _heading(
+                        l10n.playbackSettingsSoundSectionTitle,
                         first: true,
+                      ),
+                      const EqualizerEntry(),
+                      _heading(
+                        l10n.playbackSettingsQueueSectionTitle,
                         item: SettingsSearchItem.queue,
                       ),
-                      // A form field keeps its first value, so a reset must rebuild it.
-                      KeyedSubtree(
-                        key: ValueKey<bool>(_queueEndStartAgain),
-                        child: DropdownButtonFormField<bool>(
-                          key: const ValueKey('playbackSettingsQueueEnd'),
-                          isExpanded: true,
-                          initialValue: _queueEndStartAgain,
-                          decoration: InputDecoration(
-                            labelText: l10n.playbackSettingsQueueEndLabel,
-                            helperText: l10n.playbackSettingsQueueEndHint,
-                            helperMaxLines: 3,
+                      SettingsChoiceRow<bool>(
+                        key: const ValueKey('playbackSettingsQueueEnd'),
+                        keyPrefix: 'playbackSettingsQueueEnd',
+                        title: l10n.playbackSettingsQueueEndLabel,
+                        description: l10n.playbackSettingsQueueEndHint,
+                        current: _queueEndStartAgain,
+                        choices: <SettingsChoice<bool>>[
+                          SettingsChoice(
+                            true,
+                            l10n.playbackSettingsQueueEndStartAgain,
                           ),
-                          items: <DropdownMenuItem<bool>>[
-                            DropdownMenuItem(
-                              value: true,
-                              child: Text(
-                                l10n.playbackSettingsQueueEndStartAgain,
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: false,
-                              child: Text(l10n.playbackSettingsQueueEndStop),
-                            ),
-                          ],
-                          onChanged: _isSaving
-                              ? null
-                              : (value) {
-                                  if (value != null) {
-                                    setState(() => _queueEndStartAgain = value);
-                                  }
-                                },
-                        ),
+                          SettingsChoice(
+                            false,
+                            l10n.playbackSettingsQueueEndStop,
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            _edit(() => _queueEndStartAgain = value),
                       ),
-                      const SizedBox(height: 12),
                       NavisSwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: _rowPadding,
                         value: _albumQueueEnabled,
                         onChanged: _isSaving
                             ? null
@@ -251,9 +240,9 @@ class _PlaybackSettingsScreenState
                       ),
                       if (_albumQueueEnabled)
                         Padding(
-                          padding: const EdgeInsets.only(left: 16),
+                          padding: _indent,
                           child: NavisSwitchListTile(
-                            contentPadding: EdgeInsets.zero,
+                            contentPadding: _rowPadding,
                             value: _likedQueueEnabled,
                             onChanged: _isSaving
                                 ? null
@@ -266,25 +255,25 @@ class _PlaybackSettingsScreenState
                             ),
                           ),
                         ),
-                      _sectionHeader(
+                      _heading(
                         l10n.playbackSettingsTransitionsSectionTitle,
                         item: SettingsSearchItem.transitions,
                       ),
                       NavisSwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: _rowPadding,
                         value: _gaplessEnabled,
                         onChanged: _isSaving ? null : _setGaplessEnabled,
                         title: Text(l10n.playbackSettingsGaplessTitle),
                         subtitle: Text(l10n.playbackSettingsGaplessSubtitle),
                       ),
-                      if (_gaplessEnabled) ...<Widget>[
+                      if (_gaplessEnabled)
                         Padding(
-                          padding: const EdgeInsets.only(left: 16),
+                          padding: _indent,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                            children: <Widget>[
                               NavisSwitchListTile(
-                                contentPadding: EdgeInsets.zero,
+                                contentPadding: _rowPadding,
                                 value: _crossfadeEnabled,
                                 onChanged: _isSaving || castNoCrossfade
                                     ? null
@@ -299,296 +288,231 @@ class _PlaybackSettingsScreenState
                                 ),
                               ),
                               if (_crossfadeEnabled && !castNoCrossfade) ...[
-                                Text(
-                                  l10n.playbackSettingsCrossfadeDurationLabel(
-                                    _crossfadeDurationSeconds,
-                                  ),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                NavisSlider(
-                                  value: _crossfadeDurationSeconds.toDouble(),
-                                  min: 1,
-                                  max: 12,
-                                  divisions: 11,
-                                  label: '${_crossfadeDurationSeconds}s',
-                                  onChanged: _isSaving
-                                      ? null
-                                      : (value) => setState(
-                                          () => _crossfadeDurationSeconds =
-                                              value.round(),
-                                        ),
-                                ),
-                                const SizedBox(height: 8),
-                                DropdownButtonFormField<String>(
-                                  isExpanded: true,
-                                  initialValue: _crossfadeType,
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        l10n.playbackSettingsCrossfadeTypeLabel,
-                                  ),
-                                  items: [
-                                    DropdownMenuItem(
-                                      value: 'normal',
-                                      child: Text(
-                                        l10n.playbackSettingsCrossfadeTypeNormal,
-                                      ),
+                                Padding(
+                                  padding: _rowPadding,
+                                  child: Text(
+                                    l10n.playbackSettingsCrossfadeDurationLabel(
+                                      _crossfadeDurationSeconds,
                                     ),
-                                    DropdownMenuItem(
-                                      value: 'smart',
-                                      child: Text(
-                                        l10n.playbackSettingsCrossfadeTypeSmart,
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: _isSaving
-                                      ? null
-                                      : (value) {
-                                          if (value != null) {
-                                            setState(
-                                              () => _crossfadeType = value,
-                                            );
-                                          }
-                                        },
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _crossfadeType == 'smart'
+                                Padding(
+                                  padding: _rowPadding,
+                                  child: NavisSlider(
+                                    value: _crossfadeDurationSeconds.toDouble(),
+                                    min: 1,
+                                    max: 12,
+                                    divisions: 11,
+                                    label: '${_crossfadeDurationSeconds}s',
+                                    onChanged: _isSaving
+                                        ? null
+                                        : (value) => setState(
+                                            () => _crossfadeDurationSeconds =
+                                                value.round(),
+                                          ),
+                                  ),
+                                ),
+                                SettingsChoiceRow<String>(
+                                  keyPrefix: 'crossfade-type',
+                                  title:
+                                      l10n.playbackSettingsCrossfadeTypeLabel,
+                                  subtitle: _crossfadeType == 'smart'
                                       ? l10n.playbackSettingsCrossfadeTypeSmartDescription
                                       : l10n.playbackSettingsCrossfadeTypeNormalDescription,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .outline,
-                                      ),
+                                  current: _crossfadeType,
+                                  choices: <SettingsChoice<String>>[
+                                    SettingsChoice(
+                                      'normal',
+                                      l10n.playbackSettingsCrossfadeTypeNormal,
+                                    ),
+                                    SettingsChoice(
+                                      'smart',
+                                      l10n.playbackSettingsCrossfadeTypeSmart,
+                                    ),
+                                  ],
+                                  onChanged: (value) =>
+                                      _edit(() => _crossfadeType = value),
                                 ),
                               ],
                             ],
                           ),
                         ),
-                      ],
-                      // Three columns: Queue + Transitions | Volume + Speed |
-                      // Streaming + Lyrics + Scrobbling (design heights
-                      // 614/998/1020).
+                      // Three columns: Sound + Queue + Transitions | Volume +
+                      // Speed | Streaming + Lyrics + the rest. Two columns:
+                      // everything before Speed | Speed and the rest.
                       const SettingsColumnBreak(
                         columns: <int>{3},
                         crossAxisAlignment: CrossAxisAlignment.start,
                       ),
-                      _sectionHeader(
+                      _heading(
                         l10n.playbackSettingsVolumeSectionTitle,
                         first: threeColumns,
                         item: SettingsSearchItem.replayGain,
                       ),
-                      Text(
-                        castNoReplayGain
-                            ? l10n.castNotAvailableWhileCasting
-                            : !boost
-                            ? l10n.playbackSettingsReplayGainIntro
-                            : limiter
-                            ? l10n.playbackSettingsReplayGainIntroBoost
-                            : l10n.playbackSettingsReplayGainIntroBoostNoLimiter,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.outline,
+                      Padding(
+                        padding: _rowPadding,
+                        child: Text(
+                          castNoReplayGain
+                              ? l10n.castNotAvailableWhileCasting
+                              : !boost
+                              ? l10n.playbackSettingsReplayGainIntro
+                              : limiter
+                              ? l10n.playbackSettingsReplayGainIntroBoost
+                              : l10n.playbackSettingsReplayGainIntroBoostNoLimiter,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.outline,
+                              ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _replayGainMode,
-                        decoration: InputDecoration(
-                          labelText: l10n.playbackSettingsReplayGainModeLabel,
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'off',
-                            child: Text(l10n.playbackSettingsReplayGainModeOff),
-                          ),
-                          DropdownMenuItem(
-                            value: 'smart',
-                            child: Text(
+                      const SizedBox(height: 8),
+                      _locked(
+                        castNoReplayGain,
+                        SettingsChoiceRow<String>(
+                          keyPrefix: 'replay-gain-mode',
+                          title: l10n.playbackSettingsReplayGainModeLabel,
+                          subtitle: switch (_replayGainMode) {
+                            'off' =>
+                              l10n.playbackSettingsReplayGainModeOffDescription,
+                            'smart' =>
+                              l10n.playbackSettingsReplayGainModeSmartDescription,
+                            'track' =>
+                              l10n.playbackSettingsReplayGainModeTrackDescription,
+                            _ =>
+                              l10n.playbackSettingsReplayGainModeAlbumDescription,
+                          },
+                          current: _replayGainMode,
+                          choices: <SettingsChoice<String>>[
+                            SettingsChoice(
+                              'off',
+                              l10n.playbackSettingsReplayGainModeOff,
+                            ),
+                            SettingsChoice(
+                              'smart',
                               l10n.playbackSettingsReplayGainModeSmart,
                             ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'track',
-                            child: Text(
+                            SettingsChoice(
+                              'track',
                               l10n.playbackSettingsReplayGainModeTrack,
                             ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'album',
-                            child: Text(
+                            SettingsChoice(
+                              'album',
                               l10n.playbackSettingsReplayGainModeAlbum,
                             ),
-                          ),
-                        ],
-                        onChanged: _isSaving || castNoReplayGain
-                            ? null
-                            : (value) {
-                                if (value != null) {
-                                  setState(() {
-                                    _replayGainMode = value;
-                                    _untaggedPreview = null;
-                                  });
-                                }
-                              },
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        switch (_replayGainMode) {
-                          'off' =>
-                            l10n.playbackSettingsReplayGainModeOffDescription,
-                          'smart' =>
-                            l10n.playbackSettingsReplayGainModeSmartDescription,
-                          'track' =>
-                            l10n.playbackSettingsReplayGainModeTrackDescription,
-                          _ =>
-                            l10n.playbackSettingsReplayGainModeAlbumDescription,
-                        },
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.outline,
+                          ],
+                          onChanged: (value) => _edit(() {
+                            _replayGainMode = value;
+                            _untaggedPreview = null;
+                          }),
                         ),
                       ),
-                      const CastNextTrackHint(),
+                      const Padding(
+                        padding: _rowPadding,
+                        child: CastNextTrackHint(),
+                      ),
                       if (!castNoReplayGain)
-                        ..._buildReplayGainCoverage(context, l10n),
+                        Padding(
+                          padding: _rowPadding,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: _buildReplayGainCoverage(context, l10n),
+                          ),
+                        ),
                       if (_replayGainMode != 'off' && !castNoReplayGain) ...[
-                        const SizedBox(height: 12),
-                        ..._buildLoudness(
+                        const SizedBox(height: 4),
+                        _buildLoudness(
                           context,
                           l10n,
                           boost: boost,
                           limiter: limiter,
                         ),
                         const SizedBox(height: 12),
-                        _buildUntaggedLevel(context, l10n),
+                        Padding(
+                          padding: _rowPadding,
+                          child: _buildUntaggedLevel(context, l10n),
+                        ),
                         const SizedBox(height: 4),
-                        Text(
-                          l10n.playbackSettingsReplayGainUntaggedSubtitle,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.outline,
-                              ),
+                        Padding(
+                          padding: _rowPadding,
+                          child: Text(
+                            l10n.playbackSettingsReplayGainUntaggedSubtitle,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context).colorScheme.outline,
+                                ),
+                          ),
                         ),
                       ],
-                      _sectionHeader(
-                        l10n.playbackSpeedPitchTitle,
-                        item: SettingsSearchItem.speedPitch,
-                      ),
-                      if (castNoSpeed)
-                        Text(
-                          l10n.castNotAvailableWhileCasting,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.outline,
-                              ),
-                        )
-                      else
-                        const PlaybackAdjustmentPanel(showHeader: false),
-                      // Two columns: everything before Streaming | the rest
-                      // (about 1035/760 against 660/1135 when the break sat
-                      // before Speed).
                       const SettingsColumnBreak(
-                        columns: <int>{2, 3},
+                        columns: <int>{2},
                         crossAxisAlignment: CrossAxisAlignment.start,
                       ),
-                      _sectionHeader(
+                      _heading(
+                        l10n.playbackSpeedPitchTitle,
+                        first: columnCount == 2,
+                        item: SettingsSearchItem.speedPitch,
+                      ),
+                      Padding(
+                        padding: _rowPadding,
+                        child: castNoSpeed
+                            ? Text(
+                                l10n.castNotAvailableWhileCasting,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .outline,
+                                    ),
+                              )
+                            : const PlaybackAdjustmentPanel(showHeader: false),
+                      ),
+                      const SettingsColumnBreak(
+                        columns: <int>{3},
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                      ),
+                      _heading(
                         l10n.playbackSettingsStreamingSectionTitle,
-                        first: twoColumns,
+                        first: threeColumns,
                         item: SettingsSearchItem.streamingQuality,
                       ),
-                      Text(
-                        l10n.playbackSettingsWifiSectionTitle,
-                        style: Theme.of(context).textTheme.titleSmall,
+                      _subheading(l10n.playbackSettingsWifiSectionTitle),
+                      _bitrateRow(
+                        l10n,
+                        l10n.playbackSettingsWifiQualityLabel,
+                        'wifi-bitrate',
+                        _wifiBitRate,
+                        (value) => _wifiBitRate = value,
                       ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<int?>(
-                        isExpanded: true,
-                        initialValue: _wifiBitRate,
-                        decoration: InputDecoration(
-                          labelText: l10n.playbackSettingsWifiQualityLabel,
-                        ),
-                        items: _qualityOptions
-                            .map(
-                              (value) => DropdownMenuItem<int?>(
-                                value: value,
-                                child: Text(_qualityLabel(l10n, value)),
-                              ),
-                            )
-                            .toList(growable: false),
-                        onChanged: _isSaving
-                            ? null
-                            : (value) => setState(() => _wifiBitRate = value),
+                      _formatRow(
+                        l10n,
+                        l10n.playbackSettingsWifiFormatLabel,
+                        'wifi-format',
+                        _wifiFormat,
+                        (value) => _wifiFormat = value,
                       ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String?>(
-                        isExpanded: true,
-                        initialValue: _wifiFormat,
-                        decoration: InputDecoration(
-                          labelText: l10n.playbackSettingsWifiFormatLabel,
-                        ),
-                        items: _formatOptions
-                            .map(
-                              (value) => DropdownMenuItem<String?>(
-                                value: value,
-                                child: Text(_formatLabel(l10n, value)),
-                              ),
-                            )
-                            .toList(growable: false),
-                        onChanged: _isSaving
-                            ? null
-                            : (value) => setState(() => _wifiFormat = value),
+                      _subheading(l10n.playbackSettingsCellularSectionTitle),
+                      _bitrateRow(
+                        l10n,
+                        l10n.playbackSettingsCellularQualityLabel,
+                        'cellular-bitrate',
+                        _cellularBitRate,
+                        (value) => _cellularBitRate = value,
                       ),
-                      const SizedBox(height: 24),
-                      Text(
-                        l10n.playbackSettingsCellularSectionTitle,
-                        style: Theme.of(context).textTheme.titleSmall,
+                      _formatRow(
+                        l10n,
+                        l10n.playbackSettingsCellularFormatLabel,
+                        'cellular-format',
+                        _cellularFormat,
+                        (value) => _cellularFormat = value,
                       ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<int?>(
-                        isExpanded: true,
-                        initialValue: _cellularBitRate,
-                        decoration: InputDecoration(
-                          labelText: l10n.playbackSettingsCellularQualityLabel,
-                        ),
-                        items: _qualityOptions
-                            .map(
-                              (value) => DropdownMenuItem<int?>(
-                                value: value,
-                                child: Text(_qualityLabel(l10n, value)),
-                              ),
-                            )
-                            .toList(growable: false),
-                        onChanged: _isSaving
-                            ? null
-                            : (value) =>
-                                  setState(() => _cellularBitRate = value),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String?>(
-                        isExpanded: true,
-                        initialValue: _cellularFormat,
-                        decoration: InputDecoration(
-                          labelText: l10n.playbackSettingsCellularFormatLabel,
-                        ),
-                        items: _formatOptions
-                            .map(
-                              (value) => DropdownMenuItem<String?>(
-                                value: value,
-                                child: Text(_formatLabel(l10n, value)),
-                              ),
-                            )
-                            .toList(growable: false),
-                        onChanged: _isSaving
-                            ? null
-                            : (value) =>
-                                  setState(() => _cellularFormat = value),
-                      ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       SettingsSearchTarget(
                         item: SettingsSearchItem.cachedPlayback,
                         child: NavisSwitchListTile(
-                          contentPadding: EdgeInsets.zero,
+                          contentPadding: _rowPadding,
                           value: _cachedPlaybackFirst,
                           onChanged: _isSaving
                               ? null
@@ -604,7 +528,7 @@ class _PlaybackSettingsScreenState
                       SettingsSearchTarget(
                         item: SettingsSearchItem.prefetchNext,
                         child: NavisSwitchListTile(
-                          contentPadding: EdgeInsets.zero,
+                          contentPadding: _rowPadding,
                           value: _prefetchNextOnMobileData,
                           onChanged: _isSaving
                               ? null
@@ -617,7 +541,7 @@ class _PlaybackSettingsScreenState
                       ),
                       if (navisFastSeekSupported())
                         NavisSwitchListTile(
-                          contentPadding: EdgeInsets.zero,
+                          contentPadding: _rowPadding,
                           value: _fastSeekingEnabled,
                           onChanged: _isSaving
                               ? null
@@ -628,12 +552,15 @@ class _PlaybackSettingsScreenState
                             l10n.playbackSettingsFastSeekingSubtitle,
                           ),
                         ),
-                      const CastKnownDevicesSection(),
-                      _sectionHeader(l10n.playbackSettingsLyricsSectionTitle),
+                      const Padding(
+                        padding: _rowPadding,
+                        child: CastKnownDevicesSection(),
+                      ),
+                      _heading(l10n.playbackSettingsLyricsSectionTitle),
                       SettingsSearchTarget(
                         item: SettingsSearchItem.lyrics,
                         child: NavisSwitchListTile(
-                          contentPadding: EdgeInsets.zero,
+                          contentPadding: _rowPadding,
                           value: _fullscreenModeLyrics,
                           onChanged: _isSaving
                               ? null
@@ -652,7 +579,7 @@ class _PlaybackSettingsScreenState
                       // writes the whole row, so it must not hold the value.
                       ListTile(
                         key: const ValueKey('playbackSettingsScrobbleLink'),
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: _rowPadding,
                         title: Text(
                           l10n.playbackSettingsScrobblingSectionTitle,
                         ),
@@ -666,40 +593,52 @@ class _PlaybackSettingsScreenState
                           SettingsSearchItem.scrobbling,
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
                       _buildExperimentalSection(context, l10n),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: <Widget>[
-                          if (_isAutoSaving)
-                            SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Theme.of(context).colorScheme.primary,
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: _rowPadding,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            if (_isAutoSaving) ...<Widget>[
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Flexible(
+                              child: Text(
+                                _isAutoSaving
+                                    ? l10n.playbackSettingsFooterSaving
+                                    : l10n.playbackSettingsFooterIdle,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
                               ),
                             ),
-                          if (_isAutoSaving) const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              _isAutoSaving
-                                  ? l10n.playbackSettingsFooterSaving
-                                  : l10n.playbackSettingsFooterIdle,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
-                      TextButton(
-                        onPressed: _isSaving ? null : _resetDefaults,
-                        child: Text(l10n.playbackSettingsResetAction),
+                      Padding(
+                        padding: _rowPadding,
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            onPressed: _isSaving ? null : _resetDefaults,
+                            child: Text(l10n.playbackSettingsResetAction),
+                          ),
+                        ),
                       ),
                     ]),
                   ),
@@ -712,21 +651,78 @@ class _PlaybackSettingsScreenState
     );
   }
 
-  Widget _sectionHeader(
+  static const _rowPadding = EdgeInsetsDirectional.symmetric(horizontal: 16);
+  static const _indent = EdgeInsetsDirectional.only(start: 16);
+
+  Widget _heading(
     String title, {
     bool first = false,
     SettingsSearchItem? item,
   }) {
-    final header = NavisSectionHeader(
+    final heading = AppearanceHeading(
       title: title,
-      compact: true,
-      maxLines: null,
-      padding: EdgeInsetsDirectional.only(top: first ? 0 : 24, bottom: 8),
+      level: AppearanceHeadingLevel.section,
+      topPadding: first ? 0 : null,
     );
     return item == null
-        ? header
-        : SettingsSearchTarget(item: item, child: header);
+        ? heading
+        : SettingsSearchTarget(item: item, child: heading);
   }
+
+  Widget _subheading(String title) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
+    child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+  );
+
+  /// A form value changes only through the same setters the old fields used,
+  /// so the signature and the autosave see it; nothing while a reset runs.
+  void _edit(VoidCallback change) {
+    if (_isSaving) return;
+    setState(change);
+  }
+
+  /// A row the casting receiver cannot honour: dimmed and out of reach.
+  Widget _locked(bool locked, Widget child) => locked
+      ? ExcludeFocus(
+          child: IgnorePointer(child: Opacity(opacity: 0.38, child: child)),
+        )
+      : child;
+
+  // The sheet's choices are non-null: tapping the current radio reports null,
+  // so 0 stands for "Original Quality" and '' for "Server Default".
+  Widget _bitrateRow(
+    AppLocalizations l10n,
+    String title,
+    String keyPrefix,
+    int? value,
+    void Function(int?) assign,
+  ) => SettingsChoiceRow<int>(
+    keyPrefix: keyPrefix,
+    title: title,
+    current: value ?? 0,
+    choices: <SettingsChoice<int>>[
+      for (final option in _qualityOptions)
+        SettingsChoice(option ?? 0, _qualityLabel(l10n, option)),
+    ],
+    onChanged: (picked) => _edit(() => assign(picked == 0 ? null : picked)),
+  );
+
+  Widget _formatRow(
+    AppLocalizations l10n,
+    String title,
+    String keyPrefix,
+    String? value,
+    void Function(String?) assign,
+  ) => SettingsChoiceRow<String>(
+    keyPrefix: keyPrefix,
+    title: title,
+    current: value ?? '',
+    choices: <SettingsChoice<String>>[
+      for (final option in _formatOptions)
+        SettingsChoice(option ?? '', _formatLabel(l10n, option)),
+    ],
+    onChanged: (picked) => _edit(() => assign(picked.isEmpty ? null : picked)),
+  );
 
   String _qualityLabel(AppLocalizations l10n, int? value) {
     return value == null
@@ -744,92 +740,32 @@ class _PlaybackSettingsScreenState
     BuildContext context,
     AppLocalizations l10n,
   ) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: NavisShapeData.of(context).mdAll,
+    return SettingsCollapsibleGroup(
+      leading: const Icon(Icons.science_outlined),
+      title: l10n.playbackSettingsExperimentalTitle,
+      buildCollapsed: false,
       child: Column(
         children: <Widget>[
-          InkWell(
-            borderRadius: NavisShapeData.of(context).mdAll,
-            onTap: () {
-              setState(() {
-                _experimentalExpanded = !_experimentalExpanded;
-              });
-            },
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.science_outlined,
-                    size: 22,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      l10n.playbackSettingsExperimentalTitle,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  AnimatedRotation(
-                    turns: _experimentalExpanded ? 0.5 : 0,
-                    duration: MotionPolicy.of(context).surface,
-                    curve: Curves.easeOutCubic,
-                    child: const Icon(Icons.keyboard_arrow_down_rounded),
-                  ),
-                ],
-              ),
-            ),
+          NavisSwitchListTile(
+            contentPadding: _rowPadding,
+            value: _matchFlowEnabled,
+            onChanged: _isSaving
+                ? null
+                : (value) => setState(() => _matchFlowEnabled = value),
+            title: Text(l10n.matchFlowTitle),
+            subtitle: Text(l10n.matchFlowPlaybackSettingsSubtitle),
           ),
-          ClipRect(
-            child: AnimatedAlign(
-              alignment: Alignment.topCenter,
-              heightFactor: _experimentalExpanded ? 1 : 0,
-              duration: MotionPolicy.of(context).surface,
-              curve: Curves.easeOutCubic,
-              child: AnimatedOpacity(
-                opacity: _experimentalExpanded ? 1 : 0,
-                duration: MotionPolicy.of(context).surface,
-                curve: Curves.easeOutCubic,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-                  child: Column(
-                    children: _buildExperimentalControls(context, l10n),
-                  ),
-                ),
-              ),
+          if (_matchFlowEnabled)
+            ListTile(
+              contentPadding: _rowPadding,
+              leading: const Icon(Icons.account_tree_outlined),
+              title: Text(l10n.matchFlowManageTitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => NavService.openMatchFlow(context, ref),
             ),
-          ),
         ],
       ),
     );
-  }
-
-  List<Widget> _buildExperimentalControls(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) {
-    return <Widget>[
-      NavisSwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        value: _matchFlowEnabled,
-        onChanged: _isSaving
-            ? null
-            : (value) => setState(() => _matchFlowEnabled = value),
-        title: Text(l10n.matchFlowTitle),
-        subtitle: Text(l10n.matchFlowPlaybackSettingsSubtitle),
-      ),
-      if (_matchFlowEnabled)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.account_tree_outlined),
-          title: Text(l10n.matchFlowManageTitle),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => NavService.openMatchFlow(context, ref),
-        ),
-    ];
   }
 
   /// How much of the library has ReplayGain data, what the rest plays at, and
@@ -1282,8 +1218,9 @@ class _PlaybackSettingsScreenState
     });
   }
 
-  /// The Loudness label, the four preset tiles and, for Custom, its slider.
-  List<Widget> _buildLoudness(
+  /// The Loudness value row (its sheet lists the four presets) and, for Custom,
+  /// its slider.
+  Widget _buildLoudness(
     BuildContext context,
     AppLocalizations l10n, {
     required bool boost,
@@ -1322,60 +1259,75 @@ class _PlaybackSettingsScreenState
         ),
       ),
     ];
-    return <Widget>[
-      HighlightedAppearanceOption(
-        highlight: SetupHighlight.loudnessPresets,
-        builder: (context, adornment) => titleWithAdornment(
-          l10n.playbackSettingsLoudnessLabel,
-          adornment,
-          style: theme.textTheme.titleSmall,
-        ),
-      ),
-      RadioGroup<ReplayGainLoudness>(
-        groupValue: _replayGainLoudness,
-        onChanged: (value) {
-          if (value != null) _chooseLoudness(value);
-        },
-        child: Column(
-          children: <Widget>[
-            for (final (value, title, subtitle) in tiles)
-              RadioListTile<ReplayGainLoudness>(
-                key: ValueKey<String>('loudness-${value.name}'),
-                contentPadding: EdgeInsets.zero,
-                value: value,
-                title: Text(title),
-                subtitle: Text(subtitle),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        HighlightedAppearanceOption(
+          highlight: SetupHighlight.loudnessPresets,
+          builder: (context, adornment) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // Values are the enum names: the sheet keys its tiles
+              // `loudness-<name>`.
+              SettingsChoiceRow<String>(
+                key: const ValueKey('playbackSettingsLoudness'),
+                keyPrefix: 'loudness',
+                title: l10n.playbackSettingsLoudnessLabel,
+                subtitle: tiles
+                    .firstWhere((t) => t.$1 == _replayGainLoudness)
+                    .$3,
+                current: _replayGainLoudness.name,
+                choices: <SettingsChoice<String>>[
+                  for (final (value, title, subtitle) in tiles)
+                    SettingsChoice(value.name, title, subtitle: subtitle),
+                ],
+                onChanged: (name) =>
+                    _chooseLoudness(ReplayGainLoudness.values.byName(name)),
               ),
-          ],
-        ),
-      ),
-      if (custom)
-        Semantics(
-          label: l10n.playbackSettingsLoudnessLabel,
-          child: NavisSlider(
-            key: const ValueKey<String>('loudness-custom-slider'),
-            value: _normalizeReplayGainPreamp(_replayGainPreamp),
-            min: replayGainMinOffsetDb,
-            max: replayGainMaxOffsetDb,
-            divisions: 28,
-            label: '${_signedDb(offset, plus: true)} dB',
-            semanticFormatterCallback: (value) =>
-                '${_signedDb(_normalizeReplayGainPreamp(value), plus: true)} dB',
-            onChanged: _isSaving
-                ? null
-                : (value) => setState(
-                    () => _replayGainPreamp = _normalizeReplayGainPreamp(value),
-                  ),
+              if (adornment != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 16),
+                  child: adornment,
+                ),
+            ],
           ),
         ),
-      if (!boost)
-        Text(
-          l10n.playbackSettingsLoudnessNoBoost,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.outline,
+        if (custom)
+          Padding(
+            padding: _rowPadding,
+            child: Semantics(
+              label: l10n.playbackSettingsLoudnessLabel,
+              child: NavisSlider(
+                key: const ValueKey<String>('loudness-custom-slider'),
+                value: _normalizeReplayGainPreamp(_replayGainPreamp),
+                min: replayGainMinOffsetDb,
+                max: replayGainMaxOffsetDb,
+                divisions: 28,
+                label: '${_signedDb(offset, plus: true)} dB',
+                semanticFormatterCallback: (value) =>
+                    '${_signedDb(_normalizeReplayGainPreamp(value), plus: true)} dB',
+                onChanged: _isSaving
+                    ? null
+                    : (value) => setState(
+                        () => _replayGainPreamp = _normalizeReplayGainPreamp(
+                          value,
+                        ),
+                      ),
+              ),
+            ),
           ),
-        ),
-    ];
+        if (!boost)
+          Padding(
+            padding: _rowPadding,
+            child: Text(
+              l10n.playbackSettingsLoudnessNoBoost,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override

@@ -1415,6 +1415,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackSettingsLoadError => 'Could Not Load Playback Settings';
 
   @override
+  String get playbackSettingsSoundSectionTitle => 'Sound';
+
+  @override
   String get playbackSettingsWifiSectionTitle => 'Wi-Fi Streaming';
 
   @override

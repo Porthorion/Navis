@@ -2130,6 +2130,12 @@ abstract class AppLocalizations {
   /// **'Could Not Load Playback Settings'**
   String get playbackSettingsLoadError;
 
+  /// No description provided for @playbackSettingsSoundSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get playbackSettingsSoundSectionTitle;
+
   /// No description provided for @playbackSettingsWifiSectionTitle.
   ///
   /// In en, this message translates to:

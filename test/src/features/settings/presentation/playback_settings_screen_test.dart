@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +33,10 @@ import 'package:navis/src/features/player/presentation/playback_adjustment_contr
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -195,7 +199,9 @@ void main() {
       }
 
       Finder header(String title) => find.byWidgetPredicate(
-        (w) => w is NavisSectionHeader && w.title == title,
+        (w) =>
+            (w is AppearanceHeading && w.title == title) ||
+            (w is NavisSectionHeader && w.title == title),
       );
 
       testWidgets('headed sections and their controls run in plan order', (
@@ -207,6 +213,8 @@ void main() {
         )!;
         double top(Finder f) => tester.getTopLeft(f.first).dy;
         final ordered = <Finder>[
+          header(l10n.playbackSettingsSoundSectionTitle),
+          find.byKey(const ValueKey('equalizerEntryPoint')),
           header(l10n.playbackSettingsQueueSectionTitle),
           find.text(l10n.playbackSettingsQueueEndLabel),
           find.text(l10n.playbackSettingsAlbumQueueTitle),
@@ -270,8 +278,9 @@ void main() {
             castDeviceSettingsStoreProvider.overrideWithValue(fake),
           ],
         );
-        // Crossfade subtitle, ReplayGain intro and the speed section.
-        expect(find.text('Not available while casting'), findsNWidgets(3));
+        // The Equalizer row, the crossfade subtitle, the ReplayGain intro and
+        // the speed section.
+        expect(find.text('Not available while casting'), findsNWidgets(4));
         final crossfade = tester.widget<NavisSwitchListTile>(
           find.widgetWithText(NavisSwitchListTile, 'Enable Cross-Fade'),
         );
@@ -703,11 +712,7 @@ void main() {
         tester,
       ) async {
         await pump(tester);
-        final modeField = find.byType(DropdownButtonFormField<String>);
-        await tester.ensureVisible(modeField);
-        await tester.tap(modeField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Smart').last);
+        await _pick(tester, _row('ReplayGain Mode'), 'Smart');
         await tester.pumpAndSettle(const Duration(milliseconds: 600));
         expect(saved?.replayGainMode, 'smart');
         expect(
@@ -840,22 +845,36 @@ void main() {
       }
 
       Finder tile(String name) => find.byKey(ValueKey('loudness-$name'));
+      final loudnessRow = find.byKey(
+        const ValueKey('playbackSettingsLoudness'),
+      );
+      // A pick without the sheet, for the tests of the autosave debounce.
+      Future<void> pickLoudness(WidgetTester tester, String name) async {
+        tester.widget<SettingsChoiceRow<String>>(loudnessRow).onChanged(name);
+        await tester.pump();
+      }
+
       // "Custom" also names a crossfade type elsewhere on the page.
       Finder inGroup(String text) => find.descendant(
-        of: find.byType(RadioGroup<ReplayGainLoudness>),
+        of: find.byType(RadioGroup<String>),
         matching: find.text(text),
       );
       final slider = find.byKey(const ValueKey('loudness-custom-slider'));
 
-      String? selected(WidgetTester tester) => tester
-          .widget<RadioGroup<ReplayGainLoudness>>(
-            find.byType(RadioGroup<ReplayGainLoudness>),
-          )
-          .groupValue
-          ?.name;
+      String? selected(WidgetTester tester) =>
+          tester.widget<SettingsChoiceRow<String>>(loudnessRow).current;
+
+      Future<void> openLoudness(WidgetTester tester) async {
+        await _tapVisible(tester, loudnessRow);
+        await tester.pumpAndSettle();
+      }
 
       Future<void> choose(WidgetTester tester, String name) async {
-        await _tapVisible(tester, tile(name));
+        await openLoudness(tester);
+        // A small window scrolls the sheet.
+        await tester.ensureVisible(tile(name));
+        await tester.pumpAndSettle();
+        await tester.tap(tile(name));
         await tester.pumpAndSettle();
       }
 
@@ -870,6 +889,7 @@ void main() {
         await pump(tester);
         expect(find.text('Loudness'), findsOneWidget);
         expect(selected(tester), 'normal');
+        await openLoudness(tester);
         for (final text in [
           'Quiet',
           '${minus}18 LUFS · ReplayGain reference level, most headroom',
@@ -907,6 +927,7 @@ void main() {
         await pump(tester, boost: false, limiter: false);
         expect(find.text(line), findsOneWidget);
         // The shared line above explains the limits, so Loud is just its level.
+        await openLoudness(tester);
         expect(inGroup('${minus}11 LUFS'), findsOneWidget);
         expect(find.textContaining('Raises songs'), findsNothing);
       });
@@ -915,6 +936,7 @@ void main() {
         tester,
       ) async {
         await pump(tester, limiter: false);
+        await openLoudness(tester);
         expect(
           find.text(
             '${minus}11 LUFS · Raises songs as far as their peaks allow',
@@ -1029,7 +1051,7 @@ void main() {
         tester,
       ) async {
         await pump(tester);
-        await tester.tap(tile('loud'));
+        await pickLoudness(tester, 'loud');
         await tester.pump(const Duration(milliseconds: 100));
         expect(saves, 0);
         await tester.pumpWidget(const SizedBox());
@@ -1056,7 +1078,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 700));
         expect(writes, [ReplayGainLoudness.loud]);
         // Not choose(): the in-flight save keeps a spinner animating.
-        await tester.tap(tile('quiet'));
+        await pickLoudness(tester, 'quiet');
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pumpWidget(const SizedBox());
         gate.complete();
@@ -1080,11 +1102,11 @@ void main() {
         tester,
       ) async {
         await pump(tester);
-        await tester.tap(tile('quiet'));
+        await pickLoudness(tester, 'quiet');
         await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(tile('loud'));
+        await pickLoudness(tester, 'loud');
         await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(tile('custom'));
+        await pickLoudness(tester, 'custom');
         await tester.pump(const Duration(milliseconds: 100));
         expect(saves, 0);
         await settleSave(tester);
@@ -1098,9 +1120,9 @@ void main() {
         tester,
       ) async {
         await pump(tester);
-        await tester.tap(tile('loud'));
+        await pickLoudness(tester, 'loud');
         await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(tile('normal'));
+        await pickLoudness(tester, 'normal');
         // The frame that rebuilds the form is what cancels the pending save.
         await tester.pump();
         await settleSave(tester);
@@ -1112,6 +1134,7 @@ void main() {
         (tester) async {
           final handle = tester.ensureSemantics();
           await pump(tester);
+          await openLoudness(tester);
           for (final (name, title, subtitle) in [
             ('quiet', 'Quiet', 'ReplayGain reference level'),
             ('normal', 'Normal', "Spotify and YouTube's default level"),
@@ -1146,7 +1169,7 @@ void main() {
         await pump(tester, viewport: const Size(360, 700), textScale: 2);
         await choose(tester, 'custom');
         expect(tester.takeException(), isNull);
-        expect(tile('custom').hitTestable(), findsOneWidget);
+        expect(slider.hitTestable(), findsOneWidget);
       });
 
       testWidgets('the New tag sits on the Loudness label and clears', (
@@ -1156,11 +1179,16 @@ void main() {
           tester,
           highlights: const <SetupHighlight>{SetupHighlight.loudnessPresets},
         );
-        final label = find
-            .ancestor(of: find.text('Loudness'), matching: find.byType(Row))
-            .first;
+        final highlighted = find.byType(HighlightedAppearanceOption);
         expect(
-          find.descendant(of: label, matching: find.byType(NewFeatureTag)),
+          find.descendant(of: highlighted, matching: find.text('Loudness')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: highlighted,
+            matching: find.byType(NewFeatureTag),
+          ),
           findsOneWidget,
         );
         await tester.pump(const Duration(milliseconds: 500));
@@ -1455,6 +1483,161 @@ void main() {
       }, variant: TargetPlatformVariant({platform}));
     }
 
+    group('flat page with value rows', () {
+      AppSettingsModel? saved;
+
+      Future<void> pump(
+        WidgetTester tester, {
+        Size viewport = const Size(390, 6000),
+        double textScale = 1,
+        AppSettingsModel? settings,
+      }) async {
+        setAdaptiveTestViewport(tester, viewport);
+        saved = null;
+        when(() => repository.getSettings())
+            .thenAnswer((_) async => initialSettings);
+        when(() => repository.saveSettings(any()))
+            .thenAnswer((invocation) async {
+              saved = invocation.positionalArguments.first as AppSettingsModel;
+            });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              replayGainLibraryGainsProvider.overrideWith(
+                (ref) async => (count: 0, median: null, total: 0, withData: 0),
+              ),
+              settingsRepositoryProvider.overrideWithValue(repository),
+              appSettingsProvider.overrideWithValue(
+                AsyncData(
+                  settings ??
+                      initialSettings.copyWith(
+                        crossfadeEnabled: true,
+                        replayGainMode: 'track',
+                      ),
+                ),
+              ),
+              eqCapabilitiesProvider.overrideWithValue(
+                EqCapabilities.available,
+              ),
+              playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+              equalizerProvider.overrideWith(_FakeEq.new),
+            ],
+            child: _buildTestApp(textScale: textScale),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('an Equalizer row leads the page with the current preset', (
+        tester,
+      ) async {
+        await pump(tester);
+        final entry = find.byKey(const ValueKey('equalizerEntryPoint'));
+        expect(entry, findsOneWidget);
+        expect(tester.widget<ListTile>(entry).enabled, isTrue);
+        expect(
+          find.descendant(of: entry, matching: find.text('Custom')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(entry).dy,
+          lessThan(tester.getTopLeft(find.text('When the queue ends')).dy),
+        );
+      });
+
+      testWidgets('crossfade type and the cellular rows pick from a sheet and '
+          'autosave', (tester) async {
+        await pump(tester);
+        await _pick(tester, _row('Max Bitrate', last: true), '128 kbps');
+        await tester.pumpAndSettle();
+        await _pick(tester, _row('Preferred Format', last: true), 'AAC');
+        await tester.pumpAndSettle();
+        await _pick(tester, _row('Cross-Fade Mode'), 'Smart');
+        await tester.pumpAndSettle();
+        // The sheet is gone and the rows show the picks.
+        expect(find.byType(RadioGroup<String>), findsNothing);
+        expect(
+          find.descendant(
+            of: _row('Max Bitrate', last: true),
+            matching: find.text('128 kbps'),
+          ),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 420));
+        await tester.pumpAndSettle();
+        expect(saved?.cellularMaxBitRate, 128);
+        expect(saved?.cellularFormat, 'aac');
+        expect(saved?.crossfadeType, 'smart');
+        // Wi-Fi was not touched.
+        expect(saved?.wifiMaxBitRate, isNull);
+      });
+
+      testWidgets('Reset Defaults puts the stored defaults back in the rows', (
+        tester,
+      ) async {
+        await pump(tester);
+        await _pick(tester, _row('Max Bitrate', last: true), '96 kbps');
+        await tester.pump(const Duration(milliseconds: 50));
+        final resetDefaults = find.text('Reset Defaults');
+        await tester.ensureVisible(resetDefaults);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(resetDefaults);
+        await tester.pumpAndSettle();
+        verify(() => repository.resetPlaybackDefaults()).called(1);
+        // getSettings serves the stored 192 kbps again.
+        expect(
+          find.descendant(
+            of: _row('Max Bitrate', last: true),
+            matching: find.text('192 kbps'),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('at 2.0 text no value or hint is truncated', (tester) async {
+        await pump(tester, viewport: const Size(390, 12000), textScale: 2);
+        expect(tester.takeException(), isNull);
+        for (final element in find.byType(Text).evaluate()) {
+          final box = element.renderObject;
+          if (box is! RenderParagraph) continue;
+          expect(
+            box.didExceedMaxLines,
+            isFalse,
+            reason: 'truncated: ${box.text.toPlainText()}',
+          );
+        }
+        expect(find.text('Start again from the top'), findsOneWidget);
+      });
+
+      testWidgets('the ReplayGain focus link lands on the Volume heading', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(390, 700));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              replayGainLibraryGainsProvider.overrideWith(
+                (ref) async => (count: 0, median: null, total: 0, withData: 0),
+              ),
+              settingsRepositoryProvider.overrideWithValue(repository),
+              appSettingsProvider.overrideWithValue(
+                AsyncData(initialSettings.copyWith(replayGainMode: 'track')),
+              ),
+              playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+              equalizerProvider.overrideWith(_FakeEq.new),
+            ],
+            child: _buildTestApp(focusReplayGain: true),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final volume = find.byWidgetPredicate(
+          (w) => w is AppearanceHeading && w.title == 'Volume',
+        );
+        expect(volume, findsOneWidget);
+        expect(tester.getTopLeft(volume).dy, lessThan(120));
+      });
+    });
+
     group('when the queue ends', () {
       AppSettingsModel? saved;
       final dropdown = find.byKey(const ValueKey('playbackSettingsQueueEnd'));
@@ -1674,20 +1857,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _tapVisible(
-        tester,
-        find.byType(DropdownButtonFormField<int?>).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('320 kbps').last);
+      await _pick(tester, _row('Max Bitrate'), '320 kbps');
       await tester.pumpAndSettle();
 
-      await _tapVisible(
-        tester,
-        find.byType(DropdownButtonFormField<String?>).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('OPUS').last);
+      await _pick(tester, _row('Preferred Format'), 'OPUS');
       await tester.pumpAndSettle();
 
       final cachedFirstToggle = find.widgetWithText(
@@ -1779,12 +1952,7 @@ void main() {
       }
 
       Future<void> editWifiBitRate(WidgetTester tester) async {
-        await _tapVisible(
-          tester,
-          find.byType(DropdownButtonFormField<int?>).first,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('320 kbps').last);
+        await _pick(tester, _row('Max Bitrate'), '320 kbps');
         // No settle: the 420 ms autosave debounce stays pending.
         await tester.pump(const Duration(milliseconds: 50));
       }
@@ -1807,10 +1975,13 @@ void main() {
 
         expect(events, ['reset']);
         expect(stored.wifiMaxBitRate, initialSettings.wifiMaxBitRate);
-        final wifiField = tester.widget<DropdownButtonFormField<int?>>(
-          find.byType(DropdownButtonFormField<int?>).first,
+        expect(
+          find.descendant(
+            of: _row('Max Bitrate'),
+            matching: find.text('Original Quality'),
+          ),
+          findsOneWidget,
         );
-        expect(wifiField.initialValue, initialSettings.wifiMaxBitRate);
       });
 
       testWidgets('reset waits for an in-flight autosave and is not '
@@ -1831,10 +2002,13 @@ void main() {
 
         expect(events, ['save:begin', 'save:end', 'reset']);
         expect(stored.wifiMaxBitRate, initialSettings.wifiMaxBitRate);
-        final wifiField = tester.widget<DropdownButtonFormField<int?>>(
-          find.byType(DropdownButtonFormField<int?>).first,
+        expect(
+          find.descendant(
+            of: _row('Max Bitrate'),
+            matching: find.text('Original Quality'),
+          ),
+          findsOneWidget,
         );
-        expect(wifiField.initialValue, initialSettings.wifiMaxBitRate);
       });
       testWidgets('leaving the page while a save drains still resets', (
         tester,
@@ -2016,19 +2190,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _tapVisible(
-        tester,
-        find.byType(DropdownButtonFormField<int?>).first,
-      );
+      await _pick(tester, _row('Max Bitrate'), 'Original Quality');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Original Quality').last);
-      await tester.pumpAndSettle();
-      await _tapVisible(
-        tester,
-        find.byType(DropdownButtonFormField<String?>).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Server Default').last);
+      await _pick(tester, _row('Preferred Format'), 'Server Default');
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
@@ -2063,12 +2227,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _tapVisible(
-        tester,
-        find.byType(DropdownButtonFormField<String?>).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('VORBIS').last);
+      await _pick(tester, _row('Preferred Format'), 'VORBIS');
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
@@ -2147,9 +2306,7 @@ void main() {
       expect(savedModel!.gaplessEnabled, isTrue);
     });
 
-    testWidgets('integration switches and the Equalizer are not on Playback', (
-      tester,
-    ) async {
+    testWidgets('integration switches are not on Playback', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -2169,8 +2326,8 @@ void main() {
       expect(find.textContaining('LRCLIB'), findsNothing);
       expect(find.textContaining('Same Vibes'), findsNothing);
       expect(find.text('Server Mix'), findsNothing);
-      // Settings › Equalizer is the single settings entry for it.
-      expect(find.byType(EqualizerEntry), findsNothing);
+      // The Sound row only links to the Equalizer page.
+      expect(find.byType(EqualizerEntry), findsOneWidget);
     });
 
     testWidgets('autosave cannot revert a choice made in Integrations', (
@@ -2235,6 +2392,19 @@ void main() {
 
 /// Scrolls [target] into view and lets the layout settle before it is tapped:
 /// the Playback page is longer than the default test viewport.
+/// The value row titled [title] (Wi-Fi first, or Cellular with [last]).
+Finder _row(String title, {bool last = false}) {
+  final rows = find.widgetWithText(ListTile, title);
+  return last ? rows.last : rows.first;
+}
+
+/// Opens [row]'s choice sheet and taps [option] in it.
+Future<void> _pick(WidgetTester tester, Finder row, String option) async {
+  await _tapVisible(tester, row);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+}
+
 Future<void> _tapVisible(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();

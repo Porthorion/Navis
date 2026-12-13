@@ -7250,7 +7250,11 @@ Desktop volume follows a parallel local-settings path:
    says "A limiter keeps peaks from clipping" only where
    `replayGainLimiterSupported` is true and "Raises songs as far as their
    peaks allow" otherwise, and a platform that cannot boost shows one line that
-   it can only turn songs down). The radio group autosaves with the rest of
+   it can only turn songs down). Playback is one flat page (ST1 P6): every
+   choice (queue end, crossfade mode, ReplayGain mode, Loudness, Wi-Fi and
+   cellular bitrate and format) is a `SettingsChoiceRow` that opens the shared
+   choice sheet and calls the same form setter as before, and an Equalizer row
+   (`EqualizerEntry`) leads the page. The Loudness choice autosaves with the rest of
    the page: only Custom's offset is part of the form signature, so switching
    a preset away and back writes nothing. The coverage line counts library
    songs with a usable track or album gain out of all live songs (not

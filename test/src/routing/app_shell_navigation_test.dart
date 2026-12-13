@@ -14604,10 +14604,10 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('playbackSettingsQueueEnd')));
       await tester.pumpAndSettle();
-      expect(find.byType(DropdownMenuItem<bool>), findsWidgets);
+      expect(find.byType(RadioListTile<bool>), findsWidgets);
       await tapRow(tester, en.settingsSyncTitle);
       expect(location(container), SettingsPage.sync.location);
-      expect(find.byType(DropdownMenuItem<bool>), findsNothing);
+      expect(find.byType(RadioListTile<bool>), findsNothing);
     });
 
     testWidgets('a menu opened from a page stays inside the pane', (
@@ -14621,7 +14621,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('playbackSettingsQueueEnd')));
       await tester.pumpAndSettle();
       final pane = tester.getRect(find.byType(PlaybackSettingsScreen));
-      final item = tester.getRect(find.byType(DropdownMenuItem<bool>).last);
+      final item = tester.getRect(find.byType(RadioListTile<bool>).last);
       expect(pane.contains(item.topLeft), isTrue);
       expect(pane.contains(item.bottomRight), isTrue);
     });
