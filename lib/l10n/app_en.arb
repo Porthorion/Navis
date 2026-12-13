@@ -1781,13 +1781,17 @@
   "cacheSettingsRollingSection": "Streaming Cache",
   "cacheSettingsRollingDescription": "Recently streamed tracks are cached automatically. Oldest tracks are evicted when the budget is exceeded.",
   "cacheSettingsRollingBudgetLabel": "Cache Budget",
-  "cacheSettingsRollingCurrentSize": "{used} / {budget}",
-  "@cacheSettingsRollingCurrentSize": {
-    "placeholders": {
-      "used": { "type": "String" },
-      "budget": { "type": "String" }
-    }
-  },
+  "cacheSettingsHeroTitle": "{size} in use",
+  "@cacheSettingsHeroTitle": { "placeholders": { "size": { "type": "String" } } },
+  "cacheSettingsHeroSubtitle": "Streaming cache, cover art and downloads on this device",
+  "cacheSettingsLegendStreaming": "Streaming {size}",
+  "@cacheSettingsLegendStreaming": { "placeholders": { "size": { "type": "String" } } },
+  "cacheSettingsLegendCoverArt": "Cover art {size}",
+  "@cacheSettingsLegendCoverArt": { "placeholders": { "size": { "type": "String" } } },
+  "cacheSettingsLegendDownloads": "Downloads {size}",
+  "@cacheSettingsLegendDownloads": { "placeholders": { "size": { "type": "String" } } },
+  "cacheSettingsClearAction": "Clear",
+  "cacheSettingsResetAction": "Reset",
   "cacheSettingsRollingTrackCount": "{count, plural, =0{No cached tracks} =1{1 cached track} other{{count} cached tracks}}",
   "@cacheSettingsRollingTrackCount": {
     "placeholders": {
@@ -2863,7 +2867,13 @@
   "desktopKeepMiniPlayer": "Keep Mini Player",
   "desktopViewUnavailableOnDisplay": "This display cannot fit Desktop View. Mini Player is available until Navis moves to a larger display.",
   "unavailableReviewTitle": "Unavailable Items",
-  "unavailableReviewEmpty": "No unavailable items are waiting for review.",
+  "unavailableReviewEmptyTitle": "Nothing Unavailable",
+  "unavailableReviewEmpty": "Songs that disappear from your server show up here, so you can remove them from your likes.",
+  "unavailableReviewLead": "{count, plural, =1{1 item unavailable} other{{count} items unavailable}}",
+  "@unavailableReviewLead": { "placeholders": { "count": { "type": "int" } } },
+  "unavailableReviewGroupRemoveAll": "Remove All",
+  "unavailableReviewGroupSongs": "{count, plural, =1{1 song} other{{count} songs}}",
+  "@unavailableReviewGroupSongs": { "placeholders": { "count": { "type": "int" } } },
   "unavailableReviewIntro": "These items are no longer on your server. Your likes, ratings and playlists still keep them, and nothing is deleted unless you choose.",
   "unavailableReviewLoadError": "Could not load the review list.",
   "unavailableReviewUnknownTitle": "Unknown Item",

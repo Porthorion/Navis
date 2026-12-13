@@ -6123,11 +6123,47 @@ abstract class AppLocalizations {
   /// **'Cache Budget'**
   String get cacheSettingsRollingBudgetLabel;
 
-  /// No description provided for @cacheSettingsRollingCurrentSize.
+  /// No description provided for @cacheSettingsHeroTitle.
   ///
   /// In en, this message translates to:
-  /// **'{used} / {budget}'**
-  String cacheSettingsRollingCurrentSize(String used, String budget);
+  /// **'{size} in use'**
+  String cacheSettingsHeroTitle(String size);
+
+  /// No description provided for @cacheSettingsHeroSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Streaming cache, cover art and downloads on this device'**
+  String get cacheSettingsHeroSubtitle;
+
+  /// No description provided for @cacheSettingsLegendStreaming.
+  ///
+  /// In en, this message translates to:
+  /// **'Streaming {size}'**
+  String cacheSettingsLegendStreaming(String size);
+
+  /// No description provided for @cacheSettingsLegendCoverArt.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover art {size}'**
+  String cacheSettingsLegendCoverArt(String size);
+
+  /// No description provided for @cacheSettingsLegendDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads {size}'**
+  String cacheSettingsLegendDownloads(String size);
+
+  /// No description provided for @cacheSettingsClearAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get cacheSettingsClearAction;
+
+  /// No description provided for @cacheSettingsResetAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get cacheSettingsResetAction;
 
   /// No description provided for @cacheSettingsRollingTrackCount.
   ///
@@ -9651,11 +9687,35 @@ abstract class AppLocalizations {
   /// **'Unavailable Items'**
   String get unavailableReviewTitle;
 
+  /// No description provided for @unavailableReviewEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing Unavailable'**
+  String get unavailableReviewEmptyTitle;
+
   /// No description provided for @unavailableReviewEmpty.
   ///
   /// In en, this message translates to:
-  /// **'No unavailable items are waiting for review.'**
+  /// **'Songs that disappear from your server show up here, so you can remove them from your likes.'**
   String get unavailableReviewEmpty;
+
+  /// No description provided for @unavailableReviewLead.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item unavailable} other{{count} items unavailable}}'**
+  String unavailableReviewLead(int count);
+
+  /// No description provided for @unavailableReviewGroupRemoveAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove All'**
+  String get unavailableReviewGroupRemoveAll;
+
+  /// No description provided for @unavailableReviewGroupSongs.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song} other{{count} songs}}'**
+  String unavailableReviewGroupSongs(int count);
 
   /// No description provided for @unavailableReviewIntro.
   ///

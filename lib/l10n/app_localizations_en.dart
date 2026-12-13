@@ -3885,9 +3885,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheSettingsRollingBudgetLabel => 'Cache Budget';
 
   @override
-  String cacheSettingsRollingCurrentSize(String used, String budget) {
-    return '$used / $budget';
+  String cacheSettingsHeroTitle(String size) {
+    return '$size in use';
   }
+
+  @override
+  String get cacheSettingsHeroSubtitle =>
+      'Streaming cache, cover art and downloads on this device';
+
+  @override
+  String cacheSettingsLegendStreaming(String size) {
+    return 'Streaming $size';
+  }
+
+  @override
+  String cacheSettingsLegendCoverArt(String size) {
+    return 'Cover art $size';
+  }
+
+  @override
+  String cacheSettingsLegendDownloads(String size) {
+    return 'Downloads $size';
+  }
+
+  @override
+  String get cacheSettingsClearAction => 'Clear';
+
+  @override
+  String get cacheSettingsResetAction => 'Reset';
 
   @override
   String cacheSettingsRollingTrackCount(int count) {
@@ -6077,8 +6102,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unavailableReviewTitle => 'Unavailable Items';
 
   @override
+  String get unavailableReviewEmptyTitle => 'Nothing Unavailable';
+
+  @override
   String get unavailableReviewEmpty =>
-      'No unavailable items are waiting for review.';
+      'Songs that disappear from your server show up here, so you can remove them from your likes.';
+
+  @override
+  String unavailableReviewLead(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items unavailable',
+      one: '1 item unavailable',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get unavailableReviewGroupRemoveAll => 'Remove All';
+
+  @override
+  String unavailableReviewGroupSongs(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count songs',
+      one: '1 song',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get unavailableReviewIntro =>

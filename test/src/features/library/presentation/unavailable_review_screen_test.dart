@@ -71,7 +71,7 @@ void main() {
     expect(find.text('Find Match'), findsOneWidget);
     expect(find.text('Keep for Later'), findsOneWidget);
     // No liked song row behind this entry, so there is nothing to un-like.
-    expect(find.text('Remove from Liked'), findsNothing);
+    expect(find.byTooltip('Remove from Liked'), findsNothing);
 
     await tester.tap(find.text('Keep for Later'));
     await tester.pumpAndSettle();
@@ -394,10 +394,7 @@ void main() {
         {for (final r in all) r.oldId: r.disposition},
         {'a': 'keptForLater', 'b': 'keptForLater', 'c': 'removedFromLiked'},
       );
-      expect(
-        find.text('No unavailable items are waiting for review.'),
-        findsOneWidget,
-      );
+      expect(find.text('Nothing Unavailable'), findsOneWidget);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
@@ -407,7 +404,7 @@ void main() {
       await _review(database, serverId, 'gone', 'Gone');
 
       await _pumpScreen(tester, database, serverId);
-      await tester.tap(find.text('Remove from Liked'));
+      await tester.tap(find.byTooltip('Remove from Liked'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -432,7 +429,7 @@ void main() {
       await _review(database, serverId, 'gone', 'Gone');
 
       await _pumpScreen(tester, database, serverId);
-      await tester.tap(find.text('Remove from Liked'));
+      await tester.tap(find.byTooltip('Remove from Liked'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
@@ -460,7 +457,7 @@ void main() {
       );
 
       await _pumpScreen(tester, database, serverId);
-      await tester.tap(find.text('Remove from Liked'));
+      await tester.tap(find.byTooltip('Remove from Liked'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
@@ -513,8 +510,8 @@ void main() {
 
         await _pumpScreen(tester, database, serverId);
         // Only liked rows offer it: one button per liked row.
-        expect(find.text('Remove from Liked'), findsNWidgets(2));
-        await tester.tap(find.text('Remove from Liked').first);
+        expect(find.byTooltip('Remove from Liked'), findsNWidgets(2));
+        await tester.tap(find.byTooltip('Remove from Liked').first);
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
         await tester.pumpAndSettle();
@@ -589,8 +586,109 @@ void main() {
 
       await _pumpScreen(tester, database, serverId);
 
-      expect(find.text('Remove from Liked'), findsNothing);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
       expect(find.text('Remove All from Liked'), findsNothing);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('empty state shows an icon, a title and the reason', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _pumpScreen(tester, database, serverId);
+
+      expect(find.text('Nothing Unavailable'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets(
+      "per-album Remove All un-likes only that album's removable rows",
+      (tester) async {
+        final (database, serverId) = await _seedServer();
+        await _song(database, 'a1', 'A One', album: 'Alb A', liked: true);
+        await _song(
+          database,
+          'a2',
+          'A Two',
+          album: 'Alb A',
+          liked: true,
+          tombstoned: true,
+        );
+        await _song(database, 'a3', 'A Three', album: 'Alb A');
+        await _song(database, 'b1', 'B One', album: 'Alb B', liked: true);
+        for (final id in ['a1', 'a2', 'a3', 'b1']) {
+          await _review(database, serverId, id, id);
+        }
+
+        await _pumpScreen(tester, database, serverId);
+        final group = find.byKey(
+          const ValueKey<String>('unavailable-album-Alb A'),
+        );
+        await tester.tap(
+          find.descendant(of: group, matching: find.text('Remove All')),
+        );
+        await tester.pumpAndSettle();
+        // Two removable rows in the group, not three and not the other album's.
+        expect(
+          find.text(
+            'These 2 songs leave your Liked list. Downloads and playlists keep them.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+        await tester.pumpAndSettle();
+
+        expect(await database.libraryDao.getSongStarred('a1'), isNull);
+        expect(await database.libraryDao.getSongStarred('a2'), isNull);
+        expect(await database.libraryDao.getSongStarred('b1'), isNotNull);
+        final queue = await database.starSyncDao.getPendingActions();
+        expect(queue.map((q) => (q.itemId, q.action)), [('a1', 'unstar')]);
+        final dispositions = {
+          for (final r
+              in await database
+                  .select(database.libraryRecoveryReviewTable)
+                  .get())
+            r.oldId: r.disposition,
+        };
+        expect(dispositions, {
+          'a1': 'removedFromLiked',
+          'a2': 'removedFromLiked',
+          'a3': 'pending',
+          'b1': 'pending',
+        });
+        await _tearDown(tester);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('per-album Remove All is hidden when the album is all remote', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(
+        database,
+        'ext-1',
+        'Remote',
+        album: 'Remote Alb',
+        liked: true,
+      );
+      await _song(
+        database,
+        'flagged',
+        'Flagged',
+        album: 'Remote Alb',
+        liked: true,
+        external: true,
+      );
+      for (final id in ['ext-1', 'flagged']) {
+        await _review(database, serverId, id, id);
+      }
+
+      await _pumpScreen(tester, database, serverId);
+
+      expect(find.text('Remote Alb'), findsOneWidget);
+      expect(find.text('Remove All'), findsNothing);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
