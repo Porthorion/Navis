@@ -229,4 +229,50 @@ void main() {
     expect(p.ends, isEmpty);
     expect(p.tracker.resetForLayoutSwitch(), isFalse);
   });
+
+  testWidgets('a dismissing host ignores wheel pulls and releases', (
+    tester,
+  ) async {
+    final p = _Probe();
+    addTearDown(p.tracker.dispose);
+    await _pump(tester, p);
+    final g = await tester.startGesture(const Offset(200, 300));
+    await g.moveBy(const Offset(0, 20));
+    p.dismissing = true;
+    await g.up();
+    expect(p.ends, isEmpty);
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 300)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -40)));
+    expect(p.pulls, isEmpty);
+  });
+
+  testWidgets('a cancel before the sheet is captured reports false', (
+    tester,
+  ) async {
+    final p = _Probe();
+    addTearDown(p.tracker.dispose);
+    await _pump(tester, p);
+    final g = await tester.startGesture(const Offset(200, 300));
+    await g.cancel();
+    expect(p.cancels, <bool>[false]);
+  });
+
+  testWidgets('after dispose no change is reported and the timer is gone', (
+    tester,
+  ) async {
+    final p = _Probe();
+    await _pump(tester, p);
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 300)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -40)));
+    p.tracker.dispose();
+    p.tracker.setReorderActive(true);
+    p.tracker.setItemSwiping(true);
+    await tester.pump(QueueSheetDragTracker.pullSettleDelay * 2);
+    expect(p.changes, 0);
+    expect(p.settles, 0);
+    expect(p.tracker.reorderActive, isTrue);
+    expect(p.tracker.itemSwiping, isTrue);
+  });
 }

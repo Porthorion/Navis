@@ -266,14 +266,16 @@ class _QueueSheetHeader extends ConsumerWidget {
         onClose();
       },
     );
-    final collapse = IconButton(
-      tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-      icon: const Icon(Icons.expand_more),
-      onPressed: () {
-        NavService.dismissKeyboard(context);
-        onClose();
-      },
-    );
+    final collapse = collapseButton
+        ? IconButton(
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            icon: const Icon(Icons.expand_more),
+            onPressed: () {
+              NavService.dismissKeyboard(context);
+              onClose();
+            },
+          )
+        : null;
     final casting = ref.watch(castActiveDeviceNameProvider) != null;
 
     return Column(
@@ -305,7 +307,7 @@ class _QueueSheetHeader extends ConsumerWidget {
           ),
           child: Row(
             children: <Widget>[
-              if (collapseButton) ...<Widget>[
+              if (collapse != null) ...<Widget>[
                 collapse,
                 const SizedBox(width: 4),
               ],
