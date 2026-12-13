@@ -82,16 +82,18 @@ void main() {
   });
 
   test('parses the full Android map shape', () async {
-    _mock((call) async => <String, Object?>{
-      'isLowRamDevice': false,
-      'totalMemBytes': 3800000000,
-      'memoryClassMb': 256,
-      'cores': 8,
-      'sdkInt': 34,
-      'mediaPerformanceClass': 0,
-      'socModel': 'SM8550',
-      'maxRefreshHz': 120.0,
-    });
+    _mock(
+      (call) async => <String, Object?>{
+        'isLowRamDevice': false,
+        'totalMemBytes': 3800000000,
+        'memoryClassMb': 256,
+        'cores': 8,
+        'sdkInt': 34,
+        'mediaPerformanceClass': 0,
+        'socModel': 'SM8550',
+        'maxRefreshHz': 120.0,
+      },
+    );
     final profile = await channel.getPerformanceProfile();
     expect(profile?.isIos, isFalse);
     expect(profile?.memoryBytes, 3800000000);
@@ -102,12 +104,14 @@ void main() {
   });
 
   test('parses the iOS map shape (int maxRefreshHz, machine)', () async {
-    _mock((call) async => <String, Object?>{
-      'physicalMemoryBytes': 2000000000,
-      'cores': 6,
-      'machine': 'iPhone10,1',
-      'maxRefreshHz': 60,
-    });
+    _mock(
+      (call) async => <String, Object?>{
+        'physicalMemoryBytes': 2000000000,
+        'cores': 6,
+        'machine': 'iPhone10,1',
+        'maxRefreshHz': 60,
+      },
+    );
     final profile = await channel.getPerformanceProfile();
     expect(profile?.isIos, isTrue);
     expect(profile?.memoryBytes, 2000000000);
