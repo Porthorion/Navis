@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -230,6 +232,7 @@ class LibrarySyncDetails extends ConsumerWidget {
 
   static const Key cancelKey = ValueKey<String>('library-sync-status-cancel');
   static const Key retryKey = ValueKey<String>('library-sync-details-retry');
+  static const double _maxHeight = 440;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -282,34 +285,64 @@ class LibrarySyncDetails extends ConsumerWidget {
       title = l10n.syncSettingsStatusSucceeded;
       actions = <Widget>[settings];
     }
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+    // One outer size for every phase (SY1): the sheet's own 9/16 of the window
+    // height, capped so a tall desktop window does not stretch a 360 dp card.
+    // The 260-330 dp states sit centred in it; a long error or large text
+    // scrolls inside, with the actions pinned below so they never scroll away.
+    final height = math.min(
+      MediaQuery.sizeOf(context).height * 9 / 16,
+      _maxHeight,
+    );
+    return SizedBox(
+      height: height,
+      child: SafeArea(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (lead != null) ...<Widget>[lead, const SizedBox(height: 16)],
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
-            ),
-            if (detail != null) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: math.max(0, box.maxHeight - 24),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        if (lead != null) ...<Widget>[
+                          lead,
+                          const SizedBox(height: 16),
+                        ],
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        if (detail != null) ...<Widget>[
+                          const SizedBox(height: 4),
+                          Text(
+                            detail,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ],
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: actions,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: actions,
+              ),
             ),
           ],
         ),

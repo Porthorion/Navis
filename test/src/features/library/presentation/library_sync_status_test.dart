@@ -333,6 +333,69 @@ void main() {
       );
     });
 
+    // SY1: the surface keeps one outer size while its content changes.
+    final phases = <String, LibrarySyncState>{
+      'preparing': _running(stage: LibrarySyncStage.preparing),
+      'artists': _running(total: 40, processed: 3),
+      'hydrating': _hydrating(),
+      'fast path': _hydrating(fastPath: true),
+      'failed': _failed(),
+      'failed long': _failed(message: 'x' * 400),
+      'failed no message': _failed(message: null),
+      'succeeded': const LibrarySyncState(
+        status: LibrarySyncStatus.succeeded,
+        stage: LibrarySyncStage.completed,
+      ),
+      'cancelled': const LibrarySyncState(
+        status: LibrarySyncStatus.cancelled,
+        stage: LibrarySyncStage.completed,
+      ),
+      'idle': const LibrarySyncState(
+        status: LibrarySyncStatus.idle,
+        stage: LibrarySyncStage.idle,
+      ),
+    };
+    final surfaces = <String, ({Size size, double text, bool desktop})>{
+      'phone 390': (size: const Size(390, 844), text: 1, desktop: false),
+      'phone 320': (size: const Size(320, 640), text: 1, desktop: false),
+      'phone 390 text 2.0': (
+        size: const Size(390, 844),
+        text: 2,
+        desktop: false,
+      ),
+      'desktop 1280': (size: const Size(1280, 800), text: 1, desktop: true),
+    };
+    for (final MapEntry(key: name, value: surface) in surfaces.entries) {
+      testWidgets('keeps one outer size across every phase ($name)', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _running(),
+          _ring(),
+          size: surface.size,
+          textScale: surface.text,
+          desktop: surface.desktop,
+        );
+        await tester.tap(find.byType(LibrarySyncRing));
+        await tester.pump(const Duration(seconds: 1));
+        final shell = surface.desktop
+            ? find.byKey(const ValueKey<String>('desktopAnchoredPopover'))
+            : find.byType(BottomSheet);
+        final opened = tester.getSize(shell);
+        for (final MapEntry(key: phase, value: state) in phases.entries) {
+          await _set(tester, state);
+          await tester.pump(const Duration(seconds: 1));
+          expect(
+            tester.getSize(shell),
+            opened,
+            reason: 'the surface resized for "$phase" on $name',
+          );
+          expect(tester.takeException(), isNull, reason: phase);
+        }
+      });
+    }
+
     for (final state in [_running(), _failed(message: 'x' * 200)]) {
       testWidgets('fits at text scale 2 on a phone (${state.status.name})', (
         tester,
