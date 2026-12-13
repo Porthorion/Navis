@@ -54,12 +54,12 @@ void main() {
   /// The engine fake: [onRender] gets the args and answers like the engine
   /// (writing the `part` file itself).
   void engine(Future<Object?> Function(Map<Object?, Object?> args) onRender) {
-    messenger.setMockMethodCallHandler(_channel, (call) async {
+    messenger.setMockMethodCallHandler(_channel, (call) {
       calls.add(call);
       if (call.method == 'render') {
         return onRender(call.arguments as Map<Object?, Object?>);
       }
-      return null;
+      return Future<Object?>.value();
     });
   }
 
@@ -190,6 +190,165 @@ void main() {
       expect(left(), isEmpty);
     },
   );
+
+  test(
+    'cancel after the engine answered ok: RenderCancelled, no files',
+    () async {
+      final cancel = Completer<void>();
+      engine((a) async {
+        File(a['part']! as String).writeAsBytesSync(wav44(44100 * 3));
+        cancel.complete(); // lands while the ok reply is still in flight
+        return _result('ok', frames: 44100 * 3);
+      });
+      await expectLater(
+        run(cancel: cancel.future),
+        throwsA(isA<RenderCancelled>()),
+      );
+      expect(calls.map((c) => c.method), ['render', 'cancel']);
+      expect(calls.last.arguments, {'job': out.path});
+      expect(left(), isEmpty);
+    },
+  );
+
+  test('cancel during the copy: the part is never renamed', () async {
+    final cancel = Completer<void>();
+    final tmp = File('${out.path}.tmp');
+    engine((a) async {
+      // Three 1 MiB blocks, stereo-plus: the copy checks cancel between blocks;
+      // without that check this WAV would end in RenderFailed('channels').
+      File(a['part']! as String)
+          .writeAsBytesSync(wav44(1 << 19, rate: 48000, channels: 3));
+      return _result('ok', frames: 1 << 19, rate: 48000, channels: 3);
+    });
+    var finished = false;
+    final watch = () async {
+      while (!finished) {
+        if (tmp.existsSync()) {
+          cancel.complete();
+          return;
+        }
+        await Future<void>.delayed(Duration.zero);
+      }
+    }();
+    try {
+      await expectLater(
+        run(
+          cancel: cancel.future,
+          source: const Duration(microseconds: 10922667),
+        ),
+        throwsA(isA<RenderCancelled>()),
+      );
+    } finally {
+      finished = true;
+    }
+    await watch;
+    expect(left(), isEmpty);
+  });
+
+  test(
+    'cancel after the copy, before the rename: RenderCancelled, no files',
+    () async {
+      final cancel = Completer<void>();
+      final tmp = File('${out.path}.tmp');
+      const frames = 1 << 19; // two 1 MiB blocks
+      const fullLength = 44 + frames * 4;
+      engine((a) async {
+        File(a['part']! as String).writeAsBytesSync(wav44(frames));
+        return _result('ok', frames: frames);
+      });
+      var finished = false;
+      final watch = () async {
+        while (!finished) {
+          // The copy itself is done: only the pre-rename check can stop it.
+          if (tmp.existsSync() && tmp.lengthSync() == fullLength) {
+            cancel.complete();
+            return;
+          }
+          await Future<void>.delayed(Duration.zero);
+        }
+      }();
+      try {
+        await expectLater(
+          run(cancel: cancel.future, source: const Duration(seconds: 12)),
+          throwsA(isA<RenderCancelled>()),
+        );
+      } finally {
+        finished = true;
+      }
+      await watch;
+      expect(left(), isEmpty);
+    },
+  );
+
+  test('a stereo-plus WAV fails with RenderFailed', () async {
+    engine((a) async {
+      File(a['part']! as String)
+          .writeAsBytesSync(wav44(44100 * 3, channels: 3));
+      return _result('ok', frames: 44100 * 3, channels: 3);
+    });
+    await expectLater(
+      run(),
+      throwsA(
+        isA<RenderFailed>().having((e) => e.reason, 'reason', 'channels'),
+      ),
+    );
+    expect(left(), isEmpty);
+  });
+
+  test('duration is frames / the WAV rate, not a hard-coded 44100', () async {
+    engine((a) async {
+      File(a['part']! as String)
+          .writeAsBytesSync(wav44(48000 * 4, rate: 48000));
+      return _result('ok', frames: 48000 * 4, rate: 48000);
+    });
+    final t = await run(source: const Duration(seconds: 4));
+    expect(t.sampleRate, 48000);
+    expect(t.duration, const Duration(seconds: 4));
+    expect(out.lengthSync(), 44 + 48000 * 4 * 4);
+    expect(left(), ['k-0.wav']);
+  });
+
+  test('two concurrent jobs: cancelling one leaves the other intact', () async {
+    final other = File('${dir.path}/k-1.wav');
+    final started = Completer<void>();
+    final gate = Completer<void>();
+    final cancel = Completer<void>();
+    var renders = 0;
+    engine((a) async {
+      File(a['part']! as String).writeAsBytesSync(wav44(44100 * 3));
+      if (++renders == 2) started.complete();
+      if (a['job'] == out.path) await gate.future; // the cancelled one
+      return _result('ok', frames: 44100 * 3);
+    });
+    final cancelled = androidRenderTrack(
+      input: 'content://media/1',
+      out: out,
+      spec: const RenderSpec(rgDb: -6),
+      sourceDuration: const Duration(seconds: 3),
+      cancel: cancel.future,
+    );
+    final kept = androidRenderTrack(
+      input: 'content://media/2',
+      out: other,
+      spec: const RenderSpec(rgDb: -6),
+      sourceDuration: const Duration(seconds: 3),
+      cancel: Completer<void>().future,
+    );
+    await started.future;
+    cancel.complete();
+    gate.complete();
+    await expectLater(cancelled, throwsA(isA<RenderCancelled>()));
+    final t = await kept;
+    expect(t.file.path, other.path);
+    expect(other.existsSync(), isTrue);
+    expect(left(), ['k-1.wav']);
+    expect(
+      calls
+          .where((c) => c.method == 'cancel')
+          .map((c) => (c.arguments as Map<Object?, Object?>)['job']),
+      [out.path],
+    );
+  });
 
   test('already cancelled: the engine is never asked', () async {
     engine((_) async => fail('render must not start'));

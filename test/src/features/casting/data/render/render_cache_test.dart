@@ -440,11 +440,19 @@ void main() {
         AudioSource.uri(Uri.parse(uri)),
       );
       expect(input, uri);
+      final again = await RenderCache.renderInputOf(
+        AudioSource.uri(Uri.parse(uri)),
+      );
+      expect(again, uri, reason: 'stable across resolutions');
+      final fileInput = await RenderCache.renderInputOf(
+        AudioSource.uri(Uri.file('${src.path}/a.flac')),
+      );
+      expect(fileInput, '${src.path}/a.flac');
       const spec = RenderSpec(rgDb: -6);
       String key(String i) =>
           RenderCache.keyOf(songId: 's', input: i, spec: spec);
-      expect(key(input!), key(input));
-      expect(key(input), isNot(key('${src.path}/a.flac')));
+      // One song, one spec: the content: input keys apart from its file: input.
+      expect(key(again!), isNot(key(fileInput!)));
     });
 
     test(
