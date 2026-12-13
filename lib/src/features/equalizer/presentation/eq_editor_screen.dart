@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
@@ -22,7 +21,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 Route<void> eqEditorRoute({required bool reduceMotion}) =>
     _ReducedMotionPageRoute<void>(
       reduceMotion: reduceMotion,
-      builder: (_) => const EqEditorScreen(),
+      builder: (_) => const EqNoticeFrame(child: EqEditorScreen()),
     );
 
 /// [MaterialPageRoute] that opens and closes at once under Reduce Motion,
@@ -71,8 +70,6 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   late final AppLifecycleListener _lifecycle;
   late final EqController _owner;
 
-  final _notices = AppNoticeController();
-
   /// The workspace as it was when the editor opened, for the Close dialog and
   /// for Discard in a Resume Editing session. Taken from the first state seen.
   EqWorkspace? _opened;
@@ -109,7 +106,6 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     unawaited(_owner.flushEdits());
     _input.dispose();
     _inputFocus.dispose();
-    _notices.dispose();
     super.dispose();
   }
 
@@ -134,17 +130,20 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
 
   /// Close, Back and Escape all land here. [answer] answers the dialog
   /// without showing it (diagnostics: `keep` = Keep Draft, `discard`).
-  Future<void> requestClose({String? answer}) async {
+  ///
+  /// With [interactive] false (diagnostics) a needed dialog is never shown:
+  /// no [answer] throws a [FormatException] instead of blocking.
+  Future<void> requestClose({String? answer, bool interactive = true}) async {
     if (_closing) return;
     _closing = true;
     try {
-      await _requestClose(answer);
+      await _requestClose(answer, interactive);
     } finally {
       _closing = false;
     }
   }
 
-  Future<void> _requestClose(String? answer) async {
+  Future<void> _requestClose(String? answer, bool interactive) async {
     if (_parameter != null) {
       await cancelNumber();
       return;
@@ -157,14 +156,22 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       final choice = switch (answer) {
         'keep' => _CloseChoice.keepDraft,
         'discard' => _CloseChoice.discard,
-        _ => await _askClose(),
+        _ when interactive && answer == null => await _askClose(),
+        _ => throw FormatException(
+          'Closing the EQ editor with unsaved changes needs value keep or discard, not "$answer".',
+        ),
       };
       if (!mounted || choice == _CloseChoice.keepEditing) return;
       if (choice == _CloseChoice.discard) await _discardSession();
       if (!mounted) return;
     }
     await controller.flushEdits();
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    // The editor's own route: a dialog opened on top meanwhile closes with it.
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (route != null) navigator.popUntil((r) => r == route);
+    navigator.pop();
   }
 
   Future<_CloseChoice> _askClose() async =>
@@ -430,25 +437,15 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(requestClose());
       },
-      child: AppNoticeScope(
-        notifier: _notices,
-        child: Scaffold(
-          body: Stack(
-            children: [
-              SafeArea(
-                bottom: false,
-                child: value == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : LayoutBuilder(
-                        builder: (context, constraints) => _workspace(
-                          value,
-                          wide: _wide(constraints.maxWidth),
-                        ),
-                      ),
-              ),
-              AppNoticeHost(controller: _notices),
-            ],
-          ),
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: value == null
+              ? const Center(child: CircularProgressIndicator())
+              : LayoutBuilder(
+                  builder: (context, constraints) =>
+                      _workspace(value, wide: _wide(constraints.maxWidth)),
+                ),
         ),
       ),
     );

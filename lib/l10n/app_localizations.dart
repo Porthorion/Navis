@@ -11403,6 +11403,12 @@ abstract class AppLocalizations {
   /// **'Edit'**
   String get eqEdit;
 
+  /// No description provided for @eqEditHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Double-tap to edit'**
+  String get eqEditHint;
+
   /// No description provided for @eqResumeEditing.
   ///
   /// In en, this message translates to:

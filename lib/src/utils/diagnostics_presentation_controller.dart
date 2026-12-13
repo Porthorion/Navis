@@ -408,6 +408,10 @@ class DiagnosticsPresentationController {
     final root = _boundaryKey.currentContext;
     if (root is! Element) throw const DiagnosticsPresentationUnavailable();
     if (action == 'open') {
+      // One editor at a time: a second open is refused, not pushed over it.
+      if (_findElement(root, (e) => e.widget is EqEditorScreen) != null) {
+        throw const DiagnosticsPresentationUnavailable();
+      }
       // Presses the production Edit / Resume Editing button of the page.
       final button = _findElement(
         root,
@@ -455,7 +459,7 @@ class DiagnosticsPresentationController {
         await screen.cancelNumber();
       case 'close':
         // `value` answers the discard dialog without showing it: keep|discard.
-        await screen.requestClose(answer: value);
+        await screen.requestClose(answer: value, interactive: false);
       default:
         throw const FormatException('Unknown EQ presentation action.');
     }

@@ -5,6 +5,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -76,7 +77,7 @@ Future<ProviderContainer> mount(
               child: child!,
             ),
           ),
-          home: home ?? const EqEditorScreen(),
+          home: home ?? const EqNoticeFrame(child: EqEditorScreen()),
         ),
       ),
     ),

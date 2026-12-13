@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
@@ -329,6 +330,40 @@ class EqQuickCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Gives [child] its own notice scope and host, for routes that sit above the
+/// shell's (the full-window editor, the wide preset library dialog): without it
+/// `showAppNotice` from inside them reaches no visible host.
+class EqNoticeFrame extends StatefulWidget {
+  const new({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<EqNoticeFrame> createState() => _EqNoticeFrameState();
+}
+
+class _EqNoticeFrameState extends State<EqNoticeFrame> {
+  final _notices = AppNoticeController();
+
+  @override
+  void dispose() {
+    _notices.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppNoticeScope(
+    notifier: _notices,
+    child: Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.child,
+        AppNoticeHost(controller: _notices),
+      ],
+    ),
+  );
 }
 
 /// The failure (with Retry) and "why the EQ is not applied" banners shared by

@@ -27,10 +27,15 @@ Future<String?> eqPromptName(BuildContext context, String initial) =>
     );
 
 /// Saves the current curve (or [preset], a duplicate) under a new name.
+///
+/// [host] is the long-lived owner (the Equalizer page): the commit applies
+/// while it is mounted even if [context]'s sheet or dialog was closed under
+/// the name prompt. Defaults to [context].
 Future<void> eqSaveAs(
   BuildContext context,
   WidgetRef ref, {
   EqPreset? preset,
+  BuildContext? host,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final controller = ref.read(equalizerProvider.notifier);
@@ -42,13 +47,19 @@ Future<void> eqSaveAs(
           l10n.eqCustom,
     ),
   );
-  if (name != null && context.mounted) {
+  if (name != null && (host ?? context).mounted) {
     await controller.saveAs(name, imported: preset, activate: preset == null);
   }
 }
 
-void _error(BuildContext context, String message) =>
-    showAppNotice(context, message: message, level: AppNoticeLevel.error);
+/// Shows on [context]'s own notices while it is mounted (so a dialog's own
+/// host shows it), else on the long-lived [host]'s.
+void _error(BuildContext context, BuildContext host, String message) =>
+    showAppNotice(
+      context.mounted ? context : host,
+      message: message,
+      level: AppNoticeLevel.error,
+    );
 
 /// Fixed layouts already state their band count; parametric ones need it.
 String eqPresetSummary(AppLocalizations l10n, EqConfiguration configuration) =>
@@ -58,9 +69,12 @@ String eqPresetSummary(AppLocalizations l10n, EqConfiguration configuration) =>
 
 /// The per-preset overflow menu: duplicate, export, rename, delete.
 class EqPresetMenu extends ConsumerWidget {
-  const new({super.key, required this.preset, this.onDeleted});
+  const new({super.key, required this.preset, this.onDeleted, this.host});
 
   final EqPreset preset;
+
+  /// See [eqSaveAs]; defaults to the menu's own context.
+  final BuildContext? host;
 
   /// Called after [preset] was deleted, so the owner can offer Undo.
   final ValueChanged<EqPreset>? onDeleted;
@@ -89,14 +103,15 @@ class EqPresetMenu extends ConsumerWidget {
   ) async {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(equalizerProvider.notifier);
+    final host = this.host ?? context;
     switch (action) {
       case 'rename':
         final name = await eqPromptName(context, preset.name);
-        if (name != null && context.mounted) {
+        if (name != null && host.mounted) {
           await controller.rename(preset, name);
         }
       case 'duplicate':
-        await eqSaveAs(context, ref, preset: preset);
+        await eqSaveAs(context, ref, preset: preset, host: host);
       case 'delete':
         var discardDrafts = false;
         if (ref.read(equalizerProvider).requireValue.hasDraft(preset.id)) {
@@ -121,7 +136,7 @@ class EqPresetMenu extends ConsumerWidget {
               ],
             ),
           );
-          if (action == null || !context.mounted) return;
+          if (action == null || !host.mounted) return;
           if (action == 'save') {
             final name = await eqPromptName(
               context,
@@ -156,7 +171,7 @@ class EqPresetMenu extends ConsumerWidget {
             mimeType: 'application/json',
           );
         } on Object {
-          if (context.mounted) _error(context, l10n.eqExportError);
+          if (host.mounted) _error(context, host, l10n.eqExportError);
         }
     }
   }
@@ -171,10 +186,21 @@ class EqPresetLibrary extends ConsumerStatefulWidget {
     this.panel = false,
     required this.close,
     this.onDeleted,
+    this.host,
+    this.importing,
   });
 
   final bool panel;
   final VoidCallback close;
+
+  /// The long-lived owner (the Equalizer page). Rename, duplicate, Save as and
+  /// import commit while it is mounted, even if this sheet or dialog was
+  /// closed under their prompt. Defaults to this widget's own context.
+  final BuildContext? host;
+
+  /// Whether an import is running, owned by [host] so a reopened library
+  /// cannot start a second one. Defaults to a per-library flag.
+  final ValueNotifier<bool>? importing;
 
   /// Called after a user preset was deleted, so the owner can offer Undo.
   final ValueChanged<EqPreset>? onDeleted;
@@ -184,7 +210,29 @@ class EqPresetLibrary extends ConsumerStatefulWidget {
 }
 
 class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
-  bool _importing = false;
+  late final ValueNotifier<bool> _importingOwn = ValueNotifier(false);
+  ValueNotifier<bool> get _importingFlag => widget.importing ?? _importingOwn;
+  bool get _importing => _importingFlag.value;
+
+  late final ValueNotifier<bool> _flag = _importingFlag;
+  BuildContext get _host => widget.host ?? context;
+
+  @override
+  void initState() {
+    super.initState();
+    _flag.addListener(_rebuild);
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _flag.removeListener(_rebuild);
+    _importingOwn.dispose();
+    super.dispose();
+  }
 
   EqController get controller => ref.read(equalizerProvider.notifier);
   AppLocalizations get l10n => AppLocalizations.of(context)!;
@@ -238,7 +286,11 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
           unawaited(controller.selectPreset(preset));
           if (!panel) close();
         },
-        trailing: EqPresetMenu(preset: preset, onDeleted: widget.onDeleted),
+        trailing: EqPresetMenu(
+          preset: preset,
+          onDeleted: widget.onDeleted,
+          host: widget.host,
+        ),
       );
     }
 
@@ -277,7 +329,8 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
           children: [
             _importButton(),
             OutlinedButton.icon(
-              onPressed: () => unawaited(eqSaveAs(context, ref)),
+              onPressed: () =>
+                  unawaited(eqSaveAs(context, ref, host: widget.host)),
               icon: const Icon(Icons.add),
               label: Text(l10n.eqSaveAs),
             ),
@@ -331,7 +384,14 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
   );
 
   Future<void> _import(String action) async {
-    setState(() => _importing = true);
+    // Everything after an await goes through these and the host: this state
+    // may be gone by then (sheet or dialog closed under a prompt).
+    final l10n = this.l10n;
+    final controller = this.controller;
+    final host = _host;
+    final context = this.context;
+    final flag = _flag;
+    flag.value = true;
     try {
       EqImportResult? imported;
       if (action == 'autoeq') {
@@ -378,7 +438,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
           );
         }
       }
-      if (imported != null && mounted) {
+      if (imported != null && host.mounted) {
         final preset = imported.preset;
         final choice = await showDialog<(String, bool)>(
           context: context,
@@ -388,7 +448,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
             warnings: imported!.warnings,
           ),
         );
-        if (choice != null && mounted) {
+        if (choice != null && host.mounted) {
           await controller.saveAs(
             choice.$1,
             imported: preset,
@@ -398,12 +458,13 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
         }
       }
     } on EqImportException catch (error) {
-      if (mounted) _error(context, describeEqImportError(l10n, error));
+      if (host.mounted)
+        _error(context, host, describeEqImportError(l10n, error));
     } on Object catch (error, stackTrace) {
       AppLogger.warning('EQ import failed. $error\n$stackTrace');
-      if (mounted) _error(context, l10n.eqImportError);
+      if (host.mounted) _error(context, host, l10n.eqImportError);
     } finally {
-      if (mounted) setState(() => _importing = false);
+      if (host.mounted) flag.value = false;
     }
   }
 }

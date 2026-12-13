@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -5,8 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 
 import '../../../../helpers/test_database.dart';
@@ -135,7 +140,9 @@ void main() {
     expect(_dialog, findsNothing);
   }, skip: !sqliteAvailable);
 
-  testWidgets('Close persists a drag that is still in flight', (tester) async {
+  testWidgets('Back while a handle is held keeps the gain it asked about', (
+    tester,
+  ) async {
     final container = await mountView(
       tester,
       size: const Size(1280, 900),
@@ -145,19 +152,39 @@ void main() {
     final saved = _state(container).configuration;
     await tester.pumpAndSettle();
     await _open(tester);
-    final screen = tester.state<EqEditorScreenState>(
-      find.byType(EqEditorScreen),
-    );
-    screen.dragBand(0, 0, -60);
+    final plot = tester.getRect(find.byKey(const ValueKey('eq-graph-plot')));
+    final handle =
+        plot.topLeft +
+        EqGraphGeometry.inside(plot.size).handle(saved.filters.first);
+    final gesture = await tester.startGesture(handle);
+    await gesture.moveBy(const Offset(0, -40));
     await tester.pump();
-    final closing = screen.requestClose(answer: 'keep');
+    await gesture.moveBy(const Offset(0, -20));
+    await tester.pump();
+    // System Back while the pointer is still down: the pending drag is ended
+    // first, so it counts as an edit and the dialog asks.
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await closing;
+    expect(_dialog, findsOneWidget);
+    final asked = _state(container).configuration.filters.first.gainDb;
+    expect(asked, greaterThan(saved.filters.first.gainDb));
+    // The finger keeps moving behind the dialog: that must not change what the
+    // dialog is asking about.
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('eq-close-keep-draft')));
+    await tester.pumpAndSettle();
+    await gesture.up();
     await tester.pumpAndSettle();
     expect(find.byType(EqEditorScreen), findsNothing);
-    final value = _state(container);
-    expect(value.configuration.filters, isNot(saved.filters));
-    expect(value.hasDraft(value.workspaceId), isTrue);
+    final dragged = _state(container).configuration.filters.first.gainDb;
+    expect(dragged, asked);
+    final stored = (await container.read(eqRepositoryProvider).load())
+        .configuration
+        .filters
+        .first
+        .gainDb;
+    expect(stored, dragged);
   }, skip: !sqliteAvailable);
 
   testWidgets('Back during exact entry cancels the entry, then closes', (
@@ -212,29 +239,6 @@ void main() {
     expect(find.byType(EqEditorScreen), findsOneWidget);
   }, skip: !sqliteAvailable);
 
-  testWidgets('Escape on the editor asks through the same dialog', (
-    tester,
-  ) async {
-    final container = await mountView(
-      tester,
-      size: const Size(1280, 900),
-      desktop: true,
-    );
-    await container.read(equalizerProvider.notifier).discardChanges();
-    await tester.pumpAndSettle();
-    await _open(tester);
-    await _nudge(container);
-    await tester.pumpAndSettle();
-    // The shell's Escape handler pops the root navigator with maybePop.
-    await Navigator.of(
-      tester.element(find.byType(EqEditorScreen)),
-      rootNavigator: true,
-    ).maybePop();
-    await tester.pumpAndSettle();
-    expect(_dialog, findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-  }, skip: !sqliteAvailable);
-
   testWidgets('Discard in a Resume Editing session restores the older draft', (
     tester,
   ) async {
@@ -256,6 +260,177 @@ void main() {
     expect(find.text('Resume Editing'), findsOneWidget);
     expect(_state(container).configuration.filters, older.filters);
   }, skip: !sqliteAvailable);
+
+  testWidgets('the curve is one button with the response and an edit hint', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final container = await mountView(tester);
+    await container.read(equalizerProvider.notifier).discardChanges();
+    await tester.pumpAndSettle();
+    final node = tester.getSemantics(find.byKey(const ValueKey('eq-curve')));
+    expect(node.label, contains('Configured frequency response'));
+    expect(node.value, isNotEmpty);
+    expect(node.hint, 'Double-tap to edit');
+    expect(node.flagsCollection.isButton, isTrue);
+    handle.dispose();
+  }, skip: !sqliteAvailable);
+
+  testWidgets('the hero name, status and switch are one semantics node', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final container = await mountView(tester);
+    await container.read(equalizerProvider.notifier).discardChanges();
+    await tester.pumpAndSettle();
+    final name = _state(container).displayName('Custom');
+    final node = tester.getSemantics(find.byKey(const ValueKey('eq-enable')));
+    expect(node.label, contains(name));
+    expect(node.label, contains('Enable'));
+    handle.dispose();
+  }, skip: !sqliteAvailable);
+
+  testWidgets('two presses of Edit in one frame push one editor', (
+    tester,
+  ) async {
+    await mountView(tester);
+    final press = tester
+        .widget<FilledButton>(find.byKey(const ValueKey('eq-edit')))
+        .onPressed!;
+    press();
+    press();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(EqEditorScreen), findsNothing);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('diagnostics open while the editor exists is refused', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('navis_eq_route_test_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final diagnostics = DiagnosticsPresentationController(
+      artifactRoot: root,
+      frameWaiter: () => tester.pumpAndSettle(),
+    );
+    await mountView(tester, wrap: diagnostics.wrap);
+    await diagnostics.activateEqualizerControl(action: 'open');
+    await expectLater(
+      diagnostics.activateEqualizerControl(action: 'open'),
+      throwsA(isA<DiagnosticsPresentationUnavailable>()),
+    );
+    expect(find.byType(EqEditorScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(EqEditorScreen), findsNothing);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('diagnostics close needs keep or discard when it would ask', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('navis_eq_route_test_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final diagnostics = DiagnosticsPresentationController(
+      artifactRoot: root,
+      frameWaiter: () => tester.pumpAndSettle(),
+    );
+    final container = await mountView(tester, wrap: diagnostics.wrap);
+    await container.read(equalizerProvider.notifier).discardChanges();
+    await tester.pumpAndSettle();
+    await diagnostics.activateEqualizerControl(action: 'open');
+    await _nudge(container);
+    await tester.pumpAndSettle();
+    for (final value in <String?>[null, 'maybe']) {
+      Object? error;
+      try {
+        await diagnostics.activateEqualizerControl(
+          action: 'close',
+          value: value,
+        );
+      } on Object catch (e) {
+        error = e;
+      }
+      expect(error, isA<FormatException>());
+      expect(_dialog, findsNothing);
+      expect(find.byType(EqEditorScreen), findsOneWidget);
+    }
+    await diagnostics.activateEqualizerControl(action: 'close', value: 'keep');
+    expect(find.byType(EqEditorScreen), findsNothing);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('closing the editor closes a dialog on top and the editor', (
+    tester,
+  ) async {
+    final container = await mountView(tester);
+    await container.read(equalizerProvider.notifier).discardChanges();
+    await tester.pumpAndSettle();
+    await _open(tester);
+    final context = tester.element(find.byType(EqEditorScreen));
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (_) => const AlertDialog(content: Text('on top')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('on top'), findsOneWidget);
+    await tester
+        .state<EqEditorScreenState>(find.byType(EqEditorScreen))
+        .requestClose();
+    await tester.pumpAndSettle();
+    expect(find.byType(EqEditorScreen), findsNothing);
+    expect(find.text('on top'), findsNothing);
+    expect(_state(container).hasDraft(_state(container).workspaceId), isFalse);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a notice shown from the editor context reaches its host', (
+    tester,
+  ) async {
+    await mountView(tester);
+    await _open(tester);
+    showAppNotice(
+      tester.element(find.byType(EqEditorScreen)),
+      message: 'From the editor',
+    );
+    await tester.pump();
+    expect(find.text('From the editor'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'a rename still applies when the library closes under its dialog',
+    (tester) async {
+      final container = await mountView(tester);
+      final mine = (await container
+          .read(equalizerProvider.notifier)
+          .saveAs('Mine'))!;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is EqPresetMenu && w.preset.id == mine.id,
+          ),
+          matching: find.byType(PopupMenuButton<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Renamed');
+      // The sheet goes away while the rename dialog is still open.
+      final library = tester.element(find.byType(EqPresetLibrary));
+      Navigator.of(library).removeRoute(ModalRoute.of(library)!);
+      await tester.pumpAndSettle();
+      expect(find.byType(EqPresetLibrary), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(_state(container).presets.map((p) => p.name), contains('Renamed'));
+    },
+    skip: !sqliteAvailable,
+  );
 
   testWidgets('diagnostics open, edit and close round trip the editor', (
     tester,

@@ -52,6 +52,7 @@ import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
@@ -14819,6 +14820,30 @@ void main() {
         expect(find.text(en.eqPresets), findsNWidgets(2));
       });
     }
+    testWidgets(
+      'a notice shown from the wide preset library dialog is visible',
+      (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          extra: <Override>[
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(FakeEqController.new),
+          ],
+          location: SettingsPage.equalizer.location,
+        );
+        await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+        await tester.pumpAndSettle();
+        showAppNotice(
+          tester.element(find.byType(EqPresetLibrary)),
+          message: 'Import failed',
+          level: AppNoticeLevel.error,
+        );
+        await tester.pump();
+        expect(find.text('Import failed'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+      },
+    );
     testWidgets(
       'Escape on the EQ editor with unsaved changes shows the discard dialog',
       (tester) async {

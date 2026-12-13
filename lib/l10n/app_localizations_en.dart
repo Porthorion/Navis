@@ -7179,6 +7179,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqEdit => 'Edit';
 
   @override
+  String get eqEditHint => 'Double-tap to edit';
+
+  @override
   String get eqResumeEditing => 'Resume Editing';
 
   @override

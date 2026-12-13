@@ -3318,6 +3318,7 @@
   "eqBuiltInPresets": "Built In",
   "eqUnsavedWork": "Unsaved Work",
   "eqEdit": "Edit",
+  "eqEditHint": "Double-tap to edit",
   "eqResumeEditing": "Resume Editing",
   "eqOutput": "Output",
   "eqDiscardSessionTitle": "Discard Changes?",
