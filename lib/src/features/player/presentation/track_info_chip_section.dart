@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
@@ -194,8 +192,9 @@ class _ShortcutRow extends StatelessWidget {
   }
 }
 
-/// The rating row: label and "Liked • 4/5" with the stars inline when the row
-/// is wide enough, else on a second line. A hold opens the editor (bigger stars
+/// The rating row: the label with the stars inline on the right when the row
+/// is wide enough, else under it (the value text lives in the semantics label
+/// only). A hold opens the editor (bigger stars
 /// on their own line); picking a star saves and the connector closes it, a tap
 /// on the row closes it without saving.
 class _RatingRow extends StatelessWidget {
@@ -220,9 +219,8 @@ class _RatingRow extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final canEdit = onEdit != null && onRate != null;
-    // The stars sit inline only when the label and the value both stay on one
-    // line beside them; otherwise they move under the text.
-    final valueStyle = theme.textTheme.bodyMedium?.copyWith(color: muted);
+    // The stars sit inline only when the label stays on one line beside them;
+    // otherwise they move under it.
     double oneLine(String text, TextStyle? style) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
@@ -237,31 +235,16 @@ class _RatingRow extends StatelessWidget {
     final inline =
         !editing &&
         width - 2 * _gutter - _iconSlot - _inlineStarsWidth >=
-            math.max(
-              oneLine(page.semanticLabel, theme.textTheme.bodyLarge),
-              oneLine(page.value, valueStyle),
-            );
+            oneLine(page.semanticLabel, theme.textTheme.bodyLarge);
     final text = Semantics(
       container: true,
       label: '${page.semanticLabel}: ${page.value}',
       excludeSemantics: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            page.semanticLabel,
-            style: theme.textTheme.bodyLarge,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            page.value,
-            style: valueStyle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+      child: Text(
+        page.semanticLabel,
+        style: theme.textTheme.bodyLarge,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
     final stars = KeyedSubtree(

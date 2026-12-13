@@ -2020,6 +2020,13 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
+    testWidgets('the full-screen lyrics entry is called "Full-Screen Lyrics", '
+        'not "Lyrics"', (tester) async {
+      await openSheet(tester, eqSupported: true, size: narrow);
+      expect(find.text('Full-Screen Lyrics'), findsOneWidget);
+      expect(find.text('Lyrics'), findsNothing);
+    }, skip: !sqliteAvailable);
+
     for (final eqSupported in [true, false]) {
       testWidgets('portrait phone omits Sound while the transport shows EQ '
           'and Speed (EQ supported: $eqSupported)', (tester) async {
