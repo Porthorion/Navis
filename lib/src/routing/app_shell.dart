@@ -1871,7 +1871,9 @@ class _AppShellState extends ConsumerState<AppShell> {
             AppLogger.debug(
               '[ACP_INPUT] desktopCommand escape popped navigator modal',
             );
-            rootNav.pop();
+            // maybePop, so a route's PopScope (the EQ editor's discard prompt)
+            // decides instead of being bypassed.
+            unawaited(rootNav.maybePop());
           } else {
             AppLogger.debug(
               '[ACP_INPUT] desktopCommand escape no-op (nothing to dismiss)',

@@ -10,12 +10,20 @@ class EqResponseGraph extends StatelessWidget {
     this.sampleRate = 48000,
     this.compact = false,
     this.selectedBand,
+    this.height,
+    this.showCaption = true,
     super.key,
   });
   final EqConfiguration configuration;
   final double sampleRate;
   final bool compact;
   final int? selectedBand;
+
+  /// Overrides the compact/regular height.
+  final double? height;
+
+  /// Title above and description below the chart.
+  final bool showCaption;
 
   @override
   Widget build(BuildContext context) {
@@ -27,13 +35,15 @@ class EqResponseGraph extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            l10n.eqFilterResponse,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: 8),
+          if (showCaption) ...[
+            Text(
+              l10n.eqFilterResponse,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+          ],
           SizedBox(
-            height: compact ? 84 : 180,
+            height: height ?? (compact ? 84 : 180),
             child: EqGraphEditor(
               configuration: configuration,
               selectedBand: selectedBand,
@@ -49,7 +59,7 @@ class EqResponseGraph extends StatelessWidget {
               onPreampInput: () {},
             ),
           ),
-          if (!compact) ...[
+          if (showCaption && !compact) ...[
             const SizedBox(height: 8),
             Text(
               l10n.eqGraphDescription,

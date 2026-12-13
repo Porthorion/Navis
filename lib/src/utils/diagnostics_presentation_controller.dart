@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:navis/src/common_widgets/external_album_card.dart';
@@ -407,11 +407,31 @@ class DiagnosticsPresentationController {
     }
     final root = _boundaryKey.currentContext;
     if (root is! Element) throw const DiagnosticsPresentationUnavailable();
-    final editor = _findElement(root, (e) => e.widget is EqualizerScreen);
-    if (editor is! StatefulElement || editor.state is! EqualizerScreenState) {
+    if (action == 'open') {
+      // One editor at a time: a second open is refused, not pushed over it.
+      if (_findElement(root, (e) => e.widget is EqEditorScreen) != null) {
+        throw const DiagnosticsPresentationUnavailable();
+      }
+      // Presses the production Edit / Resume Editing button of the page.
+      final button = _findElement(
+        root,
+        (e) =>
+            e.widget.key == const ValueKey('eq-edit') &&
+            e.widget is FilledButton,
+      );
+      final onPressed = button == null
+          ? null
+          : (button.widget as FilledButton).onPressed;
+      if (onPressed == null) throw const DiagnosticsPresentationUnavailable();
+      onPressed();
+      await waitForFrame();
+      return null;
+    }
+    final editor = _findElement(root, (e) => e.widget is EqEditorScreen);
+    if (editor is! StatefulElement || editor.state is! EqEditorScreenState) {
       throw const DiagnosticsPresentationUnavailable();
     }
-    final screen = editor.state as EqualizerScreenState;
+    final screen = editor.state as EqEditorScreenState;
     // Controller endpoints can change the curve without waiting for a frame;
     // mounted controls must act on the rebuilt page, not a stale curve.
     await waitForFrame();
@@ -437,6 +457,9 @@ class DiagnosticsPresentationController {
         await screen.finishNumber();
       case 'cancel':
         await screen.cancelNumber();
+      case 'close':
+        // `value` answers the discard dialog without showing it: keep|discard.
+        await screen.requestClose(answer: value, interactive: false);
       default:
         throw const FormatException('Unknown EQ presentation action.');
     }

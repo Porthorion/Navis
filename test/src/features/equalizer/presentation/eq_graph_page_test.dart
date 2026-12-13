@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 
 import '../../../../helpers/haptics_spy.dart';
 import '../../../../helpers/test_database.dart';
@@ -132,8 +132,8 @@ void main() {
   ) async {
     final container = await mount(tester);
     final before = container.read(equalizerProvider).requireValue.configuration;
-    final screen = tester.state<EqualizerScreenState>(
-      find.byType(EqualizerScreen),
+    final screen = tester.state<EqEditorScreenState>(
+      find.byType(EqEditorScreen),
     );
     screen.editNumber('preamp');
     await tester.pumpAndSettle();

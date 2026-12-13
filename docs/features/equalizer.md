@@ -14,8 +14,9 @@ is tinted while EQ is enabled and becomes a Close toggle while this page is
 open. Leaving the page returns to where it was opened, re-expanding Now Playing
 or Mini Player. EQ is installation-wide and is
 independent of the current server account. The page is a graph-first
-workspace built from the existing theme, typography, and adaptive shell; see
-[Editing workspace](#editing-workspace).
+**view** (hero, read-only curve, summary, **Edit** / **Resume Editing**, and
+buttons for the presets library and Output settings) that opens a full-window
+**editor** for the curve; see [Editing workspace](#editing-workspace).
 
 ## Platform support
 
@@ -218,12 +219,28 @@ precision; accepting an untouched numeric field does not round it.
 
 ## Editing workspace
 
-The page has four regions, each with one job:
+The Equalizer page is a minimal view. **Edit** (**Resume Editing** while a
+draft exists) opens the editor as a full-window route on the root navigator,
+over the app shell and without a transition under reduced motion. The view's
+**Presets** button opens the preset library (your presets, AutoEQ, Import, Save
+as New, per-preset menu) and **Output** opens the Output settings sheet; neither
+lives in the editor any more.
 
-- **Header** — preset name (with `*` when a draft differs from the saved
-  preset), one status line combining application state (Applying, Waiting for
-  audio, Applied, Bypassed) with draft persistence, the preset menu, and the
-  master switch. The mode control is an *Editing Mode* value row (Simple / 10-Band /
+**Close, Back and Escape** share one handler. With no change since the editor
+opened (or only mode switches), it closes straight away. After a curve edit it
+asks **Discard Changes?** with **Keep Editing**, **Keep Draft** (leave; the
+draft stays and the view offers Resume Editing) and **Discard** (restore what
+the editor opened with; in a Resume Editing session that is the earlier draft).
+Modes added during the session remain after Discard. While exact number entry
+is open, Back/Escape cancel the entry first; the Close X is unreachable then.
+The editor shows its own notices.
+
+The editor has four regions, each with one job:
+
+- **Header** — a Close button, preset name (with `*` when a draft differs from
+  the saved preset), one status line combining application state (Applying,
+  Waiting for audio, Applied, Bypassed) with draft persistence, and the master
+  switch. The mode control is an *Editing Mode* value row (Simple / 10-Band /
   Advanced, plus Imported when that layout exists) that opens the shared
   settings choice sheet. Above 1.3x text it moves from the header into the top
   of the scrolling band inspector. The header becomes one row from about 600
@@ -250,9 +267,8 @@ Layout decisions use `AdaptiveContext` and the available constraints, not
 device type. Phones in portrait stack the graph above a scrolling inspector,
 sizing the graph to leave the strip and value tiles visible. Landscape phones,
 short desktop windows, and wide layouts place the inspector (about a third of
-the width, 300–360 px) beside the graph. Desktop windows at least 1,200 px wide
-can pin the preset library as a side panel; elsewhere it opens as a sheet or
-dialog. When the graph is short (large text, short windows) it becomes a compact
+the width, 300–360 px) beside the graph. The preset library opens as a sheet or
+dialog from the view. When the graph is short (large text, short windows) it becomes a compact
 preview without a toolbar and the inspector gains a Preamp tile, so preamp
 still has exactly one control.
 

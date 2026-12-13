@@ -86,7 +86,7 @@ void main() {
         configuration: EqConfiguration.flat(mode: EqMode.simple),
       );
       final preset = tester.getRect(
-        find.byKey(const ValueKey('eq-preset-picker')),
+        find.byKey(const ValueKey('eq-editor-title')),
       );
       final mode = tester.getRect(
         find.byKey(const ValueKey('eq-mode-selector')),
@@ -586,41 +586,6 @@ void main() {
     expect(
       container.read(equalizerProvider).requireValue.configuration,
       before,
-    );
-  }, skip: !sqliteAvailable);
-
-  testWidgets('the pinned preset library is locked during exact entry', (
-    tester,
-  ) async {
-    final container = await mount(
-      tester,
-      size: const Size(1400, 900),
-      desktop: true,
-    );
-    await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
-    await tester.pumpAndSettle();
-    final bass = find.byKey(const ValueKey('eq-preset-builtin:bass'));
-    expect(bass, findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('eq-input-gain')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('eq-edit-gain')), '-4.5');
-    await tester.tap(bass, warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(
-      container.read(equalizerProvider).requireValue.selectedPresetId,
-      isNot('builtin:bass'),
-    );
-    await tester.tap(find.byKey(const ValueKey('eq-number-done')));
-    await tester.pumpAndSettle();
-    expect(
-      container
-          .read(equalizerProvider)
-          .requireValue
-          .configuration
-          .filters
-          .single
-          .gainDb,
-      -4.5,
     );
   }, skip: !sqliteAvailable);
 

@@ -2798,7 +2798,12 @@ listening, Bluetooth, and OEM routes remain separate validation.
 Clone-only `POST /v1/presentation/equalizer` operates mounted production controls:
 `selectBand`, `dragBand`/`cancelDrag` with zero-based band `index` and finite
 `dx`/`dy` in a 600×300 reference graph, `frequency`/`gain`/`q`/`preamp` with a text
-`value`, and `done`/`cancel`. `edit` and `apply` remain inline-editor aliases.
+`value`, and `done`/`cancel`. `edit` and `apply` remain inline-editor aliases. `open`
+presses the Equalizer page's Edit / Resume Editing button (the editor is a full-window
+root route; a second `open` while the editor exists is refused); `close` runs the editor's
+Close handler, and when the dialog would ask, `value` `keep` or `discard` must answer it
+(a missing or unknown `value` is a 400, never a blocking dialog). The editing actions
+need the editor open and report unavailable otherwise.
 `profileGraph` exercises 180 rendered updates in one canceled graph gesture and
 returns frame timing measurements; the sidecar driver supplies 32 active filters.
 GET EQ status includes preview/checkpoint queue occupancy and cumulative
