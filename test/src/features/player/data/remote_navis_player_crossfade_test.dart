@@ -501,6 +501,82 @@ void main() {
       expect(newNexts(), hasLength(1));
     });
 
+    test('D: a queue edit replacing T during the wait: plain, a flip to T is a miss', () async {
+      final player = await start([_song('a'), _song('b')]);
+      confirmDelay = _ms(600);
+      final lock = tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().length == 1);
+      final t = newNexts().single!;
+      await player.insertAudioSources(1, [_song('x')]);
+      await until(() => newNexts().length == 2);
+      expect(await lock, isNull);
+      await settle();
+      expect(newNexts().last!.media.headTrim, isNull, reason: 'x, plain');
+      // The renderer had not seen x yet and flips to the replaced T.
+      transport.emit(RemoteAdvanced(t.token));
+      await settle();
+      expect(baked, [false]);
+    });
+
+    test('D: a queue edit replacing T during the wait: a flip to the full next is plain', () async {
+      final player = await start([_song('a'), _song('b')]);
+      final bFull = transport.next!;
+      confirmDelay = _ms(600);
+      final lock = tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().length == 1);
+      await player.insertAudioSources(1, [_song('x')]);
+      expect(await lock, isNull);
+      transport.emit(RemoteAdvanced(bFull.token));
+      await settle();
+      expect(baked, isEmpty, reason: 'no phantom miss for a plain landing');
+    });
+
+    test('D: crossfade switched off during the wait: one revert', () async {
+      final player = await start([_song('a'), _song('b')]);
+      confirmDelay = _ms(300);
+      final lock = tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().length == 1);
+      player.stopCrossfade();
+      expect(await lock, isNull);
+      await until(() => newNexts().length == 2);
+      expect(newNexts().last!.media.headTrim, isNull);
+      await Future<void>.delayed(_ms(400)); // the late confirmation
+      expect(newNexts(), hasLength(2));
+    });
+
+    test('D: a confirmation at 0.9x of the lock timeout is plain', () async {
+      await start([_song('a'), _song('b')], lockTimeout: _ms(1000));
+      confirmDelay = _ms(900);
+      expect(await tailOf(transport.loads.single.current).lock(), isNull);
+    });
+
+    test('D: a confirmation just inside 0.8x still mixes', () async {
+      await start([_song('a'), _song('b')], lockTimeout: _ms(1000));
+      confirmDelay = _ms(700);
+      expect(await tailOf(transport.loads.single.current).lock(), isNotNull);
+    });
+
+    test('D: the readback only gets what the mix and setNext left', () async {
+      await start([_song('a'), _song('b')], lockTimeout: _ms(1000));
+      confirmDelay = _ms(5000); // never
+      mixResult = () async {
+        await Future<void>.delayed(_ms(400));
+        return Uint8List(16);
+      };
+      final w = Stopwatch()..start();
+      expect(await tailOf(transport.loads.single.current).lock(), isNull);
+      expect(w.elapsedMilliseconds, lessThan(1000), reason: 'bound is 0.8x');
+    });
+
+    test(
+      'D: no confirmation past 0.8x is accepted (last poll clamped)',
+      () async {
+        await start([_song('a'), _song('b')], lockTimeout: _ms(300));
+        confirmDelay = _ms(245); // budget 240 ms: between two 50 ms polls
+        expect(await tailOf(transport.loads.single.current).lock(), isNull);
+      },
+    );
+
     test(
       'item 6b: a lane busy behind a hung call, plain; T never goes',
       () async {

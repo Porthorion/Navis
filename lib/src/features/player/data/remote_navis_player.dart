@@ -1303,6 +1303,12 @@ class RemoteNavisPlayer implements NavisPlayer {
         _untrimNext();
         final next = _handable(_next);
         _runCurrent(() => _transport.setNext(next));
+      } else {
+        // A queue edit replaced T while we waited: the edit's own setNext
+        // follows. A flip to T is now a miss, a flip to the full next plain.
+        _bakedReplaced
+          ..remove(full.token)
+          ..add(trimmed.token);
       }
       return null;
     } on Object catch (error) {
@@ -1393,8 +1399,14 @@ class RemoteNavisPlayer implements NavisPlayer {
   Future<bool> _readbackWithin(Duration budget) async {
     final waited = Stopwatch()..start();
     while (!readbackConfirmedNow) {
-      if (_detached || _closed || waited.elapsed >= budget) return false;
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final left = budget - waited.elapsed;
+      if (_detached || _closed || left <= Duration.zero) return false;
+      // The last sleep stops at the budget: nothing past it is accepted.
+      await Future<void>.delayed(
+        left < const Duration(milliseconds: 50)
+            ? left
+            : const Duration(milliseconds: 50),
+      );
     }
     return true;
   }
