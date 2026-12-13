@@ -4,6 +4,8 @@ import androidx.media3.common.C;
 import androidx.media3.common.audio.BaseAudioProcessor;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Pitch stage (BE-33, #1235): a windowed-sinc resampler that runs after Media3's Sonic, which now only
@@ -13,10 +15,14 @@ import java.util.Arrays;
  *
  * <p>Output frame n reads the input at position {@code n * ratio} (ratio {@code > 1} plays higher and
  * shorter). The linear-phase kernel is Kaiser (beta 8.6), cutoff {@code 0.91 * 0.5 * min(1, 1/ratio)}
- * cycles per input frame, {@code 64 * max(1, ratio)} taps, 256 phases with linear interpolation between
- * them. There is no group delay: output position maps 1:1 to input position, so {@link #getMediaDuration}
- * is exactly {@code playout * ratio}. Output is rounded and clamped to s16, never dithered, like
- * {@link NavisEqualizerProcessor}.
+ * cycles per input frame, {@code 64 * max(1, ratio)} taps capped at 128 (so ratios above 2 keep the
+ * cutoff but get a wider transition band: a weaker stopband for shifts over an octave, in exchange for a
+ * bounded cost per output frame), 256 phases with linear interpolation between them. There is no group
+ * delay: output position maps 1:1 to input position, so {@link #getMediaDuration} is
+ * {@code playout * ratio} in steady state (plus the held-back tail, see below). Output is rounded and
+ * clamped to s16, never dithered, like {@link NavisEqualizerProcessor}. The tables are built in
+ * {@code onFlush} (never in {@code queueInput}) and kept per scale in a small LRU, so toggling between
+ * recent ratios builds nothing.
  *
  * <p>Lifecycle (Media3 1.4.1, see the sink sequences in the tests):
  * <ul>
@@ -30,11 +36,19 @@ import java.util.Arrays;
  *   <li>The {@link #onFlush} that follows an end-of-stream drain carries the input history and the output
  *   phase (a gapless join or a parameter change is then sample-continuous). The flag is one-shot: a flush
  *   with no drain since (a seek, or the second flush after a queue end) clears, and so does a changed
- *   sample rate or channel count. The ratio and the tables are taken in the flush as well.</li>
- *   <li>Output positions whose kernel needs frames not yet received are held back (at most
- *   {@code hw / ratio} frames, 0.7 to 1.5 ms). At a carry they are produced once the next stream's input
- *   arrives. When the stage drops out of the pipeline after a drain (pitch back to 1, or at the end of the
- *   queue) the held-back tail is lost; it is not padded, which would duplicate audio at a carry.</li>
+ *   sample rate or channel count. The ratio and the tables are taken in the flush as well.
+ *   {@link #dropCarry} (called from {@link NavisEqualizerProcessor#dropPendingStreams}, which
+ *   {@link NavisAudioRenderer} runs on every seek or disable before the sink flushes) clears the flag: after
+ *   a queue end the sink does not drain again, so drain + one flush is otherwise indistinguishable from a
+ *   gapless join and a seek would splice the old tail onto the replayed audio.</li>
+ *   <li>Output positions whose kernel needs frames not yet received are held back: at most
+ *   {@code hw / ratio <= 32 / min(1, ratio)} frames (0.7 ms at ratio >= 1, 1.45 ms at 0.5, 7.3 ms at 0.1,
+ *   44.1 kHz). At a carry they are produced once the next stream's input arrives, so the sink's position
+ *   leads the audible audio by that tail until its next checkpoint (it does not accumulate). When the stage
+ *   drops out of the pipeline after a drain (pitch back to 1, or at the end of the queue) the held-back
+ *   tail is lost; it is not padded, which would duplicate audio at a carry.</li>
+ *   <li>A fresh start (no carry) fills the history with the first input frame instead of zeros, so the
+ *   first output frames do not dip.</li>
  *   <li>Playback thread only, except {@link #setRatio} / {@link #isActive} / {@link #getMediaDuration},
  *   which read a volatile. Tables are built in {@code onFlush}; {@code queueInput} only grows the output
  *   buffer like the equalizer does.</li>
@@ -44,9 +58,10 @@ final class NavisPitchResampler extends BaseAudioProcessor {
     private static final int PHASES = 256;
     private static final double CUTOFF = 0.91, BETA = 8.6;
     private static final int BASE_HALF_WIDTH = 32;
-    // Media3 clamps pitch to 0.1..8, so the half-width never exceeds 32 * 8.
+    // Media3 clamps pitch to 0.1..8; the kernel is capped at 2 * 64 taps (cost per output frame).
     private static final double MIN_RATIO = 0.1, MAX_RATIO = 8;
-    private static final int MAX_HALF_WIDTH = 256;
+    private static final int MAX_HALF_WIDTH = 64;
+    private static final int CACHED_KERNELS = 4;
     private static final int BLOCK = 4096;
 
     /** Polyphase table: row {@code p} holds the taps for a fractional position {@code p / PHASES}. */
@@ -57,7 +72,7 @@ final class NavisPitchResampler extends BaseAudioProcessor {
 
         Kernel(double scale) {
             this.scale = scale;
-            halfWidth = (int) Math.ceil(BASE_HALF_WIDTH * scale - 1e-9);
+            halfWidth = Math.min(MAX_HALF_WIDTH, (int) Math.ceil(BASE_HALF_WIDTH * scale - 1e-9));
             int taps = 2 * halfWidth;
             table = new float[(PHASES + 1) * taps];
             double fc = 0.5 * CUTOFF / scale, norm = 1 / bessel0(BETA);
@@ -91,6 +106,13 @@ final class NavisPitchResampler extends BaseAudioProcessor {
     // Applied at the last flush; playback thread only.
     private double ratio = 1;
     private Kernel kernel;
+    // Built in onFlush only; playback thread only.
+    private final Map<Double, Kernel> kernels = new LinkedHashMap<Double, Kernel>(8, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Double, Kernel> eldest) {
+            return size() > CACHED_KERNELS;
+        }
+    };
+    private boolean prime; // fill the history with the first input frame at the next queueInput
     private int sampleRate, channels;
     private float[] history = new float[0]; // interleaved s16 values of input frames [base, base + count)
     private float[] coefficients = new float[0], sums = new float[0];
@@ -106,6 +128,16 @@ final class NavisPitchResampler extends BaseAudioProcessor {
     @Override
     public boolean isActive() {
         return super.isActive() && Math.abs(pendingRatio - 1) >= 1e-4;
+    }
+
+    /** Playback thread: a seek or disable is coming, so the next flush must not carry the old tail. */
+    void dropCarry() {
+        drained = false;
+    }
+
+    /** Taps of the active kernel (0 when the stage is out of the pipeline). */
+    int tapCount() {
+        return kernel == null ? 0 : 2 * kernel.halfWidth;
     }
 
     /** Media duration of [playoutDuration] of this stage's output: exact, the ratio is fixed. */
@@ -133,7 +165,9 @@ final class NavisPitchResampler extends BaseAudioProcessor {
             carry = false;
             kernel = null;
         } else if (kernel == null || kernel.scale != Math.max(1, next)) {
-            kernel = new Kernel(Math.max(1, next));
+            Double scale = Math.max(1, next);
+            kernel = kernels.get(scale);
+            if (kernel == null) kernels.put(scale, kernel = new Kernel(scale));
         }
         if (inputAudioFormat.sampleRate != sampleRate || inputAudioFormat.channelCount != channels
                 || history.length == 0) {
@@ -155,6 +189,7 @@ final class NavisPitchResampler extends BaseAudioProcessor {
             count = MAX_HALF_WIDTH;
             outIndex = outOrigin = 0;
             origin = 0;
+            prime = true;
         }
         ratio = next;
     }
@@ -164,6 +199,7 @@ final class NavisPitchResampler extends BaseAudioProcessor {
         pendingRatio = 1;
         drained = false;
         kernel = null;
+        kernels.clear();
         sampleRate = channels = count = 0;
         history = new float[0];
     }
@@ -172,6 +208,14 @@ final class NavisPitchResampler extends BaseAudioProcessor {
     public void queueInput(ByteBuffer input) {
         int frames = input.remaining() / (2 * channels);
         if (frames == 0 || kernel == null) return;
+        if (prime) { // a start from silence would dip for hw frames: start from the first frame instead
+            prime = false;
+            int first = input.position();
+            for (int c = 0; c < channels; c++) {
+                float v = input.getShort(first + 2 * c);
+                for (int i = 0; i < MAX_HALF_WIDTH; i++) history[i * channels + c] = v;
+            }
+        }
         long bound = (long) Math.ceil((frames + count) / ratio) + 2;
         ByteBuffer output = replaceOutputBuffer((int) Math.min(Integer.MAX_VALUE / 8, bound) * 2 * channels);
         while (frames > 0) {

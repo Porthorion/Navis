@@ -179,7 +179,7 @@ class JustAudioPitchQualityTest {
 
     private fun gainDb(amplitude: Double, reference: Double = 0.5 * 32767) = 20 * log10(amplitude / reference)
 
-    private fun hw(ratio: Double) = ceil(32 * max(1.0, ratio) - 1e-9).toInt()
+    private fun hw(ratio: Double) = min(64, ceil(32 * max(1.0, ratio) - 1e-9).toInt())
 
     // ---- 1 and 2: null and speed-only stay byte-identical
 
@@ -390,6 +390,31 @@ class JustAudioPitchQualityTest {
         }
     }
 
+    @Test fun seekAfterQueueEndDropsTheTailThroughTheRendererReset() {
+        // Queue end drains once; the seek's single flush is then identical to a gapless join, except that
+        // NavisAudioRenderer.onPositionReset calls dropPendingStreams() first (Media3 1.4.1 javap:
+        // MediaCodecAudioRenderer.onPositionReset -> super, then AudioSink.flush()).
+        for (r in floatArrayOf(1.25f, 0.8f)) {
+            val b = tone(440.0, 44100, 12_000, 0.4, 1.0)
+            val fresh = lock(r, 44100, b)
+            val eq = equalizer()
+            val chain = NavisAudioProcessorChain(eq).also { it.applyPlaybackParameters(PlaybackParameters(r, r)) }
+            val rig = Rig(chain.audioProcessors, format(44100))
+            rig.feed(tone(1000.0, 44100, 9_000)); rig.end()
+            eq.dropPendingStreams(); rig.flush()
+            val mark = rig.mark()
+            rig.feed(b); rig.end()
+            assertEquals("ratio $r", fresh.toList(), rig.shorts.drop(mark).toList())
+            // Without the renderer's reset the same sequence is a gapless join: the tail carries (pinned).
+            val joined = NavisAudioProcessorChain(equalizer()).also { it.applyPlaybackParameters(PlaybackParameters(r, r)) }
+            val rig2 = Rig(joined.audioProcessors, format(44100))
+            rig2.feed(tone(1000.0, 44100, 9_000)); rig2.end(); rig2.flush()
+            val mark2 = rig2.mark()
+            rig2.feed(b); rig2.end()
+            assertTrue("ratio $r", rig2.shorts.size - mark2 > fresh.size)
+        }
+    }
+
     @Test fun configureWithDataInFlightLeavesTheOldStreamUntouched() {
         val a = tone(1000.0, 44100, 20_000)
         val stereo = ShortArray(24_000) { tone(2000.0, 48000, 12_000)[it / 2] }
@@ -473,6 +498,61 @@ class JustAudioPitchQualityTest {
         assertTrue("step $atCut at the change", atCut <= inputStep * 1.25 * 1.03 + 2)
         // The tail runs at the new ratio, with the new (wider-cutoff) table.
         assertEquals(0.0, gainDb(amplitudeAt(y, y.size - 16384 - 64, 16384, 800.0 / 44100)), 0.2)
+    }
+
+    // ---- review fixes: chain contract, kernel cap, DC
+
+    private fun resamplerOf(chain: NavisAudioProcessorChain) =
+        chain.audioProcessors.filterIsInstance<NavisPitchResampler>().single()
+
+    @Test fun applyPlaybackParametersReturnsTheRequestedParameters() {
+        // The sink's position fallback uses the returned speed, so Sonic's (s / p, 1) must not leak out.
+        for ((s, p) in listOf(1.25f to 1.25f, 1f to 0.8f, 1.5f to 1f, 1.5f to 0.8f, 1f to 1f)) {
+            val chain = NavisAudioProcessorChain(equalizer())
+            assertEquals(PlaybackParameters(s, p), chain.applyPlaybackParameters(PlaybackParameters(s, p)))
+        }
+    }
+
+    @Test fun resamplerRunsAfterSonicAndBeforeTheEqualizer() {
+        val eq = equalizer()
+        val processors = NavisAudioProcessorChain(eq).audioProcessors.toList()
+        assertSame(eq, processors.last())
+        val resampler = processors.indexOfFirst { it is NavisPitchResampler }
+        assertEquals(processors.size - 2, resampler)
+        assertTrue(processors.indexOfFirst { it is androidx.media3.common.audio.SonicAudioProcessor } in 0 until resampler)
+    }
+
+    @Test fun kernelIsCappedAt128TapsAndStaysSaneAboveTwoOctaves() {
+        val rate = 44100
+        for (r in floatArrayOf(0.5f, 0.8f, 1.25f, 2f, 4f, 8f)) {
+            val chain = chain(r, r)
+            val rig = Rig(chain.audioProcessors, format(rate))
+            val taps = resamplerOf(chain).tapCount()
+            assertTrue("ratio $r: $taps taps", taps in 64..128)
+            assertEquals("ratio $r", min(128, 2 * ceil(32 * max(1.0, r.toDouble()) - 1e-9).toInt()), taps)
+            if (r < 4f) continue
+            val ratio = r.toDouble()
+            val frames = ceil((4096 + 16384 + 512) * ratio).toInt() + 1024
+            val pass = 0.5 * 0.91 * rate / ratio * 0.6 // inside the cutoff
+            val y = render(rig, tone(pass, rate, frames))
+            val gain = gainDb(amplitudeAt(y, 4096, 16384, pass * ratio / rate))
+            assertEquals("ratio $r passband", 0.0, gain, 0.5)
+            // Above the cutoff the 128 taps still remove the tone (the stopband is weaker than at ratio 2).
+            val stop = 2 * 0.5 * 0.91 * rate / ratio // twice the cutoff
+            val z = lock(r, rate, tone(stop, rate, frames))
+            val worst = spectrumDb(doubles(z, 4096, 16384), hann = true).drop(2).max()
+            println("BE33 ratio $r pass %.2f dB, stop at 2x cutoff leaves %.1f dBFS".format(gain, worst))
+            assertTrue("ratio $r leaves $worst dBFS", worst < -80)
+        }
+    }
+
+    @Test fun constantInputKeepsUnityDcAndRounds() { // pins the unity-DC normalisation and Math.round
+        for (level in shortArrayOf(10000, -7777, 3, 32767, -32768)) for (r in floatArrayOf(0.8f, 1.25f, 2f, 4f)) {
+            val y = lock(r, 44100, ShortArray(20_000) { level })
+            assertTrue("ratio $r: ${y.size} frames", y.size > 10_000 / r)
+            // Every output frame, the first ones included: the history starts from the first frame, not zeros.
+            assertTrue("level $level ratio $r: ${y.toSet()}", y.all { it == level })
+        }
     }
 
     // ---- 11: position

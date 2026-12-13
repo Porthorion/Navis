@@ -23,6 +23,7 @@ final class NavisAudioProcessorChain implements AudioProcessorChain {
         processors = Arrays.copyOf(original, original.length + 2);
         processors[original.length] = resampler;
         processors[original.length + 1] = equalizer;
+        equalizer.setPositionResetListener(resampler::dropCarry);
     }
 
     @Override public AudioProcessor[] getAudioProcessors() { return processors; }
