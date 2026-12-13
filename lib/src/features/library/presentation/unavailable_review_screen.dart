@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
@@ -566,7 +567,7 @@ class _Header {
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: NavisShapeData.of(context).smAll,
                     ),
                     child: SizedBox.square(
                       dimension: 48,
