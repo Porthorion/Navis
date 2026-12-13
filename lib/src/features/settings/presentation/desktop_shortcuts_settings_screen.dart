@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
@@ -203,8 +206,20 @@ class _DesktopShortcutsSettingsScreenState
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final platform = Theme.of(context).platform;
     final shortcuts = ref.watch(desktopShortcutBindingsProvider);
-    final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final half = configurableDesktopShortcutActions.length ~/ 2;
+    Widget tile(DesktopCommandAction action) => _ShortcutCaptureTile(
+      action: action,
+      title: desktopShortcutActionTitle(action, l10n),
+      description: _shortcutActionDescription(action, l10n),
+      isCapturing: _capturingAction == action,
+      binding: _capturingAction == action
+          ? _capturedBinding
+          : shortcuts[action],
+      capturedBinding: _capturingAction == action ? _capturedBinding : null,
+      liveInput: _capturingAction == action ? _liveInput : null,
+      platform: platform,
+      onPressed: () => _startCapture(action, shortcuts[action]),
+    );
 
     return Focus(
       focusNode: _captureFocusNode,
@@ -221,125 +236,94 @@ class _DesktopShortcutsSettingsScreenState
                 )
               : null,
           title: Text(l10n.settingsDesktopShortcutsTitle),
-          actions: <Widget>[
-            IconButton(
-              tooltip: l10n.desktopShortcutsReset,
-              onPressed: () {
-                ref
-                    .read(desktopShortcutBindingsProvider.notifier)
-                    .resetDefaults();
-                _cancelCapture();
-              },
-              icon: const Icon(Icons.restore_rounded),
-            ),
-            const SizedBox(width: 8),
-          ],
         ),
         body: SettingsFocusScope(
           focus: widget.focus,
           child: SettingsPageWidth(
+            fill: settingsTwoColumns(context),
             child: DockInsetBuilder(
               builder: (context, dockInset) => ListView(
                 scrollCacheExtent: widget.focus != null
                     ? const ScrollCacheExtent.pixels(20000)
                     : null,
-
-                padding: EdgeInsets.fromLTRB(
-                  desktopMode ? 24 : 12,
-                  desktopMode ? 24 : 8,
-                  desktopMode ? 24 : 12,
-                  24 + dockInset,
-                ),
+                padding: EdgeInsets.fromLTRB(8, 8, 8, 16 + dockInset),
                 children: <Widget>[
-                  // --- Configurable Shortcuts ---
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                    child: Text(
-                      l10n.desktopShortcutsCustomizable,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w600,
+                  AppearanceHeading(
+                    title: l10n.desktopShortcutsCustomizable,
+                    level: AppearanceHeadingLevel.section,
+                  ),
+                  ...SettingsColumns.split(context, <Widget>[
+                    for (final action
+                        in configurableDesktopShortcutActions.take(half))
+                      tile(action),
+                    const SettingsColumnBreak(),
+                    for (final action
+                        in configurableDesktopShortcutActions.skip(half))
+                      tile(action),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          12,
+                          16,
+                          0,
+                        ),
+                        child: FilledButton.tonalIcon(
+                          style: NavisColorStyleData.tonalStyleOf(context),
+                          onPressed: _confirmReset,
+                          icon: const Icon(Icons.restart_alt_rounded),
+                          label: Text(l10n.desktopShortcutsReset),
+                        ),
                       ),
                     ),
+                  ]),
+                  AppearanceHeading(
+                    title: l10n.desktopShortcutsBuiltIn,
+                    level: AppearanceHeadingLevel.section,
                   ),
-                  for (final action
-                      in configurableDesktopShortcutActions) ...<Widget>[
-                    _ShortcutCaptureTile(
-                      action: action,
-                      title: desktopShortcutActionTitle(action, l10n),
-                      description: _shortcutActionDescription(action, l10n),
-                      icon: _shortcutActionIcon(action),
-                      isCapturing: _capturingAction == action,
-                      binding: _capturingAction == action
-                          ? _capturedBinding
-                          : shortcuts[action],
-                      capturedBinding: _capturingAction == action
-                          ? _capturedBinding
-                          : null,
-                      liveInput: _capturingAction == action ? _liveInput : null,
-                      platform: platform,
-                      onPressed: () => _startCapture(action, shortcuts[action]),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  const SizedBox(height: 18),
-                  // --- Built-in Shortcuts (read-only) ---
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                    child: Text(
-                      l10n.desktopShortcutsBuiltIn,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w600,
+                  ...SettingsColumns.split(context, <Widget>[
+                    SettingsSearchTarget(
+                      item: SettingsSearchItem.shortcutPlayPause,
+                      child: _BuiltInShortcutTile(
+                        title: l10n.desktopShortcutsPlayPauseTitle,
+                        description:
+                            l10n.desktopShortcutsTogglePlaybackDescription,
+                        shortcutLabel: l10n.desktopShortcutsSpace,
                       ),
                     ),
-                  ),
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.shortcutPlayPause,
-                    child: _BuiltInShortcutTile(
-                      icon: Icons.play_arrow_rounded,
-                      title: l10n.desktopShortcutsPlayPauseTitle,
-                      description:
-                          l10n.desktopShortcutsTogglePlaybackDescription,
-                      shortcutLabel: l10n.desktopShortcutsSpace,
+                    SettingsSearchTarget(
+                      item: SettingsSearchItem.shortcutPrevious,
+                      child: _BuiltInShortcutTile(
+                        title: l10n.desktopShortcutsPreviousTrackTitle,
+                        description:
+                            l10n.desktopShortcutsPreviousTrackDescription,
+                        shortcutLabel: platform == TargetPlatform.macOS
+                            ? l10n.desktopShortcutsPreviousBindingMac
+                            : l10n.desktopShortcutsPreviousBinding,
+                      ),
                     ),
-                  ),
-                  const Divider(height: 1),
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.shortcutPrevious,
-                    child: _BuiltInShortcutTile(
-                      icon: Icons.skip_previous_rounded,
-                      title: l10n.desktopShortcutsPreviousTrackTitle,
-                      description:
-                          l10n.desktopShortcutsPreviousTrackDescription,
-                      shortcutLabel: platform == TargetPlatform.macOS
-                          ? l10n.desktopShortcutsPreviousBindingMac
-                          : l10n.desktopShortcutsPreviousBinding,
+                    const SettingsColumnBreak(),
+                    SettingsSearchTarget(
+                      item: SettingsSearchItem.shortcutNext,
+                      child: _BuiltInShortcutTile(
+                        title: l10n.desktopShortcutsNextTrackTitle,
+                        description: l10n.desktopShortcutsNextTrackDescription,
+                        shortcutLabel: platform == TargetPlatform.macOS
+                            ? l10n.desktopShortcutsNextBindingMac
+                            : l10n.desktopShortcutsNextBinding,
+                      ),
                     ),
-                  ),
-                  const Divider(height: 1),
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.shortcutNext,
-                    child: _BuiltInShortcutTile(
-                      icon: Icons.skip_next_rounded,
-                      title: l10n.desktopShortcutsNextTrackTitle,
-                      description: l10n.desktopShortcutsNextTrackDescription,
-                      shortcutLabel: platform == TargetPlatform.macOS
-                          ? l10n.desktopShortcutsNextBindingMac
-                          : l10n.desktopShortcutsNextBinding,
+                    SettingsSearchTarget(
+                      item: SettingsSearchItem.shortcutDismiss,
+                      child: _BuiltInShortcutTile(
+                        title: l10n.desktopShortcutsDismissOverlayTitle,
+                        description:
+                            l10n.desktopShortcutsDismissOverlayDescription,
+                        shortcutLabel: l10n.desktopShortcutsEscape,
+                      ),
                     ),
-                  ),
-                  const Divider(height: 1),
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.shortcutDismiss,
-                    child: _BuiltInShortcutTile(
-                      icon: Icons.close_rounded,
-                      title: l10n.desktopShortcutsDismissOverlayTitle,
-                      description:
-                          l10n.desktopShortcutsDismissOverlayDescription,
-                      shortcutLabel: l10n.desktopShortcutsEscape,
-                    ),
-                  ),
+                  ]),
                 ],
               ),
             ),
@@ -349,27 +333,18 @@ class _DesktopShortcutsSettingsScreenState
     );
   }
 
-  IconData _shortcutActionIcon(DesktopCommandAction action) {
-    return switch (action) {
-      DesktopCommandAction.openQuickSearch => Icons.search_rounded,
-      DesktopCommandAction.focusSearch => Icons.manage_search_rounded,
-      DesktopCommandAction.toggleQueue => Icons.queue_music_rounded,
-      DesktopCommandAction.goHome => Icons.home_rounded,
-      DesktopCommandAction.goLibrary => Icons.library_music_rounded,
-      DesktopCommandAction.goSearch => Icons.search_rounded,
-      DesktopCommandAction.goSettings => Icons.settings_rounded,
-      DesktopCommandAction.toggleNowPlaying => Icons.music_note_rounded,
-      DesktopCommandAction.playPause => Icons.play_arrow_rounded,
-      DesktopCommandAction.nextTrack => Icons.skip_next_rounded,
-      DesktopCommandAction.previousTrack => Icons.skip_previous_rounded,
-      DesktopCommandAction.refreshLibrary => Icons.refresh_rounded,
-      DesktopCommandAction.forceRescanLibrary => Icons.find_replace_rounded,
-      DesktopCommandAction.speedUp => Icons.fast_forward_rounded,
-      DesktopCommandAction.speedDown => Icons.slow_motion_video_rounded,
-      DesktopCommandAction.speedReset => Icons.speed_rounded,
-      DesktopCommandAction.navigateBack => Icons.arrow_back_rounded,
-      DesktopCommandAction.navigateForward => Icons.arrow_forward_rounded,
-    };
+  /// Resets every binding, after the user confirms.
+  Future<void> _confirmReset() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.desktopShortcutsResetConfirmTitle,
+      message: l10n.desktopShortcutsResetConfirmMessage,
+      confirmLabel: l10n.desktopShortcutsReset,
+    );
+    if (!confirmed || !mounted) return;
+    ref.read(desktopShortcutBindingsProvider.notifier).resetDefaults();
+    _cancelCapture();
   }
 
   String _shortcutActionDescription(
@@ -423,7 +398,6 @@ class _ShortcutCaptureTile extends StatelessWidget {
     required this.action,
     required this.title,
     required this.description,
-    required this.icon,
     required this.isCapturing,
     required this.binding,
     required this.capturedBinding,
@@ -435,7 +409,6 @@ class _ShortcutCaptureTile extends StatelessWidget {
   final DesktopCommandAction action;
   final String title;
   final String description;
-  final IconData icon;
   final bool isCapturing;
   final DesktopShortcutBinding? binding;
   final DesktopShortcutBinding? capturedBinding;
@@ -479,60 +452,91 @@ class _ShortcutCaptureTile extends StatelessWidget {
           binding?.formatLabel(platform) ?? l10n.desktopShortcutsNotSet;
     }
 
+    // The key chip: tonal at rest, outlined in the primary while capturing.
+    final chipLabel = Text(
+      buttonLabel,
+      style: textTheme.labelLarge?.copyWith(
+        color: isCapturing
+            ? colors.primary
+            : binding != null
+            ? null
+            : colors.onSurfaceVariant,
+      ),
+    );
+    const chipPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+    final chipKey = ValueKey<String>('desktopShortcut-${action.name}');
     return Material(
       color: isCapturing
           ? colors.primaryContainer.withValues(alpha: 0.25)
           : Colors.transparent,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        onTap: onPressed,
-        leading: Icon(icon, color: colors.onSurfaceVariant, size: 22),
-        title: Text(title, style: textTheme.bodyLarge),
+      child: _ShortcutRow(
+        title: title,
         subtitle: Text(
           subtitle,
-          style: textTheme.bodySmall?.copyWith(
-            color: isCapturing ? colors.primary : colors.onSurfaceVariant,
-          ),
+          style: isCapturing ? TextStyle(color: colors.primary) : null,
         ),
-        trailing: isCapturing
+        onTap: onPressed,
+        chip: isCapturing
             ? OutlinedButton(
-                key: ValueKey<String>('desktopShortcut-${action.name}'),
+                key: chipKey,
                 style: OutlinedButton.styleFrom(
                   side: BorderSide(color: colors.primary, width: 2),
                   foregroundColor: colors.primary,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
+                  padding: chipPadding,
                 ),
                 onPressed: onPressed,
-                child: Text(
-                  buttonLabel,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: chipLabel,
               )
-            : OutlinedButton(
-                key: ValueKey<String>('desktopShortcut-${action.name}'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                ),
+            : FilledButton.tonal(
+                key: chipKey,
+                style: NavisColorStyleData.tonalStyleOf(context)
+                    .merge(FilledButton.styleFrom(padding: chipPadding)),
                 onPressed: onPressed,
-                child: Text(
-                  buttonLabel,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: binding != null
-                        ? colors.onSurface
-                        : colors.onSurfaceVariant,
-                  ),
-                ),
+                child: chipLabel,
               ),
       ),
+    );
+  }
+}
+
+/// A shortcut row: name and description, the key chip at the trailing edge.
+/// Large text moves the chip under the text, so a long description keeps its
+/// width.
+class _ShortcutRow extends StatelessWidget {
+  const new({
+    required this.title,
+    required this.subtitle,
+    required this.chip,
+    this.onTap,
+  });
+
+  final String title;
+  final Widget subtitle;
+  final Widget chip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final below = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ListTile(
+          contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+          onTap: onTap,
+          title: Text(title),
+          subtitle: subtitle,
+          trailing: below ? null : chip,
+        ),
+        if (below)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
+              child: chip,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -543,13 +547,11 @@ class _ShortcutCaptureTile extends StatelessWidget {
 
 class _BuiltInShortcutTile extends StatelessWidget {
   const new({
-    required this.icon,
     required this.title,
     required this.description,
     required this.shortcutLabel,
   });
 
-  final IconData icon;
   final String title;
   final String description;
   final String shortcutLabel;
@@ -557,39 +559,20 @@ class _BuiltInShortcutTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
-    return Material(
-      color: Colors.transparent,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(
-          icon,
-          color: colors.onSurfaceVariant.withValues(alpha: 0.6),
-          size: 22,
+    return _ShortcutRow(
+      title: title,
+      subtitle: Text(description),
+      chip: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          border: Border.all(color: colors.outlineVariant),
+          borderRadius: NavisShapeData.of(context).scaledAll(8),
         ),
-        title: Text(
-          title,
-          style: textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
-        ),
-        subtitle: Text(
-          description,
-          style: textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant.withValues(alpha: 0.7),
-          ),
-        ),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest.withValues(alpha: 0.6),
-            borderRadius: NavisShapeData.of(context).scaledAll(6),
-          ),
-          child: Text(
-            shortcutLabel,
-            style: textTheme.labelMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
+        child: Text(
+          shortcutLabel,
+          style: Theme.of(context).textTheme.labelLarge
+              ?.copyWith(color: colors.onSurfaceVariant),
         ),
       ),
     );

@@ -146,6 +146,8 @@ final _unindexed = <String, Map<String, String>>{
   ),
   'desktop': _because('option or heading under an indexed Desktop row', [
     'Collapse Sidebar',
+    'Navigation Style',
+    'Panel Style',
     'Window',
   ]),
   'shortcuts': _because(

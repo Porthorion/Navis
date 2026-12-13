@@ -3335,8 +3335,10 @@ Settings):
 - `/settings/downloads` layout: from 600 wide the header (back and headline on desktop, tabs on their own row) and a toolbar (search, and on Queue the Pause/Resume, Retry and Clear actions) share one centred 1200 measure (`SettingsPageWidth(maxWidth:)`); phones keep the AppBar tabs and put the Queue actions in a bottom bar. From 840 wide Queue rows are a Song / Status table; Downloaded rows get Format and Size columns and a ⋯ menu; Settings is two columns from 1000.
 - `/settings/playback/match-flow` and `/settings/playback/match-flow/:flowId/search`
 - `/settings/about/changelog`, `/settings/about/privacy`
-- `/settings/desktop` (Window, Navigation and a Keyboard Shortcuts row),
-  `/settings/shortcuts` - desktop only; other platforms are redirected to `/settings`
+- `/settings/desktop` (Window, Keyboard, Navigation and Queue and Info Panel; the two style rows are
+  `SettingsChoiceRow`s), `/settings/shortcuts` (key chips at the right, Reset to Defaults asks first) - desktop
+  only; other platforms are redirected to `/settings`. `settings_choice_sheet.dart` holds the shared value
+  row and its radio-list sheet (a bottom sheet on phones, a popover on wide windows); Sync's interval uses it.
 
 The top-level Settings list renders its groups from one explicit, ordered map
 on every layout (phone, tablet, desktop): Server & Accounts (Server

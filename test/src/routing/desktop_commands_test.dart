@@ -265,6 +265,16 @@ void main() {
     expect(binding.formatLabel(TargetPlatform.windows), 'Ctrl+Alt+Shift+J');
   });
 
+  test('a named key keeps its natural case, a letter is upper-cased', () {
+    const arrow = DesktopShortcutBinding(
+      key: LogicalKeyboardKey.arrowLeft,
+      alt: true,
+    );
+    expect(arrow.formatLabel(TargetPlatform.linux), 'Ctrl+Alt+Arrow Left');
+    const letter = DesktopShortcutBinding(key: LogicalKeyboardKey.keyF);
+    expect(letter.formatLabel(TargetPlatform.linux), 'Ctrl+F');
+  });
+
   test('desktop shortcut bindings encode to null when unchanged', () {
     final defaults = defaultDesktopShortcutBindings();
     expect(encodeDesktopShortcutBindings(defaults), isNull);

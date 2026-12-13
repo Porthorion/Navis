@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
-import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/common_widgets/status_card.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -26,6 +25,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
@@ -318,17 +318,24 @@ class SyncSettingsScreen extends ConsumerWidget {
                   title: l10n.syncSettingsAutomaticSection,
                   level: AppearanceHeadingLevel.section,
                 ),
-                // A Builder: the desktop popover anchors to this row.
-                Builder(
-                  builder: (rowContext) => ListTile(
-                    key: const ValueKey<String>('sync-settings-interval'),
-                    contentPadding: rowPadding,
-                    title: Text(l10n.syncSettingsIntervalLabel),
-                    subtitle: Text(_intervalLabel(l10n, currentInterval)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () =>
-                        _chooseInterval(rowContext, ref, currentInterval),
-                  ),
+                SettingsChoiceRow<int>(
+                  key: const ValueKey<String>('sync-settings-interval'),
+                  keyPrefix: 'sync-interval',
+                  title: l10n.syncSettingsIntervalLabel,
+                  description: l10n.syncSettingsIntervalDescription,
+                  current: currentInterval,
+                  currentLabel: _intervalLabel(l10n, currentInterval),
+                  choices: <SettingsChoice<int>>[
+                    for (final minutes in _intervalChoices)
+                      SettingsChoice<int>(
+                        minutes,
+                        _intervalLabel(l10n, minutes),
+                      ),
+                  ],
+                  onChanged: ref
+                      .read(navisDatabaseProvider)
+                      .appSettingsDao
+                      .updateSyncIntervalMinutes,
                 ),
                 SettingsSearchTarget(
                   item: SettingsSearchItem.syncMobileData,
@@ -544,69 +551,6 @@ class SyncSettingsScreen extends ConsumerWidget {
         ? material.formatShortMonthDay(local)
         : material.formatShortDate(local);
     return '$date ${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
-  }
-
-  /// Asks for the interval in a radio list; a pick saves at once.
-  Future<void> _chooseInterval(
-    BuildContext context,
-    WidgetRef ref,
-    int current,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final dao = ref.read(navisDatabaseProvider).appSettingsDao;
-    final theme = Theme.of(context);
-    final picked = await showNavisModalSheet<int>(
-      context: context,
-      anchorContext: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4),
-                child: Text(
-                  l10n.syncSettingsIntervalLabel,
-                  style: theme.textTheme.titleMedium,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
-                child: Text(
-                  l10n.syncSettingsIntervalDescription,
-                  style: _quietStyle(theme),
-                ),
-              ),
-              RadioGroup<int>(
-                groupValue: current,
-                // Tapping the current choice just closes the sheet.
-                onChanged: (value) =>
-                    Navigator.pop(sheetContext, value ?? current),
-                child: Column(
-                  children: <Widget>[
-                    for (final minutes in _intervalChoices)
-                      RadioListTile<int>(
-                        key: ValueKey<String>('sync-interval-$minutes'),
-                        contentPadding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 16,
-                        ),
-                        toggleable: true,
-                        value: minutes,
-                        title: Text(_intervalLabel(l10n, minutes)),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (picked != null && picked != current) {
-      await dao.updateSyncIntervalMinutes(picked);
-    }
   }
 
   /// One small, spaced body line per status entry that applies.

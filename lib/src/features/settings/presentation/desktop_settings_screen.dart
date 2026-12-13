@@ -6,9 +6,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
-import 'package:navis/src/features/settings/presentation/desktop_navbar_settings.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
@@ -17,8 +17,6 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
-
-const _headerPadding = EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8);
 
 /// Desktop-only settings: Mini Player window, sidebar navigation and a link to
 /// the keyboard shortcuts page.
@@ -50,6 +48,18 @@ class DesktopSettingsScreen extends ConsumerWidget {
       );
     }
 
+    final dao = ref.read(navisDatabaseProvider).appSettingsDao;
+    // A stored `comfortable` (the retired Large style) reads as Default.
+    final navStyle = ref.watch(desktopNavbarStyleProvider) == 'icons'
+        ? 'icons'
+        : 'compact';
+    final panelStyle = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.desktopSidePanelStyle ?? 'docked',
+      ),
+    );
+    final panelFloating = panelStyle == 'floating';
+
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -66,35 +76,22 @@ class DesktopSettingsScreen extends ConsumerWidget {
       body: SettingsFocusScope(
         focus: focus,
         child: SettingsPageWidth(
+          fill: settingsTwoColumns(context),
           child: DockInsetBuilder(
             builder: (context, dockInset) => ListView(
               scrollCacheExtent: focus != null
                   ? const ScrollCacheExtent.pixels(20000)
                   : null,
-
-              padding: EdgeInsets.fromLTRB(8, 24, 8, 32 + dockInset),
-              children: <Widget>[
-                NavisSectionHeader(
+              padding: EdgeInsets.fromLTRB(8, 8, 8, 16 + dockInset),
+              children: SettingsColumns.split(context, <Widget>[
+                AppearanceHeading(
                   title: l10n.desktopSettingsWindowSection,
-                  compact: true,
-                  maxLines: null,
-                  padding: _headerPadding,
+                  level: AppearanceHeadingLevel.section,
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    l10n.desktopWindowSubtitle,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
                 SettingsSearchTarget(
                   item: SettingsSearchItem.miniPlayer,
                   child: _MiniPlayerTile(controller: windowController),
                 ),
-                const Divider(),
                 SettingsSearchTarget(
                   item: SettingsSearchItem.keepOnTop,
                   child: NavisSwitchListTile(
@@ -113,52 +110,10 @@ class DesktopSettingsScreen extends ConsumerWidget {
                         : null,
                   ),
                 ),
-                const SizedBox(height: 24),
-                SettingsSearchTarget(
-                  item: SettingsSearchItem.navbar,
-                  child: NavisSectionHeader(
-                    title: l10n.desktopNavbarSectionLabel,
-                    compact: true,
-                    maxLines: null,
-                    padding: _headerPadding,
-                  ),
+                AppearanceHeading(
+                  title: l10n.desktopSettingsKeyboardSection,
+                  level: AppearanceHeadingLevel.section,
                 ),
-                DesktopNavbarSettings(
-                  currentStyle: ref.watch(desktopNavbarStyleProvider),
-                  autohideEnabled: ref.watch(desktopNavbarAutohideProvider),
-                  onStyleChanged: (style) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateDesktopNavbarStyle(style);
-                  },
-                  onAutohideChanged: (enabled) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateDesktopNavbarAutohide(
-                      enabled,
-                    );
-                  },
-                ),
-                const SizedBox(height: 24),
-                SettingsSearchTarget(
-                  item: SettingsSearchItem.sidePanelStyle,
-                  child: NavisSectionHeader(
-                    title: l10n.desktopSidePanelSectionLabel,
-                    compact: true,
-                    maxLines: null,
-                    padding: _headerPadding,
-                  ),
-                ),
-                DesktopSidePanelSettings(
-                  currentStyle: ref.watch(
-                    appSettingsProvider.select(
-                      (s) => s.asData?.value.desktopSidePanelStyle ?? 'docked',
-                    ),
-                  ),
-                  onStyleChanged: (style) => ref
-                      .read(navisDatabaseProvider)
-                      .appSettingsDao
-                      .updateDesktopSidePanelStyle(style),
-                ),
-                const SizedBox(height: 24),
                 SettingsSearchTarget(
                   item: SettingsSearchItem.keyboardShortcuts,
                   child: ListTile(
@@ -173,7 +128,69 @@ class DesktopSettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ],
+                const SettingsColumnBreak(),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.navbar,
+                  child: AppearanceHeading(
+                    title: l10n.desktopNavbarSectionLabel,
+                    level: AppearanceHeadingLevel.section,
+                  ),
+                ),
+                SettingsChoiceRow<String>(
+                  key: const ValueKey<String>('desktop-navbar-style'),
+                  keyPrefix: 'desktop-navbar-style',
+                  leading: const Icon(Icons.view_sidebar_outlined),
+                  title: l10n.desktopNavbarStyleLabel,
+                  subtitle: l10n.desktopNavbarStyleSub,
+                  description: l10n.desktopNavbarStyleSub,
+                  current: navStyle,
+                  choices: <SettingsChoice<String>>[
+                    SettingsChoice<String>(
+                      'compact',
+                      l10n.desktopNavbarStyleDefault,
+                    ),
+                    SettingsChoice<String>(
+                      'icons',
+                      l10n.desktopNavbarStyleIcons,
+                    ),
+                  ],
+                  onChanged: dao.updateDesktopNavbarStyle,
+                ),
+                NavisSwitchListTile(
+                  secondary: const Icon(Icons.menu_open_rounded),
+                  title: Text(l10n.desktopNavbarAutohideLabel),
+                  subtitle: Text(l10n.desktopNavbarAutohideSub),
+                  value: ref.watch(desktopNavbarAutohideProvider),
+                  onChanged: dao.updateDesktopNavbarAutohide,
+                ),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.sidePanelStyle,
+                  child: AppearanceHeading(
+                    title: l10n.desktopSidePanelSectionLabel,
+                    level: AppearanceHeadingLevel.section,
+                  ),
+                ),
+                SettingsChoiceRow<String>(
+                  key: const ValueKey<String>('desktop-side-panel-style'),
+                  keyPrefix: 'desktop-side-panel-style',
+                  leading: const Icon(Icons.vertical_split_outlined),
+                  title: l10n.desktopSidePanelStyleLabel,
+                  subtitle: l10n.desktopSidePanelStyleSub,
+                  description: l10n.desktopSidePanelStyleSub,
+                  current: panelFloating ? 'floating' : 'docked',
+                  choices: <SettingsChoice<String>>[
+                    SettingsChoice<String>(
+                      'docked',
+                      l10n.desktopSidePanelStyleDocked,
+                    ),
+                    SettingsChoice<String>(
+                      'floating',
+                      l10n.desktopSidePanelStyleFloating,
+                    ),
+                  ],
+                  onChanged: dao.updateDesktopSidePanelStyle,
+                ),
+              ]),
             ),
           ),
         ),
