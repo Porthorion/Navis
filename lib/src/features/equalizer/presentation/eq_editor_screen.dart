@@ -15,6 +15,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 /// The full-window editor route, pushed on the root navigator so it covers
 /// the shell, the Settings pane and the Mini Player alike.
@@ -206,20 +207,22 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       _CloseChoice.keepEditing;
 
   /// Back to how the workspace was at open. With no draft then, that is the
-  /// saved preset. In a Resume Editing session `discardChanges` would also
-  /// wipe the older draft, so its curves are written back instead (UI level;
-  /// the controller is unchanged).
+  /// saved preset. In a Resume Editing session `discardChanges` also wipes the
+  /// older draft, so its curves are written back afterwards (UI level; the
+  /// controller is unchanged).
   Future<void> _discardSession() async {
     final opened = _opened;
     if (!_openedHadDraft || opened == null) {
       await controller.discardChanges();
       return;
     }
-    final enabled = ref
-        .read(equalizerProvider)
-        .requireValue
-        .configuration
-        .enabled;
+    final current = ref.read(equalizerProvider).requireValue;
+    final enabled = current.configuration.enabled;
+    // `discardChanges` also clears this workspace's Undo and Redo history, so
+    // the discarded edits cannot return through Undo once the older draft is
+    // written back below. A Custom workspace has no saved preset to land on,
+    // so it keeps its history.
+    if (current.selected != null) await controller.discardChanges();
     // The active mode goes last, so the workspace ends on its mode.
     final modes = [
       ...opened.curves.keys.where((mode) => mode != opened.mode),
@@ -669,7 +672,9 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
             key: const ValueKey('eq-band-panel'),
             color: colors.surfaceContainerLow,
             shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(NavisRadius.xl),
+              ),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(

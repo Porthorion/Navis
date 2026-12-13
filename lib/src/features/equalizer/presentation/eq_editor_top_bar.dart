@@ -100,12 +100,20 @@ class EqEditorTopBar extends StatelessWidget {
                     // The mode is locked while a number is typed: its room
                     // goes to Cancel and Done.
                     if (editingNumber)
-                      const Spacer()
+                      // Cancel and Done shrink to fit instead of overflowing
+                      // at the narrowest width and largest text.
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: Row(children: actions),
+                        ),
+                      )
                     else ...[
                       Flexible(child: modeButton),
                       const Spacer(),
+                      ...actions,
                     ],
-                    ...actions,
                   ],
                 ),
               ],

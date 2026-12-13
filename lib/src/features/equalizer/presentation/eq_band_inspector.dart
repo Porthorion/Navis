@@ -13,6 +13,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart'
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 /// Parameter identifiers shared by value tiles, exact entry and diagnostics.
 abstract final class EqParameter {
@@ -343,7 +344,7 @@ class EqParameterCell extends StatelessWidget {
       child: Material(
         key: ValueKey('eq-input-$parameter'),
         color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: NavisRadius.mdAll,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
@@ -412,7 +413,7 @@ class EqDockHandle extends StatelessWidget {
               height: 4,
               decoration: BoxDecoration(
                 color: colors.outline,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: NavisRadius.pillAll,
               ),
             ),
           ),

@@ -151,6 +151,23 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  testWidgets('leaving the editor mid-number tears down without errors', (
+    tester,
+  ) async {
+    final container = await mount(tester, configuration: _golden);
+    await tester.tap(_key('eq-input-gain'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('eq-edit-gain'), '-2');
+    await tester.pumpAndSettle();
+    // dispose() restores the engine through the controller's 33 ms preview
+    // drain; a test must unmount and let that timer fire before it ends.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.takeException(), isNull);
+    // The typed value was only a preview: nothing reached the saved curve.
+    expect(_state(container).configuration.filters[0].gainDb, 5.5);
+  }, skip: !sqliteAvailable);
+
   testWidgets('landscape and desktop keep the side-by-side inspector', (
     tester,
   ) async {
@@ -213,6 +230,31 @@ void main() {
     expect(mode.top, greaterThanOrEqualTo(close.bottom - 1));
     expect(tester.getRect(_key('eq-redo')).top, closeTo(mode.top, 12));
     expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('the number editor at 320 wide and text 2.0 does not overflow', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      size: const Size(320, 700),
+      scale: 2,
+      configuration: _golden,
+    );
+    await tester.tap(_key('eq-input-gain'));
+    await tester.pumpAndSettle();
+    expect(_key('eq-number-cancel'), findsOneWidget);
+    expect(_key('eq-number-done'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final done = tester.getRect(_key('eq-number-done'));
+    expect(done.right, lessThanOrEqualTo(320));
+    expect(
+      tester.getRect(_key('eq-number-cancel')).right,
+      lessThanOrEqualTo(done.left),
+    );
+    // Unmount mid-number so dispose()'s preview restore can drain.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
   }, skip: !sqliteAvailable);
 
   testWidgets('every top bar and panel control is a 48 dp target', (
@@ -298,6 +340,32 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  testWidgets('Close and Discard in a Resume session leaves no undo history', (
+    tester,
+  ) async {
+    final container = await mount(tester, configuration: _golden);
+    final controller = container.read(equalizerProvider.notifier);
+    final opened = _state(container).configuration;
+    for (final delta in [1, 2]) {
+      final filters = [...opened.filters];
+      filters[0] = filters[0].copyWith(
+        gainDb: opened.filters[0].gainDb + delta,
+      );
+      await controller.setConfiguration(opened.copyWith(filters: filters));
+    }
+    await tester.pumpAndSettle();
+    expect(controller.canUndo, isTrue);
+    await tester.tap(_key('eq-editor-close'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('eq-close-discard'));
+    await tester.pumpAndSettle();
+    expect(sameEqCurve(_state(container).configuration, opened), isTrue);
+    // The discarded edits must not come back through Undo.
+    expect(controller.canUndo, isFalse);
+    await controller.undo();
+    expect(sameEqCurve(_state(container).configuration, opened), isTrue);
+  }, skip: !sqliteAvailable);
 
   testWidgets('golden: the editor, dark, 390', (tester) async {
     await mount(
