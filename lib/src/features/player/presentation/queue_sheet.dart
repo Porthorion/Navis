@@ -41,6 +41,8 @@ class QueueSheet extends ConsumerWidget {
     this.onClose,
     this.embeddedMode = false,
     this.showCloseButton = true,
+    this.showBottomBar = false,
+    this.collapseButton = false,
     super.key,
   });
 
@@ -53,6 +55,15 @@ class QueueSheet extends ConsumerWidget {
 
   /// False when the host draws its own close button (the side panel).
   final bool showCloseButton;
+
+  /// Keeps the labelled phone bottom bar (Shuffle, Save, Clear) when the sheet
+  /// is [embeddedMode], for a host that embeds the sheet on a portrait phone.
+  final bool showBottomBar;
+
+  /// Draws a 48 dp collapse chevron (`expand_more`, calling [onClose]) at the
+  /// start of the header. Pair it with `showCloseButton: false`: the phone
+  /// header's own close button is a separate `Icons.close`.
+  final bool collapseButton;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,7 +83,7 @@ class QueueSheet extends ConsumerWidget {
         adaptive.isPhoneFormFactor &&
         !adaptive.useCompactWideLandscape &&
         !adaptive.desktopRuntime &&
-        !embeddedMode;
+        (!embeddedMode || showBottomBar);
     final inset = adaptive.desktopRuntime ? 0.0 : _queueBottomInset(context);
     // Embedded panels (floating window, compact wide sheet, side panel) and
     // desktop keep 80. ponytail: the tablet Now Playing right pane is not
@@ -91,6 +102,7 @@ class QueueSheet extends ConsumerWidget {
           actionsDisabled: actionsDisabled,
           isRadio: isRadio,
           showCloseButton: showCloseButton,
+          collapseButton: collapseButton,
           phoneBar: phoneBar,
           positionText:
               phoneBar &&
@@ -219,6 +231,7 @@ class _QueueSheetHeader extends ConsumerWidget {
     required this.actionsDisabled,
     required this.isRadio,
     required this.showCloseButton,
+    required this.collapseButton,
     required this.phoneBar,
     required this.positionText,
     required this.onClose,
@@ -229,6 +242,7 @@ class _QueueSheetHeader extends ConsumerWidget {
   final bool actionsDisabled;
   final bool isRadio;
   final bool showCloseButton;
+  final bool collapseButton;
 
   /// The portrait phone sheet: Shuffle, Save and Clear live in the bottom
   /// bar, the close button sits at the end and there is no divider.
@@ -252,6 +266,16 @@ class _QueueSheetHeader extends ConsumerWidget {
         onClose();
       },
     );
+    final collapse = collapseButton
+        ? IconButton(
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            icon: const Icon(Icons.expand_more),
+            onPressed: () {
+              NavService.dismissKeyboard(context);
+              onClose();
+            },
+          )
+        : null;
     final casting = ref.watch(castActiveDeviceNameProvider) != null;
 
     return Column(
@@ -276,13 +300,17 @@ class _QueueSheetHeader extends ConsumerWidget {
           ),
         Padding(
           padding: EdgeInsetsDirectional.only(
-            start: phoneBar ? 16 : 8,
+            start: phoneBar && !collapseButton ? 16 : 8,
             end: 8,
             top: 4,
             bottom: 4,
           ),
           child: Row(
             children: <Widget>[
+              if (collapse != null) ...<Widget>[
+                collapse,
+                const SizedBox(width: 4),
+              ],
               if (showCloseButton && !phoneBar) ...<Widget>[
                 closeButton,
                 const SizedBox(width: 4),

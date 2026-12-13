@@ -97,12 +97,18 @@ Future<_QueueSpyController> _pumpQueueSheet(
   bool showCloseButton = true,
   FakeCastController? cast,
   bool desktop = false,
+  bool embeddedMode = false,
+  bool showBottomBar = false,
+  bool collapseButton = false,
 }) async {
   final queueSpy = _QueueSpyController(snapshot.queueSongIds);
   final sheet = Scaffold(
     body: QueueSheet(
       scrollController: ScrollController(),
       showCloseButton: showCloseButton,
+      embeddedMode: embeddedMode,
+      showBottomBar: showBottomBar,
+      collapseButton: collapseButton,
     ),
   );
   await tester.pumpWidget(
@@ -619,6 +625,118 @@ void main() {
         expect(line.right, lessThanOrEqualTo(close.left));
         expect(tester.takeException(), isNull);
       });
+    });
+  });
+
+  group('embedded phone sheet params (NPW1 P2a)', () {
+    final ready = _pendingSnapshot.copyWith(
+      isLoading: false,
+      hasPendingLogicalQueue: false,
+      processingState: AudioProcessingState.ready,
+    );
+
+    void phone(WidgetTester tester) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+    }
+
+    testWidgets('collapseButton draws expand_more and no close', (
+      tester,
+    ) async {
+      phone(tester);
+      await _pumpQueueSheet(
+        tester,
+        snapshot: ready,
+        showCloseButton: false,
+        collapseButton: true,
+      );
+      expect(find.byIcon(Icons.expand_more), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsNothing);
+      final size = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.expand_more),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('the collapse chevron calls onClose', (tester) async {
+      phone(tester);
+      var closed = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playerStateProvider.overrideWithValue(ready),
+            appSettingsProvider.overrideWithValue(
+              const AsyncData(AppSettingsModel.defaults()),
+            ),
+            queueProvider.overrideWith(
+              () => _QueueSpyController(ready.queueSongIds),
+            ),
+            songByIdProvider.overrideWith(
+              (ref, id) => Stream.value(_song(id, 'Track $id')),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: QueueSheet(
+                scrollController: ScrollController(),
+                showCloseButton: false,
+                collapseButton: true,
+                onClose: () => closed++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byIcon(Icons.expand_more));
+      expect(closed, 1);
+    });
+
+    testWidgets(
+      'the defaults draw neither the chevron nor a bar when embedded',
+      (tester) async {
+        phone(tester);
+        await _pumpQueueSheet(tester, snapshot: ready, embeddedMode: true);
+        expect(find.byIcon(Icons.expand_more), findsNothing);
+        // Embedded keeps the header actions, no labelled bar.
+        expect(find.text('Shuffle'), findsNothing);
+        expect(find.byIcon(Icons.playlist_add), findsOneWidget);
+      },
+    );
+
+    testWidgets('showBottomBar with embeddedMode keeps the phone bar', (
+      tester,
+    ) async {
+      phone(tester);
+      await _pumpQueueSheet(
+        tester,
+        snapshot: ready,
+        embeddedMode: true,
+        showBottomBar: true,
+        showCloseButton: false,
+        collapseButton: true,
+      );
+      final bar = find.byKey(const ValueKey('queueBottomBar'));
+      expect(bar, findsOneWidget);
+      expect(
+        find.descendant(of: bar, matching: find.byType(QueueShuffleToggle)),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('queueBarSave')), findsOneWidget);
+      expect(find.byKey(const ValueKey('queueBarClear')), findsOneWidget);
+      // The header actions moved to the bar: one Save button, not two.
+      expect(find.byIcon(Icons.playlist_add), findsOneWidget);
+      expect(find.byType(QueueShuffleToggle), findsOneWidget);
     });
   });
 
