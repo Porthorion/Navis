@@ -670,7 +670,11 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const Size(390, 844), padding: homeBar, playback: null);
-    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+    for (final route in <String>[
+      AppRoutes.settings,
+      AppRoutes.search,
+      AppRoutes.downloadsManage,
+    ]) {
       GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
       await _settle(tester, 15);
       expect(pageCard, findsOneWidget);

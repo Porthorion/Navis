@@ -32,6 +32,14 @@ const _saved = SongsTableData(
   isExternal: false,
 );
 
+SongsTableData _savedN(int i) => SongsTableData(
+  id: 'saved-$i',
+  title: 'Saved Song $i',
+  artistName: 'Artist',
+  isProvisional: false,
+  isExternal: false,
+);
+
 void main() {
   late NavisDatabase database;
   setUp(() => database = createTestDatabase());
@@ -43,6 +51,7 @@ void main() {
     DockFrame? frame,
     double textScale = 1,
     Brightness brightness = Brightness.light,
+    int savedCount = 1,
   }) async {
     setAdaptiveTestViewport(tester, size);
     Widget home = const DownloadsScreen();
@@ -79,24 +88,35 @@ void main() {
             ),
             permanentCachedTracksProvider.overrideWithValue(
               AsyncData(<CachedTracksTableData>[
-                CachedTracksTableData(
-                  songId: _saved.id,
-                  filePath: '/tmp/saved.mp3',
-                  storageKind: 'filesystem',
-                  fileSize: 1000000,
-                  format: 'mp3',
-                  bitRate: 320,
-                  lastAccessedAt: DateTime(2026),
-                  cacheType: CacheType.permanent,
-                  downloadStatus: DownloadStatus.complete,
-                ),
+                for (var i = 0; i < savedCount; i++)
+                  CachedTracksTableData(
+                    songId: i == 0 ? _saved.id : 'saved-$i',
+                    filePath: '/tmp/saved-$i.mp3',
+                    storageKind: 'filesystem',
+                    fileSize: 1000000,
+                    format: 'mp3',
+                    bitRate: 320,
+                    lastAccessedAt: DateTime(2026),
+                    cacheType: CacheType.permanent,
+                    downloadStatus: DownloadStatus.complete,
+                  ),
               ]),
             ),
             downloadRelatedSongsProvider.overrideWith(
-              (ref) => Stream.value({_queued.id: _queued, _saved.id: _saved}),
+              (ref) => Stream.value({
+                _queued.id: _queued,
+                _saved.id: _saved,
+                for (var i = 1; i < savedCount; i++) 'saved-$i': _savedN(i),
+              }),
             ),
             songByIdProvider.overrideWith(
-              (ref, id) => Stream.value(id == _queued.id ? _queued : _saved),
+              (ref, id) => Stream.value(
+                id == _queued.id
+                    ? _queued
+                    : id == _saved.id
+                    ? _saved
+                    : _savedN(int.parse(id.substring(6))),
+              ),
             ),
           ],
         ),
@@ -243,6 +263,38 @@ void main() {
     );
     expect(list.resolvedPadding!.bottom, closeTo(kDockHaloReach, 0.01));
   });
+
+  // Rotating/resizing flips `inDock`; the Downloaded list keeps its place.
+  for (final to in const <Size>[
+    Size(844, 390),
+    Size(580, 420),
+    Size(700, 500),
+  ]) {
+    testWidgets('Downloaded scroll offset survives 390x844 -> '
+        '${to.width.toInt()}x${to.height.toInt()}', (tester) async {
+      await pump(tester, const Size(390, 844), savedCount: 60);
+      await tester.tap(find.text('Downloaded'));
+      await tester.pumpAndSettle();
+      final scrollable = find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(scrollable, const Offset(0, -580));
+      await tester.pumpAndSettle();
+      double offset() =>
+          tester.state<ScrollableState>(scrollable).position.pixels;
+      final before = offset();
+      expect(before, greaterThan(300));
+      setAdaptiveTestViewport(tester, to);
+      await tester.pumpAndSettle();
+      expect(offset(), closeTo(before, 0.01));
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpAndSettle();
+      expect(offset(), closeTo(before, 0.01));
+    });
+  }
 
   for (final size in const <Size>[
     Size(800, 1280),

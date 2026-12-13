@@ -205,21 +205,25 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                       error: (_, _) => const SizedBox.shrink(),
                     ),
                 Expanded(
+                  // Stable key + one MediaQuery wrapper: `inDock` flipping on
+                  // rotate/resize must not remount the tab views (it reset
+                  // the Downloaded scroll offset).
+                  key: const ValueKey<String>('downloadsTabViews'),
                   // In the dock the card takes the shell's slot: the lists
                   // clear its halo (the flat Docked block has none) instead.
-                  child: inDock
-                      ? MediaQuery(
-                          data: MediaQuery.of(context).copyWith(
+                  child: MediaQuery(
+                    data: inDock
+                        ? MediaQuery.of(context).copyWith(
                             padding: MediaQuery.paddingOf(context).copyWith(
                               bottom:
                                   (DockFrame.maybeOf(context)?.docked ?? false)
                                   ? 0
                                   : kDockHaloReach,
                             ),
-                          ),
-                          child: tabViews,
-                        )
-                      : tabViews,
+                          )
+                        : MediaQuery.of(context),
+                    child: tabViews,
+                  ),
                 ),
                 // Pinned above the keyboard (the Scaffold shrinks the body).
                 if (inDock) DockFieldCard(field: field),
