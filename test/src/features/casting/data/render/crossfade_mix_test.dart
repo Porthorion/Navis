@@ -258,6 +258,35 @@ void main() {
       );
     });
 
+    test('a head of another rate without the filter margin is refused', () {
+      const n = 4000;
+      final tail = chunk(Float64List(n), 44100);
+      // Fade frames alone (4353) are not enough: 48 kHz needs 4354 + 53.
+      expect(
+        () => crossfadeMix(tail, chunk(sine(1000, 48000, 4400), 48000)),
+        throwsArgumentError,
+      );
+      expect(
+        crossfadeMix(tail, chunk(sine(1000, 48000, 4407), 48000)),
+        isNotNull,
+      );
+      // 96 -> 48 reads twice the taps: 2 x 2000 + 96.
+      final t48 = chunk(Float64List(2000), 48000);
+      expect(
+        () => crossfadeMix(t48, chunk(sine(1000, 96000, 4090), 96000)),
+        throwsArgumentError,
+      );
+      expect(
+        crossfadeMix(t48, chunk(sine(1000, 96000, 4096), 96000)),
+        isNotNull,
+      );
+      // Same rate: a short head is still silence at the end.
+      expect(
+        crossfadeMix(tail, chunk(sine(1000, 44100, 100), 44100)),
+        isNotNull,
+      );
+    });
+
     test('runs in an isolate with the same bytes', () async {
       final a = chunk(sine(440, 44100, 2000), 44100);
       final b = chunk(sine(1000, 44100, 2000), 44100);

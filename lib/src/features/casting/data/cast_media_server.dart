@@ -80,8 +80,9 @@ class CastTail {
 /// `allowedEnd(requestStart)` (exclusive). A wait for more allowance polls
 /// every [poll] and gives up after [maxWait], then serves the next chunk, so
 /// a renderer-initiated seek or a stuck playhead never deadlocks a socket.
-/// [farFromTail] says the playhead is more than lead + 2 s before the tail:
-/// only then, while the slot is unlocked, is a request that starts in the
+/// [farFromTail] says the playhead is more than lead + 2 s before the tail
+/// (a token that is not the current one has no playhead: it answers true, it
+/// is always far): only then, while the slot is unlocked, is a request that starts in the
 /// last 64 KiB a probe, served plain at once without locking or waiting.
 class CastPacing {
   const new({
@@ -195,10 +196,14 @@ const _genaMaxBody = 64 * 1024;
 
 /// The memoized lock of a [CastTail] on one entry.
 class _TailSlot {
-  new(this._tail, this._length);
+  new(this._tail, this._length, this._timeout);
 
   final CastTail _tail;
   final int _length;
+
+  /// A lock that takes longer counts as plain (a hung lock never pins a
+  /// connection slot).
+  final Duration _timeout;
   Future<Uint8List?>? _decided;
 
   int get start => _tail.start;
@@ -206,7 +211,7 @@ class _TailSlot {
 
   Future<Uint8List?> decide() => _decided ??= () async {
     try {
-      final bytes = await _tail.lock();
+      final bytes = await _tail.lock().timeout(_timeout);
       if (bytes == null || bytes.length == _length - start) return bytes;
       AppLogger.debug('Cast tail slot: ${bytes.length} bytes, plain tail');
     } on Object catch (e) {
@@ -688,8 +693,12 @@ class CastMediaSession {
   }
 
   /// Serves [file] (opened per request, closed as soon as the response ends).
-  Uri registerFile(File file, {required String format}) =>
-      _registerRanged('file', format, file.length, file.openRead);
+  Uri registerFile(File file, {required String format}) => _registerRanged(
+    'file',
+    format,
+    file.length,
+    (from, to, _) => file.openRead(from, to),
+  );
 
   /// Serves an Android SAF `content:` document through the playback plugin
   /// (ranged reads, nothing copied to disk).
@@ -700,7 +709,7 @@ class CastMediaSession {
       'content',
       format,
       () => saf.length(document),
-      (from, to) => saf.openRead(document, from, to),
+      (from, to, _) => saf.openRead(document, from, to),
     );
   }
 
@@ -715,12 +724,19 @@ class CastMediaSession {
     CastTail? tail,
     CastPacing? pacing,
   }) {
-    final slot = tail == null ? null : _TailSlot(tail, length);
+    final slot = tail == null
+        ? null
+        : _TailSlot(
+            tail,
+            length,
+            pacing?.maxWait ?? const Duration(seconds: 5),
+          );
     return _registerRanged(
       'slices',
       format,
       () async => length,
-      (from, to) => _serveSlices(length, open, slot, pacing, from, to),
+      (from, to, cancelled) =>
+          _serveSlices(length, open, slot, pacing, from, to, cancelled),
     );
   }
 
@@ -734,7 +750,12 @@ class CastMediaSession {
     CastPacing? pacing,
     int requestStart,
     int to,
+    Future<void> cancelled,
   ) async* {
+    // The client hung up: stop waiting, never fire the lock for it and close
+    // the file at once (an async* only notices a cancel at its next yield).
+    var gone = false;
+    unawaited(cancelled.then((_) => gone = true));
     if (slot != null &&
         pacing?.farFromTail != null &&
         requestStart >= length - _probeWindow &&
@@ -751,8 +772,8 @@ class CastMediaSession {
       while (true) {
         final allowed = pacing.allowedEnd(requestStart) - pos;
         if (allowed > 0) return allowed;
-        if (waited.elapsed >= pacing.maxWait) return _sliceChunk;
-        await Future<void>.delayed(pacing.poll);
+        if (gone || waited.elapsed >= pacing.maxWait) return _sliceChunk;
+        await Future.any([Future<void>.delayed(pacing.poll), cancelled]);
       }
     }
 
@@ -761,13 +782,22 @@ class CastMediaSession {
       final inTail = slot != null && pos >= slot.start;
       final segEnd = inTail || slot == null ? to : min(to, slot.start);
       var credit = await room(pos); // the lock waits for the playhead too
+      if (gone) return;
       final Stream<List<int>> source;
       if (inTail) {
-        final bytes = await slot.decide();
+        final bytes = await Future.any<Uint8List?>([
+          slot.decide(),
+          cancelled.then((_) => null),
+        ]);
+        if (gone) return;
         source = bytes == null
             ? open(pos, segEnd)
             : Stream.value(
-                bytes.sublist(pos - slot.start, segEnd - slot.start),
+                Uint8List.sublistView(
+                  bytes,
+                  pos - slot.start,
+                  segEnd - slot.start,
+                ),
               );
       } else {
         source = open(pos, segEnd);
@@ -779,6 +809,7 @@ class CastMediaSession {
           var off = 0;
           while (off < chunk.length && pos < segEnd) {
             if (credit <= 0) credit = await room(pos);
+            if (gone) return;
             final n = min(min(credit, chunk.length - off), segEnd - pos);
             yield off == 0 && n == chunk.length
                 ? chunk
@@ -799,10 +830,10 @@ class CastMediaSession {
     String kind,
     String format,
     Future<int> Function() lengthOf,
-    Stream<List<int>> Function(int from, int to) open,
+    Stream<List<int>> Function(int from, int to, Future<void> cancelled) open,
   ) {
     final mime = audioMimeTypeFor(format);
-    return _register(kind, '', format, mime, (start, endEx, _) async {
+    return _register(kind, '', format, mime, (start, endEx, cancelled) async {
       final length = await lengthOf();
       final from = start ?? 0;
       final to = min(endEx ?? length, length);
@@ -813,7 +844,7 @@ class CastMediaSession {
         sourceLength: length,
         contentLength: to - from,
         offset: start == null ? null : from,
-        stream: open(from, to),
+        stream: open(from, to, cancelled),
         contentType: mime,
       );
     });

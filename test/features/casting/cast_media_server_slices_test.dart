@@ -53,6 +53,9 @@ class _Pull {
 
 const _frames = 60000; // stereo 16-bit: 240 000 data bytes
 const _wavLen = 44 + _frames * 4;
+int _all(int _) => _wavLen;
+int _none(int _) => 0;
+int _fifty(int _) => 50000;
 
 void main() {
   late Directory tmp;
@@ -305,6 +308,123 @@ void main() {
         expect(calls, 0);
       });
 
+      test(
+        'a wrong-sized lock (short or long) is plain, length intact',
+        () async {
+          for (final size in [mixed.length - 1, mixed.length + 1]) {
+            var calls = 0;
+            final url = session.registerSlices(
+              'wav',
+              length: _wavLen,
+              open: whole(),
+              tail: CastTail(
+                start: tailStart,
+                lock: () async {
+                  calls++;
+                  return Uint8List(size);
+                },
+              ),
+            );
+            final r = await _get(url);
+            expect(r.headers['content-length'], '$_wavLen');
+            expect(r.body, wavBytes);
+            expect(calls, 1);
+          }
+        },
+      );
+
+      test(
+        'a lock that never completes times out to plain, slot freed',
+        () async {
+          var calls = 0;
+          final url = session.registerSlices(
+            'wav',
+            length: _wavLen,
+            open: whole(),
+            tail: CastTail(
+              start: tailStart,
+              lock: () {
+                calls++;
+                return Completer<Uint8List?>().future;
+              },
+            ),
+            pacing: const CastPacing(
+              allowedEnd: _all,
+              maxWait: Duration(milliseconds: 200),
+            ),
+          );
+          final r = await _get(url).timeout(const Duration(seconds: 5));
+          expect(r.body, wavBytes);
+          expect(
+            (await _get(url, range: 'bytes=$tailStart-')).body,
+            wavBytes.sublist(tailStart),
+          ); // memoized: no second wait
+          expect(calls, 1);
+        },
+      );
+
+      test(
+        'a non-current token (always far) probes the tail, no lock',
+        () async {
+          var calls = 0;
+          final url = session.registerSlices(
+            'wav',
+            length: _wavLen,
+            open: whole(),
+            tail: CastTail(
+              start: tailStart,
+              lock: () async {
+                calls++;
+                return mixed;
+              },
+            ),
+            pacing: CastPacing(
+              allowedEnd: (_) =>
+                  tailStart, // a prefetched next: held at the tail
+              farFromTail: () => true,
+            ),
+          );
+          final r = await _get(
+            url,
+            range: 'bytes=${_wavLen - 1000}-',
+          ).timeout(const Duration(seconds: 2));
+          expect(r.body, wavBytes.sublist(_wavLen - 1000));
+          expect(calls, 0);
+        },
+      );
+
+      test(
+        'a client that hangs up in a pacing wait never fires the lock',
+        () async {
+          var calls = 0;
+          final url = session.registerSlices(
+            'wav',
+            length: _wavLen,
+            open: whole(),
+            tail: CastTail(
+              start: tailStart,
+              lock: () async {
+                calls++;
+                return mixed;
+              },
+            ),
+            pacing: const CastPacing(
+              allowedEnd: _none,
+              poll: Duration(milliseconds: 20),
+              maxWait: Duration(milliseconds: 800),
+            ),
+          );
+          final client = HttpClient();
+          final req = await client.getUrl(url)
+            ..headers.set('range', 'bytes=$tailStart-');
+          unawaited(req.close().then<void>((_) {}, onError: (Object _) {}));
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          client.close(force: true);
+          await Future<void>.delayed(const Duration(milliseconds: 1300));
+          expect(calls, 0);
+        },
+      );
+
       test('a slice carries its own tail slot (row 29)', () async {
         const trim = 12000;
         const fOut = 8000;
@@ -387,6 +507,37 @@ void main() {
           expect(pull.received, wavBytes.sublist(100000, 100000 + lead));
         },
       );
+
+      test('a client that hangs up mid-body closes the file at once', () async {
+        int openFds() => Directory('/proc/self/fd').listSync().where((e) {
+          try {
+            return Link(e.path).resolveSymbolicLinksSync() == wav.path;
+          } on Object {
+            return false;
+          }
+        }).length;
+        final url = session.registerSlices(
+          'wav',
+          length: _wavLen,
+          open: whole(),
+          pacing: const CastPacing(
+            allowedEnd: _fifty,
+            poll: Duration(milliseconds: 20),
+            maxWait: Duration(seconds: 5),
+          ),
+        );
+        final client = HttpClient();
+        final res = await (await client.getUrl(url)).close();
+        var got = 0;
+        final sub = res.listen((b) => got += b.length, onError: (Object _) {});
+        await settle();
+        expect(got, 50000);
+        expect(openFds(), 1);
+        client.close(force: true);
+        await sub.cancel();
+        await settle(300);
+        expect(openFds(), 0); // well before maxWait
+      }, skip: !Platform.isLinux);
 
       test('a hard cap per wait serves, a chunk at a time', () async {
         final url = session.registerSlices(

@@ -46,10 +46,11 @@ typedef Resampler = Float64List Function(
 /// Mixes N's last frames ([outTail]) with N+1's first frames ([inHead]) into
 /// N's format: exactly as many frames as [outTail] has, N faded out and the
 /// head faded in by [curve], summed in float and TPDF-dithered to 16 bit once.
-/// A head of another rate is resampled to N's (more frames than the fade
-/// leaves the filter its margin; a short head is silence at the end), a
-/// channel mismatch is up-/downmixed to N's layout. Null for a format the mix
-/// cannot take. Pure and synchronous: callers run it in an isolate
+/// A head of another rate is resampled to N's and must hold the fade's frames
+/// plus the filter margin (`resampleTaps / 2 x max(1, fromRate / toRate)`,
+/// ~50 to ~110 frames), else [ArgumentError]; a same-rate short head is
+/// silence at the end. A channel mismatch is up-/downmixed to N's layout. Null
+/// for a format the mix cannot take. Pure and synchronous: callers run it in an isolate
 /// ([crossfadeMixIsolated]).
 Uint8List? crossfadeMix(
   PcmChunk outTail,
@@ -70,16 +71,29 @@ Uint8List? crossfadeMix(
   var head = _toFloat(inHead.pcm);
   // Downmix before resampling (half the work); upmix is the cheap duplicate.
   if (inHead.channels == 2 && ch == 1) head = _downmix(head);
+  final headCh = inHead.channels == 2 && ch == 1 ? 1 : inHead.channels;
   if (inHead.sampleRate != outTail.sampleRate) {
+    // The filter reads taps/2 input frames past the last output position;
+    // without them the last ~50 output frames (gain_in ~1) click.
+    final ratio = inHead.sampleRate / outTail.sampleRate;
+    final margin = (resampleTaps / 2 * math.max(1, ratio)).ceil();
+    final required = (n * ratio).ceil() + margin;
+    if (head.length ~/ headCh < required) {
+      throw ArgumentError.value(
+        inHead.pcm.length ~/ (inHead.channels * 2),
+        'inHead',
+        'a head of another rate needs >= $required frames (fade + $margin '
+            'filter margin)',
+      );
+    }
     head = resampler(
       head,
-      channels: inHead.channels == 2 && ch == 1 ? 1 : inHead.channels,
+      channels: headCh,
       fromRate: inHead.sampleRate,
       toRate: outTail.sampleRate,
       outFrames: n,
     );
   }
-  final headCh = inHead.channels == 2 && ch == 1 ? 1 : inHead.channels;
   final headFrames = head.length ~/ headCh;
   final rnd = random ?? math.Random();
   final out = Uint8List(n * ch * 2);
