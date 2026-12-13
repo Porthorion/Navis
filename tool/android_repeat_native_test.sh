@@ -35,7 +35,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 # Every app JVM suite runs; the repeat and boost suites must additionally be present.
-required = {"JustAudioRepeatBoundaryTest", "JustAudioRepeatCallbackTest", "JustAudioReplayGainBoostTest"}
+required = {"JustAudioRepeatBoundaryTest", "JustAudioRepeatCallbackTest", "JustAudioReplayGainBoostTest", "JustAudioPitchQualityTest"}
 seen = set()
 total = 0
 for path in sorted(pathlib.Path(sys.argv[1]).glob("TEST-*.xml")):
