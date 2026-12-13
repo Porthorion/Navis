@@ -12,6 +12,7 @@ import 'package:navis/src/features/changelog/presentation/changelog_release_cove
 import 'package:navis/src/features/changelog/presentation/changelog_release_details.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_screen.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_theme.dart';
@@ -148,6 +149,7 @@ Future<void> _pump(
   String? initialVersion,
   Size size = const Size(390, 844),
   bool desktop = false,
+  bool inPane = false,
   Brightness brightness = Brightness.light,
   List<ChangelogVersion>? versions,
   ChangelogPlatform platform = ChangelogPlatform.android,
@@ -169,6 +171,13 @@ Future<void> _pump(
         viewportSize: size,
         safePadding: EdgeInsets.zero,
       ),
+      child: screen,
+    );
+  }
+  if (inPane) {
+    screen = SettingsPaneScope(
+      pageColumn: 720,
+      previewColumn: null,
       child: screen,
     );
   }
@@ -279,24 +288,77 @@ void main() {
     expect(find.text('Show Fewer Fixes'), findsOneWidget);
   });
 
-  testWidgets('type tabs show one kind of change at a time', (tester) async {
+  testWidgets('type chips show one kind of change at a time', (tester) async {
     await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
 
-    await tester.tap(find.widgetWithText(Tab, 'New'));
+    // Counts ride on the chips; All leads and starts selected.
+    expect(find.widgetWithText(FilterChip, 'All'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'New'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'Improved'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilterChip>(find.widgetWithText(FilterChip, 'All'))
+          .selected,
+      isTrue,
+    );
+
+    await tester.tap(find.widgetWithText(FilterChip, 'New'));
     await tester.pumpAndSettle();
     expect(find.text('New thing 1'), findsOneWidget);
     expect(find.text('Better thing 1'), findsNothing);
     expect(find.text('Fixed thing 1'), findsNothing);
+    expect(
+      tester
+          .widget<FilterChip>(find.widgetWithText(FilterChip, 'New'))
+          .selected,
+      isTrue,
+    );
 
-    // The tab bar scrolls; bring the last tab into view first.
-    final fixedTab = find.widgetWithText(Tab, 'Fixed');
-    await tester.ensureVisible(fixedTab);
+    // The chip row scrolls; bring the last chip into view first.
+    final fixedChip = find.widgetWithText(FilterChip, 'Fixed');
+    await tester.ensureVisible(fixedChip);
     await tester.pumpAndSettle();
-    await tester.tap(fixedTab);
+    await tester.tap(fixedChip);
     await tester.pumpAndSettle();
     // A filtered view is never collapsed.
     expect(find.text('Fixed thing 8'), findsOneWidget);
     expect(find.text('New thing 1'), findsNothing);
+  });
+
+  testWidgets('All shows every change again after a filter', (tester) async {
+    await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
+
+    await tester.tap(find.widgetWithText(FilterChip, 'New'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'All'));
+    await tester.pumpAndSettle();
+
+    for (final type in ['newFeature', 'improvement', 'fix']) {
+      expect(
+        find.byKey(ValueKey<String>('changelogSection-9.9.0-$type')),
+        findsOneWidget,
+      );
+    }
+    expect(find.text('New thing 2'), findsOneWidget);
+    expect(find.text('Better thing 3'), findsOneWidget);
+    // Fixes fold past five in the unfiltered view.
+    expect(find.text('Fixed thing 5'), findsOneWidget);
+    expect(find.text('Fixed thing 6'), findsNothing);
+    // Every entry carries its type tag, not a subheading per type.
+    expect(find.text('NEW'), findsNWidgets(2));
+    expect(find.text('IMPROVED'), findsNWidgets(3));
+    expect(find.text('FIXED'), findsNWidgets(5));
+  });
+
+  testWidgets('the version query opens that release', (tester) async {
+    await _pump(tester, initialVersion: '9.8.0', size: const Size(390, 3000));
+
+    expect(
+      find.byKey(const ValueKey<String>('changelogReleaseHeader-9.8.0')),
+      findsOneWidget,
+    );
+    expect(find.text('Older feature 1'), findsWidgets);
+    expect(find.text('Patch fix 1'), findsNothing);
   });
 
   testWidgets('tapping an earlier release shows it', (tester) async {
@@ -345,6 +407,29 @@ void main() {
       find.byType(ChangelogScreen),
       matchesGoldenFile('goldens/changelog_major_desktop_dark.png'),
     );
+  });
+
+  testWidgets('in the Settings pane the release uses one column, no rail', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      size: const Size(1280, 800),
+      desktop: true,
+      inPane: true,
+      initialVersion: '9.9.0',
+    );
+
+    expect(
+      find.byKey(const ValueKey<String>('changelogVersionRail')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('changelogReleaseHeader-9.9.0')),
+      findsOneWidget,
+    );
+    expect(find.byType(BackButton), findsNothing);
+    expect(find.byType(IconButton), findsNothing);
   });
 
   testWidgets('a release icon is painted in the accent colours of the theme', (
@@ -522,8 +607,15 @@ void main() {
     ) async {
       await pumpPlatform(tester, ChangelogPlatform.android);
 
-      expect(find.text('Android and iOS'), findsOneWidget);
-      expect(find.text('Android'), findsNothing);
+      // The platforms follow the type tag; "Android" alone never appears.
+      expect(
+        find.textContaining('· Android and iOS', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('· Android', findRichText: true),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no other-platform line when every entry applies', (

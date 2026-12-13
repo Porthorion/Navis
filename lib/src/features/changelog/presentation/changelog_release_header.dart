@@ -6,13 +6,12 @@ import 'package:navis/src/features/changelog/presentation/changelog_release_cove
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
-/// The top of a release, laid out like an album page: the cover beside the
-/// release's name, version and date. Patches have no cover.
+/// The top of a release: a small cover beside the release's name, version and
+/// change count. Patches have no cover.
 class ChangelogReleaseHeader extends ConsumerWidget {
-  const new({required this.version, super.key, this.desktop = false});
+  const new({required this.version, super.key});
 
   final ChangelogVersion version;
-  final bool desktop;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,15 +22,10 @@ class ChangelogReleaseHeader extends ConsumerWidget {
     final codename = version.codename;
     final summary = version.summary;
 
-    final titleStyle =
-        (major
-                ? (desktop ? textTheme.displaySmall : textTheme.headlineMedium)
-                : textTheme.headlineSmall)
-            ?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-              height: 1.1,
-            );
+    final titleStyle = textTheme.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      height: 1.15,
+    );
 
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,30 +61,29 @@ class ChangelogReleaseHeader extends ConsumerWidget {
       ],
     );
 
-    return Column(
-      key: ValueKey<String>('changelogReleaseHeader-${version.version}'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (major)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
-              ChangelogReleaseCover(
-                version: version,
-                size: desktop ? 208 : 112,
-              ),
-              SizedBox(width: desktop ? NavisSpace.xl : NavisSpace.md),
-              Expanded(child: text),
-            ],
-          )
-        else
-          text,
-        if (summary != null)
-          Padding(
-            padding: const EdgeInsets.only(top: NavisSpace.md),
-            child: Text(summary, style: textTheme.bodyLarge),
-          ),
-      ],
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: NavisSpace.md),
+      child: Column(
+        key: ValueKey<String>('changelogReleaseHeader-${version.version}'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (major)
+            Row(
+              children: <Widget>[
+                ChangelogReleaseCover(version: version, size: 56),
+                const SizedBox(width: NavisSpace.md),
+                Expanded(child: text),
+              ],
+            )
+          else
+            text,
+          if (summary != null)
+            Padding(
+              padding: const EdgeInsets.only(top: NavisSpace.md),
+              child: Text(summary, style: textTheme.bodyLarge),
+            ),
+        ],
+      ),
     );
   }
 }

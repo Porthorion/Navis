@@ -1,17 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/features/changelog/changelog_data.dart';
 import 'package:navis/src/features/changelog/changelog_provider.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_entry_tile.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
-/// Every change in a release: tabs for All, New, Improved and Fixed (the
-/// same control as Library's), plain paragraphs under plain subheadings,
-/// fixes folded past [collapsedFixCount], then the release's thanks.
+/// Every change in a release: filter chips for All, New, Improved and Fixed,
+/// then one tagged, hairline-ruled paragraph per change (fixes folded past
+/// [collapsedFixCount]), then the release's thanks.
 ///
 /// Only entries for the running platform (and all-platform ones) are listed;
 /// the rest fold behind one line that expands them in place.
@@ -28,10 +28,11 @@ class ChangelogReleaseDetails extends ConsumerStatefulWidget {
 }
 
 class _ChangelogReleaseDetailsState
-    extends ConsumerState<ChangelogReleaseDetails>
-    with TickerProviderStateMixin {
+    extends ConsumerState<ChangelogReleaseDetails> {
   late List<ChangelogEntryType> _types = _presentTypes();
-  late TabController _tabs = _createController();
+
+  /// The chosen type chip; null is All.
+  ChangelogEntryType? _filter;
   bool _showAllFixes = false;
   bool _showOtherPlatforms = false;
 
@@ -50,28 +51,15 @@ class _ChangelogReleaseDetailsState
     ];
   }
 
-  TabController _createController() {
-    final controller = TabController(length: _types.length + 1, vsync: this);
-    controller.addListener(() => setState(() {}));
-    return controller;
-  }
-
   @override
   void didUpdateWidget(covariant ChangelogReleaseDetails oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.version.version != widget.version.version) {
-      _tabs.dispose();
       _types = _presentTypes();
-      _tabs = _createController();
+      _filter = null;
       _showAllFixes = false;
       _showOtherPlatforms = false;
     }
-  }
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
   }
 
   @override
@@ -81,46 +69,58 @@ class _ChangelogReleaseDetailsState
     final version = widget.version;
     final platform = ref.watch(changelogPlatformProvider);
     final relevant = _relevant();
-    final showTabs = _types.length > 1;
-    final selected = showTabs && _tabs.index > 0
-        ? _types[_tabs.index - 1]
-        : null;
+    final showChips = _types.length > 1;
+    final selected = showChips ? _filter : null;
     final visibleTypes = selected == null
         ? _types
         : <ChangelogEntryType>[selected];
 
-    Widget tabLabel(String label, int count) => Tab(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(label),
-          const SizedBox(width: 6),
-          Text(
-            '$count',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ],
-      ),
-    );
+    Widget chip(String key, String label, int count, ChangelogEntryType? type) {
+      final isSelected = selected == type;
+      return FilterChip(
+        key: ValueKey<String>('changelogFilter-$key'),
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+        selected: isSelected,
+        onSelected: (_) => setState(() => _filter = type),
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(label),
+            const SizedBox(width: 4),
+            // Quieter than the label, whatever the chip's fill.
+            Opacity(opacity: 0.7, child: Text('$count')),
+          ],
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        NavisSectionHeader(title: l10n.changelogAllChanges, compact: true),
-        if (showTabs)
+        AppearanceHeading(
+          title: l10n.changelogAllChanges,
+          level: AppearanceHeadingLevel.section,
+          topPadding: NavisSpace.xl,
+        ),
+        if (showChips)
           Padding(
-            padding: const EdgeInsets.only(top: NavisSpace.xxs),
-            child: TabBar(
-              key: const ValueKey<String>('changelogTypeTabs'),
-              controller: _tabs,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              tabs: <Widget>[
-                tabLabel(l10n.changelogFilterAll, relevant.length),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: NavisSpace.md,
+            ),
+            child: Wrap(
+              key: const ValueKey<String>('changelogTypeChips'),
+              spacing: NavisSpace.xs,
+              runSpacing: NavisSpace.xs,
+              children: <Widget>[
+                chip('all', l10n.changelogFilterAll, relevant.length, null),
                 for (final type in _types)
-                  tabLabel(
+                  chip(
+                    type.name,
                     entryLabel(type, l10n),
                     relevant.where((e) => e.type == type).length,
+                    type,
                   ),
               ],
             ),
@@ -131,8 +131,7 @@ class _ChangelogReleaseDetailsState
               'changelogSection-${version.version}-${type.name}',
             ),
             type: type,
-            // A single-type view needs no subheading.
-            showHeading: visibleTypes.length > 1,
+            ruledFirst: type != visibleTypes.first,
             entries: relevant.where((e) => e.type == type).toList(),
             platform: platform,
             // A filtered view shows everything it asked for.
@@ -158,12 +157,25 @@ class _ChangelogReleaseDetailsState
         ),
         if (version.specialThanks.isNotEmpty) ...<Widget>[
           const SizedBox(height: NavisSpace.lg),
-          Text(l10n.changelogSpecialThanks, style: theme.textTheme.titleSmall),
-          for (final thankYou in version.specialThanks)
-            Padding(
-              padding: const EdgeInsets.only(top: NavisSpace.xs),
-              child: Text(thankYou, style: theme.textTheme.bodyMedium),
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: NavisSpace.md,
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  l10n.changelogSpecialThanks,
+                  style: theme.textTheme.titleSmall,
+                ),
+                for (final thankYou in version.specialThanks)
+                  Padding(
+                    padding: const EdgeInsets.only(top: NavisSpace.xs),
+                    child: Text(thankYou, style: theme.textTheme.bodyMedium),
+                  ),
+              ],
+            ),
+          ),
         ],
       ],
     );
@@ -173,7 +185,7 @@ class _ChangelogReleaseDetailsState
 class _EntrySection extends StatelessWidget {
   const new({
     required this.type,
-    required this.showHeading,
+    required this.ruledFirst,
     required this.entries,
     required this.platform,
     required this.collapse,
@@ -183,7 +195,9 @@ class _EntrySection extends StatelessWidget {
   });
 
   final ChangelogEntryType type;
-  final bool showHeading;
+
+  /// Whether the first entry gets a hairline above it (not the page's first).
+  final bool ruledFirst;
   final List<ChangelogEntry> entries;
   final ChangelogPlatform platform;
   final bool collapse;
@@ -193,7 +207,6 @@ class _EntrySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
     const limit = ChangelogReleaseDetails.collapsedFixCount;
     final canCollapse =
         type == ChangelogEntryType.fix && entries.length > limit;
@@ -202,24 +215,17 @@ class _EntrySection extends StatelessWidget {
         : entries;
 
     return Padding(
-      padding: const EdgeInsets.only(top: NavisSpace.md),
+      padding: const EdgeInsets.only(top: NavisSpace.xs),
       child: AnimatedSize(
         duration: MotionPolicy.of(context).surface,
         alignment: Alignment.topCenter,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (showHeading)
-              Semantics(
-                header: true,
-                child: Text(
-                  entryLabel(type, l10n),
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-            for (final entry in shown)
+            for (final (index, entry) in shown.indexed)
               ChangelogEntryTile(
                 entry: entry,
+                ruled: ruledFirst || index > 0,
                 // A shared entry says where else it applies; one only for
                 // this platform needs no label.
                 platformLabel:
@@ -230,7 +236,11 @@ class _EntrySection extends StatelessWidget {
               ),
             if (canCollapse && (collapse || expanded))
               Padding(
-                padding: const EdgeInsets.only(top: NavisSpace.xxs),
+                // TextButton's own 8 puts its label on the 16 gutter.
+                padding: const EdgeInsetsDirectional.only(
+                  start: NavisSpace.xs,
+                  top: NavisSpace.xxs,
+                ),
                 child: TextButton(
                   key: const ValueKey<String>('changelogToggleFixes'),
                   onPressed: onToggle,
@@ -238,6 +248,7 @@ class _EntrySection extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(
                       horizontal: NavisSpace.xs,
                     ),
+                    alignment: AlignmentDirectional.centerStart,
                   ),
                   child: Text(
                     collapse
@@ -281,27 +292,31 @@ class _OtherPlatforms extends StatelessWidget {
         duration: MotionPolicy.of(context).surface,
         alignment: Alignment.topCenter,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             if (!alwaysOpen)
               // The button announces whether the list is open.
-              MergeSemantics(
-                child: Semantics(
-                  expanded: expanded,
-                  child: TextButton(
-                    key: const ValueKey<String>(
-                      'changelogToggleOtherPlatforms',
-                    ),
-                    onPressed: onToggle,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: NavisSpace.xs,
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: NavisSpace.xs),
+                child: MergeSemantics(
+                  child: Semantics(
+                    expanded: expanded,
+                    child: TextButton(
+                      key: const ValueKey<String>(
+                        'changelogToggleOtherPlatforms',
                       ),
-                    ),
-                    child: Text(
-                      expanded
-                          ? l10n.changelogHideOtherPlatforms
-                          : l10n.changelogOtherPlatforms(entries.length),
+                      onPressed: onToggle,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: NavisSpace.xs,
+                        ),
+                        alignment: AlignmentDirectional.centerStart,
+                      ),
+                      child: Text(
+                        expanded
+                            ? l10n.changelogHideOtherPlatforms
+                            : l10n.changelogOtherPlatforms(entries.length),
+                      ),
                     ),
                   ),
                 ),
@@ -311,7 +326,11 @@ class _OtherPlatforms extends StatelessWidget {
                 entries,
               )) ...<Widget>[
                 Padding(
-                  padding: const EdgeInsets.only(top: NavisSpace.sm),
+                  padding: const EdgeInsetsDirectional.only(
+                    start: NavisSpace.md,
+                    end: NavisSpace.md,
+                    top: NavisSpace.sm,
+                  ),
                   child: Semantics(
                     header: true,
                     child: Text(
@@ -322,8 +341,12 @@ class _OtherPlatforms extends StatelessWidget {
                     ),
                   ),
                 ),
-                for (final entry in group)
-                  ChangelogEntryTile(entry: entry, muted: true),
+                for (final (index, entry) in group.indexed)
+                  ChangelogEntryTile(
+                    entry: entry,
+                    muted: true,
+                    ruled: index > 0,
+                  ),
               ],
           ],
         ),
