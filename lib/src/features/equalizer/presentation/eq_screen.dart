@@ -965,11 +965,15 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   }
 
   Future<void> _settings() => _panel(
-    (context) => EqOutputSection(
-      deletedPreset: _deletedPreset,
-      onUndoDelete: () {
-        if (mounted) setState(() => _deletedPreset = null);
-      },
+    // The sheet is its own route: it re-reads [_deletedPreset] itself.
+    (context) => StatefulBuilder(
+      builder: (context, setSheet) => EqOutputSection(
+        deletedPreset: _deletedPreset,
+        onUndoDelete: () {
+          if (mounted) setState(() => _deletedPreset = null);
+          if (context.mounted) setSheet(() {});
+        },
+      ),
     ),
   );
 }

@@ -86,4 +86,34 @@ void main() {
       isEmpty,
     );
   });
+
+  testWidgets('Undo in the Output Settings sheet goes away once restored', (
+    tester,
+  ) async {
+    final container = await mount(tester);
+    final mine = (await container
+        .read(equalizerProvider.notifier)
+        .saveAs('Mine'))!;
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Output Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+    expect(
+      container
+          .read(equalizerProvider)
+          .requireValue
+          .presets
+          .any((p) => p.id == mine.id),
+      isTrue,
+    );
+  });
 }
