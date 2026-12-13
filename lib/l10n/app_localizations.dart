@@ -235,31 +235,31 @@ abstract class AppLocalizations {
   /// No description provided for @loginSecondAddressTitle.
   ///
   /// In en, this message translates to:
-  /// **'Second address'**
+  /// **'Second Address'**
   String get loginSecondAddressTitle;
 
   /// No description provided for @loginRemoveSecondAddress.
   ///
   /// In en, this message translates to:
-  /// **'Remove second address'**
+  /// **'Remove Second Address'**
   String get loginRemoveSecondAddress;
 
   /// No description provided for @loginSecondAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Second address URL'**
+  /// **'Second Address URL'**
   String get loginSecondAddressLabel;
 
   /// No description provided for @loginRoleHome.
   ///
   /// In en, this message translates to:
-  /// **'Home network'**
+  /// **'Home Network'**
   String get loginRoleHome;
 
   /// No description provided for @loginRoleOutside.
   ///
   /// In en, this message translates to:
-  /// **'Outside address'**
+  /// **'Outside Address'**
   String get loginRoleOutside;
 
   /// No description provided for @loginRoleHomeHint.
@@ -295,7 +295,7 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsAddressInUse.
   ///
   /// In en, this message translates to:
-  /// **'In use'**
+  /// **'In Use'**
   String get serverSettingsAddressInUse;
 
   /// No description provided for @serverSettingsAddressReachable.
@@ -331,13 +331,13 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsAddSecondAddress.
   ///
   /// In en, this message translates to:
-  /// **'Add a home or outside address'**
+  /// **'Add a Home or Outside Address'**
   String get serverSettingsAddSecondAddress;
 
   /// No description provided for @serverSettingsEditSecondAddress.
   ///
   /// In en, this message translates to:
-  /// **'Edit second address'**
+  /// **'Edit Second Address'**
   String get serverSettingsEditSecondAddress;
 
   /// No description provided for @serverSettingsConnectedVia.
@@ -349,13 +349,13 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsYourOutsideAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Your outside address'**
+  /// **'Your Outside Address'**
   String get serverSettingsYourOutsideAddressLabel;
 
   /// No description provided for @serverSettingsYourHomeAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Your home address'**
+  /// **'Your Home Address'**
   String get serverSettingsYourHomeAddressLabel;
 
   /// No description provided for @serverSettingsFirstAddressNote.
@@ -3145,13 +3145,13 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsTechnicalDetails.
   ///
   /// In en, this message translates to:
-  /// **'Technical details'**
+  /// **'Technical Details'**
   String get serverSettingsTechnicalDetails;
 
   /// No description provided for @serverSettingsRemoveSecondAddressTitle.
   ///
   /// In en, this message translates to:
-  /// **'Remove second address?'**
+  /// **'Remove Second Address?'**
   String get serverSettingsRemoveSecondAddressTitle;
 
   /// No description provided for @serverSettingsRemoveSecondAddressMessage.

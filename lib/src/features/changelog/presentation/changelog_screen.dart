@@ -256,14 +256,15 @@ class _ReleaseBodyState extends State<_ReleaseBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         ChangelogReleaseHeader(version: version),
-        // Under the hero, in thumb reach. They filter "All Changes" below;
-        // Highlights stay as they are.
+        // Under the hero, in thumb reach. They filter everything visible
+        // below. Highlights carry no type, so they hide while a chip is
+        // active and return when it clears.
         ChangelogTypeChips(
           version: version,
           filter: _filter,
           onChanged: (type) => setState(() => _filter = type),
         ),
-        if (version.isMajor) ...<Widget>[
+        if (version.isMajor && _filter == null) ...<Widget>[
           const SizedBox(height: NavisSpace.xl),
           ChangelogHighlightList(version: version, columns: desktop ? 2 : 1),
         ] else if (parent != null) ...<Widget>[

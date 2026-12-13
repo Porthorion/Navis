@@ -2495,9 +2495,11 @@ the shared Settings grammar (section headings, hairlines, no cards).
   1.4"), "Navis 1.4" and "Sep 30, 2026 • 90 changes". Patches have no cover.
 - `ChangelogHighlightList`: an `AppearanceHeading` and track-style rows (icon,
   title, one line), in two columns in the desktop rail layout.
-- `ChangelogReleaseDetails`: an "All Changes" heading, filter chips (All, New,
-  Improved, Fixed, each with its count; keys `changelogFilter-<all|type>`),
-  then one `ChangelogEntryTile` per change: a type tag ("NEW"), the text, a
+- `ChangelogTypeChips` (under the header; All, New, Improved, Fixed, each with
+  its count; keys `changelogFilter-<all|type>`) filter everything below. The
+  Highlights carry no type, so they hide while a chip is active and return on
+  All.
+- `ChangelogReleaseDetails`: an "All Changes" heading, then one `ChangelogEntryTile` per change: a type tag ("NEW"), the text, a
   hairline between entries. The `changelogSection-<v>-<type>` sections stay;
   fixes past five sit behind "Show N more fixes" (All view only).
 - `ChangelogReleaseRow`: a flat release row, a 48 px cover for majors and an
@@ -3367,11 +3369,12 @@ Settings):
 - `/search` - Search
 - `/settings` - Settings
 - `/settings/server` (Server Information: a status hero card with the host, the
-  stored ping fingerprint as "Navidrome 0.55.0" (host only without one),
+  stored ping fingerprint as "Navidrome 0.55.0" (host only unless both type and
+  version are stored),
   "Connected via <address in use>" and Test Connection; each address row shows a
-  check, "!" or spinner glyph for the existing check, an "In use" tag, a failure
-  line, and an edit pencil on the second address only, or an "Add a home or
-  outside address" row; Sign Out is an outlined button at the end of Account), `/settings/integrations` (with one
+  check, "!" or spinner glyph for the existing check, an "In Use" tag, a failure
+  line, and an edit pencil on the second address only, or an "Add a Home or
+  Outside Address" row (address labels are Title Case); Sign Out is an outlined button at the end of Account), `/settings/integrations` (with one
   detail page per service: `/deezer`, `/last-fm`, `/listenbrainz`, `/lrclib`,
   `/radio`, `/linked-artwork`, `/updates`, `/autoeq`; the credential state and
   the service's feature switches live on the detail page, and the server

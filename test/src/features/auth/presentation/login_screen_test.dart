@@ -786,15 +786,15 @@ void main() {
       await typeFirst('http://192.168.1.20:4533');
       await tester.tap(find.text(hint));
       await tester.pumpAndSettle();
-      expect(find.text('Home network'), findsOneWidget);
-      expect(find.text('Outside address'), findsOneWidget);
+      expect(find.text('Home Network'), findsOneWidget);
+      expect(find.text('Outside Address'), findsOneWidget);
       expect(selectedHome(), isFalse);
 
       await typeFirst('https://music.example.com');
       await tester.pump();
       expect(selectedHome(), isTrue);
 
-      await tester.tap(find.text('Outside address'));
+      await tester.tap(find.text('Outside Address'));
       await tester.pump();
       expect(selectedHome(), isFalse);
       await typeFirst('https://other.example.com');
@@ -827,7 +827,7 @@ void main() {
       );
       final remove = find.widgetWithText(TextButton, 'Remove');
       expect(tester.getSize(remove).height, greaterThanOrEqualTo(48));
-      expect(find.bySemanticsLabel('Remove second address'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove Second Address'), findsOneWidget);
       await _disposeApp(tester);
     });
 
