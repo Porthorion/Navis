@@ -9,6 +9,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/test_theme.dart';
@@ -623,7 +624,7 @@ void main() {
 
         await _pumpScreen(tester, database, serverId);
         final group = find.byKey(
-          const ValueKey<String>('unavailable-album-Alb A'),
+          const ValueKey<String>('unavailable-album-Alb A|'),
         );
         await tester.tap(
           find.descendant(of: group, matching: find.text('Remove All')),
@@ -691,6 +692,34 @@ void main() {
       expect(find.text('Remove All'), findsNothing);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
+
+    testWidgets(
+      'a wide pane splits in two columns, even for same-titled albums',
+      (tester) async {
+        final (database, serverId) = await _seedServer();
+        for (final (id, artist) in [('x1', 'Ann'), ('x2', 'Bob')]) {
+          await _song(
+            database,
+            id,
+            'Song $id',
+            album: 'Greatest Hits',
+            artist: artist,
+            liked: true,
+          );
+          await _review(database, serverId, id, id);
+        }
+
+        await _pumpScreen(tester, database, serverId, paneColumn: 1700);
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Greatest Hits'), findsNWidgets(2));
+        final left = tester.getTopLeft(find.text('x1')).dx;
+        final right = tester.getTopLeft(find.text('x2')).dx;
+        expect(right - left, greaterThan(500));
+        await _tearDown(tester);
+      },
+      skip: !sqliteAvailable,
+    );
 
     testWidgets('bulk remove covers only starred song rows, one confirmation', (
       tester,
@@ -805,9 +834,10 @@ Future<void> _pumpScreen(
   NavisDatabase database,
   int serverId, {
   AppNoticeController? notices,
+  double? paneColumn,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(800, 2400);
+  tester.view.physicalSize = Size(paneColumn ?? 800, 2400);
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
@@ -834,7 +864,13 @@ Future<void> _pumpScreen(
           theme: testTheme(),
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const UnavailableReviewScreen(),
+          home: paneColumn == null
+              ? const UnavailableReviewScreen()
+              : SettingsPaneScope(
+                  pageColumn: paneColumn,
+                  previewColumn: null,
+                  child: const UnavailableReviewScreen(),
+                ),
         ),
       ),
     ),

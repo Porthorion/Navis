@@ -256,16 +256,17 @@ class _UnavailableReviewScreenState
           final rest = blocks.skip(1).toList();
           final total = rest.fold<int>(0, (sum, block) => sum + block.length);
           var seen = 0;
+          final split = settingsTwoColumns(context) && rest.length > 1;
           final breakAfter = rest.indexWhere(
             (block) => (seen += block.length) * 2 >= total,
           );
           final children = <Widget>[
             for (final entry in lead) item(entry),
-            ...settingsTwoColumns(context)
+            ...split
                 ? SettingsColumns.split(context, <Widget>[
                     for (var i = 0; i < rest.length; i++) ...<Widget>[
                       for (final entry in rest[i]) item(entry),
-                      if (i == breakAfter && i < rest.length - 1)
+                      if (i == breakAfter.clamp(0, rest.length - 2))
                         const SettingsColumnBreak(),
                     ],
                   ])
@@ -275,7 +276,7 @@ class _UnavailableReviewScreenState
                   ],
           ];
           return SettingsPageWidth(
-            fill: settingsTwoColumns(context),
+            fill: split,
             child: DockInsetBuilder(
               builder: (context, dockInset) => ListView.builder(
                 padding: EdgeInsets.only(bottom: 16 + dockInset),
@@ -357,6 +358,7 @@ class _UnavailableReviewScreenState
         <Object>[
           _Header.album(
             group.title,
+            artist: group.artist,
             subtitle: [
               if (group.artist.isNotEmpty) group.artist,
               l10n.unavailableReviewGroupSongs(group.rows.length),
@@ -467,25 +469,34 @@ class _Header {
     required this.onKeepAll,
     required this.onRemoveAll,
   }) : subtitle = null,
+       artist = null,
        album = false;
 
   const new section(String this.title)
     : intro = null,
       subtitle = null,
+      artist = null,
       album = false,
       onKeepAll = null,
       onRemoveAll = null;
 
-  const new album(String this.title, {this.subtitle, this.onRemoveAll})
-    : intro = null,
-      album = true,
-      onKeepAll = null;
+  const new album(
+    String this.title, {
+    required String this.artist,
+    this.subtitle,
+    this.onRemoveAll,
+  }) : intro = null,
+       album = true,
+       onKeepAll = null;
 
   final String? intro;
   final Future<void> Function()? onKeepAll;
   final Future<void> Function()? onRemoveAll;
   final String? title;
   final String? subtitle;
+
+  /// The album's artist: with the title it keys the header, as two albums can share a title.
+  final String? artist;
   final bool album;
 
   Widget build(BuildContext context) {
@@ -529,15 +540,21 @@ class _Header {
     if (album) {
       final removeAll = onRemoveAll == null
           ? null
-          : FilledButton.tonal(
-              onPressed: onRemoveAll,
-              child: Text(l10n.unavailableReviewGroupRemoveAll),
+          : Semantics(
+              label: '${l10n.unavailableReviewGroupRemoveAll}, $title',
+              button: true,
+              excludeSemantics: true,
+              onTap: onRemoveAll,
+              child: FilledButton.tonal(
+                onPressed: onRemoveAll,
+                child: Text(l10n.unavailableReviewGroupRemoveAll),
+              ),
             );
       // Under large text the button drops below the album, so the title
       // keeps its width.
       final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
       return Padding(
-        key: ValueKey<String>('unavailable-album-$title'),
+        key: ValueKey<String>('unavailable-album-$title|$artist'),
         padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 2),
         child: Semantics(
           header: true,
@@ -639,7 +656,6 @@ class _ReviewCard extends ConsumerWidget {
                   IconButton(
                     tooltip: l10n.unavailableReviewRemoveFromLiked,
                     icon: const Icon(Icons.close),
-                    visualDensity: VisualDensity.compact,
                     onPressed: onRemoveFromLiked,
                   ),
               ],

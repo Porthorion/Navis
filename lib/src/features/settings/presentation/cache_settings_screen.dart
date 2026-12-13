@@ -885,7 +885,9 @@ class _StorageHero extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Text(label, style: theme.textTheme.bodySmall),
+                        Flexible(
+                          child: Text(label, style: theme.textTheme.bodySmall),
+                        ),
                       ],
                     ),
                 ],
