@@ -42,6 +42,8 @@ UriAudioSource _song(String id, {String? album}) => AudioSource.uri(
       : MediaItem(id: id, title: id, extras: {'albumId': album}),
 );
 
+Duration _ms(int n) => Duration(milliseconds: n);
+
 const _fade = Duration(seconds: 6);
 const _spec = CrossfadeSpec(duration: _fade, type: 'normal');
 
@@ -91,15 +93,19 @@ void main() {
 
   RemoteNavisPlayer build({
     Duration nextRenderWait = const Duration(milliseconds: 100),
+    Duration? lockTimeout,
+    bool applyNow = false,
   }) {
     final player = RemoteNavisPlayer(
       transport,
       map,
-      capabilities: const CastCapabilities(
+      capabilities: CastCapabilities(
         seek: true,
         gapless: true,
         volume: true,
+        applyNow: applyNow,
       ),
+      lockTimeout: lockTimeout,
       callTimeout: const Duration(milliseconds: 50),
       loadTimeout: const Duration(milliseconds: 50),
       render: cache,
@@ -133,9 +139,13 @@ void main() {
     int index = 0,
     LoopMode loop = LoopMode.off,
     CrossfadeSpec? spec = _spec,
+    double speed = 1,
+    Duration? lockTimeout,
+    bool applyNow = false,
   }) async {
-    final player = build();
+    final player = build(lockTimeout: lockTimeout, applyNow: applyNow);
     await player.setCrossfade(spec);
+    if (speed != 1) await player.setSpeed(speed);
     await player.setLoopMode(loop);
     await player.setAudioSources(sources, initialIndex: index);
     unawaited(player.play());
@@ -198,7 +208,7 @@ void main() {
       final l = frames(const Duration(minutes: 3), 44100);
       expect(tail.startFrame, l - frames(_fade, 44100));
       expect(tail.sampleRate, 44100);
-      expect(tail.lockTimeout, greaterThan(const Duration(seconds: 5)));
+      expect(tail.lockTimeout, const Duration(seconds: 5)); // min(5, lead-3)
     });
 
     test('crossfade off: identity entries stay untouched, no slot', () async {
@@ -517,7 +527,7 @@ void main() {
         await start([_song('a'), _song('b')]);
         final b = tailOf(transport.next);
         expect(await b.lock(), isNull);
-        final lead = frames(const Duration(seconds: 20), 44100);
+        final lead = frames(const Duration(seconds: 10), 44100);
         expect(b.startFrame, frames(const Duration(seconds: 8), 44100));
         expect(b.allowedEndFrame(0), b.startFrame); // min(lead, tailStart)
         expect(b.allowedEndFrame(0), lessThan(lead));
@@ -528,7 +538,7 @@ void main() {
     test('row 25: the allowance follows the playhead or the request', () async {
       await start([_song('a'), _song('b')]);
       final a = tailOf(transport.loads.single.current);
-      final lead = frames(const Duration(seconds: 20), 44100);
+      final lead = frames(const Duration(seconds: 10), 44100);
       expect(a.allowedEndFrame(0), lead);
       expect(a.allowedEndFrame(5000000), 5000000 + lead); // a renderer seek
       expect(a.farFromTail(), isTrue);
@@ -545,6 +555,34 @@ void main() {
       expect(newNexts().single!.media.headTrim, isNotNull);
     });
 
+    test('B1-2: an RG push that changes the next keeps T', () async {
+      final b = _song('b');
+      final player = await start([_song('a'), b]);
+      await tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().isNotEmpty);
+      await player.setReplayGainLevels(bySource: {b: -6});
+      await settle();
+      expect(newNexts(), hasLength(1));
+      expect(newNexts().single!.media.headTrim, isNotNull);
+      expect(transport.next!.media.headTrim, isNotNull);
+    });
+
+    test('B1-2: an EQ push keeps T', () async {
+      final player = await start([_song('a'), _song('b')]);
+      await tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().isNotEmpty);
+      await player.setEqualizer(
+        EqualizerConfigurationMessage(
+          enabled: true,
+          preampDb: -1,
+          autoHeadroom: false,
+          filters: [],
+        ),
+      );
+      await settle();
+      expect(newNexts(), hasLength(1));
+      expect(transport.next!.media.headTrim, isNotNull);
+    });
     test(
       'T holds the file on its own; the full entry leaving keeps it',
       () async {
@@ -572,6 +610,191 @@ void main() {
         expect(cache.held[bFile], before - 1);
       },
     );
+  });
+
+  group('B1 fix round', () {
+    Future<RemoteEntry> lockedT(RemoteNavisPlayer player) async {
+      await tailOf(transport.loads.single.current).lock();
+      await until(() => newNexts().isNotEmpty);
+      return newNexts().single!;
+    }
+
+    test('1: a lock slower than its timeout never swaps T', () async {
+      await start([_song('a'), _song('b')], lockTimeout: _ms(50));
+      final full = transport.next!;
+      mixResult = () async {
+        await Future<void>.delayed(_ms(200));
+        return Uint8List(16);
+      };
+      final lock = tailOf(transport.loads.single.current).lock();
+      await expectLater(
+        lock.timeout(_ms(50)),
+        throwsA(isA<TimeoutException>()),
+      );
+      await Future<void>.delayed(_ms(300));
+      expect(newNexts(), isEmpty);
+      expect(transport.next, same(full));
+      expect(transport.next!.media.headTrim, isNull);
+      expect(await lock, isNull);
+    });
+
+    test('3: a short T has no tail, never the full entry\'s', () async {
+      durations['b'] = const Duration(seconds: 15); // 2F <= L < 3F
+      final player = await start([_song('a'), _song('b')]);
+      final full = transport.next!;
+      expect(full.media.tail, isNotNull);
+      final t = await lockedT(player);
+      expect(t.media.tail, isNull);
+      expect(identical(t.media.tail, full.media.tail), isFalse);
+      transport.emit(RemoteAdvanced(t.token));
+      await settle();
+      expect(player.currentIndex, 1);
+    });
+
+    test(
+      '4: a second lock of the same current returns the same bytes',
+      () async {
+        final player = await start([_song('a'), _song('b')]);
+        final tail = tailOf(transport.loads.single.current);
+        final first = await tail.lock();
+        await until(() => newNexts().isNotEmpty);
+        final second = await tail.lock();
+        expect(first, isNotNull);
+        expect(second, same(first));
+        expect(mixes, hasLength(1));
+        expect(newNexts(), hasLength(1));
+        // The cache dies with T: after an edit the lock mixes the new next.
+        await player.insertAudioSources(1, [_song('x')]);
+        await until(
+          () => nextIs('x') && transport.next!.media.renderedFile != null,
+        );
+        final third = await tail.lock();
+        expect(third, isNot(same(first)));
+        expect(mixes, hasLength(2));
+      },
+    );
+
+    test(
+      '6: Apply now puts the full next back; a late flip to T is a miss',
+      () async {
+        final player = await start([_song('a'), _song('b')], applyNow: true);
+        final t = await lockedT(player);
+        await player.applyProcessingNow();
+        await until(() => transport.loads.length == 2);
+        expect(transport.loads.last.next?.media.headTrim, isNull);
+        expect(transport.loads.last.next?.media.renderedFile, isNotNull);
+        transport.emit(RemoteAdvanced(t.token));
+        await settle();
+        expect(baked, [false]);
+        expect(player.position, _fade);
+      },
+    );
+
+    test('row 25: the allowance moves with a nonzero playhead', () async {
+      await start([_song('a'), _song('b')]);
+      final a = tailOf(transport.loads.single.current);
+      final lead = frames(const Duration(seconds: 10), 44100);
+      clock = clock.add(const Duration(seconds: 10)); // past the stale window
+      transport.emit(const RemotePositionChanged(Duration(seconds: 5)));
+      await settle();
+      expect(
+        a.allowedEndFrame(0),
+        frames(const Duration(seconds: 5), 44100) + lead,
+      );
+    });
+
+    test(
+      'a position event after the flip adds the trim; the playhead drops it',
+      () async {
+        final player = await start([_song('a'), _song('b')]);
+        final t = await lockedT(player);
+        transport.emit(RemoteAdvanced(t.token));
+        await settle();
+        clock = clock.add(const Duration(seconds: 10));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 3)));
+        await settle();
+        expect(player.position, _fade + const Duration(seconds: 3));
+        final lead = frames(const Duration(seconds: 10), 44100);
+        expect(
+          t.media.tail!.allowedEndFrame(0),
+          frames(const Duration(seconds: 3), 44100) + lead,
+        );
+      },
+    );
+
+    test('a skip or a lost readback during the render wait or the mix drops the lock', () async {
+      gates['b'] = Completer<void>();
+      var player = build();
+      await player.setCrossfade(_spec);
+      await player.setAudioSources([_song('a'), _song('b')]);
+      unawaited(player.play());
+      await until(() => transport.loads.isNotEmpty);
+      var lock = tailOf(transport.loads.single.current).lock();
+      await Future<void>.delayed(_ms(20));
+      confirmed = false; // during the render wait
+      gates['b']!.complete();
+      expect(await lock, isNull);
+      expect(mixes, isEmpty);
+      confirmed = true;
+      // During the mix.
+      player = await start([_song('a'), _song('b')]);
+      final gate = Completer<Uint8List?>();
+      mixResult = () => gate.future;
+      lock = tailOf(transport.loads.last.current).lock();
+      await until(() => mixes.isNotEmpty);
+      confirmed = false;
+      gate.complete(Uint8List(16));
+      expect(await lock, isNull);
+      expect(newNexts(), isEmpty);
+    });
+
+    test(
+      'the lock drops T state with the replaced entries (no trim leak)',
+      () async {
+        final player = await start([_song('a'), _song('b')]);
+        await lockedT(player);
+        expect(player.trimCount, 1);
+        for (final id in ['x', 'y', 'z']) {
+          await player.insertAudioSources(1, [_song(id)]);
+          await until(
+            () => nextIs(id) && transport.next!.media.renderedFile != null,
+          );
+          await settle();
+        }
+        expect(player.trimCount, 0);
+      },
+    );
+
+    test('T at speed 1.25 anchors at the trim in source time', () async {
+      final player = await start([_song('a'), _song('b')], speed: 1.25);
+      final t = await lockedT(player);
+      transport.emit(RemoteAdvanced(t.token));
+      await settle();
+      expect(player.position, const Duration(milliseconds: 7500));
+    });
+
+    test('farFromTail turns false inside lead + 2 s of the tail', () async {
+      final player = await start([_song('a'), _song('b')]);
+      expect(tailOf(transport.loads.single.current).farFromTail(), isTrue);
+      await player.seek(const Duration(minutes: 2, seconds: 55));
+      await until(() => transport.seeks.isNotEmpty);
+      expect(tailOf(transport.loads.single.current).farFromTail(), isFalse);
+    });
+
+    test('the queued setNext(T) is skipped when the renderer already flipped to the full next', () async {
+      final player = await start([_song('a'), _song('b'), _song('c')]);
+      final full = transport.next!;
+      // Hold the lane so setNext(T) is still queued when the renderer flips.
+      transport.hung = true;
+      unawaited(player.pause());
+      await tailOf(transport.loads.single.current).lock();
+      transport.emit(RemoteAdvanced(full.token));
+      await settle();
+      transport.hung = false;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(player.currentIndex, 1);
+      expect(newNexts().where((e) => e?.media.headTrim != null), isEmpty);
+    });
   });
 
   group('settings', () {

@@ -53,6 +53,7 @@ class RemoteMedia {
     bool clearRenderedFile = false,
     int? headTrim,
     RemoteTail? tail,
+    bool clearTail = false,
   }) => RemoteMedia(
     url: url ?? this.url,
     mime: mime ?? this.mime,
@@ -61,7 +62,7 @@ class RemoteMedia {
     live: live ?? this.live,
     renderedFile: clearRenderedFile ? null : renderedFile ?? this.renderedFile,
     headTrim: headTrim ?? this.headTrim,
-    tail: tail ?? this.tail,
+    tail: clearTail ? null : tail ?? this.tail,
   );
 }
 

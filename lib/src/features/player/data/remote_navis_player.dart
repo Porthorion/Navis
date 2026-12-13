@@ -53,11 +53,18 @@ class RemoteNavisPlayer implements NavisPlayer {
     this._gaplessNow,
     this._readbackConfirmed,
     this._mixer = mixRenderedFiles,
-    this._crossfadeLead = const Duration(seconds: 20),
+    Duration crossfadeLead = const Duration(seconds: 10),
     this._nextRenderWait = const Duration(seconds: 2),
-    this._lockTimeout = const Duration(seconds: 15),
+    Duration? lockTimeout,
     @visibleForTesting this._now = DateTime.now,
-  }) : _device = capabilities {
+  }) : _device = capabilities,
+       _crossfadeLead = crossfadeLead,
+       _lockTimeout =
+           lockTimeout ??
+           (crossfadeLead - const Duration(seconds: 3) <
+                   const Duration(seconds: 5)
+               ? crossfadeLead - const Duration(seconds: 3)
+               : const Duration(seconds: 5)) {
     _subscription = _transport.events.listen(_onTransportEvent);
     _icySub = icyTitles?.listen((title) {
       if (_detached || _closed) return;
@@ -94,14 +101,17 @@ class RemoteNavisPlayer implements NavisPlayer {
   final bool Function()? _readbackConfirmed;
   final CrossfadeMixFn _mixer;
 
-  /// How far ahead of the playhead a crossfade entry's bytes are served.
+  /// How far ahead of the playhead a crossfade entry's bytes are served. The
+  /// default is the lead the gmrender full run recommended (10 s); G9 (other
+  /// renderers) is unmeasured.
   final Duration _crossfadeLead;
 
   /// The lock waits this long for the next track's render, then fades plain.
   final Duration _nextRenderWait;
 
   /// A tail lock (render wait + mix) the session waits for before serving
-  /// the plain tail; deliberately longer than the pacing wait.
+  /// the plain tail: min(5 s, lead - 3 s), so a lock never outlasts the lead.
+  /// The deck gives up earlier (`_lockTimeout * 0.8`) and never swaps T after.
   final Duration _lockTimeout;
   StreamSubscription<RemoteTransportEvent>? _subscription;
 
@@ -135,6 +145,12 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// Full entries a mixed lock replaced with T: a flip to one is a miss.
   final _bakedReplaced = <int>{};
+
+  /// The mixed tail bytes of the current entry's lock, while T is the next.
+  ({int token, Uint8List bytes})? _mixedFor;
+
+  @visibleForTesting
+  int get trimCount => _trims.length;
 
   /// The crossfade setting pushed by the handler; null = off.
   CrossfadeSpec? _xfade;
@@ -1021,6 +1037,11 @@ class RemoteNavisPlayer implements NavisPlayer {
     });
     _rates.removeWhere((token, _) => !live.contains(token));
     _trims.removeWhere((token, _) => !live.contains(token));
+    if (_mixedFor != null &&
+        (_current?.token != _mixedFor!.token ||
+            !_trims.containsKey(_next?.token))) {
+      _mixedFor = null;
+    }
     _retain();
   }
 
@@ -1123,10 +1144,16 @@ class RemoteNavisPlayer implements NavisPlayer {
     RenderedTrack out,
     CrossfadeSpec spec,
   ) async {
+    final started = Stopwatch()..start();
     try {
       if (!_mayBake(token)) return null;
       var full = _next;
       if (full == null) return null;
+      // A re-lock of the same current (the session built a new slot): the
+      // bytes T was minted for, never a second mix into T.
+      if (_trims.containsKey(full.token)) {
+        return _mixedFor?.token == token ? _mixedFor!.bytes : null;
+      }
       final pending = _renders[full.token];
       if (pending != null && !pending.done) {
         try {
@@ -1143,8 +1170,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       if (full == null ||
           current == null ||
           incoming == null ||
-          full.media.renderedFile == null ||
-          _trims.containsKey(full.token)) {
+          full.media.renderedFile == null) {
         return null;
       }
       final allowed = crossfadePairAllowed(
@@ -1162,8 +1188,14 @@ class RemoteNavisPlayer implements NavisPlayer {
       if (bytes == null || !_mayBake(token) || !identical(_next, full)) {
         return null;
       }
+      // The slot gave up (or is about to): it serves plain, so T must not go.
+      if (started.elapsed >= _lockTimeout * 0.8) {
+        AppLogger.info('Crossfade lock: too slow, plain tail');
+        return null;
+      }
       final trimmed = _mintTrimmed(full, incoming, spec);
       if (trimmed == null) return null;
+      _mixedFor = (token: token, bytes: bytes);
       _swapNext(trimmed, full);
       return bytes;
     } on Object catch (error) {
@@ -1187,13 +1219,15 @@ class RemoteNavisPlayer implements NavisPlayer {
     }
     _rates[token] = _rates[full.token] ?? 1;
     _trims[token] = fIn;
+    final tail = _tailFor(token, track, trim: fIn);
     return RemoteEntry(
       token: token,
       source: full.source,
       media: full.media.copyWith(
         duration: _framesToTime(_framesOf(track) - fIn, track.sampleRate),
         headTrim: fIn,
-        tail: _tailFor(token, track, trim: fIn),
+        tail: tail,
+        clearTail: tail == null, // never the full entry's slot
       ),
     );
   }
@@ -1222,6 +1256,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _bakedReplaced.add(full.token);
     _gc();
     final gen = _gen;
+    if (!_loaded) return;
     _run(() async {
       if (gen == _gen && identical(_next, trimmed)) {
         await _transport.setNext(trimmed);
@@ -1256,6 +1291,8 @@ class RemoteNavisPlayer implements NavisPlayer {
       }
     }
     _remember(trimmed);
+    // A flip to T now is a miss: the current plays a plain tail, F s lost.
+    _bakedReplaced.add(trimmed.token);
     _next = full ?? _entry(trimmed.source);
     _gc();
   }
@@ -1318,12 +1355,16 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// Crossfade came on after [entry] was made: its identity spec had no
   /// render, which the next track now needs (M10). Never the current.
   bool _needsForcedRender(RemoteEntry entry) =>
+      !_trims.containsKey(entry.token) &&
       _forceRender &&
       _renderable(entry) &&
       (_renders[entry.token]?.skipped ?? false);
 
   /// A DSP push changed what [entry] would be rendered with.
+  /// Never T: once the tail is baked the boundary is committed, the new
+  /// processing applies from the track after.
   bool _specChanged(RemoteEntry entry) =>
+      !_trims.containsKey(entry.token) &&
       _rendering &&
       _renderable(entry) &&
       _specOf(entry.source) != _renders[entry.token]?.spec;
@@ -1708,10 +1749,10 @@ class RemoteNavisPlayer implements NavisPlayer {
     // A baked boundary lands past the fade the mixed tail already played.
     final baked = _trims.containsKey(entry.token);
     _anchor(baked ? _toSource(_trimTime(entry), _rate(entry)) : Duration.zero);
-    if (baked) {
-      onBakedBoundary?.call(true);
-    } else if (_bakedReplaced.remove(entry.token)) {
+    if (_bakedReplaced.remove(entry.token)) {
       onBakedBoundary?.call(false);
+    } else if (baked) {
+      onBakedBoundary?.call(true);
     }
     _starting = false;
     // The renderer is already playing the next track: no buffering flicker on
