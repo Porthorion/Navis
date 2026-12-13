@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
-
 import 'package:flutter/cupertino.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1398,7 +1397,8 @@ void main() {
 
       final router = container.read(appRouterProvider);
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-        router.go(IntegrationsPage.updates.location);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      router.go(IntegrationsPage.updates.location);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(router.state.matchedLocation, SettingsPage.integrations.location);
@@ -1409,7 +1409,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(router.state.matchedLocation, IntegrationsPage.deezer.location);
-    debugDefaultTargetPlatformOverride = null;
+      debugDefaultTargetPlatformOverride = null;
 
       await tester.pump(const Duration(milliseconds: 500));
     },
