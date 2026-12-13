@@ -542,9 +542,9 @@ void main() {
     final order = [
       top(find.text('Downloads')),
       top(find.byType(TabBar)),
-      top(find.byType(TextField)),
       top(find.byType(ListTile)),
       top(find.byKey(_bottomBar)),
+      top(find.byType(TextField)),
     ];
     expect(order, orderedEquals([...order]..sort()));
   });

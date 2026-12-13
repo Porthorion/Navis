@@ -1483,14 +1483,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
     final scrollUnder = touchDock && !dockStyle.isDocked && showPlayer;
-    // Settings and Search draw one card with the mini player under their
-    // bottom field (S-M1); the shell then makes its own card transparent.
+    // Settings, Search and the Downloads manager draw one card with the mini
+    // player under their bottom field (S-M1, DL1); the shell then makes its
+    // own card transparent.
     final routePath = GoRouter.of(context).state.uri.path;
     final mergedDock =
         touchDock &&
         showPlayer &&
         !wideDock &&
-        (routePath == AppRoutes.search || routePath == AppRoutes.settings);
+        (routePath == AppRoutes.search ||
+            routePath == AppRoutes.settings ||
+            routePath == AppRoutes.downloadsManage);
     final dockCardRadius = miniDockCardRadius(
       ref.watch(miniPlayerArtShapeProvider),
       dockGeometry.coverExtent,

@@ -477,7 +477,11 @@ void main() {
 
   // The merged-route plumbing: transparent mini card, hidden veil, DockFrame.
   for (final style in <String>['floating', 'compact']) {
-    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+    for (final route in <String>[
+      AppRoutes.settings,
+      AppRoutes.search,
+      AppRoutes.downloadsManage,
+    ]) {
       _testApp('phone 390x844 $style $route merged: transparent mini card, '
           'veil hidden, DockFrame band, instant keyboard fold', (tester) async {
         await _pump(
@@ -538,7 +542,11 @@ void main() {
   // S-M1 P2: the page draws the one card, the shell's transparent mini card
   // sits exactly in its band.
   for (final style in <String>['floating', 'compact']) {
-    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+    for (final route in <String>[
+      AppRoutes.settings,
+      AppRoutes.search,
+      AppRoutes.downloadsManage,
+    ]) {
       _testApp('phone 390x844 $style $route: one card holds field and mini '
           'player', (tester) async {
         await _pump(
@@ -662,7 +670,11 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const Size(390, 844), padding: homeBar, playback: null);
-    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+    for (final route in <String>[
+      AppRoutes.settings,
+      AppRoutes.search,
+      AppRoutes.downloadsManage,
+    ]) {
       GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
       await _settle(tester, 15);
       expect(pageCard, findsOneWidget);

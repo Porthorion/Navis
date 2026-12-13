@@ -43,7 +43,6 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
-import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
@@ -1862,90 +1861,8 @@ void main() {
     ),
   );
 
-  // The Queue tab's actions bar takes the dock slot itself (see
-  // downloads_screen_restyle_test.dart), so only Downloaded scrolls under it.
-  for (final tab in <String>['Downloaded']) {
-    testWidgets('phone $tab list pads for the floating dock', (tester) async {
-      final songs = <SongsTableData>[
-        for (var i = 0; i < 30; i++)
-          SongsTableData(
-            id: 'dl-$i',
-            title: 'Download $i',
-            isProvisional: false,
-            isExternal: false,
-          ),
-      ];
-      await expectPageScrollsUnderDock(tester, () async {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: withTestDatabase(
-              database,
-              overrides: [
-                downloadFolderProblemProvider.overrideWithValue(
-                  const AsyncData(null),
-                ),
-                downloadQueueProvider.overrideWithValue(
-                  AsyncData(<DownloadQueueTableData>[
-                    if (tab == 'Queue')
-                      for (final song in songs)
-                        DownloadQueueTableData(
-                          id: song.id.hashCode,
-                          songId: song.id,
-                          status: DownloadStatus.queued,
-                          progress: 0,
-                          addedAt: DateTime(2026),
-                          priority: 0,
-                          retryCount: 0,
-                        ),
-                  ]),
-                ),
-                permanentCachedTracksProvider.overrideWithValue(
-                  AsyncData(<CachedTracksTableData>[
-                    if (tab == 'Downloaded')
-                      for (final song in songs)
-                        CachedTracksTableData(
-                          songId: song.id,
-                          filePath: '/tmp/${song.id}.mp3',
-                          storageKind: 'filesystem',
-                          fileSize: 1000000,
-                          format: 'mp3',
-                          bitRate: 320,
-                          lastAccessedAt: DateTime(2026),
-                          cacheType: CacheType.permanent,
-                          downloadStatus: DownloadStatus.complete,
-                        ),
-                  ]),
-                ),
-                downloadRelatedSongsProvider.overrideWith(
-                  (ref) => Stream.value({for (final s in songs) s.id: s}),
-                ),
-                songByIdProvider.overrideWith(
-                  (ref, id) =>
-                      Stream.value(songs.firstWhere((s) => s.id == id)),
-                ),
-              ],
-            ),
-            child: MaterialApp(
-              theme: testTheme(),
-              localizationsDelegates: navisLocalizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: AdaptiveContextScope(
-                adaptiveContext: resolveAdaptiveContext(
-                  desktopRuntime: false,
-                  viewportSize: const Size(390, 844),
-                  safePadding: EdgeInsets.zero,
-                ),
-                child: const DownloadsScreen(),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(tab).first);
-        await tester.pumpAndSettle();
-      });
-    });
-  }
+  // The phone's search field is the dock card (downloads_dock_search_test.dart),
+  // which takes the shell's slot, so no list scrolls under it any more.
 
   testWidgets('download settings save the quality, format and concurrency', (
     tester,
