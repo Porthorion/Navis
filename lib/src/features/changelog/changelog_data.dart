@@ -224,6 +224,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Lyrics in the player fill the space above the title, from the drag '
+        'handle down, and fade softly at the top and bottom instead of '
+        'sitting in a square over the cover.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Cover with What\'s Next rests on a larger cover on phones, with the '
         'next songs in a sheet under it that you pull up to the full queue. The '
         'info line is gone from it: hold the title for Track Info.',
