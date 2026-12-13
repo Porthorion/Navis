@@ -14236,9 +14236,11 @@ void main() {
     testWidgets('a single-column page is 720 wide, left-aligned in the pane', (
       tester,
     ) async {
+      // Desktop splits into two columns once the pane fits two 560 columns
+      // (about 1750 wide); at 1600 it is still one column.
       await pumpSettings(
         tester,
-        const Size(1920, 1080),
+        const Size(1600, 1000),
         location: SettingsPage.desktop.location,
       );
       final list = tester.getRect(

@@ -473,6 +473,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Settings › Desktop and Keyboard Shortcuts are redesigned: styles open '
+        'a short choice list, shortcut keys sit in chips at the right, and '
+        'Reset to Defaults asks before it resets.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On phones the mini player is now a card that floats above the '
         'navigation bar and fits around the cover. Choose Floating or Docked '
         'in Settings › Appearance › Layout; Compact is now a switch that works '

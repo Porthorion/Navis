@@ -658,6 +658,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get desktopSettingsWindowSection => 'Window';
 
   @override
+  String get desktopSettingsKeyboardSection => 'Keyboard';
+
+  @override
   String get settingsDesktopShortcutsTitle => 'Keyboard Shortcuts';
 
   @override
@@ -666,6 +669,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get desktopShortcutsReset => 'Reset to Defaults';
+
+  @override
+  String get desktopShortcutsResetConfirmTitle => 'Reset Shortcuts?';
+
+  @override
+  String get desktopShortcutsResetConfirmMessage =>
+      'Every shortcut goes back to its default key.';
 
   @override
   String get desktopShortcutsCustomizable => 'Customizable';
@@ -5976,10 +5986,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get desktopViewTitle => 'Desktop View';
-
-  @override
-  String get desktopWindowSubtitle =>
-      'Choose how Navis behaves as a full or compact desktop window.';
 
   @override
   String get desktopWindowUnavailable =>

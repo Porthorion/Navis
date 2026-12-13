@@ -1216,6 +1216,12 @@ abstract class AppLocalizations {
   /// **'Window'**
   String get desktopSettingsWindowSection;
 
+  /// No description provided for @desktopSettingsKeyboardSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard'**
+  String get desktopSettingsKeyboardSection;
+
   /// No description provided for @settingsDesktopShortcutsTitle.
   ///
   /// In en, this message translates to:
@@ -1233,6 +1239,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reset to Defaults'**
   String get desktopShortcutsReset;
+
+  /// No description provided for @desktopShortcutsResetConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset Shortcuts?'**
+  String get desktopShortcutsResetConfirmTitle;
+
+  /// No description provided for @desktopShortcutsResetConfirmMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Every shortcut goes back to its default key.'**
+  String get desktopShortcutsResetConfirmMessage;
 
   /// No description provided for @desktopShortcutsCustomizable.
   ///
@@ -9482,12 +9500,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Desktop View'**
   String get desktopViewTitle;
-
-  /// No description provided for @desktopWindowSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose how Navis behaves as a full or compact desktop window.'**
-  String get desktopWindowSubtitle;
 
   /// No description provided for @desktopWindowUnavailable.
   ///

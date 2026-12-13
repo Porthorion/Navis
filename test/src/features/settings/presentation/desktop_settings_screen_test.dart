@@ -10,9 +10,7 @@ import 'package:navis/src/features/settings/presentation/desktop_settings_screen
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
-import 'package:navis/src/features/settings/presentation/desktop_navbar_settings.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
@@ -60,8 +58,8 @@ void main() {
   );
 
   testWidgets(
-    'desktop settings screen has Window and Navigation sections and a '
-    'Keyboard Shortcuts row (no section header) that opens the shortcuts page',
+    'desktop settings screen has Window, Keyboard and Navigation sections and '
+    'a Keyboard Shortcuts row that opens the shortcuts page',
     (tester) async {
       setAdaptiveTestViewport(tester, const Size(1280, 1000));
       final controller = DesktopWindowController.fallback(desktopRuntime: true);
@@ -110,9 +108,13 @@ void main() {
       expect(find.text('Mini Player'), findsOneWidget);
       expect(find.text('Keep Mini Player on Top'), findsOneWidget);
       expect(find.text(l10n.desktopNavbarSectionLabel), findsOneWidget);
+      // The style is a value row (its label on the right), not two buttons.
+      expect(find.text(l10n.desktopNavbarStyleLabel), findsOneWidget);
       expect(find.text(l10n.desktopNavbarStyleDefault), findsOneWidget);
-      expect(find.text(l10n.desktopNavbarStyleIcons), findsOneWidget);
-      expect(find.text('Large'), findsNothing);
+      expect(find.text(l10n.desktopNavbarStyleIcons), findsNothing);
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(find.byType(Divider), findsNothing);
+      expect(find.text(l10n.desktopSettingsKeyboardSection), findsOneWidget);
       expect(find.text(l10n.desktopNavbarStyleSub), findsOneWidget);
       expect(find.text(l10n.desktopNavbarAutohideLabel), findsOneWidget);
       expect(controller.isMiniPlayerMode, isFalse);
@@ -123,9 +125,14 @@ void main() {
         greaterThan(top(l10n.desktopSettingsWindowSection)),
       );
       expect(find.text(l10n.settingsDesktopShortcutsTitle), findsOneWidget);
+      // Keyboard sits under Window, balancing the two columns.
       expect(
         top(l10n.settingsDesktopShortcutsTitle),
-        greaterThan(top(l10n.desktopNavbarSectionLabel)),
+        greaterThan(top(l10n.desktopSettingsKeyboardSection)),
+      );
+      expect(
+        top(l10n.desktopSettingsKeyboardSection),
+        greaterThan(top(l10n.desktopSettingsWindowSection)),
       );
       await expectLater(
         find.byType(DesktopSettingsScreen),
@@ -138,75 +145,12 @@ void main() {
     },
   );
 
-  group('DesktopNavbarSettings (S3a)', () {
-    Future<(Color?, Color?)> pumpAndRead(
-      WidgetTester tester,
-      String style,
-      List<String> taps,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: navisLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: DesktopNavbarSettings(
-              currentStyle: style,
-              onStyleChanged: taps.add,
-            ),
-          ),
-        ),
-      );
-      Color? fill(String label) => tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, label))
-          .style
-          ?.backgroundColor
-          ?.resolve(<WidgetState>{});
-      return (
-        fill(l10n.desktopNavbarStyleDefault),
-        fill(l10n.desktopNavbarStyleIcons),
-      );
-    }
-
-    testWidgets('a stored Large style reads as Default and tapping Default '
-        'writes compact', (tester) async {
-      final taps = <String>[];
-      final (defaultFill, iconsFill) = await pumpAndRead(
-        tester,
-        'comfortable',
-        taps,
-      );
-      final context = tester.element(find.byType(DesktopNavbarSettings));
-      final selected = NavisColorStyleData.of(context)
-          .tonalControlFill(Theme.of(context).colorScheme);
-      expect(defaultFill, selected);
-      expect(iconsFill, isNot(selected));
-
-      await tester.tap(find.text(l10n.desktopNavbarStyleDefault));
-      await tester.tap(find.text(l10n.desktopNavbarStyleIcons));
-      expect(taps, <String>['compact', 'icons']);
-    });
-
-    testWidgets('Icons selected when stored', (tester) async {
-      final (defaultFill, iconsFill) = await pumpAndRead(
-        tester,
-        'icons',
-        <String>[],
-      );
-      expect(iconsFill, isNot(defaultFill));
-      final context = tester.element(find.byType(DesktopNavbarSettings));
-      expect(
-        iconsFill,
-        NavisColorStyleData.of(context)
-            .tonalControlFill(Theme.of(context).colorScheme),
-      );
-    });
-  });
-
-  group('DesktopSidePanelSettings (S4b)', () {
+  group('Desktop style rows', () {
     Future<NavisDatabase> pumpScreen(
       WidgetTester tester, {
       required Size size,
-      String? style,
+      String? navStyle,
+      String? panelStyle,
       TextScaler textScaler = TextScaler.noScaling,
     }) async {
       setAdaptiveTestViewport(tester, size);
@@ -214,8 +158,11 @@ void main() {
       addTearDown(database.close);
       await tester.runAsync(() async {
         await database.appSettingsDao.getSettings();
-        if (style != null) {
-          await database.appSettingsDao.updateDesktopSidePanelStyle(style);
+        if (navStyle != null) {
+          await database.appSettingsDao.updateDesktopNavbarStyle(navStyle);
+        }
+        if (panelStyle != null) {
+          await database.appSettingsDao.updateDesktopSidePanelStyle(panelStyle);
         }
       });
       final desktopContext = resolveAdaptiveContext(
@@ -257,60 +204,67 @@ void main() {
       return database;
     }
 
-    Color? fill(WidgetTester tester, String label) => tester
-        .widget<FilledButton>(find.widgetWithText(FilledButton, label))
-        .style
-        ?.backgroundColor
-        ?.resolve(<WidgetState>{});
-
-    Color selectedFill(WidgetTester tester) {
-      final context = tester.element(find.byType(DesktopSidePanelSettings));
-      return NavisColorStyleData.of(context)
-          .tonalControlFill(Theme.of(context).colorScheme);
-    }
-
-    testWidgets('side panel style: Docked selected by default, tapping '
-        'Floating persists it', (tester) async {
-      final database = await pumpScreen(tester, size: const Size(1280, 1000));
-      expect(find.text(l10n.desktopSidePanelSectionLabel), findsOneWidget);
-      expect(find.text(l10n.desktopSidePanelStyleSub), findsOneWidget);
-      expect(
-        fill(tester, l10n.desktopSidePanelStyleDocked),
-        selectedFill(tester),
-      );
-      expect(
-        fill(tester, l10n.desktopSidePanelStyleFloating),
-        isNot(selectedFill(tester)),
-      );
-      await tester.tap(
-        find.widgetWithText(FilledButton, l10n.desktopSidePanelStyleFloating),
-      );
+    Future<void> settle(WidgetTester tester) async {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('a stored Large style reads as Default; Icons persists', (
+      tester,
+    ) async {
+      final database = await pumpScreen(
+        tester,
+        size: const Size(1280, 1000),
+        navStyle: 'comfortable',
+      );
+      expect(find.text(l10n.desktopNavbarStyleDefault), findsOneWidget);
+      await tester.tap(find.text(l10n.desktopNavbarStyleLabel));
+      await tester.pumpAndSettle();
+      expect(find.byType(RadioListTile<String>), findsNWidgets(2));
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktop-navbar-style-icons')),
+      );
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(
+        (await tester.runAsync(database.appSettingsDao.getSettings))!
+            .desktopNavbarStyle,
+        'icons',
+      );
+      expect(find.text(l10n.desktopNavbarStyleIcons), findsOneWidget);
+    });
+
+    testWidgets('side panel style: Docked by default, Floating persists', (
+      tester,
+    ) async {
+      final database = await pumpScreen(tester, size: const Size(1280, 1000));
+      expect(find.text(l10n.desktopSidePanelSectionLabel), findsOneWidget);
+      expect(find.text(l10n.desktopSidePanelStyleDocked), findsOneWidget);
+      await tester.tap(find.text(l10n.desktopSidePanelStyleLabel));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktop-side-panel-style-floating')),
+      );
+      await tester.pumpAndSettle();
+      await settle(tester);
       expect(
         (await tester.runAsync(database.appSettingsDao.getSettings))!
             .desktopSidePanelStyle,
         'floating',
       );
-      expect(
-        fill(tester, l10n.desktopSidePanelStyleFloating),
-        selectedFill(tester),
-      );
+      expect(find.text(l10n.desktopSidePanelStyleFloating), findsOneWidget);
     });
 
     testWidgets('stored floating reads as Floating', (tester) async {
-      await pumpScreen(tester, size: const Size(1280, 1000), style: 'floating');
-      expect(
-        fill(tester, l10n.desktopSidePanelStyleFloating),
-        selectedFill(tester),
+      await pumpScreen(
+        tester,
+        size: const Size(1280, 1000),
+        panelStyle: 'floating',
       );
-      expect(
-        fill(tester, l10n.desktopSidePanelStyleDocked),
-        isNot(selectedFill(tester)),
-      );
+      expect(find.text(l10n.desktopSidePanelStyleFloating), findsOneWidget);
     });
 
     for (final size in const [Size(1280, 1000), Size(360, 900)]) {
@@ -323,12 +277,11 @@ void main() {
           textScaler: const TextScaler.linear(2),
         );
         await tester.scrollUntilVisible(
-          find.text(l10n.desktopSidePanelStyleSub),
+          find.text(l10n.settingsDesktopShortcutsSubtitle),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         expect(tester.takeException(), isNull);
-        expect(find.text(l10n.desktopSidePanelStyleSub), findsOneWidget);
       });
     }
   });

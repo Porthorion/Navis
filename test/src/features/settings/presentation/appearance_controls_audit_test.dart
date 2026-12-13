@@ -1302,9 +1302,9 @@ void main() {
       effect: (c) =>
           expect(c.read(libraryPageOrderProvider).first.name, isNot('albums')),
     ),
-    for (final (name, label, value) in <(String, String, String)>[
+    for (final (name, value) in <(String, String)>[
       // Default is the stored default: tapping it writes nothing new.
-      ('Icons', l10n.desktopNavbarStyleIcons, 'icons'),
+      ('Icons', 'icons'),
     ])
       _Control(
         search: SettingsSearchItem.navbar,
@@ -1314,7 +1314,11 @@ void main() {
         writers: {'updateDesktopNavbarStyle'},
         columns: {'desktopNavbarStyle'},
         act: (t) async {
-          await tap(t, find.widgetWithText(FilledButton, label));
+          await tap(t, find.text(l10n.desktopNavbarStyleLabel));
+          await tap(
+            t,
+            find.byKey(ValueKey<String>('desktop-navbar-style-$value')),
+          );
         },
         effect: (c) => expect(c.read(desktopNavbarStyleProvider), value),
       ),
@@ -1326,9 +1330,12 @@ void main() {
       writers: {'updateDesktopSidePanelStyle'},
       columns: {'desktopSidePanelStyle'},
       act: (t) async {
+        await tap(t, find.text(l10n.desktopSidePanelStyleLabel));
         await tap(
           t,
-          find.widgetWithText(FilledButton, l10n.desktopSidePanelStyleFloating),
+          find.byKey(
+            const ValueKey<String>('desktop-side-panel-style-floating'),
+          ),
         );
       },
       effect: (c) => expect(

@@ -100,7 +100,8 @@ String _shortcutKeyLabel(LogicalKeyboardKey key) {
   if (key == LogicalKeyboardKey.digit9) return '9';
   final label = key.keyLabel.trim();
   if (label.isNotEmpty) {
-    return label.toUpperCase();
+    // A letter reads as a capital (F); a named key keeps its case (Arrow Left).
+    return label.length == 1 ? label.toUpperCase() : label;
   }
   return key.debugName ?? key.keyId.toRadixString(16);
 }
