@@ -595,7 +595,7 @@ deletes exactly the `part` path it is given, so pass a path unique to the job, n
 - `render` `{job: String, input: String, part: String, ua?: String, rgDb?: double, speed?: double,
   eq?: Map, headers?: Map<String,String>}`. `job` is the caller's unique id; `input` is a `file:`,
   `content:` or `http(s):` URI, or a plain file path. `rgDb` is the signed ReplayGain dB (absent = 0).
-  `speed` is finite and within 0.1..4 (absent = 1). `eq` is `EqualizerConfigurationMessage.toMap()`:
+  `speed` is finite and within 0.1..8 (absent = 1). `eq` is `EqualizerConfigurationMessage.toMap()`:
   `{enabled: bool, preampDb: double, autoHeadroom: bool, filters: [{type, frequencyHz, gainDb, q,
   enabled}]}` with at most 32 filters (absent = identity). `ua` and `headers` go to the http source,
   which also follows http<->https redirects, like local playback (`AudioPlayer.java:974-979`).

@@ -89,8 +89,8 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         }
     }
 
-    // ponytail: the app's playback speeds sit inside this; widen if a wider speed ever ships.
-    private static final float MIN_SPEED = 0.1f, MAX_SPEED = 4f;
+    // Same as the app (PlaybackAdjustmentCapabilities.android) and Media3 DefaultAudioSink: 0.1..8.
+    private static final float MIN_SPEED = 0.1f, MAX_SPEED = 8f;
 
     /** The `render` arguments (NAVIS_CHANGES.md), validated before anything opens; throws IllegalArgumentException. */
     static NavisTrackRenderer.Request parseRender(MethodCall call) {

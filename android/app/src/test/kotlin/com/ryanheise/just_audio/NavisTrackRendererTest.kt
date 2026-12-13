@@ -486,12 +486,15 @@ class NavisTrackRendererTest {
     }
 
     @Test fun badSpeedIsRejectedBeforeAnythingOpens() {
-        for (bad in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, 1e9, 0.01)) {
+        for (bad in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, 1e9, 0.01, 8.01)) {
             assertThrows("speed $bad", IllegalArgumentException::class.java) { parse("input" to "i", "part" to "p", "speed" to bad) }
         }
         assertThrows(IllegalArgumentException::class.java) { parse("input" to "i", "part" to "p", "speed" to "fast") }
         assertEquals(0.5f, parse("input" to "i", "part" to "p", "speed" to 0.5).speed, 0f)
         assertEquals(2f, parse("input" to "i", "part" to "p", "speed" to 2).speed, 0f)
+        // The app range (PlaybackAdjustmentCapabilities.android): both ends render.
+        assertEquals(8f, parse("input" to "i", "part" to "p", "speed" to 8).speed, 0f)
+        assertEquals(0.1f, parse("input" to "i", "part" to "p", "speed" to 0.1).speed, 0f)
     }
 
     @Test fun badEqShapeAndBadRgAreRejected() {
