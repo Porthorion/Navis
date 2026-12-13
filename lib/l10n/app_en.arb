@@ -40,6 +40,8 @@
   "serverSettingsAddressDifferentServer": "A different server answers here",
   "serverSettingsAddSecondAddress": "Add a home or outside address",
   "serverSettingsEditSecondAddress": "Edit second address",
+  "serverSettingsConnectedVia": "Connected via {address}",
+  "@serverSettingsConnectedVia": {"placeholders": {"address": {"type": "String"}}},
   "serverSettingsYourOutsideAddressLabel": "Your outside address",
   "serverSettingsYourHomeAddressLabel": "Your home address",
   "serverSettingsFirstAddressNote": "To change this address, sign out and sign in again.",
