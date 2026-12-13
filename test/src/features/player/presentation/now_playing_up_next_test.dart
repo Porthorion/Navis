@@ -148,6 +148,7 @@ void main() {
       )
       check,
       double scale = 1,
+      bool info = false,
     }) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -159,7 +160,7 @@ void main() {
                   width: width,
                   height: body,
                   textScaler: TextScaler.linear(scale),
-                  showInfoChip: false,
+                  showInfoChip: info,
                 );
                 final r = nowPlayingUpNextPhoneFit(
                   context,

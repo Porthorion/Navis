@@ -100,6 +100,7 @@ const double nowPlayingUpNextRowGap = 14;
             layout.bottom -
             layout.infoBlock -
             layout.afterInfo,
+        dropInfo: true,
       ),
       headerOnly: true,
     ),
@@ -109,8 +110,9 @@ const double nowPlayingUpNextRowGap = 14;
 /// [layout]'s gaps and cover after taking [need] dp, in this order: the
 /// slack that sat above and under the cover, then the control gaps down to
 /// their range minima, then the cover. The cover-side gaps keep their regular
-/// size, so the cover never sits tight against the top. A negative [need] only
-/// grows the cover.
+/// size, so the cover never sits tight against the top. A negative [need]
+/// leaves the cover as it was (the room gathers above it). With [dropInfo]
+/// the info gap is not cut: the caller already credits it in [need].
 ({
   double art,
   double aboveArt,
@@ -120,7 +122,11 @@ const double nowPlayingUpNextRowGap = 14;
   double afterSeek,
   double afterTransport,
 })
-_slackFirst(NowPlayingPhoneLayout layout, double need) {
+_slackFirst(
+  NowPlayingPhoneLayout layout,
+  double need, {
+  bool dropInfo = false,
+}) {
   var left = need;
   double take(double gap, double min) {
     if (left <= 0) return gap;
@@ -140,10 +146,12 @@ _slackFirst(NowPlayingPhoneLayout layout, double need) {
     layout.afterTitle,
     NowPlayingPhoneLayout.afterTitleRange.$1,
   );
-  final afterInfo = take(
-    layout.afterInfo,
-    layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
-  );
+  final afterInfo = dropInfo
+      ? layout.afterInfo
+      : take(
+          layout.afterInfo,
+          layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
+        );
   final afterSeek = take(
     layout.afterSeek,
     NowPlayingPhoneLayout.afterSeekRange.$1,
@@ -153,7 +161,7 @@ _slackFirst(NowPlayingPhoneLayout layout, double need) {
     NowPlayingPhoneLayout.afterTransportRange.$1,
   );
   return (
-    art: layout.artSize - left,
+    art: math.min(layout.artSize, layout.artSize - left),
     aboveArt: aboveArt,
     artToTitle: artToTitle,
     afterTitle: afterTitle,
