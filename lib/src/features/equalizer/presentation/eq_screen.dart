@@ -1,30 +1,21 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
-import 'package:navis/src/utils/file_utils.dart';
-import 'package:navis/src/utils/app_logger.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_import_messages.dart';
-import 'package:navis/src/common_widgets/app_notice.dart';
-import 'package:navis/src/features/equalizer/data/eq_import_parser.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_import_dialogs.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -43,7 +34,6 @@ class EqualizerScreen extends ConsumerStatefulWidget {
 class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   EqController get controller => ref.read(equalizerProvider.notifier);
   AppLocalizations get l10n => AppLocalizations.of(context)!;
-  bool _importing = false;
   bool _libraryVisible = false;
   EqPreset? _deletedPreset;
   int _activeBand = 0;
@@ -384,11 +374,11 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                                 child: AnimatedOpacity(
                                   opacity: _parameter != null ? .5 : 1,
                                   duration: const Duration(milliseconds: 120),
-                                  child: _library(
-                                    value,
+                                  child: EqPresetLibrary(
+                                    panel: true,
                                     close: () =>
                                         setState(() => _libraryVisible = false),
-                                    panel: true,
+                                    onDeleted: _onDeleted,
                                   ),
                                 ),
                               ),
@@ -736,7 +726,8 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     );
     final mode = _modeRow(value);
     final trailing = [
-      if (value.selected != null) _presetMenu(value.selected!),
+      if (value.selected != null)
+        EqPresetMenu(preset: value.selected!, onDeleted: _onDeleted),
       Semantics(
         label: l10n.eqEnable,
         child: NavisSwitch.adaptive(
@@ -852,7 +843,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
           ? null
           : userPreset
           ? () => unawaited(controller.updatePreset())
-          : _saveAs,
+          : () => unawaited(eqSaveAs(context, ref)),
       onDiscard: hasDraft && !value.pending ? _discard : null,
       onCancelNumber: () => unawaited(cancelNumber()),
       onDoneNumber: () => unawaited(finishNumber()),
@@ -899,7 +890,8 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       await controller.changeMode(EqMode.advanced);
       return;
     }
-    final name = await _name(
+    final name = await eqPromptName(
+      context,
       controller.suggestedName(value.selected?.name ?? l10n.eqCustom),
     );
     if (name != null && mounted) {
@@ -961,500 +953,23 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       return;
     }
     await _panel(
-      (context) => Consumer(
-        builder: (context, ref, _) {
-          final value = ref.watch(equalizerProvider).asData?.value;
-          return value == null
-              ? const Center(child: CircularProgressIndicator())
-              : _library(value, close: () => Navigator.pop(context));
-        },
+      (context) => EqPresetLibrary(
+        close: () => Navigator.pop(context),
+        onDeleted: _onDeleted,
       ),
     );
   }
 
-  Widget _library(
-    EqState value, {
-    required VoidCallback close,
-    bool panel = false,
-  }) {
-    final theme = Theme.of(context);
-    Widget section(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-    Widget tile(EqPreset preset) {
-      final selected = value.selectedPresetId == preset.id;
-      final draft = value.hasDraft(preset.id);
-      return ListTile(
-        key: ValueKey('eq-preset-${preset.id}'),
-        selected: selected,
-        shape: NavisShapeData.of(context).mdShape,
-        selectedTileColor: theme.colorScheme.surfaceContainerHighest,
-        leading: Icon(
-          selected
-              ? Icons.check
-              : preset.builtIn
-              ? Icons.graphic_eq
-              : preset.source != null
-              ? Icons.headphones_outlined
-              : Icons.tune,
-        ),
-        title: Text(
-          '${preset.name}${draft ? '*' : ''}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          preset.builtIn
-              ? l10n.eqBuiltIn
-              : _presetSummary(preset.configuration),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        onTap: () {
-          unawaited(controller.selectPreset(preset));
-          if (!panel) close();
-        },
-        trailing: _presetMenu(preset),
-      );
-    }
-
-    final user = value.presets;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: Text(l10n.eqPresets, style: theme.textTheme.titleLarge),
-              ),
-            ),
-            if (panel)
-              IconButton(
-                tooltip: l10n.eqCloseLibrary,
-                onPressed: close,
-                icon: const Icon(Icons.close),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        FilledButton.tonalIcon(
-          style: NavisColorStyleData.tonalStyleOf(context),
-          key: const ValueKey('eq-autoeq'),
-          onPressed: _importing ? null : () => unawaited(_import('autoeq')),
-          icon: const Icon(Icons.headphones_outlined),
-          label: Text(l10n.eqAutoEq),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _importButton(),
-            OutlinedButton.icon(
-              onPressed: _saveAs,
-              icon: const Icon(Icons.add),
-              label: Text(l10n.eqSaveAs),
-            ),
-          ],
-        ),
-        if (value.hasDraft(eqCustomWorkspace)) ...[
-          section(l10n.eqUnsavedWork),
-          ListTile(
-            key: const ValueKey('eq-preset-custom'),
-            shape: NavisShapeData.of(context).mdShape,
-            selectedTileColor: theme.colorScheme.surfaceContainerHighest,
-            leading: Icon(
-              value.selectedPresetId == null ? Icons.check : Icons.edit_note,
-            ),
-            title: Text('${l10n.eqCustom}*'),
-            selected: value.selectedPresetId == null,
-            onTap: () {
-              unawaited(controller.selectCustom());
-              if (!panel) close();
-            },
-          ),
-        ],
-        if (user.isNotEmpty) ...[
-          section(l10n.eqYourPresets),
-          for (final preset in user) tile(preset),
-        ],
-        section(l10n.eqBuiltInPresets),
-        for (final preset in EqPreset.builtIns) tile(preset),
-      ],
-    );
+  void _onDeleted(EqPreset preset) {
+    if (mounted) setState(() => _deletedPreset = preset);
   }
-
-  /// Fixed layouts already state their band count; parametric ones need it.
-  String _presetSummary(EqConfiguration configuration) =>
-      configuration.mode == EqMode.simple ||
-          configuration.mode == EqMode.tenBand
-      ? eqModeLabel(l10n, configuration.mode)
-      : '${eqModeLabel(l10n, configuration.mode)} · ${l10n.eqFilterCount(configuration.filters.length)}';
 
   Future<void> _settings() => _panel(
-    (context) => Consumer(
-      builder: (context, ref, _) {
-        final value = ref.watch(equalizerProvider).asData?.value;
-        if (value == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final theme = Theme.of(context);
-        final colors = theme.colorScheme;
-        final attenuation = value.application?.headroomDb ?? 0;
-        final preamp = value.configuration.preampDb;
-        Widget row(String label, double db, {bool strong = false}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: strong
-                      ? theme.textTheme.titleSmall
-                      : theme.textTheme.bodyMedium,
-                ),
-              ),
-              Text(
-                '${eqSignedGain(db)} dB',
-                style:
-                    (strong
-                            ? theme.textTheme.titleSmall
-                            : theme.textTheme.bodyMedium)
-                        ?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-              ),
-            ],
-          ),
-        );
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-          children: [
-            Text(l10n.eqOutputSettings, style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            NavisSwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.eqAutoHeadroom),
-              subtitle: Text(l10n.eqAutoHeadroomDescription),
-              value: value.configuration.autoHeadroom,
-              onChanged: (enabled) => unawaited(
-                controller.setConfiguration(
-                  value.configuration.copyWith(autoHeadroom: enabled),
-                ),
-              ),
-            ),
-            if (!value.configuration.autoHeadroom)
-              Text(
-                l10n.eqClippingRisk,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.error,
-                ),
-              ),
-            const SizedBox(height: 12),
-            Card.outlined(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    row(l10n.eqAuthoredPreamp, preamp),
-                    row(l10n.eqAttenuation, attenuation),
-                    const Divider(),
-                    row(
-                      l10n.eqEffectiveOutput,
-                      preamp + attenuation,
-                      strong: true,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n.eqOutputExplanation,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (value.application?.reason != null) ...[
-              const SizedBox(height: 12),
-              Text(value.application!.reason!),
-            ],
-            if (value.legacyResetNotice)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.eqLegacyReset),
-                trailing: TextButton(
-                  onPressed: () =>
-                      unawaited(controller.acknowledgeLegacyReset()),
-                  child: Text(l10n.eqDismiss),
-                ),
-              ),
-            if (value.recoveryMessage != null) Text(value.recoveryMessage!),
-            if (_deletedPreset != null)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () async {
-                    if (await controller.restorePreset(_deletedPreset!) &&
-                        mounted) {
-                      setState(() => _deletedPreset = null);
-                    }
-                  },
-                  icon: const Icon(Icons.undo),
-                  label: Text(l10n.eqUndo),
-                ),
-              ),
-            const SizedBox(height: 12),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                onPressed: () => unawaited(
-                  controller.setConfiguration(
-                    EqConfiguration.flat(
-                      mode: value.configuration.mode == EqMode.importedFixed
-                          ? EqMode.advanced
-                          : value.configuration.mode,
-                    ).copyWith(enabled: value.configuration.enabled),
-                  ),
-                ),
-                icon: const Icon(Icons.restart_alt),
-                label: Text(l10n.eqReset),
-              ),
-            ),
-            if (value.origin?.source != null) ...[
-              const Divider(height: 32),
-              Text(l10n.eqSource, style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
-              SelectableText(
-                value.origin!.source!.measurementSource ?? 'AutoEQ',
-              ),
-              if (value.origin!.source!.target != null)
-                SelectableText(
-                  '${l10n.eqTarget}: ${value.origin!.source!.target!}',
-                ),
-              if (value.origin!.source!.revision != null)
-                SelectableText(value.origin!.source!.revision!),
-              if (value.origin!.source!.url != null)
-                SelectableText(value.origin!.source!.url!),
-              const SizedBox(height: 4),
-              Text(
-                l10n.eqOriginalSource,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        );
+    (context) => EqOutputSection(
+      deletedPreset: _deletedPreset,
+      onUndoDelete: () {
+        if (mounted) setState(() => _deletedPreset = null);
       },
     ),
   );
-
-  PopupMenuButton<String> _presetMenu(EqPreset preset) =>
-      PopupMenuButton<String>(
-        tooltip: l10n.eqPresets,
-        onSelected: (action) => unawaited(_presetAction(action, preset)),
-        itemBuilder: (_) => [
-          PopupMenuItem(value: 'duplicate', child: Text(l10n.eqDuplicate)),
-          PopupMenuItem(value: 'export', child: Text(l10n.eqExport)),
-          if (!preset.builtIn) ...[
-            PopupMenuItem(value: 'rename', child: Text(l10n.eqRename)),
-            PopupMenuItem(value: 'delete', child: Text(l10n.eqDelete)),
-          ],
-        ],
-      );
-
-  Future<String?> _name(String initial) => showDialog<String>(
-    context: context,
-    builder: (_) => EqNameDialog(initial: initial),
-  );
-
-  Future<void> _saveAs({EqPreset? preset}) async {
-    final name = await _name(
-      controller.suggestedName(
-        preset?.name ??
-            ref.read(equalizerProvider).requireValue.selected?.name ??
-            l10n.eqCustom,
-      ),
-    );
-    if (name != null && mounted) {
-      await controller.saveAs(name, imported: preset, activate: preset == null);
-    }
-  }
-
-  Future<void> _presetAction(String action, EqPreset preset) async {
-    switch (action) {
-      case 'rename':
-        final name = await _name(preset.name);
-        if (name != null && mounted) await controller.rename(preset, name);
-      case 'duplicate':
-        await _saveAs(preset: preset);
-      case 'delete':
-        var discardDrafts = false;
-        if (ref.read(equalizerProvider).requireValue.hasDraft(preset.id)) {
-          final action = await showDialog<String>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text(l10n.eqDelete),
-              content: Text(l10n.eqDeleteDraftDescription),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(l10n.eqCancel),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, 'save'),
-                  child: Text(l10n.eqSaveAs),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, 'discard'),
-                  child: Text(l10n.eqDiscardDelete),
-                ),
-              ],
-            ),
-          );
-          if (action == null || !mounted) return;
-          if (action == 'save') {
-            final name = await _name(controller.suggestedName(preset.name));
-            if (name == null ||
-                await controller.preserveDraftAs(preset, name) == null) {
-              return;
-            }
-          }
-          discardDrafts = true;
-        }
-        if (await controller.deletePreset(
-              preset,
-              discardDrafts: discardDrafts,
-            ) &&
-            mounted) {
-          setState(() => _deletedPreset = preset);
-        }
-      case 'export':
-        try {
-          final safe = safeFileNameComponent(
-            preset.name,
-            fallback: l10n.eqImportDefaultName,
-          );
-          await FilePicker.saveFile(
-            fileName: '$safe.navis-eq.json',
-            bytes: Uint8List.fromList(
-              utf8.encode(
-                const JsonEncoder.withIndent('  ').convert(preset.toJson()),
-              ),
-            ),
-            mimeType: 'application/json',
-          );
-        } on Object {
-          if (mounted) _error(l10n.eqExportError);
-        }
-    }
-  }
-
-  Widget _importButton() => PopupMenuButton<String>(
-    enabled: !_importing,
-    tooltip: l10n.eqImport,
-    onSelected: (action) => unawaited(_import(action)),
-    itemBuilder: (_) => [
-      PopupMenuItem(value: 'file', child: Text(l10n.eqImportFile)),
-      PopupMenuItem(value: 'paste', child: Text(l10n.eqImportPaste)),
-    ],
-    child: IgnorePointer(
-      child: OutlinedButton.icon(
-        onPressed: _importing ? null : () {},
-        icon: const Icon(Icons.file_download_outlined),
-        label: Text(l10n.eqImport),
-      ),
-    ),
-  );
-
-  Future<void> _import(String action) async {
-    setState(() => _importing = true);
-    try {
-      EqImportResult? imported;
-      if (action == 'autoeq') {
-        final preset = await showDialog<EqPreset>(
-          context: context,
-          builder: (_) => const EqAutoEqDialog(),
-        );
-        if (preset != null) {
-          imported = EqImportResult(
-            preset: preset,
-            format: EqImportFormat.parametric,
-          );
-        }
-      } else if (action == 'paste') {
-        imported = await showDialog<EqImportResult>(
-          context: context,
-          builder: (_) => const EqPasteDialog(),
-        );
-      } else {
-        final file = await FilePicker.pickFile(
-          type: FileType.custom,
-          allowedExtensions: ['txt', 'json'],
-        );
-        if (file != null) {
-          // Some platforms cannot report the size before reading, so the
-          // bytes read are checked as well.
-          final size = await file.length();
-          if (size != null && size > EqImportParser.maximumBytes) {
-            throw EqImportException(EqImportErrorCode.tooLarge);
-          }
-          final bytes = await file.readAsBytes();
-          if (bytes.length > EqImportParser.maximumBytes) {
-            throw EqImportException(EqImportErrorCode.tooLarge);
-          }
-          // The contents decide the format and encoding; the file name is
-          // only the suggested preset name.
-          imported = EqImportParser().parseBytes(
-            bytes,
-            id: 'preview',
-            name: file.name.replaceAll(
-              RegExp(r'\.(txt|json)$', caseSensitive: false),
-              '',
-            ),
-          );
-        }
-      }
-      if (imported != null && mounted) {
-        final preset = imported.preset;
-        final choice = await showDialog<(String, bool)>(
-          context: context,
-          builder: (_) => EqImportPreviewDialog(
-            preset: preset,
-            name: controller.suggestedName(preset.name),
-            warnings: imported!.warnings,
-          ),
-        );
-        if (choice != null && mounted) {
-          await controller.saveAs(
-            choice.$1,
-            imported: preset,
-            activate: choice.$2,
-            enable: choice.$2,
-          );
-        }
-      }
-    } on EqImportException catch (error) {
-      if (mounted) _error(describeEqImportError(l10n, error));
-    } on Object catch (error, stackTrace) {
-      AppLogger.warning('EQ import failed. $error\n$stackTrace');
-      if (mounted) _error(l10n.eqImportError);
-    } finally {
-      if (mounted) setState(() => _importing = false);
-    }
-  }
-
-  void _error(String message) =>
-      showAppNotice(context, message: message, level: AppNoticeLevel.error);
 }
