@@ -366,6 +366,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'The Equalizer page is cleaner: Editing Mode is a row that opens a '
+        'list, and Frequency, Gain and Q are plain rows at every text size. '
+        'Values that Simple and 10-Band fix show an info icon.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Track Info now starts with a Shortcuts card: Queue, Release Date, '
         'Speed & Pitch and Rating in one place. Tap a row to jump to it, tap a '
         'star to rate, or hold the Rating row for larger stars.',
