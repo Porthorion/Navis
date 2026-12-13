@@ -299,6 +299,16 @@ void main() {
               .isEnabled,
           Tristate.isFalse,
         );
+        // ...and still reads its current value, like the editable rows do.
+        expect(
+          find.semantics
+              .byLabel('ReplayGain Mode')
+              .evaluate()
+              .single
+              .getSemanticsData()
+              .value,
+          'Track',
+        );
         await tester.tap(modeRow, warnIfMissed: false);
         await tester.pumpAndSettle();
         expect(find.byType(RadioGroup<String>), findsNothing);

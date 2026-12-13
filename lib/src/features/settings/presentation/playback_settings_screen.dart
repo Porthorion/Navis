@@ -692,12 +692,15 @@ class _PlaybackSettingsScreenState
 
   /// A value row that cannot be used now (a reset is running, or the casting
   /// receiver cannot honour it): dimmed, out of reach and announced disabled
-  /// under [title] (the row's own node would still read as enabled).
-  Widget _locked(bool locked, String title, Widget child) => locked
+  /// under [title] with its current value (the row's own node would still
+  /// read as enabled).
+  Widget _locked(bool locked, String title, SettingsChoiceRow<dynamic> child) =>
+      locked
       ? Semantics(
           container: true,
           enabled: false,
           label: title,
+          value: child.valueLabel,
           child: ExcludeSemantics(
             child: ExcludeFocus(
               child: IgnorePointer(child: Opacity(opacity: 0.38, child: child)),
