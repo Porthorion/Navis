@@ -15,6 +15,7 @@ import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:navis/src/common_widgets/responsive_content_grid.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/song_context_menu.dart';
@@ -309,27 +310,25 @@ class _GenreAlbumsTabState extends ConsumerState<_GenreAlbumsTab>
                 sortKey: const ValueKey<String>('genreAlbumsSortControl'),
                 sortLabel: l10n.libraryAlbumsSortLabel,
                 sortValue: _sort,
-                sortItems: <DropdownMenuItem<AlbumSortOrder>>[
-                  DropdownMenuItem(
+                sortItems: <NavisMenuOption<AlbumSortOrder>>[
+                  NavisMenuOption(
                     value: AlbumSortOrder.name,
-                    child: Text(l10n.librarySortName),
+                    label: l10n.librarySortName,
                   ),
-                  DropdownMenuItem(
+                  NavisMenuOption(
                     value: AlbumSortOrder.artist,
-                    child: Text(l10n.librarySortArtist),
+                    label: l10n.librarySortArtist,
                   ),
-                  DropdownMenuItem(
+                  NavisMenuOption(
                     value: AlbumSortOrder.newest,
-                    child: Text(l10n.librarySortNewest),
+                    label: l10n.librarySortNewest,
                   ),
-                  DropdownMenuItem(
+                  NavisMenuOption(
                     value: AlbumSortOrder.recentlyAdded,
-                    child: Text(l10n.librarySortRecentlyAdded),
+                    label: l10n.librarySortRecentlyAdded,
                   ),
                 ],
-                onSortChanged: (value) {
-                  if (value != null) setState(() => _sort = value);
-                },
+                onSortChanged: (value) => setState(() => _sort = value),
                 downloadedOnly: downloadedOnly,
                 onDownloadedOnlyChanged: (value) =>
                     ref.read(downloadedOnlyFilterProvider.notifier).enabled =
@@ -509,23 +508,21 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
                 sortKey: const ValueKey<String>('genreSongsSortControl'),
                 sortLabel: l10n.genreSongsSortLabel,
                 sortValue: _sort,
-                sortItems: <DropdownMenuItem<GenreSongSort>>[
-                  DropdownMenuItem(
+                sortItems: <NavisMenuOption<GenreSongSort>>[
+                  NavisMenuOption(
                     value: GenreSongSort.title,
-                    child: Text(l10n.genreSongsSortTitle),
+                    label: l10n.genreSongsSortTitle,
                   ),
-                  DropdownMenuItem(
+                  NavisMenuOption(
                     value: GenreSongSort.artist,
-                    child: Text(l10n.librarySortArtist),
+                    label: l10n.librarySortArtist,
                   ),
-                  DropdownMenuItem(
+                  NavisMenuOption(
                     value: GenreSongSort.album,
-                    child: Text(l10n.genreSongsSortAlbum),
+                    label: l10n.genreSongsSortAlbum,
                   ),
                 ],
-                onSortChanged: (value) {
-                  if (value != null) setState(() => _sort = value);
-                },
+                onSortChanged: (value) => setState(() => _sort = value),
                 downloadedOnly: downloadedOnly,
                 onDownloadedOnlyChanged: (value) =>
                     ref.read(downloadedOnlyFilterProvider.notifier).enabled =

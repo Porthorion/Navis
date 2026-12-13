@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 
 /// One choice in a [PresetPicker].
 @immutable
@@ -48,7 +49,7 @@ class PresetPickerLabels {
     required this.discardConfirm,
   });
 
-  /// The dropdown's floating label.
+  /// The picker's label ("Preset: Flat").
   final String picker;
 
   /// The entry shown while the values match no preset.
@@ -286,10 +287,10 @@ class PresetActionsMenu extends StatelessWidget {
   }
 }
 
-/// A compact preset dropdown with a ⋮ menu to save, update, rename and delete
+/// A full-width preset menu pill with a ⋮ menu to save, update, rename and delete
 /// presets, independent of what a preset holds.
 ///
-/// The dropdown lists [entries] (a "Custom" entry first while [selectedId] is
+/// The menu lists [entries] (a "Custom" entry first while [selectedId] is
 /// null). The menu acts on [updateId] (Update) and [manageId] (Rename and
 /// Delete); a null id hides its item. While [selectedId] is null and
 /// [updateId] names the preset being edited, the entry reads `<name>*`, like
@@ -377,29 +378,23 @@ class _PresetPickerState extends State<PresetPicker> {
     // An unavailable origin (say, unsupported here) cannot be re-applied.
     final canDiscard =
         edited != null && edited.enabled && widget.onDiscard != null;
-    final entries = <DropdownMenuEntry<String>>[
+    final options = <NavisMenuOption<String>>[
       if (selected == null)
-        DropdownMenuEntry(
+        NavisMenuOption(
           value: _customId,
           label: edited == null ? labels.custom : '${edited.label}*',
-          leadingIcon: const Icon(Icons.tune, size: 20),
+          icon: Icons.tune,
         ),
       for (final entry in widget.entries)
-        DropdownMenuEntry(
+        NavisMenuOption(
           value: entry.id,
           label: entry.label,
-          leadingIcon: Icon(entry.icon ?? widget.icon, size: 20),
+          icon: entry.icon ?? widget.icon,
           enabled: entry.enabled,
-          trailingIcon: entry.enabled
-              ? null
-              : Tooltip(
-                  message: entry.disabledReason ?? '',
-                  child: const Icon(Icons.block, size: 18),
-                ),
+          disabledReason: entry.disabledReason,
         ),
     ];
     final shown = selected ?? _customId;
-    final shownEntry = entries.where((e) => e.value == shown).firstOrNull;
     final manage = _entry(widget.manageId);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -408,41 +403,17 @@ class _PresetPickerState extends State<PresetPicker> {
         return Row(
           children: [
             Expanded(
-              // Keyed by the shown selection so external changes (presets,
-              // edits, the pinned reset) refresh the field text.
-              child: KeyedSubtree(
-                key: ValueKey<String>(
-                  '${widget.keyPrefix}-$shown-${shownEntry?.label}',
-                ),
-                // A long name wraps (up to three lines) instead of being cut off;
-                // the field only grows when the name needs it.
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final lines = _lines(
-                      context,
-                      shownEntry?.label ?? '',
-                      constraints.maxWidth,
-                    );
-                    return DropdownMenu<String>(
-                      key: _key('Dropdown'),
-                      enabled: widget.enabled,
-                      expandedInsets: EdgeInsets.zero,
-                      requestFocusOnTap: false,
-                      maxLines: lines,
-                      menuHeight: 320,
-                      label: Text(labels.picker),
-                      leadingIcon: shownEntry?.leadingIcon,
-                      initialSelection: shown,
-                      dropdownMenuEntries: entries,
-                      onSelected: (id) {
-                        if (id == null || id == _customId || id == selected) {
-                          return;
-                        }
-                        unawaited(widget.onSelect(id));
-                      },
-                    );
-                  },
-                ),
+              child: NavisMenuPicker<String>(
+                key: _key('Dropdown'),
+                enabled: widget.enabled,
+                expand: true,
+                label: labels.picker,
+                value: shown,
+                options: options,
+                onSelected: (id) {
+                  if (id == _customId || id == selected) return;
+                  unawaited(widget.onSelect(id));
+                },
               ),
             ),
             if (canDiscard)
@@ -482,25 +453,6 @@ class _PresetPickerState extends State<PresetPicker> {
         );
       },
     );
-  }
-
-  /// Lines (1 to 3) [text] needs in the field, measured against the width
-  /// left after the field's chrome.
-  ///
-  /// The chrome is material_ui's default DropdownMenu field: a 48 dp leading
-  /// icon box, a 48 dp trailing arrow button with 4 dp either side, and 16 dp
-  /// of text padding (48 + 56 + 16 = 120). It is not exposed by the widget, so
-  /// this mirrors it, so revisit it if the theme changes the field's padding or icons.
-  int _lines(BuildContext context, String text, double width) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: Theme.of(context).textTheme.bodyLarge),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 3,
-    )..layout(maxWidth: (width - 120).clamp(1, double.infinity));
-    final lines = painter.computeLineMetrics().length;
-    painter.dispose();
-    return lines.clamp(1, 3);
   }
 }
 

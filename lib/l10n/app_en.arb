@@ -1164,6 +1164,7 @@
   "libraryAlbumsErrorTitle": "Could Not Load Albums",
   "libraryAlbumsByYearEmptyTitle": "No Albums with Year Data",
   "libraryAlbumsByYearEmptySubtitle": "Sync more metadata or change filters to browse by year.",
+  "sortPillLabel": "Sort",
   "libraryAlbumsSortLabel": "Sort Albums By",
   "libraryAlbumsPagingProgress": "Loaded {loaded} of {total, plural, =1{1 album} other{{total} albums}}",
   "@libraryAlbumsPagingProgress": {

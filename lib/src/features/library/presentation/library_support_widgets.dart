@@ -175,7 +175,7 @@ class _YearListItem {
   bool get isHeader => albums.isEmpty;
 }
 
-/// The downloaded-only chip and sort dropdown above a Library list; shared
+/// The downloaded-only chip and sort pill above a Library list; shared
 /// with the genre pages.
 class LibrarySortFilterRow<T> extends StatelessWidget {
   const new({
@@ -192,10 +192,12 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
   });
 
   final Key sortKey;
+
+  /// The full name of the sort ("Sort Albums By"), read out with the pill.
   final String sortLabel;
   final T sortValue;
-  final List<DropdownMenuItem<T>> sortItems;
-  final ValueChanged<T?> onSortChanged;
+  final List<NavisMenuOption<T>> sortItems;
+  final ValueChanged<T> onSortChanged;
   final bool downloadedOnly;
   final ValueChanged<bool> onDownloadedOnlyChanged;
   final bool likedOnly;
@@ -205,14 +207,15 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
   /// a track or album list, whose rows sit on the fixed 12 px list inset.
   final bool alignWithGrid;
 
-  Widget _sortDropdown() {
-    return DropdownButton<T>(
+  Widget _sortPicker(AppLocalizations l10n) {
+    return NavisMenuPicker<T>(
       key: sortKey,
+      label: l10n.sortPillLabel,
+      semanticsLabel:
+          '$sortLabel: ${sortItems.where((o) => o.value == sortValue).firstOrNull?.label ?? ''}',
       value: sortValue,
-      isExpanded: true,
-      isDense: true,
-      items: sortItems,
-      onChanged: onSortChanged,
+      options: sortItems,
+      onSelected: onSortChanged,
     );
   }
 
@@ -241,7 +244,6 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final buildSortDropdown = _sortDropdown;
 
     return LayoutBuilder(
       builder: (context, outer) {
@@ -268,7 +270,7 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
                   children: <Widget>[
                     filters,
                     const SizedBox(height: 8),
-                    buildSortDropdown(),
+                    _sortPicker(l10n),
                   ],
                 )
               // A fixed-width sort at the trailing edge: it must not share
@@ -277,9 +279,9 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
                   children: <Widget>[
                     Expanded(child: filters),
                     const SizedBox(width: 12),
-                    SizedBox(
-                      width: math.min(280, width * 0.45),
-                      child: buildSortDropdown(),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: width * 0.45),
+                      child: _sortPicker(l10n),
                     ),
                   ],
                 ),

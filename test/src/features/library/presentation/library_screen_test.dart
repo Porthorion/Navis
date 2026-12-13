@@ -5588,7 +5588,10 @@ void main() {
               reason: id,
             );
             expect(
-              find.descendant(of: sortControl, matching: find.text(label)),
+              find.descendant(
+                of: sortControl,
+                matching: find.text('Sort: $label'),
+              ),
               findsOneWidget,
               reason: id,
             );
@@ -5630,7 +5633,7 @@ void main() {
         expect(
           find.descendant(
             of: sortControl,
-            matching: find.text('Recently Added'),
+            matching: find.text('Sort: Recently Added'),
           ),
           findsOneWidget,
         );

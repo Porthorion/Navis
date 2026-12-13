@@ -218,32 +218,31 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
         onClear: _clearQuery,
         onClearTyped: () => widget.onClearTypeFilter?.call(),
         actions: <Widget>[
-          SizedBox(
-            width: 160,
-            child: Tooltip(
-              message: l10n.genresSortLabel,
-              child: DropdownButton<GenreSortOrder>(
-                key: const ValueKey<String>('genresSortControl'),
-                value: _sort,
-                isExpanded: true,
-                isDense: true,
-                items: <DropdownMenuItem<GenreSortOrder>>[
-                  DropdownMenuItem(
-                    value: GenreSortOrder.songs,
-                    child: Text(l10n.genresSortSongs),
-                  ),
-                  DropdownMenuItem(
-                    value: GenreSortOrder.albums,
-                    child: Text(l10n.genresSortAlbums),
-                  ),
-                  DropdownMenuItem(
-                    value: GenreSortOrder.name,
-                    child: Text(l10n.genresSortName),
-                  ),
-                ],
-                onChanged: _setSort,
+          NavisMenuPicker<GenreSortOrder>(
+            key: const ValueKey<String>('genresSortControl'),
+            label: l10n.sortPillLabel,
+            semanticsLabel:
+                '${l10n.genresSortLabel}: ${switch (_sort) {
+                  GenreSortOrder.songs => l10n.genresSortSongs,
+                  GenreSortOrder.albums => l10n.genresSortAlbums,
+                  GenreSortOrder.name => l10n.genresSortName,
+                }}',
+            value: _sort,
+            options: <NavisMenuOption<GenreSortOrder>>[
+              NavisMenuOption(
+                value: GenreSortOrder.songs,
+                label: l10n.genresSortSongs,
               ),
-            ),
+              NavisMenuOption(
+                value: GenreSortOrder.albums,
+                label: l10n.genresSortAlbums,
+              ),
+              NavisMenuOption(
+                value: GenreSortOrder.name,
+                label: l10n.genresSortName,
+              ),
+            ],
+            onSelected: _setSort,
           ),
           LibraryFilterPill(
             key: const ValueKey<String>('libraryPillDownloaded'),
