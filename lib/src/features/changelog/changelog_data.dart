@@ -275,6 +275,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Casting from Android keeps your ReplayGain, Equalizer and speed: '
+        'Navis prepares each track on the phone first, and plays it as it is '
+        'when the speaker cannot take that.',
+        type: ChangelogEntryType.newFeature,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
         'Home is more consistent: one title style for every section, track '
         'rows with a More button, larger Jump Back In and Quick Picks art, '
         'steadier Genre and Radio tiles, a By Decade row that opens on the '

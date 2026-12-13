@@ -6607,6 +6607,20 @@ under `RemoteNavisPlayer`, swapped in through `OutputSwitchingHandler`. Clone
 mode exposes it through `/v1/cast/*` diagnostics routes. Details and limits are
 in [features/casting.md](features/casting.md).
 
+Rendered casting picks its engine per OS through `RenderCache.render` (the
+`RenderFn` seam): `renderTrack` (a second headless libmpv) on Linux and
+Windows, `androidRenderTrack` on Android. The Android engine is native
+(`NavisRenderAndroid` in the vendored `just_audio`, method channel
+`com.navis.just_audio/render`: `MediaExtractor` plus `MediaCodec`, the local
+player's `NavisEqualizerProcessor` and Sonic) and writes `<out>.part`, a
+canonical 16-bit WAV at the source rate; Dart then runs the same
+`canonicalizePcmWav`, `verifyFrames` and rename, maps the engine's codes to
+`RenderFailed` (a 96 kHz track fails `rate` and plays as passthrough) and
+sends `cancel` when the cache cancels the job. `renderInputOf` also returns
+`content:` URIs (SAF downloads), which only that engine opens. The controller
+takes a render deadline (`androidRenderDeadline`, 20 s, instead of 8 s) from
+`casting_providers.dart`.
+
 Sonos is a specialisation of that UPnP stack, not a second one:
 `SonosRendererClient implements RendererClient` and translates the speaker's
 queue into the plain current/next URLs the reducer expects, the controller polls

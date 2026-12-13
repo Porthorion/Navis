@@ -511,7 +511,8 @@ class UpnpCastController implements CastController {
     this._sonosIo,
     this._sonosPoll = const Duration(seconds: 5),
     this._makeRender,
-    this._renderOs = _desktopRenders,
+    this._renderOs = _osRenders,
+    this._renderDeadline = const Duration(seconds: 8),
     this._isIOS = false,
     this._transportFactory = UpnpTransport.new,
     this._now = DateTime.now,
@@ -558,6 +559,9 @@ class UpnpCastController implements CastController {
   /// off until its probe passes).
   final Future<RenderCache> Function()? _makeRender;
   final bool Function() _renderOs;
+
+  /// How long a deck waits for a render before it plays the track untouched.
+  final Duration _renderDeadline;
   final CastMediaServerHost _host;
   final Future<RendererClient> Function(Uri location) _openRenderer;
   final SwitchOutput _switchOutput;
@@ -1748,6 +1752,7 @@ class UpnpCastController implements CastController {
         capabilities: capabilities,
         icyTitles: icyTitles,
         render: _renderStopped ? null : _render,
+        renderDeadline: _renderDeadline,
         onPassthroughRetry: _onPassthroughRetry,
         onBakedBoundary: _onBakedBoundary,
         gaplessNow: gaplessNow,
@@ -3163,7 +3168,8 @@ class _DirectAborted implements Exception {
 
 const _sonosFetchCap = Duration(seconds: 2);
 
-bool _desktopRenders() => Platform.isLinux || Platform.isWindows;
+bool _osRenders() =>
+    Platform.isLinux || Platform.isWindows || Platform.isAndroid;
 
 /// How long a hand-back's receiver STOP may take in all before the session is
 /// disposed (the hand-back itself waits only the stop cap).

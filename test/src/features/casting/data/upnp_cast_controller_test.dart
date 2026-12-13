@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ import 'package:navis/src/features/casting/data/googlecast/castv2_channel.dart'
     show CastChannel;
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/render/android_track_renderer.dart';
 import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
@@ -294,6 +296,18 @@ class _LoadingTransport extends FakeTransport {
   }) async {}
 }
 
+/// Records what each load carries.
+class _RecordingTransport extends FakeTransport {
+  final loads = <RemoteEntry>[];
+  @override
+  Future<void> load(
+    RemoteEntry current,
+    RemoteEntry? next, {
+    Duration position = Duration.zero,
+    bool play = true,
+  }) async => loads.add(current);
+}
+
 /// A transport whose renderer changes the rate itself, like Cast.
 class _RateTransport extends FakeTransport implements RemoteRateControl {
   @override
@@ -347,6 +361,7 @@ class Rig {
     this.makeRender,
     this.renderOs = true,
     this.settleCap = const Duration(seconds: 2),
+    this.renderDeadline = const Duration(seconds: 8),
     this.now,
     this.castReceiverAppId = '',
     FakeTransport? withTransport,
@@ -383,6 +398,7 @@ class Rig {
       store: store,
       makeRender: makeRender,
       renderOs: () => renderOs,
+      renderDeadline: renderDeadline,
       settleCap: settleCap,
       now: now ?? DateTime.now,
       castReceiverAppId: castReceiverAppId,
@@ -551,6 +567,7 @@ class Rig {
   final FakeCastController store;
   final Future<RenderCache> Function()? makeRender;
   final bool renderOs;
+  final Duration renderDeadline;
   final Object? noteError;
   final bool rememberError;
   final CastDiscovery? castDiscovery;
@@ -1607,12 +1624,14 @@ void main() {
     Future<Rig> rendering({
       bool renderOs = true,
       Duration settleCap = const Duration(milliseconds: 100),
+      Duration renderDeadline = const Duration(seconds: 8),
       FakeTransport? transport,
       XfadeTransport? upnp,
     }) {
       rig = Rig(
         makeRender: cacheOf,
         renderOs: renderOs,
+        renderDeadline: renderDeadline,
         settleCap: settleCap,
         withTransport: transport,
         upnp: upnp,
@@ -1894,6 +1913,84 @@ void main() {
         expect(deckOf(r).capabilities.eq, isFalse, reason: key);
         await r.controller.disconnect();
       }
+    });
+
+    test('the controller hands its render deadline to the deck', () async {
+      final transport = _RecordingTransport();
+      final r = await rendering(
+        transport: transport,
+        renderDeadline: const Duration(milliseconds: 50),
+      );
+      await r.connect();
+      await deckOf(r).setAudioSources([song('a', rg: -6)]);
+      await until(() => started.isNotEmpty);
+      await until(() => transport.loads.isNotEmpty, 'the deadline load');
+      expect(transport.loads.single.media.renderedFile, isNull);
+      await until(() => cancelled.isNotEmpty, 'the slow job cancelled');
+    });
+
+    group('the Android engine behind the cache (BE-32 B)', () {
+      const channel = MethodChannel('com.navis.just_audio/render');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      late List<MethodCall> calls;
+      late Completer<void> rendering_;
+
+      /// An engine that holds the render until it is cancelled, or answers
+      /// [code] at once.
+      void fakeEngine({String? code}) {
+        calls = [];
+        rendering_ = Completer();
+        final held = Completer<void>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'cancel') {
+            held.complete();
+            return null;
+          }
+          final part = File(
+            (call.arguments as Map<Object?, Object?>)['part']! as String,
+          )..writeAsBytesSync([1]);
+          rendering_.complete();
+          if (code != null) {
+            part.deleteSync();
+            return {'code': code};
+          }
+          await held.future;
+          part.deleteSync();
+          return {'code': 'cancelled'};
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        current = androidRenderTrack;
+      }
+
+      test('a 96 kHz track (engine `rate`) plays untouched and is not counted '
+          'toward no_rendered', () async {
+        fakeEngine(code: 'rate');
+        final transport = _RecordingTransport();
+        final r = await rendering(transport: transport);
+        await r.connect();
+        await deckOf(r).setAudioSources([song('a', rg: -6)]);
+        await until(() => transport.loads.isNotEmpty, 'passthrough load');
+        expect(transport.loads.single.media.renderedFile, isNull);
+        expect(r.controller.session.capabilities.rendered, isFalse);
+        expect((await r.store.read('uuid:tv')).noRendered, isFalse);
+        expect(files(), isEmpty);
+      });
+
+      test('RemoteFailed mid-render cancels the job on the channel', () async {
+        fakeEngine();
+        final r = await rendering();
+        await r.connect();
+        await deckOf(r).setAudioSources([song('a', rg: -6)]);
+        await rendering_.future;
+        r.transport.eventsC.add(const RemoteFailed());
+        await until(
+          () => calls.any((c) => c.method == 'cancel'),
+          'cancel on the channel',
+        );
+        await until(() => files().isEmpty, 'no files');
+      });
     });
 
     test('rendered and applyNow flip with the current track', () async {

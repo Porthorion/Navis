@@ -433,6 +433,20 @@ void main() {
       );
     });
 
+    test('a content: uri (Android SAF downloads) is returned whole, keyed '
+        'apart from a file: input of the same song', () async {
+      const uri = 'content://com.android.externalstorage.documents/a%20b.flac';
+      final input = await RenderCache.renderInputOf(
+        AudioSource.uri(Uri.parse(uri)),
+      );
+      expect(input, uri);
+      const spec = RenderSpec(rgDb: -6);
+      String key(String i) =>
+          RenderCache.keyOf(songId: 's', input: i, spec: spec);
+      expect(key(input!), key(input));
+      expect(key(input), isNot(key('${src.path}/a.flac')));
+    });
+
     test(
       'live, offset, HLS/DASH, clipping and other sources never render',
       () async {
