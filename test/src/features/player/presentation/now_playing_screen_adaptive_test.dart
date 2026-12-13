@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -3710,10 +3711,9 @@ void main() {
       );
       expect(mask, findsOneWidget);
       final shader = tester.widget<ShaderMask>(mask);
-      final gradient = shader.shaderCallback(
-        Offset.zero & rect.size,
-      ) as dynamic; // a Shader; stops asserted through the painted alpha
-      expect(gradient, isNotNull);
+      // The mask's edge is the shared 17% rule (the shader itself is opaque).
+      expect(lyricsFadeShare, 0.17);
+      expect(shader.shaderCallback(Offset.zero & rect.size), isNotNull);
       expect(shader.blendMode, BlendMode.dstIn);
     }, skip: !sqliteAvailable);
 
