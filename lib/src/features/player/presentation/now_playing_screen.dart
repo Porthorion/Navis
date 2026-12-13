@@ -1420,6 +1420,9 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
 
 class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     with TickerProviderStateMixin {
+  /// The focus that opened the queue sheet when no shell hosts it (previews).
+  FocusNode? _fallbackQueueReturnFocus;
+
   _WideNowPlayingPanel _widePanel = _WideNowPlayingPanel.none;
   bool _isCompactWidePanelDismissing = false;
   bool _showLyrics = false;
@@ -3791,7 +3794,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             clipBehavior: Clip.none,
             children: <Widget>[
               Positioned.fill(
-                child: TickerMode(enabled: !full, child: column),
+                child: ExcludeFocus(
+                  excluding: full,
+                  child: ExcludeSemantics(
+                    excluding: full,
+                    child: TickerMode(enabled: !full, child: column),
+                  ),
+                ),
               ),
               Positioned.fill(
                 child: entrance(
@@ -3805,7 +3814,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ),
                     bodyHeight: constraints.maxHeight,
                     bottomInset: widget.bottomInset,
-                    onOpenQueue: showQueue,
+                    onOpenQueue: () {
+                      // Without a shell the close below restores focus itself.
+                      _fallbackQueueReturnFocus =
+                          FocusManager.instance.primaryFocus;
+                      showQueue();
+                    },
                     onCloseQueue:
                         widget.onHideQueue ??
                         () {
@@ -3813,6 +3827,14 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           ref
                               .read(playerOverlayStackProvider.notifier)
                               .hideQueue();
+                          final node = _fallbackQueueReturnFocus;
+                          _fallbackQueueReturnFocus = null;
+                          if (node == null) return;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted && node.canRequestFocus) {
+                              node.requestFocus();
+                            }
+                          });
                         },
                     onHostedChanged: widget.onHostsQueueChanged,
                   ),

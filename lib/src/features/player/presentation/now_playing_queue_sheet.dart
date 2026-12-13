@@ -75,12 +75,20 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   late final AnimationController _controller;
   final ScrollController _scroll = ScrollController();
   late final QueueSheetDragTracker _drag;
-  bool _gestureDragging = false;
 
-  /// The plain drag detector (peek, mid-travel) owns a gesture in flight. The
-  /// wrapper must not swap while it does: a recognizer disposed mid-gesture
-  /// never reports its end.
+  /// The plain drag detector (peek, mid-travel) owns a gesture in flight; its
+  /// callbacks stay set until it ends: a recognizer disposed mid-gesture never
+  /// reports its end.
   bool _detectorDragging = false;
+
+  /// A finger is moving the sheet: the detector's, or the tracker's, which
+  /// clears its own flag on every way out (release, cancel, a reorder or a
+  /// swipe taking the gesture, a layout switch), so this cannot stick.
+  bool get _gestureDragging => _detectorDragging || _drag.draggingSheet;
+
+  /// Whether the queue route was open when the finger went down. The route is
+  /// re-read on release: Back during the drag wins over where the finger ends.
+  bool? _routeAtDragStart;
 
   /// Keeps the surface (and the list's scroll offset) alive across the
   /// wrapper swap at rest.
@@ -105,15 +113,13 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     _animTarget = _controller.value;
     _drag = QueueSheetDragTracker(
       isListAtTop: _listAtTopAt,
-      isDismissing: () => _animTarget == 0 && _controller.value < 1,
-      onDragStart: () => _gestureDragging = true,
+      isDismissing: () =>
+          _detectorDragging || (_animTarget == 0 && _controller.value < 1),
+      onDragStart: () =>
+          _routeAtDragStart = ref.read(queueOverlayVisibleProvider),
       onDragDelta: _move,
-      onDragEnd: (v) {
-        _gestureDragging = false;
-        _settle(v, threshold: 0.7);
-      },
+      onDragEnd: (v) => _settle(v, threshold: 0.7),
       onDragCancel: (wasDragging) {
-        _gestureDragging = false;
         if (wasDragging) _settle(0, threshold: 0.85);
       },
       onPull: (dy) {
@@ -124,7 +130,10 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
         }
       },
       onSettle: () {
-        if (_controller.value < 0.999 && _want) _animateTo(1);
+        // The tracker let go without an end (a reorder took the gesture, or a
+        // wheel pull went quiet): the route says where the sheet belongs.
+        _routeAtDragStart = null;
+        if (mounted && !_detectorDragging) _followRoute();
       },
       onChanged: () {
         if (mounted) setState(() {});
@@ -186,6 +195,15 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   }
 
   void _settle(double velocity, {double threshold = 0.5}) {
+    final routeAtStart = _routeAtDragStart;
+    _routeAtDragStart = null;
+    if (routeAtStart != null &&
+        routeAtStart != ref.read(queueOverlayVisibleProvider)) {
+      // Back, Escape or a tab change closed (or opened) the queue under the
+      // finger: follow the route, never reopen or close it from the release.
+      _followRoute();
+      return;
+    }
     final up = velocity.abs() > QueueSheetDragTracker.flingVelocityThreshold
         ? velocity < 0
         : _controller.value >= threshold;
@@ -196,6 +214,11 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   /// the sheet (its release decides then).
   void _retarget({required bool expandedChanged}) {
     if (!ref.read(playerSheetExpandedProvider)) {
+      // The player collapsed under a finger: that gesture is over for the
+      // sheet, whatever the tracker or the detector still believe.
+      _drag.resetForLayoutSwitch();
+      _detectorDragging = false;
+      _routeAtDragStart = null;
       _animTarget = 0;
       _controller.value = 0;
       return;
@@ -208,12 +231,42 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       return;
     }
     if (_gestureDragging) return;
+    _followRoute();
+  }
+
+  void _followRoute() {
     final target = _want ? 1.0 : 0.0;
     if (_animTarget == target &&
         (_controller.isAnimating || _controller.value == target)) {
       return;
     }
     _animateTo(target);
+  }
+
+  void _detectorStart(DragStartDetails _) {
+    // The tracker captured this finger first: it is the one moving the sheet.
+    if (_drag.draggingSheet) return;
+    _detectorDragging = true;
+    _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
+    _controller.stop();
+  }
+
+  void _detectorUpdate(DragUpdateDetails d) {
+    if (_detectorDragging) _move(d.delta.dy);
+  }
+
+  void _detectorEnd(DragEndDetails d) {
+    if (!_detectorDragging) return;
+    _detectorDragging = false;
+    setState(() {});
+    _settle(d.primaryVelocity ?? 0);
+  }
+
+  void _detectorCancel() {
+    if (!_detectorDragging) return;
+    _detectorDragging = false;
+    setState(() {});
+    _settle(0);
   }
 
   Widget _nowPlayingRow(BuildContext context) {
@@ -329,6 +382,7 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   children: <Widget>[
                     if (fade < 1)
                       Positioned(
+                        key: const ValueKey<String>('nowPlayingQueueSheetPeek'),
                         left: 0,
                         right: 0,
                         top: 0,
@@ -352,50 +406,54 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                       ),
                     if (fade > 0)
                       Positioned.fill(
-                        child: IgnorePointer(
-                          ignoring: fade < 0.5,
-                          child: ExcludeSemantics(
-                            excluding: fade < 0.5,
-                            child: Opacity(
-                              opacity: fade,
-                              child: Column(
-                                children: <Widget>[
-                                  Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(
-                                        top: 8,
-                                        bottom: 4,
-                                      ),
-                                      child: Container(
-                                        width: 22,
-                                        height: 4,
-                                        decoration: BoxDecoration(
-                                          color: theme
-                                              .colorScheme
-                                              .onSurfaceVariant
-                                              .withValues(alpha: 0.4),
-                                          borderRadius: NavisRadius.pillAll,
+                        key: const ValueKey<String>('nowPlayingQueueSheetFull'),
+                        child: FocusScope(
+                          autofocus: true,
+                          child: IgnorePointer(
+                            ignoring: fade < 0.5,
+                            child: ExcludeSemantics(
+                              excluding: fade < 0.5,
+                              child: Opacity(
+                                opacity: fade,
+                                child: Column(
+                                  children: <Widget>[
+                                    Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 8,
+                                          bottom: 4,
+                                        ),
+                                        child: Container(
+                                          width: 22,
+                                          height: 4,
+                                          decoration: BoxDecoration(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant
+                                                .withValues(alpha: 0.4),
+                                            borderRadius: NavisRadius.pillAll,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  _nowPlayingRow(context),
-                                  Expanded(
-                                    child: QueueSheet(
-                                      scrollController: _scroll,
-                                      sheetDragActive: _drag.draggingSheet,
-                                      onReorderDragChanged:
-                                          _drag.setReorderActive,
-                                      onItemSwipeActiveChanged:
-                                          _drag.setItemSwiping,
-                                      onClose: widget.onCloseQueue,
-                                      embeddedMode: true,
-                                      showBottomBar: true,
-                                      showCloseButton: false,
-                                      collapseButton: true,
+                                    _nowPlayingRow(context),
+                                    Expanded(
+                                      child: QueueSheet(
+                                        scrollController: _scroll,
+                                        sheetDragActive: _drag.draggingSheet,
+                                        onReorderDragChanged:
+                                            _drag.setReorderActive,
+                                        onItemSwipeActiveChanged:
+                                            _drag.setItemSwiping,
+                                        onClose: widget.onCloseQueue,
+                                        embeddedMode: true,
+                                        showBottomBar: true,
+                                        showCloseButton: false,
+                                        collapseButton: true,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -404,35 +462,23 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   ],
                 ),
               );
-              // The tracker owns the drag at full (a list in the way), a plain
-              // vertical drag everywhere else; a gesture in flight keeps its
-              // recognizer even when the finger reaches the top.
-              final useTracker =
+              // One stable wrapper: the tracker's Listener around the plain
+              // detector, so the surface never changes parent mid-gesture. The
+              // tracker owns the drag at full (a list in the way) and the
+              // detector everywhere else; the other is switched off (the
+              // tracker through isDismissing, the detector by null callbacks).
+              final trackerOwns =
                   _drag.draggingSheet || (isFull && !_detectorDragging);
-              final interactive = useTracker
-                  ? _drag.listener(child: surface)
-                  : GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onVerticalDragStart: (_) {
-                        _gestureDragging = true;
-                        _detectorDragging = true;
-                        _controller.stop();
-                      },
-                      onVerticalDragUpdate: (d) => _move(d.delta.dy),
-                      onVerticalDragEnd: (d) {
-                        _gestureDragging = false;
-                        _detectorDragging = false;
-                        setState(() {});
-                        _settle(d.primaryVelocity ?? 0);
-                      },
-                      onVerticalDragCancel: () {
-                        _gestureDragging = false;
-                        _detectorDragging = false;
-                        setState(() {});
-                        _settle(0);
-                      },
-                      child: surface,
-                    );
+              final interactive = _drag.listener(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragStart: trackerOwns ? null : _detectorStart,
+                  onVerticalDragUpdate: trackerOwns ? null : _detectorUpdate,
+                  onVerticalDragEnd: trackerOwns ? null : _detectorEnd,
+                  onVerticalDragCancel: trackerOwns ? null : _detectorCancel,
+                  child: surface,
+                ),
+              );
               return Transform.translate(
                 offset: Offset(0, (1 - progress) * _range),
                 child: Semantics(
@@ -441,11 +487,15 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   value: isFull
                       ? l10n.nowPlayingUpNextExpanded
                       : l10n.nowPlayingUpNextCollapsed,
+                  // Only the action that works from this stop.
                   customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
-                    CustomSemanticsAction(label: l10n.nowPlayingQueueExpand):
-                        _goFull,
-                    CustomSemanticsAction(label: l10n.nowPlayingQueueCollapse):
-                        _goPeek,
+                    if (isFull)
+                      CustomSemanticsAction(
+                        label: l10n.nowPlayingQueueCollapse,
+                      ): _goPeek
+                    else
+                      CustomSemanticsAction(label: l10n.nowPlayingQueueExpand):
+                          _goFull,
                   },
                   child: interactive,
                 ),

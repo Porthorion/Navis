@@ -11,6 +11,9 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
+import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
@@ -148,6 +151,26 @@ void main() {
       await pump(tester);
       expect(pill, findsNothing);
       expect(reason, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    // NPW1 P2b: the full What's Next sheet carries the cast status header.
+    testWidgets('upNext, casting: the full queue sheet header is '
+        'CastTitleWithStatus', (tester) async {
+      await pump(tester, session: _casting(), layout: 'upNext');
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(NowPlayingScreen)),
+      );
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(QueueSheet),
+          matching: find.byType(CastTitleWithStatus),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
 
     for (final (size, scale) in const <(Size, double)>[

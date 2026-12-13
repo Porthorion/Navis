@@ -549,12 +549,18 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// diagnostics' queue-only open, keyboard) still gets the overlay.
   bool _npHostsQueue = false;
 
+  /// Only the latest request applies: a sheet disposing (`false`) and its
+  /// successor mounting (`true`) in one frame must not let the older one land
+  /// after the newer and mount the overlay over a live sheet.
+  int _npHostsRequest = 0;
+
   void _handleNpHostsQueueChanged(bool hosted) {
-    if (_npHostsQueue == hosted || !mounted) {
+    if (!mounted) {
       return;
     }
+    final request = ++_npHostsRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _npHostsQueue == hosted) {
+      if (!mounted || request != _npHostsRequest || _npHostsQueue == hosted) {
         return;
       }
       setState(() => _npHostsQueue = hosted);
