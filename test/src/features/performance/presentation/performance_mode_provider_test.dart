@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/performance/data/performance_channel.dart';
@@ -112,6 +113,26 @@ void main() {
 
     await notifier.setPreference(PerformanceModePreference.auto);
     expect(await row(CacheSystemStateDao.performanceModeId), isNull);
+  });
+
+  test('toggling the mode leaves the stored settings untouched', () async {
+    await AppSettingsDao(database)
+        .updateDynamicAlbumColorEnabled(enabled: true);
+    Future<String> stored() async =>
+        (await database.select(database.appSettingsTable).get())
+            .map((r) => r.toJson().toString())
+            .join();
+    final before = await stored();
+    expect(before, contains('dynamicAlbumColorEnabled: true'));
+
+    final container = containerFor(_FakeChannel());
+    final notifier = container.read(performanceModeProvider.notifier);
+    await notifier.setPreference(PerformanceModePreference.on);
+    expect(container.read(performanceModeActiveProvider), isTrue);
+    await notifier.setPreference(PerformanceModePreference.off);
+    expect(container.read(performanceModeActiveProvider), isFalse);
+
+    expect(await stored(), before);
   });
 
   test('an Auto verdict never touches row 4', () async {

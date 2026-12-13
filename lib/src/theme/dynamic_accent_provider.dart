@@ -11,13 +11,16 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/integrations/domain/integration_artwork.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
+/// Whether the app theme follows the cover: the stored setting, off while
+/// Performance Mode is active.
 final dynamicAccentEnabledProvider = Provider<bool>((ref) {
-  return ref.watch(dynamicAlbumColorEnabledProvider);
+  return ref.watch(effectiveDynamicAlbumColorProvider);
 });
 
 /// Sentinel source: the playing song's row is still loading, so the seed
@@ -115,19 +118,22 @@ final dynamicAccentSeedColorProvider = FutureProvider<int?>((ref) async {
 });
 
 /// Whether a cover may be fetched only to read its colour: the same
-/// offline and metered rule as the audio handler's next-song prefetch.
+/// offline and metered rule as the audio handler's next-song prefetch, and
+/// never while Performance Mode is active.
 final _coverColourFetchAllowedProvider = Provider<bool>(
-  (ref) => nextSongPrefetchAllowed(
-    setting: ref.watch(
-      appSettingsProvider.select(
-        (settings) =>
-            settings.asData?.value.prefetchNextOnMobileData ??
-            const AppSettingsModel.defaults().prefetchNextOnMobileData,
+  (ref) =>
+      !ref.watch(performanceModeActiveProvider) &&
+      nextSongPrefetchAllowed(
+        setting: ref.watch(
+          appSettingsProvider.select(
+            (settings) =>
+                settings.asData?.value.prefetchNextOnMobileData ??
+                const AppSettingsModel.defaults().prefetchNextOnMobileData,
+          ),
+        ),
+        networkType: ref.watch(networkTypeProvider),
+        nativeMetered: ref.watch(nativeNetworkMeteredProvider).asData?.value,
       ),
-    ),
-    networkType: ref.watch(networkTypeProvider),
-    nativeMetered: ref.watch(nativeNetworkMeteredProvider).asData?.value,
-  ),
 );
 
 /// The song that plays after the current one, using the order and repeat mode

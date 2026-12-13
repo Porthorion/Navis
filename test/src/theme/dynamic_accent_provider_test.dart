@@ -11,6 +11,7 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -23,6 +24,18 @@ class _SongIndexNotifier extends Notifier<int> {
 
   void next() => state++;
 }
+
+class _ActiveNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  // ignore: use_setters_to_change_properties, avoid_positional_boolean_parameters, a Notifier cannot expose a setter.
+  void set(bool value) => state = value;
+}
+
+final _activeProvider = NotifierProvider<_ActiveNotifier, bool>(
+  _ActiveNotifier.new,
+);
 
 final _songIndexProvider = NotifierProvider<_SongIndexNotifier, int>(
   _SongIndexNotifier.new,
@@ -233,6 +246,7 @@ void main() {
     test('falls back to selected seed when dynamic seed is null', () async {
       final container = ProviderContainer(
         overrides: [
+          performanceModeActiveProvider.overrideWithValue(false),
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
@@ -251,6 +265,7 @@ void main() {
     test('uses dynamic seed when available', () async {
       final container = ProviderContainer(
         overrides: [
+          performanceModeActiveProvider.overrideWithValue(false),
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
@@ -270,6 +285,7 @@ void main() {
       ProviderContainer makeContainer(Map<int, Completer<int?>> seeds) {
         return ProviderContainer(
           overrides: [
+            performanceModeActiveProvider.overrideWithValue(false),
             appSettingsProvider.overrideWithValue(
               const AsyncData(AppSettingsModel.defaults()),
             ),
@@ -379,6 +395,7 @@ void main() {
       cache = _ControlledAccentCache();
       return ProviderContainer(
         overrides: [
+          performanceModeActiveProvider.overrideWithValue(false),
           colorSchemeSeedProvider.overrideWith((_) => selectedSeed),
           dynamicAccentEnabledProvider.overrideWith((_) => enabled),
           subsonicApiProvider.overrideWithValue(null),
@@ -543,6 +560,7 @@ void main() {
       cache = _RecordingAccentCache();
       container = ProviderContainer(
         overrides: [
+          performanceModeActiveProvider.overrideWithValue(false),
           colorSchemeSeedProvider.overrideWith((_) => 0xFF123456),
           dynamicAccentEnabledProvider.overrideWith((_) => enabled),
           networkTypeProvider.overrideWithValue(network),
@@ -716,6 +734,80 @@ void main() {
       await play(_queueAt(['a', 'b'], 0));
       await pumpEventQueue();
       expect(cache.requested, isNotEmpty);
+    });
+  });
+
+  group('Performance Mode', () {
+    late _RecordingAccentCache cache;
+    late ProviderContainer container;
+
+    Future<void> play(PlaybackSnapshot snapshot) async {
+      container.read(_snapshotProvider.notifier).set(snapshot);
+      await pumpEventQueue();
+    }
+
+    setUp(() {
+      cache = _RecordingAccentCache();
+      container = ProviderContainer(
+        overrides: [
+          colorSchemeSeedProvider.overrideWith((_) => 0xFF123456),
+          performanceModeActiveProvider.overrideWith(
+            (ref) => ref.watch(_activeProvider),
+          ),
+          networkTypeProvider.overrideWithValue(NetworkType.wifi),
+          nativeNetworkMeteredProvider.overrideWith((_) async => false),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                dynamicAlbumColorEnabled: true,
+              ),
+            ),
+          ),
+          subsonicApiProvider.overrideWithValue(null),
+          coverArtCacheManagerProvider.overrideWithValue(_unusedCacheManager()),
+          dynamicAccentColorCacheProvider.overrideWithValue(cache),
+          playerStateProvider.overrideWith(
+            (ref) => ref.watch(_snapshotProvider),
+          ),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream.value(_song(id, 'c$id')),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(effectiveColorSchemeSeedProvider, (_, _) {});
+      container.listen(dynamicAccentNextPrefetchProvider, (_, _) {});
+    });
+
+    test('the theme returns to the selected colour while active', () async {
+      await play(_queueAt(['a', 'b'], 0));
+      final dynamicSeed = container.read(effectiveColorSchemeSeedProvider);
+      expect(dynamicSeed, isNot(0xFF123456));
+      expect(dynamicSeed, isNotNull);
+
+      container.read(_activeProvider.notifier).set(true);
+      await pumpEventQueue();
+      cache.requested.clear();
+      expect(container.read(effectiveColorSchemeSeedProvider), 0xFF123456);
+
+      // Skipping while active extracts and prefetches nothing.
+      await play(_queueAt(['a', 'b', 'c'], 1));
+      expect(container.read(effectiveColorSchemeSeedProvider), 0xFF123456);
+      expect(cache.requested, isEmpty);
+
+      container.read(_activeProvider.notifier).set(false);
+      await pumpEventQueue();
+      expect(
+        container.read(effectiveColorSchemeSeedProvider),
+        isNot(0xFF123456),
+      );
+      expect(cache.requested, contains('id:cb'));
+    });
+
+    test('the stored setting still reports true while active', () async {
+      container.read(_activeProvider.notifier).set(true);
+      expect(container.read(dynamicAlbumColorEnabledProvider), isTrue);
+      expect(container.read(effectiveDynamicAlbumColorProvider), isFalse);
     });
   });
 }

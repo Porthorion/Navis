@@ -12,7 +12,12 @@ import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/features/performance/data/performance_channel.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/theme/motion_policy.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -787,4 +792,106 @@ void main() {
     await tester.pump();
     expect(NavisHaptics.prefs, off);
   });
+
+  group('Performance Mode', () {
+    final active = _ActiveNotifier.provider;
+
+    Future<_CapChannel> pump(WidgetTester tester) async {
+      final channel = _CapChannel();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _noDbOverrides(
+            extras: [
+              serverConfigStateProvider.overrideWithValue(
+                const AsyncData(null),
+              ),
+              performanceModeActiveProvider.overrideWith(
+                (ref) => ref.watch(active),
+              ),
+              performanceChannelProvider.overrideWithValue(channel),
+            ],
+          ),
+          child: testNavisApp,
+        ),
+      );
+      await tester.pump();
+      return channel;
+    }
+
+    bool reduce(WidgetTester tester) =>
+        MotionPolicy.of(tester.element(find.byType(Navigator).first))
+            .reduceMotion;
+
+    Duration themeDuration(WidgetTester tester) => tester
+        .widget<MaterialApp>(find.byType(MaterialApp))
+        .themeAnimationDuration;
+
+    testWidgets('app builder sees Reduce Motion only while active', (
+      tester,
+    ) async {
+      await pump(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+      );
+      expect(reduce(tester), isFalse);
+      expect(themeDuration(tester), isNot(Duration.zero));
+
+      container.read(active.notifier).set(true);
+      await tester.pump();
+      expect(reduce(tester), isTrue);
+      expect(themeDuration(tester), Duration.zero);
+
+      container.read(active.notifier).set(false);
+      await tester.pump();
+      expect(reduce(tester), isFalse);
+    });
+
+    testWidgets('caps the refresh rate on Android only, on change', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final channel = await pump(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+      );
+      expect(channel.calls, isEmpty);
+      container.read(active.notifier).set(true);
+      await tester.pump();
+      container.read(active.notifier).set(false);
+      await tester.pump();
+      expect(channel.calls, [true, false]);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('sends no refresh cap off Android', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final channel = await pump(tester);
+      ProviderScope.containerOf(tester.element(find.byType(MaterialApp)))
+          .read(active.notifier)
+          .set(true);
+      await tester.pump();
+      expect(channel.calls, isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+}
+
+class _ActiveNotifier extends Notifier<bool> {
+  static final provider = NotifierProvider<_ActiveNotifier, bool>(
+    _ActiveNotifier.new,
+  );
+
+  @override
+  bool build() => false;
+
+  // ignore: use_setters_to_change_properties, avoid_positional_boolean_parameters, a Notifier cannot expose a setter.
+  void set(bool value) => state = value;
+}
+
+class _CapChannel extends PerformanceChannel {
+  final List<bool> calls = <bool>[];
+
+  @override
+  Future<void> setRefreshRateCap({required bool capped}) async =>
+      calls.add(capped);
 }

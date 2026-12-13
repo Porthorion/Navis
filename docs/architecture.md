@@ -3453,6 +3453,21 @@ iOS, cleared after 120 s at light or below) or battery saver; Off always wins.
 Auto never writes row 4. While active, `effectiveDynamicAlbumColorProvider`
 reads as Dynamic Album Colour off and the stored setting is untouched.
 
+The effects, all wired in `app.dart` and `theme/dynamic_accent_provider.dart`
+and none of them stored: while active the app behaves as Reduce Motion with
+Dynamic Album Colour off. The builder's outermost layer is a
+`MediaQuery(disableAnimations: true)`, so every `MotionPolicy` below it,
+`_AppBootstrapOverlay` included, sees instant motion, and
+`themeAnimationDuration` is zero. `dynamicAccentEnabledProvider` (the one
+reader behind the theme seed, the colour-style fade and the next-cover
+prefetch) follows the effective value, so the theme returns to the selected
+colour; `_coverColourFetchAllowedProvider` is false, so neither the prefetch
+nor `artworkSeedColorProvider` fetches a cover to read its colour (a colour
+already cached is still served). The Appearance toggle keeps reading
+`dynamicAlbumColorEnabledProvider`, the stored value. On Android the app root
+sends `setRefreshRateCap(capped: active)` when the state changes; native
+re-applies the cap on resume itself. Both return when the mode ends.
+
 Setup update highlights live in `features/onboarding/domain/setup_highlights.dart`
 and `presentation/setup_highlights_provider.dart`. The registry selects the
 newest eligible release using the shared changelog semver helpers and package
