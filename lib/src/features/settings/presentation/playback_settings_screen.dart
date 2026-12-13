@@ -700,6 +700,10 @@ class _PlaybackSettingsScreenState
     keyPrefix: keyPrefix,
     title: title,
     current: value ?? 0,
+    // A stored rate the list no longer offers still reads as a rate.
+    currentLabel: _qualityOptions.contains(value)
+        ? null
+        : _qualityLabel(l10n, value),
     choices: <SettingsChoice<int>>[
       for (final option in _qualityOptions)
         SettingsChoice(option ?? 0, _qualityLabel(l10n, option)),
@@ -717,6 +721,9 @@ class _PlaybackSettingsScreenState
     keyPrefix: keyPrefix,
     title: title,
     current: value ?? '',
+    currentLabel: _formatOptions.contains(value)
+        ? null
+        : _formatLabel(l10n, value),
     choices: <SettingsChoice<String>>[
       for (final option in _formatOptions)
         SettingsChoice(option ?? '', _formatLabel(l10n, option)),
@@ -744,6 +751,7 @@ class _PlaybackSettingsScreenState
       leading: const Icon(Icons.science_outlined),
       title: l10n.playbackSettingsExperimentalTitle,
       buildCollapsed: false,
+      outerPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Column(
         children: <Widget>[
           NavisSwitchListTile(

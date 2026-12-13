@@ -2390,8 +2390,6 @@ void main() {
   });
 }
 
-/// Scrolls [target] into view and lets the layout settle before it is tapped:
-/// the Playback page is longer than the default test viewport.
 /// The value row titled [title] (Wi-Fi first, or Cellular with [last]).
 Finder _row(String title, {bool last = false}) {
   final rows = find.widgetWithText(ListTile, title);
@@ -2405,6 +2403,8 @@ Future<void> _pick(WidgetTester tester, Finder row, String option) async {
   await tester.tap(find.text(option).last);
 }
 
+/// Scrolls [target] into view and lets the layout settle before it is tapped:
+/// the Playback page is longer than the default test viewport.
 Future<void> _tapVisible(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
