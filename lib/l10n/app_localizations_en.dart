@@ -6978,15 +6978,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqBandOff => 'Band Off';
 
   @override
-  String get eqSimpleShort => 'Simple';
-
-  @override
-  String get eqTenBandShort => '10-Band';
-
-  @override
-  String get eqImportedShort => 'Imported';
-
-  @override
   String get eqEnterExact => 'Tap to enter an exact value';
 
   @override

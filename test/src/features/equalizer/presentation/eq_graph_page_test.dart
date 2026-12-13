@@ -348,10 +348,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<TextButton>(
-              find.byKey(const ValueKey('eq-input-frequency')),
-            )
-            .onPressed,
+            .widget<ListTile>(find.byKey(const ValueKey('eq-input-frequency')))
+            .onTap,
         isNull,
       );
       await tester.scrollUntilVisible(

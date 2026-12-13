@@ -30,8 +30,81 @@ Offset _handle(WidgetTester tester, EqFilter filter) {
   return plot.topLeft + EqGraphGeometry.inside(plot.size).handle(filter);
 }
 
+/// Scrolls the inspector until the Advanced Q slider is built and on screen.
+Future<void> _revealQ(WidgetTester tester) => tester.scrollUntilVisible(
+  find.byKey(const ValueKey('eq-graph-q')),
+  100,
+  scrollable: find
+      .descendant(
+        of: find.byKey(const ValueKey('eq-band-controls')),
+        matching: find.byType(Scrollable),
+      )
+      .first,
+);
+
 void main() {
   _addBandRowFits();
+  testWidgets('the editing mode row opens the choice sheet and switches mode', (
+    tester,
+  ) async {
+    final container = await mount(
+      tester,
+      configuration: EqConfiguration.flat(mode: EqMode.simple),
+    );
+    expect(find.byType(SegmentedButton<EqMode>), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('eq-mode-selector')),
+        matching: find.text('Simple · 5 Bands'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('eq-mode-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('eq-mode-EqMode.tenBand')));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(equalizerProvider).requireValue.configuration.mode,
+      EqMode.tenBand,
+    );
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  for (final size in [const Size(390, 844), const Size(320, 844)]) {
+    testWidgets('at 2.0 text on $size the header and mode row do not overlap '
+        'and the last row clears the action bar', (tester) async {
+      await mount(
+        tester,
+        size: size,
+        scale: 2,
+        configuration: EqConfiguration.flat(mode: EqMode.simple),
+      );
+      final preset = tester.getRect(
+        find.byKey(const ValueKey('eq-preset-picker')),
+      );
+      final mode = tester.getRect(
+        find.byKey(const ValueKey('eq-mode-selector')),
+      );
+      expect(mode.top, greaterThanOrEqualTo(preset.bottom));
+      final last = find.byKey(const ValueKey('eq-edit-advanced'));
+      await tester.scrollUntilVisible(
+        last,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('eq-band-controls')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byType(EqActionBar));
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(bar.top));
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+  }
+
   testWidgets('phone page keeps its action bar above the floating dock', (
     tester,
   ) async {
@@ -117,24 +190,26 @@ void main() {
       tester,
       configuration: EqConfiguration.flat(mode: EqMode.tenBand),
     );
-    TextButton tile(String parameter) =>
-        tester.widget<TextButton>(find.byKey(ValueKey('eq-input-$parameter')));
-    expect(tile('frequency').onPressed, isNull);
-    expect(tile('q').onPressed, isNull);
-    expect(tile('gain').onPressed, isNotNull);
-    // Narrow tiles leave out the "Fixed" text; the lock icon (and the
-    // semantics label, checked below) still mark both fixed values.
+    ListTile tile(String parameter) =>
+        tester.widget<ListTile>(find.byKey(ValueKey('eq-input-$parameter')));
+    expect(tile('frequency').onTap, isNull);
+    expect(tile('q').onTap, isNull);
+    expect(tile('gain').onTap, isNotNull);
+    // Fixed rows say so in the value and carry an info icon; editable ones a
+    // chevron.
+    for (final parameter in ['frequency', 'q']) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('eq-input-$parameter')),
+          matching: find.byIcon(Icons.info_outline),
+        ),
+        findsOneWidget,
+      );
+    }
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('eq-input-frequency')),
-        matching: find.byIcon(Icons.lock_outline),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('eq-input-q')),
-        matching: find.byIcon(Icons.lock_outline),
+        of: find.byKey(const ValueKey('eq-input-gain')),
+        matching: find.byIcon(Icons.chevron_right),
       ),
       findsOneWidget,
     );
@@ -150,9 +225,10 @@ void main() {
           ),
         );
     await tester.pumpAndSettle();
-    expect(tile('gain').onPressed, isNull);
+    expect(tile('gain').onTap, isNull);
     expect(find.text('Not Applicable'), findsOneWidget);
-    expect(tile('frequency').onPressed, isNotNull);
+    expect(tile('frequency').onTap, isNotNull);
+    await _revealQ(tester);
     expect(find.byKey(const ValueKey('eq-graph-q')), findsOneWidget);
   }, skip: !sqliteAvailable);
 
@@ -193,6 +269,7 @@ void main() {
   ) async {
     final container = await mount(tester);
     final before = container.read(equalizerProvider).requireValue.configuration;
+    await _revealQ(tester);
     await tester.drag(
       find.byKey(const ValueKey('eq-graph-q')),
       const Offset(60, 0),
@@ -453,13 +530,27 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
-  testWidgets('short wide layouts keep band values in view', (tester) async {
+  testWidgets('short wide layouts keep band values reachable', (tester) async {
     const size = Size(900, 340);
     await mount(tester, size: size, desktop: true);
     expect(find.byKey(const ValueKey('eq-band-strip')), findsOneWidget);
     for (final parameter in ['frequency', 'gain', 'q']) {
-      final tile = tester.getRect(find.byKey(ValueKey('eq-input-$parameter')));
-      expect(tile.bottom, lessThanOrEqualTo(size.height), reason: parameter);
+      final tile = find.byKey(ValueKey('eq-input-$parameter'));
+      await tester.scrollUntilVisible(
+        tile,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('eq-band-controls')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        tester.getRect(tile).bottom,
+        lessThanOrEqualTo(size.height),
+        reason: parameter,
+      );
     }
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
@@ -472,7 +563,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('eq-input-gain')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('eq-band-controls')), findsNothing);
-    await tester.tap(find.text('Simple'), warnIfMissed: false);
+    await tester.tap(
+      find.byKey(const ValueKey('eq-mode-selector')),
+      warnIfMissed: false,
+    );
     await tester.pumpAndSettle();
     expect(
       container.read(equalizerProvider).requireValue.configuration.mode,
@@ -577,6 +671,7 @@ void main() {
         isButton: true,
         isEnabled: true,
         hasEnabledState: true,
+        hasSelectedState: true,
         isFocusable: true,
         hasTapAction: true,
         hasFocusAction: true,
@@ -587,8 +682,10 @@ void main() {
     expect(
       tester.getSemantics(find.byKey(const ValueKey('eq-input-frequency'))),
       matchesSemantics(
-        isButton: true,
+        isEnabled: true,
         hasEnabledState: true,
+        hasSelectedState: true,
+        hasLongPressAction: true,
         label: 'Frequency\n63 Hz · Fixed',
         hint: 'Fixed in this mode. Use Edit in Advanced to change it.',
       ),
@@ -600,9 +697,9 @@ void main() {
 void _addBandRowFits() {
   // Settings > Equalizer on a 1280 desktop with the full sidebar: the page
   // column is 711 wide and the player bar leaves 596 (800) or 516 (720) under
-  // the app bar. Real font, desktop density. The 652 page shows the row
-  // without scrolling; the 572 page scrolls the inspector to it.
-  for (final (height, scrolls) in const [(652.0, false), (572.0, true)]) {
+  // the app bar. Real font, desktop density. The flat value rows fill the
+  // inspector, so both pages scroll it to the row.
+  for (final (height, scrolls) in const [(652.0, true), (572.0, true)]) {
     testWidgets('Add Band row is fully visible on a 711x$height page', (
       tester,
     ) async {

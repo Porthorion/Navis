@@ -492,6 +492,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final config = value.configuration;
     final selected = _selected(value);
     return EqBandInspector(
+      top: _modeInList() ? _modeRow(value) : null,
       configuration: config,
       selected: selected,
       wide: wide,
@@ -560,9 +561,11 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     );
   }
 
-  // Advanced inspector at 1x text (measured: Add Band row ends at 232, plus its
-  // 12 bottom padding) and the gap between graph and inspector.
-  static const double _advancedInspectorHeight = 244;
+  // Inspector heights at 1x text (band strip, heading, three flat rows, then
+  // the Add Band row or the switch and Edit in Advanced rows) and the gap
+  // between graph and inspector.
+  static const double _advancedInspectorHeight = 430;
+  static const double _simpleInspectorHeight = 380;
   static const double _inspectorGap = 12;
 
   Widget _stacked(EqState value, BoxConstraints constraints) {
@@ -586,7 +589,8 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     }
     final advanced = value.configuration.mode == EqMode.advanced;
     final inspector =
-        (advanced ? _advancedInspectorHeight + _inspectorGap : 184.0) *
+        ((advanced ? _advancedInspectorHeight : _simpleInspectorHeight) +
+            _inspectorGap) *
         (1 + (scale - 1) * .5);
     final compactGraph = scale > 1.4 || height < 400;
     final preferred = compactGraph
@@ -633,6 +637,27 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   String _applicationStatus(EqState value) =>
       eqApplicationStatusLabel(value, l10n);
 
+  /// Large text moves the mode row from the header into the scrolling
+  /// inspector, so the header cannot push the graph off the page.
+  bool _modeInList() => MediaQuery.textScalerOf(context).scale(1) > 1.4;
+
+  Widget _modeRow(EqState value) {
+    final config = value.configuration;
+    final modes = [
+      EqMode.simple,
+      EqMode.tenBand,
+      EqMode.advanced,
+      if (config.mode == EqMode.importedFixed ||
+          value.workspace.curves.containsKey(EqMode.importedFixed))
+        EqMode.importedFixed,
+    ];
+    return EqModeSelector(
+      mode: config.mode,
+      modes: modes,
+      onChanged: (mode) => unawaited(controller.changeMode(mode)),
+    );
+  }
+
   Widget _header(EqState value, {required bool inline}) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -656,7 +681,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       style: TextButton.styleFrom(
         foregroundColor: colors.onSurface,
         alignment: AlignmentDirectional.centerStart,
-        padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 4, 6),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 4, 6),
         shape: NavisShapeData.of(context).mdShape,
       ),
       child: Row(
@@ -709,19 +734,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
         ],
       ),
     );
-    final modes = [
-      EqMode.simple,
-      EqMode.tenBand,
-      EqMode.advanced,
-      if (config.mode == EqMode.importedFixed ||
-          value.workspace.curves.containsKey(EqMode.importedFixed))
-        EqMode.importedFixed,
-    ];
-    final mode = EqModeSelector(
-      mode: config.mode,
-      modes: modes,
-      onChanged: (mode) => unawaited(controller.changeMode(mode)),
-    );
+    final mode = _modeRow(value);
     final trailing = [
       if (value.selected != null) _presetMenu(value.selected!),
       Semantics(
@@ -762,8 +775,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                     ...trailing,
                   ],
                 ),
-                const SizedBox(height: 6),
-                mode,
+                if (!_modeInList()) ...[const SizedBox(height: 6), mode],
               ],
             ),
     );

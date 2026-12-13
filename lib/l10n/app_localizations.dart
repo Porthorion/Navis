@@ -11109,24 +11109,6 @@ abstract class AppLocalizations {
   /// **'Band Off'**
   String get eqBandOff;
 
-  /// No description provided for @eqSimpleShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Simple'**
-  String get eqSimpleShort;
-
-  /// No description provided for @eqTenBandShort.
-  ///
-  /// In en, this message translates to:
-  /// **'10-Band'**
-  String get eqTenBandShort;
-
-  /// No description provided for @eqImportedShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Imported'**
-  String get eqImportedShort;
-
   /// No description provided for @eqEnterExact.
   ///
   /// In en, this message translates to:
