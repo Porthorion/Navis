@@ -163,6 +163,15 @@ class _XDeck extends _Deck {
   }
 }
 
+/// A crossfading remote deck that cannot take the loop mode (an earlier step
+/// of the recovery's state restore fails).
+class _LoopFailingDeck extends _XDeck {
+  new(super.transport);
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) => Future.error(StateError('loop'));
+}
+
 /// A remote deck whose renderer refuses every queue.
 class _RefusingDeck extends _Deck {
   new(super.transport);
@@ -361,6 +370,27 @@ void main() {
         expect(fade(handler)['enabled'], isFalse);
       },
     );
+
+    test('timeout recovery pushes the crossfade even when the state restore '
+        'before it failed (own try)', () async {
+      await make(
+        crossfade: true,
+        build: () {
+          if (decks.isEmpty && locals == 0) {
+            locals++;
+            return ControllableAudioPlayer();
+          }
+          final built = _LoopFailingDeck(transport);
+          decks.add(built);
+          return built;
+        },
+      );
+      await start();
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, same(decks.last));
+      expect(x().pushed.single?.duration, const Duration(seconds: 5));
+    });
 
     test('the deck gets the spec before its first load', () async {
       await makeX();

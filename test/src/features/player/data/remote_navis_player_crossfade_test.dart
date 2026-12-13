@@ -97,6 +97,7 @@ void main() {
     Duration? lockTimeout,
     Duration lead = const Duration(seconds: 10),
     bool applyNow = false,
+    bool nativeSpeed = false,
   }) {
     final player = RemoteNavisPlayer(
       transport,
@@ -106,6 +107,7 @@ void main() {
         gapless: true,
         volume: true,
         applyNow: applyNow,
+        speed: nativeSpeed,
       ),
       lockTimeout: lockTimeout,
       crossfadeLead: lead,
@@ -148,11 +150,13 @@ void main() {
     Duration? lockTimeout,
     Duration lead = const Duration(seconds: 10),
     bool applyNow = false,
+    bool nativeSpeed = false,
   }) async {
     final player = build(
       lockTimeout: lockTimeout,
       lead: lead,
       applyNow: applyNow,
+      nativeSpeed: nativeSpeed,
     );
     await player.setCrossfade(spec);
     if (speed != 1) await player.setSpeed(speed);
@@ -263,6 +267,22 @@ void main() {
       expect(await tailOf(transport.loads.single.current).lock(), isNull);
       expect(mixes, isEmpty);
     });
+
+    test(
+      'E: a queue that went per-track mid-session gives plain slots',
+      () async {
+        // Speed 1.25 keeps rendering on, so only the slot gate is under test.
+        final player = await start([_song('a'), _song('b')], speed: 1.25);
+        expect(tailOf(transport.next), isNotNull, reason: 'queueing: a slot');
+        gapless = false; // the receiver refused the queue (Cast per-track)
+        await player.insertAudioSources(1, [_song('x')]);
+        await until(
+          () => nextIs('x') && transport.next?.media.renderedFile != null,
+        );
+        expect(transport.next!.media.tail, isNull);
+        expect(player.capabilities.crossfade, isFalse);
+      },
+    );
 
     test('M6: an unconfirmed readback fades plain', () async {
       await start([_song('a'), _song('b')]);
@@ -421,6 +441,24 @@ void main() {
           reason: 'T was dropped from the lane, not issued late',
         );
         expect(transport.next?.media.headTrim, isNull);
+      },
+    );
+
+    test(
+      'E: the renderer state changing while T is presented gives a plain tail',
+      () async {
+        // The readback (or the setting, or the current track) can change
+        // during the setNext(T) await: the lock decides again after it.
+        await start([_song('a'), _song('b')]);
+        final bFull = transport.next!;
+        transport.onSetNext = (next) {
+          if (next?.media.headTrim != null) confirmed = false;
+        };
+        expect(await tailOf(transport.loads.single.current).lock(), isNull);
+        await until(() => newNexts().length == 2);
+        final back = newNexts().last!;
+        expect(back.media.headTrim, isNull, reason: 'the full next again');
+        expect(back.source, bFull.source);
       },
     );
 
@@ -934,6 +972,24 @@ void main() {
         await until(() => transport.seeks.isNotEmpty);
         expect(transport.seeks.last, const Duration(seconds: 11));
         expect(transport.loads, hasLength(1)); // no reload: 20 s >= F
+      });
+
+      test('Cast (native rate) 1.5, trim 5 s: renderer 0 is source 5 s, seek '
+          '20 s is renderer 15 s (BE-31 E)', () async {
+        transport = FakeRateTransport();
+        final player = await start(
+          [_song('a'), _song('b')],
+          spec: fade5,
+          speed: 1.5,
+          nativeSpeed: true,
+        );
+        await flipped(player);
+        report(Duration.zero);
+        await settle();
+        expect(player.position, const Duration(seconds: 5));
+        await player.seek(const Duration(seconds: 20));
+        await until(() => transport.seeks.isNotEmpty);
+        expect(transport.seeks.last, const Duration(seconds: 15));
       });
 
       test('48k N into 44.1k N+1 at F = 5 s: trim 220500 frames, the anchor '

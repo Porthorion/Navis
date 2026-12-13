@@ -23,6 +23,9 @@ class FakeRemoteTransport implements RemoteTransport {
   /// While true every call starts but never completes.
   bool hung = false;
 
+  /// Runs inside every `setNext`, before it completes.
+  void Function(RemoteEntry? next)? onSetNext;
+
   /// The next call throws this once.
   Object? failNext;
 
@@ -59,6 +62,7 @@ class FakeRemoteTransport implements RemoteTransport {
   Future<void> setNext(RemoteEntry? next) {
     setNexts.add(next);
     this.next = next;
+    onSetNext?.call(next);
     return _call('setNext');
   }
 

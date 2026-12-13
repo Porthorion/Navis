@@ -163,11 +163,13 @@ class CastMediaChannel {
     required Map<String, dynamic> media,
     bool autoplay = true,
     double? startTime,
+    double? preloadTime,
     Map<String, dynamic>? customData,
   }) => {
     'media': media,
     'autoplay': autoplay,
     'startTime': ?startTime,
+    'preloadTime': ?preloadTime,
     'customData': ?customData,
   };
 

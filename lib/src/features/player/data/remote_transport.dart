@@ -117,6 +117,11 @@ typedef RemoteSourceMapper = RemoteMedia Function(AudioSource source);
 /// and the advance reducer, so both agree on which flips still count.
 const replacedNextCap = 2;
 
+/// How far ahead of the playhead a crossfade entry's bytes are served (the
+/// deck's lead) and how early a Cast receiver preloads the next item: one
+/// value, so the receiver never buffers the tail slot ahead of the pacing.
+const defaultCrossfadeLead = Duration(seconds: 10);
+
 /// One queue occurrence handed to the renderer. [token] is unique per
 /// occurrence (loop-one gives each repeat its own), so a report from the
 /// renderer names exactly which entry it advanced to.

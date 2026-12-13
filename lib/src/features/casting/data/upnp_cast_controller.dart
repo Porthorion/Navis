@@ -1486,7 +1486,10 @@ class UpnpCastController implements CastController {
       supportsSetNext: settings.supportsSetNext,
       persistSupportsSetNext: ({required supported}) =>
           _persistSetNext(device.id, supported),
+      onBakedGap: onCastGap,
+      onPerTrack: _syncCapabilities,
     );
+    _xfadeGap = true;
     _wire(transport, hostSession);
     if (cast.runsNavisReceiver) _watchNowPlaying(transport, hostSession);
     // ponytail: `stepInterval` is ignored: the store returns 5 when no row
@@ -1513,6 +1516,8 @@ class UpnpCastController implements CastController {
       groups: false,
       hasHost: hostSession != null,
       overtaken: overtaken,
+      gaplessNow: () => transport.queuesGapless,
+      readbackConfirmed: () => transport.nextConfirmed,
     );
     if (!live || overtaken()) return;
     // Only for a cast that is really up; exclusive by mode.
@@ -2546,6 +2551,8 @@ class UpnpCastController implements CastController {
     _xfadeBlocked = settings.noCrossfade;
     _xfadeStallPrior = settings.crossfadeStall;
     _xfadeManual = false;
+    _xfadeGap = false;
+    _gapPending = false;
     _xfadeAuto = CrossfadeAutoOff();
     final make = _makeRender;
     if (make == null ||
@@ -2585,12 +2592,36 @@ class UpnpCastController implements CastController {
   var _xfadeStallPrior = false;
   var _xfadeManual = false;
 
+  /// Cast: the receiver's own gap decides a landing (BE-31 A1), and the
+  /// auto-off is for the session only (no Shield numbers to persist yet).
+  var _xfadeGap = false;
+  var _gapPending = false;
+
+  /// Cast: a baked landing is judged by the silence it left.
+  static const _castGapMax = Duration(milliseconds: 1500);
+
+  /// The Cast transport measured the silence of a baked landing.
+  @visibleForTesting
+  void onCastGap(Duration gap) {
+    if (!_gapPending) return;
+    _gapPending = false;
+    if (_xfadeBlocked) return;
+    if (_xfadeAuto.boundary(landedOnT: gap <= _castGapMax)) {
+      _xfadeOff(stall: false);
+    }
+  }
+
   /// A baked boundary resolved. A manual advance onto T reads as a landing to
   /// the deck but is a miss here.
   void _onBakedBoundary(bool landedOnT) {
     final manual = _xfadeManual;
     _xfadeManual = false;
+    _gapPending = false;
     if (_xfadeBlocked) return;
+    if (_xfadeGap && landedOnT) {
+      _gapPending = true; // judged when T's first status brings the gap
+      return;
+    }
     if (_xfadeAuto.boundary(landedOnT: landedOnT && !manual)) {
       _xfadeOff(stall: false);
     }
@@ -2609,7 +2640,7 @@ class UpnpCastController implements CastController {
   void _xfadeOff({required bool stall}) {
     _xfadeBlocked = true;
     _deck?.stopCrossfade();
-    final id = _renderDevice;
+    final id = _xfadeGap ? null : _renderDevice;
     if (id != null) {
       final mark = stall && !_xfadeStallPrior
           ? _store.markCrossfadeStall(id)

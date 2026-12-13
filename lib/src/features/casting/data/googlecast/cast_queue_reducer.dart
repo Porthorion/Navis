@@ -555,6 +555,9 @@ class CastQueueReducer {
     return null;
   }
 
+  /// Item ids of our queue entries named by a reply (QUEUE_INSERT).
+  void learnItems(List<CastQueueItemInfo>? items) => _learn(items);
+
   void _learn(List<CastQueueItemInfo>? items) {
     if (items == null) return;
     for (final item in items) {

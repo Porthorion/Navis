@@ -82,6 +82,9 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     required this._unregister,
     this.supportsSetNext,
     this.persistSupportsSetNext,
+    this.onBakedGap,
+    this.onPerTrack,
+    @visibleForTesting this._now = DateTime.now,
   }) {
     _perTrack = supportsSetNext == false;
     _transportId = _session.transportId;
@@ -103,6 +106,15 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   /// Stores `supportsSetNext = false`, only after two refused QUEUE_LOADs.
   final FutureOr<void> Function({required bool supported})?
   persistSupportsSetNext;
+
+  /// A baked boundary (the receiver landed on a head-trimmed T) was measured:
+  /// the silence between N's last audio and T's first, from the statuses.
+  final void Function(Duration gap)? onBakedGap;
+
+  /// The queue stopped working (QUEUE_LOAD or QUEUE_INSERT refused): the
+  /// controller republishes the capabilities (crossfade needs the queue).
+  final void Function()? onPerTrack;
+  final DateTime Function() _now;
 
   late final _media = CastMediaChannel(ids: _session.ids);
   late final _reducer = CastQueueReducer(nonce: nonce);
@@ -134,7 +146,34 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   RemotePlayState _state = RemotePlayState.stopped;
   int _gen = 0;
   bool _perTrack = false;
+
+  /// The receiver plays the queued next itself (no per-track `LOAD`): the
+  /// crossfade gate's "gapless now".
+  bool get queuesGapless => !_perTrack;
+
+  /// The receiver has the queued next (its itemId is known): a lock may
+  /// replace it. False before the load's reply or a status named it.
+  bool get nextConfirmed {
+    final next = _nxt;
+    return next != null && _reducer.itemIdOf(next.token) != null;
+  }
+
+  void _noQueue() {
+    if (_perTrack) return;
+    _perTrack = true;
+    onPerTrack?.call();
+  }
+
   bool _persisted = false;
+
+  /// Newest position of the current item and when it arrived (null after a
+  /// pause, seek or load: the gap sum needs unbroken playback).
+  ({Duration position, DateTime at})? _note;
+
+  /// A baked T became current: what N still had to play when its last status
+  /// came, and when that was. Closed by T's first PLAYING status.
+  ({Duration remaining, DateTime at})? _bakedFrom;
+  DateTime? _bakedStart;
   bool _started = false;
   bool _wantPlay = true;
   bool _livePaused = false;
@@ -171,12 +210,14 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         advances++;
         final held = _held.where((h) => h.token == token).firstOrNull;
         if (held != null) {
+          _openGap(held);
           _setCur(held);
           _nxt = null; // the reducer and the player forget it too
           _livePaused = false;
           _prune();
         }
       case RemoteStateChanged(:final state):
+        if (state == RemotePlayState.paused) _dropGap();
         _state = state;
         if (state == RemotePlayState.playing) _wantPlay = true;
         if (state == RemotePlayState.paused) _wantPlay = false;
@@ -193,7 +234,11 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         // Non-terminal: no latch, the deck's retry `load` re-arms everything.
         _state = RemotePlayState.stopped;
         _cancelAck();
-      case RemotePositionChanged() || RemoteRateChanged() || RemoteStarted():
+      case RemoteStarted(:final token):
+        if (_bakedFrom != null && _cur?.token == token) _bakedStart = _now();
+      case RemotePositionChanged(:final position):
+        _closeGap(position);
+      case RemoteRateChanged():
         break;
     }
     _syncPoll();
@@ -204,6 +249,41 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       _reducer.stopped();
       _cancelAck();
       _releaseWaiters(rejoined: false);
+    }
+  }
+
+  // ---- baked boundary gap (BE-31 E) ----------------------------------------
+
+  void _dropGap() {
+    _note = null;
+    _bakedFrom = null;
+    _bakedStart = null;
+  }
+
+  /// The receiver advanced to [next]: a head-trimmed one (a baked T) starts a
+  /// gap measurement from N's newest status.
+  void _openGap(RemoteEntry next) {
+    final from = _note;
+    final duration = _cur?.media.duration;
+    _bakedStart = null;
+    _bakedFrom = next.media.headTrim == null || from == null || duration == null
+        ? null
+        : (remaining: duration - from.position, at: from.at);
+  }
+
+  /// T's first PLAYING status carried [position]: the silence is the wall time
+  /// since N's last status less what N still had to play and T already has.
+  void _closeGap(Duration position) {
+    final from = _bakedFrom;
+    final start = _bakedStart;
+    if (from != null && start != null) {
+      _bakedFrom = _bakedStart = null;
+      final played = (from.remaining + position).inMicroseconds / _wantRate;
+      final gap = start.difference(from.at).inMicroseconds - played;
+      onBakedGap?.call(Duration(microseconds: gap.round()));
+    }
+    if (_state == RemotePlayState.playing) {
+      _note = (position: position, at: _now());
     }
   }
 
@@ -646,6 +726,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     autoplay: autoplay,
     startTime: startTime,
     customData: {'navis': e.token, 's': nonce},
+    preloadTime: defaultCrossfadeLead.inSeconds.toDouble(),
   );
 
   // ---- RemoteTransport ----------------------------------------------------
@@ -659,6 +740,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   }) {
     final gen = ++_gen;
     _cancelAck(); // an older load still waiting returns
+    _dropGap();
     return _serial(() => _load(gen, current, next, position, play));
   }
 
@@ -765,7 +847,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         reply = await _retrying(queue, gen, onSent: minted, settled: acked);
         if (_refused(reply)) {
           // Refused twice (a GET_STATUS between): no queue support.
-          _perTrack = true;
+          _noQueue();
           queueFallback = true;
           _persistUnsupported();
           reply = await _send(single, gen, onSent: minted, settled: acked);
@@ -865,7 +947,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         gen,
       );
       if (_refused(reply)) {
-        _perTrack = true;
+        _noQueue();
         // The old next would still flip on the receiver: take it off once.
         // ponytail: a receiver that also refuses REMOVE keeps playing it (the
         // reducer still counts that flip); known limit, no further attempt.
@@ -881,6 +963,9 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         }
         return;
       }
+      // The reply names the new next's itemId: a lock after this one may
+      // replace it again (nextConfirmed).
+      _reducer.learnItems(_newest(reply ?? const {})?.items);
       // No reply: no REMOVE. An old next of unknown itemId stays queued.
       if (reply == null || (old != null && oldId == null)) return;
       await _removeSurplus(reply, held, gen);
@@ -889,7 +974,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         () => _media.buildQueueRemove([oldId]),
         gen,
       );
-      if (_refused(reply)) _perTrack = true;
+      if (_refused(reply)) _noQueue();
     }
   }
 
@@ -936,7 +1021,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       () => _media.buildQueueRemove(surplus),
       gen,
     );
-    if (_refused(removed)) _perTrack = true;
+    if (_refused(removed)) _noQueue();
   }
 
   @override
@@ -985,6 +1070,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       if (gen != _gen || cur == null || !cur.media.ranged || cur.media.live) {
         return;
       }
+      _dropGap();
       await _quiet(
         () => _media.buildSeek(
           position.inMilliseconds / 1000,

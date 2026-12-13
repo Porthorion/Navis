@@ -307,7 +307,14 @@ class Op {
 }
 
 class T {
-  new(this.async, {bool? stored, bool navis = false}) : rig = Rig(async) {
+  new(
+    this.async, {
+    bool? stored,
+    bool navis = false,
+    void Function(Duration)? onBakedGap,
+    void Function()? onPerTrack,
+    DateTime Function()? now,
+  }) : rig = Rig(async) {
     fake = FakeReceiver(rig);
     rig.media = fake.on;
     if (navis) rig.appNamespaces['NAVIS'] = [castNavisNs, castMediaNs];
@@ -345,6 +352,9 @@ class T {
       supportsSetNext: stored,
       persistSupportsSetNext: ({required supported}) =>
           persisted.add(supported),
+      onBakedGap: onBakedGap,
+      onPerTrack: onPerTrack,
+      now: now ?? DateTime.now,
     );
     transport.events.listen(events.add);
   }

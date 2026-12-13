@@ -53,7 +53,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     this._gaplessNow,
     this._readbackConfirmed,
     this._mixer = mixRenderedFiles,
-    Duration crossfadeLead = const Duration(seconds: 10),
+    Duration crossfadeLead = defaultCrossfadeLead,
     this._nextRenderWait = const Duration(seconds: 2),
     Duration? lockTimeout,
     @visibleForTesting this._now = DateTime.now,
@@ -1150,6 +1150,10 @@ class RemoteNavisPlayer implements NavisPlayer {
       _playheadFrame(rate) <
           tailStart - _leadFrames(rate, const Duration(seconds: 2));
 
+  /// The lock gate's readback half (true without a callback).
+  @visibleForTesting
+  bool get readbackConfirmedNow => _readbackConfirmed?.call() ?? true;
+
   /// Whether [token] may still decide its tail now.
   bool _mayBake(int token) =>
       !_detached &&
@@ -1157,7 +1161,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       _current?.token == token &&
       _crossfadeOn &&
       _gapless &&
-      (_readbackConfirmed?.call() ?? true);
+      readbackConfirmedNow;
 
   /// Where a hand-back to the phone resumes (row 14): the index and source
   /// time the local deck loads. Before the midpoint of a baked fade it is the

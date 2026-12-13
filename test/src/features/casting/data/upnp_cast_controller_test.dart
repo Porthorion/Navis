@@ -1714,6 +1714,21 @@ void main() {
         expect(caps(r), isTrue, reason: 'toggled on mid-cast');
       });
 
+      test(
+        'readbackConfirmed reaches the deck: unconfirmed until the renderer '
+        'reports time left, or when its readback never works (BE-31 E)',
+        () async {
+          final r = await casting();
+          expect(deckOf(r).readbackConfirmedNow, isFalse);
+          x.confirmed = const Duration(seconds: 30);
+          expect(deckOf(r).readbackConfirmedNow, isTrue);
+          x
+            ..confirmed = Duration.zero
+            ..readback = false;
+          expect(deckOf(r).readbackConfirmedNow, isTrue);
+        },
+      );
+
       test('fix 5/8: gaplessNow reaches the deck and a SetNext switch-off '
           'republishes the caps at once', () async {
         final r = await casting();
@@ -1803,7 +1818,13 @@ void main() {
         await r.connect();
         await pumpEventQueue();
         final hit = deckOf(r).onBakedBoundary!;
-        for (var i = 0; i < 20; i++) {
+        // 11 real misses are one short of the trip (12 in 20): a flag that
+        // survived the reconnect would make the first landing the 12th.
+        hit(true);
+        for (var i = 0; i < 11; i++) {
+          hit(false);
+        }
+        for (var i = 0; i < 8; i++) {
           hit(true);
         }
         await pumpEventQueue();
