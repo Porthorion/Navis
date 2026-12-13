@@ -90,17 +90,28 @@ void main() {
   testWidgets('Undo in the Output Settings sheet goes away once restored', (
     tester,
   ) async {
-    final container = await mount(tester);
+    final container = await mountView(tester);
     final mine = (await container
         .read(equalizerProvider.notifier)
         .saveAs('Mine'))!;
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is EqPresetMenu && w.preset.id == mine.id,
+        ),
+        matching: find.byType(PopupMenuButton<String>),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Output Settings'));
+    await tester.tapAt(const Offset(195, 20)); // the sheet's barrier
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('eq-output')));
     await tester.pumpAndSettle();
     expect(find.text('Undo'), findsOneWidget);
 

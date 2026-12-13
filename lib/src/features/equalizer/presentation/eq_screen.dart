@@ -6,7 +6,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
-import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';

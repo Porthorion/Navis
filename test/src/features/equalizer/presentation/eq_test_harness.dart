@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -20,7 +21,7 @@ final eqPrecisionFixture = EqConfiguration(
   ],
 );
 
-/// Mounts the production Equalizer page over an isolated test database.
+/// Mounts the production Equalizer editor (or [home]) over an isolated test database.
 Future<ProviderContainer> mount(
   WidgetTester tester, {
   Size size = const Size(390, 844),
@@ -72,10 +73,26 @@ Future<ProviderContainer> mount(
             child: child!,
           ),
         ),
-        home: home ?? const EqualizerScreen(),
+        home: home ?? const EqEditorScreen(),
       ),
     ),
   );
   await tester.pumpAndSettle();
   return container;
 }
+
+/// Mounts the Equalizer page (the view) instead of the editor.
+Future<ProviderContainer> mountView(
+  WidgetTester tester, {
+  Size size = const Size(390, 844),
+  bool desktop = false,
+  double scale = 1,
+  EqConfiguration? configuration,
+}) => mount(
+  tester,
+  size: size,
+  desktop: desktop,
+  scale: scale,
+  configuration: configuration,
+  home: const EqualizerScreen(),
+);
