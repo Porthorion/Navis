@@ -34,8 +34,12 @@ import 'helpers/test_theme.dart';
 List<Override> _noDbOverrides({
   List<Override> extras = const [],
   AppSettingsModel settings = const AppSettingsModel.defaults(),
+  bool performanceModeOff = true,
 }) {
   return [
+    // Performance Mode reads its stored preference from the database.
+    if (performanceModeOff)
+      performanceModeActiveProvider.overrideWithValue(false),
     // Prevent the database from being accessed at all.
     appSettingsProvider.overrideWith((_) => Stream.value(settings)),
     onboardingVersionProvider.overrideWithValue(
@@ -774,6 +778,7 @@ void main() {
           ),
           retainedServerProvider.overrideWith((_) async => null),
           serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+          performanceModeActiveProvider.overrideWithValue(false),
         ],
         child: testNavisApp,
       ),
@@ -801,6 +806,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: _noDbOverrides(
+            performanceModeOff: false,
             extras: [
               serverConfigStateProvider.overrideWithValue(
                 const AsyncData(null),
@@ -851,6 +857,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: _noDbOverrides(
+            performanceModeOff: false,
             extras: [
               serverConfigStateProvider.overrideWithValue(
                 const AsyncData(null),
