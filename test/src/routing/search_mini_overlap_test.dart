@@ -39,6 +39,7 @@ import '../../helpers/test_database.dart';
 import '../../helpers/test_theme.dart';
 
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -874,6 +875,38 @@ void main() {
       DockFrame.maybeOf(tester.element(find.byType(Scrollable).first))!;
   void goTo(WidgetTester tester, String route) =>
       GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+
+  // The list end pad: Floating clears the halo of the card; Docked has no
+  // halo, so the last row sits right above the flat block.
+  for (final (style, expected) in <(String, double)>[
+    ('floating', kDockHaloReach),
+    ('docked', 0.0),
+    ('dockedCompact', 0.0),
+  ]) {
+    _testApp('phone 390x844 $style settings: list end pad is $expected', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), padding: homeBar, style: style);
+      goTo(tester, AppRoutes.settings);
+      await _settle(tester, 15);
+      final list = tester.widget<ListView>(find.byType(ListView).first);
+      expect(list.padding!.resolve(TextDirection.ltr).bottom, expected);
+    });
+
+    _testApp('phone 390x844 $style search: list end pad is $expected', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), padding: homeBar, style: style);
+      goTo(tester, AppRoutes.search);
+      await _settle(tester, 15);
+      // No recent searches in the fixture: the empty state sits in the same
+      // list slot the rows would, under the padded MediaQuery.
+      final padding = MediaQuery.paddingOf(
+        tester.element(find.byType(EmptyState)),
+      );
+      expect(padding.bottom, expected);
+    });
+  }
 
   for (final (style, height) in docks) {
     for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {

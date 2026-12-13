@@ -429,11 +429,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 if (hasQuery && showChips) const _OfflineSearchBanner(),
                 Expanded(
                   // The dock slot is below the field, not under the list.
-                  // The halo of the card fades its end, so the list clears it.
+                  // The halo of the card fades its end, so the list clears it;
+                  // the flat Docked block has no halo.
                   child: MediaQuery(
                     data: MediaQuery.of(context).copyWith(
-                      padding: MediaQuery.paddingOf(context)
-                          .copyWith(bottom: kDockHaloReach),
+                      padding: MediaQuery.paddingOf(context).copyWith(
+                        bottom: (DockFrame.maybeOf(context)?.docked ?? false)
+                            ? 0
+                            : kDockHaloReach,
+                      ),
                     ),
                     child: hasQuery
                         ? _buildResults()
