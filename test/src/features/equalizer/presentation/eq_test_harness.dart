@@ -32,6 +32,7 @@ Future<ProviderContainer> mount(
   EqConfiguration? configuration,
   ThemeData? theme,
   Widget? home,
+  Widget Function(Widget child)? wrap,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final db = createTestDatabase();
@@ -52,28 +53,31 @@ Future<ProviderContainer> mount(
   await container
       .read(equalizerProvider.notifier)
       .setConfiguration(configuration ?? eqPrecisionFixture);
+  Widget scope(Widget child) => wrap == null ? child : wrap(child);
   await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        theme: theme ?? (dark ? ThemeData.dark() : testTheme()),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(scale),
-            viewInsets: EdgeInsets.only(bottom: keyboard ? 300 : 0),
-          ),
-          child: AdaptiveContextScope(
-            adaptiveContext: resolveAdaptiveContext(
-              desktopRuntime: desktop,
-              viewportSize: size,
-              safePadding: EdgeInsets.zero,
+    scope(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: theme ?? (dark ? ThemeData.dark() : testTheme()),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scale),
+              viewInsets: EdgeInsets.only(bottom: keyboard ? 300 : 0),
             ),
-            child: child!,
+            child: AdaptiveContextScope(
+              adaptiveContext: resolveAdaptiveContext(
+                desktopRuntime: desktop,
+                viewportSize: size,
+                safePadding: EdgeInsets.zero,
+              ),
+              child: child!,
+            ),
           ),
+          home: home ?? const EqEditorScreen(),
         ),
-        home: home ?? const EqEditorScreen(),
       ),
     ),
   );
@@ -88,8 +92,10 @@ Future<ProviderContainer> mountView(
   bool desktop = false,
   double scale = 1,
   EqConfiguration? configuration,
+  Widget Function(Widget child)? wrap,
 }) => mount(
   tester,
+  wrap: wrap,
   size: size,
   desktop: desktop,
   scale: scale,

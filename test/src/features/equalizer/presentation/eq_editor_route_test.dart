@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,7 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
+import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 
 import '../../../../helpers/test_database.dart';
 import 'eq_test_harness.dart';
@@ -231,5 +234,38 @@ void main() {
     expect(find.byType(EqEditorScreen), findsNothing);
     expect(find.text('Resume Editing'), findsOneWidget);
     expect(_state(container).configuration.filters, older.filters);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('diagnostics open, edit and close round trip the editor', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('navis_eq_route_test_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final diagnostics = DiagnosticsPresentationController(
+      artifactRoot: root,
+      frameWaiter: () => tester.pumpAndSettle(),
+    );
+    final container = await mountView(tester, wrap: diagnostics.wrap);
+    await container.read(equalizerProvider.notifier).discardChanges();
+    await tester.pumpAndSettle();
+    // Editing actions are unavailable until the editor is open.
+    await expectLater(
+      diagnostics.activateEqualizerControl(action: 'selectBand'),
+      throwsA(isA<DiagnosticsPresentationUnavailable>()),
+    );
+    await diagnostics.activateEqualizerControl(action: 'open');
+    expect(find.byType(EqEditorScreen), findsOneWidget);
+    await diagnostics.activateEqualizerControl(action: 'selectBand', index: 1);
+    await _nudge(container);
+    await diagnostics.activateEqualizerControl(
+      action: 'close',
+      value: 'discard',
+    );
+    expect(find.byType(EqEditorScreen), findsNothing);
+    expect(find.text('Edit'), findsOneWidget);
+    await expectLater(
+      diagnostics.activateEqualizerControl(action: 'close'),
+      throwsA(isA<DiagnosticsPresentationUnavailable>()),
+    );
   }, skip: !sqliteAvailable);
 }
