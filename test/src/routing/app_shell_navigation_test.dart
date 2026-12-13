@@ -12909,7 +12909,9 @@ void main() {
       of: indexList(),
       matching: find.byWidgetPredicate(
         (w) =>
-            (w is ListTile && (w.title as Text).data == title) ||
+            (w is ListTile &&
+                w.title is Text &&
+                (w.title as Text).data == title) ||
             (w is DesktopListRow && w.title == title),
       ),
     );

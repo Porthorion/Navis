@@ -1,7 +1,6 @@
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +15,8 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart'
+    show LibrarySection;
 import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
@@ -46,6 +47,18 @@ Finder pageText(String data) => find.byElementPredicate((element) {
   });
   return !inBand;
 });
+
+/// Opens the collapsed "Show and Order Sections" group and scrolls it in.
+Future<void> openHomeSections(WidgetTester tester) async {
+  final title = find.text('Show and Order Sections');
+  await tester.scrollUntilVisible(
+    title,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.tap(title);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -159,12 +172,20 @@ void main() {
     return container;
   }
 
-  testWidgets('no section is a dropdown: every control is visible untapped', (
-    tester,
-  ) async {
+  testWidgets('the Home sections fold into one collapsed disclosure that holds '
+      'all 18 rows', (tester) async {
     tallView(tester);
     await pumpInterface(tester);
-    expect(find.byType(SettingsCollapsibleGroup), findsNothing);
+    final group = find.byType(SettingsCollapsibleGroup);
+    expect(group, findsOneWidget);
+    expect(find.text('Show and Order Sections'), findsOneWidget);
+    expect(find.text('15 of 18 shown'), findsOneWidget);
+    // Collapsed: no row can be hit, and the page has no other dropdown.
+    expect(
+      find.text(l10n.homeSectionRecentlyAdded).hitTestable(),
+      findsNothing,
+    );
+    expect(find.byType(ExpansionTile), findsNothing);
     for (final heading in <String>[
       l10n.appearanceHomeSectionsLabel,
       l10n.appearancePagesSectionLabel,
@@ -172,12 +193,76 @@ void main() {
     ]) {
       expect(pageText(heading), findsOneWidget);
     }
-    expect(pageText(l10n.homeSectionRecentlyAdded), findsOneWidget);
+    // The Library tabs stay visible, outside the group.
+    expect(
+      find.descendant(
+        of: group,
+        matching: find.byKey(const ValueKey<String>('library-page-albums')),
+      ),
+      findsNothing,
+    );
     expect(
       find.byKey(const ValueKey<String>('library-page-albums')),
       findsOneWidget,
     );
-    expect(find.byType(ExpansionTile), findsNothing);
+
+    await openHomeSections(tester);
+    expect(
+      find.text(l10n.homeSectionRecentlyAdded).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: group,
+        matching: find.byType(ReorderableDragStartListener),
+      ),
+      findsNWidgets(18),
+    );
+  });
+
+  testWidgets('Library Tabs rows share one height (Albums has no subtitle)', (
+    tester,
+  ) async {
+    // The test font (Ahem) wraps every subtitle on a phone, so only the wide
+    // layout has the one-line subtitles whose height this holds even.
+    for (final width in <double>[1000]) {
+      setAdaptiveTestViewport(tester, Size(width, 2400));
+      await pumpInterface(tester);
+      final heights = <double>{
+        for (final section in LibrarySection.values)
+          tester
+              .getSize(
+                find.byKey(ValueKey<String>('library-page-${section.name}')),
+              )
+              .height,
+      };
+      expect(heights.length, 1, reason: 'width $width: $heights');
+    }
+  });
+
+  testWidgets('the closed disclosure builds no rows, so Tab skips them', (
+    tester,
+  ) async {
+    tallView(tester);
+    await pumpInterface(tester);
+    expect(
+      find.byKey(const ValueKey<String>(HomeSectionIds.jumpBackIn)),
+      findsNothing,
+    );
+    await openHomeSections(tester);
+    expect(
+      find.byKey(const ValueKey<String>(HomeSectionIds.jumpBackIn)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the count follows hidden sections and locked pages', (
+    tester,
+  ) async {
+    tallView(tester);
+    await pumpInterface(tester, showGenresPage: false);
+    // Browse by Genre needs the Genres page: 14 of 18 on Home.
+    expect(find.text('14 of 18 shown'), findsOneWidget);
   });
 
   testWidgets(
@@ -239,7 +324,7 @@ void main() {
     );
 
     expect(find.byTooltip('Back'), findsOneWidget);
-    expect(tester.getSize(find.byType(SectionPreviewScrollView)).width, 1040);
+    expect(tester.getSize(find.byType(ListView).first).width, 1040);
     expect(find.text(l10n.desktopNavbarSectionLabel), findsNothing);
     await expectLater(
       find.byType(InterfaceSettingsScreen),
@@ -323,6 +408,7 @@ void main() {
     testWidgets('with the page on, the row is a normal row', (tester) async {
       tallView(tester);
       await pumpInterface(tester);
+      await openHomeSections(tester);
       expect(find.text(l10n.homeSectionBrowseByGenre), findsOneWidget);
       expect(find.text(l10n.homeSectionYourArtists), findsOneWidget);
       expect(find.text(l10n.homeSectionJumpBackIn), findsOneWidget);
@@ -339,6 +425,7 @@ void main() {
         'page back', (tester) async {
       tallView(tester);
       final container = await pumpInterface(tester, showGenresPage: false);
+      await openHomeSections(tester);
       expect(find.text(l10n.homeSectionNeedsGenresPage), findsOneWidget);
       expect(find.text(l10n.homeSectionNeedsArtistsPage), findsNothing);
       final toggle = tester.widget<NavisSwitch>(switchOf('browse_by_genre'));
@@ -362,6 +449,7 @@ void main() {
         'the page back', (tester) async {
       tallView(tester);
       final container = await pumpInterface(tester, showRadioPage: false);
+      await openHomeSections(tester);
       expect(find.text(l10n.homeSectionNeedsRadioPage), findsOneWidget);
       expect(find.text(l10n.homeSectionNeedsGenresPage), findsNothing);
       final toggle = tester.widget<NavisSwitch>(switchOf('radio'));
@@ -384,6 +472,7 @@ void main() {
         'Artists on', (tester) async {
       tallView(tester);
       final container = await pumpInterface(tester, showArtistsPage: false);
+      await openHomeSections(tester);
       expect(find.text(l10n.homeSectionNeedsArtistsPage), findsOneWidget);
       expect(find.text(l10n.homeSectionNeedsGenresPage), findsNothing);
       expect(
@@ -401,6 +490,43 @@ void main() {
         container.read(navisDatabaseProvider).appSettingsDao.getSettings,
       );
       expect(settings?.showArtistsPage, isTrue);
+    });
+
+    testWidgets('a switched-off section keeps a full-contrast title and no '
+        'reason text', (tester) async {
+      tallView(tester);
+      final container = await pumpInterface(tester, live: true);
+      await tester.runAsync(() async {
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateHomeSectionsHidden(
+              jsonEncode(<String>[HomeSectionIds.jumpBackIn]),
+            );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await openHomeSections(tester);
+      final off = find.byKey(const ValueKey<String>(HomeSectionIds.jumpBackIn));
+      expect(
+        tester
+            .widget<NavisSwitch>(
+              find.descendant(of: off, matching: find.byType(NavisSwitch)),
+            )
+            .value,
+        isFalse,
+      );
+      final title = tester.widget<Text>(
+        find.descendant(
+          of: off,
+          matching: find.text(l10n.homeSectionJumpBackIn),
+        ),
+      );
+      expect(title.style, isNull, reason: 'not dimmed');
+      expect(
+        find.descendant(of: off, matching: find.byType(TextButton)),
+        findsNothing,
+      );
     });
   });
 
@@ -482,7 +608,7 @@ void main() {
       );
       final control = find.widgetWithText(
         SwitchListTile,
-        'Automatically Advance Recommendations',
+        'Auto-Advance Recommendations',
       );
       await tester.scrollUntilVisible(
         control,
@@ -529,11 +655,7 @@ void main() {
         ],
       );
       final page = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(
-        find.text('Home Sections'),
-        200,
-        scrollable: page,
-      );
+      await openHomeSections(tester);
       await tester.scrollUntilVisible(
         find.text('New Releases'),
         200,
@@ -593,10 +715,6 @@ void main() {
   });
   group('previews (G4)', () {
     const phone = Size(390, 844);
-    // The status bar is 0 in tests: top bar, then the band and its dashes.
-    const bandBottom =
-        kToolbarHeight + kSectionPreviewBandHeight + kSectionDashZone;
-
     ScrollPosition position(WidgetTester tester) =>
         tester.state<ScrollableState>(find.byType(Scrollable).first).position;
 
@@ -613,63 +731,38 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
-    // Puts the heading's top on the band's bottom edge.
-    Future<void> scrollToHeading(WidgetTester tester, String text) async {
-      // Sections far below are built lazily: walk down until it is built.
-      while (pageText(text).evaluate().isEmpty &&
-          position(tester).pixels < position(tester).maxScrollExtent) {
-        position(tester).jumpTo(
-          math.min(
-            position(tester).pixels + 300,
-            position(tester).maxScrollExtent,
+    testWidgets(
+      'a phone shows the Song Titles preview inline under the switch, '
+      'with no pinned band',
+      (tester) async {
+        setAdaptiveTestViewport(tester, phone);
+        await pumpInterface(tester);
+        expect(find.byType(SectionPreviewScrollView), findsNothing);
+        expect(find.byType(SliverPersistentHeader), findsNothing);
+        expect(find.byType(SongTitlesPreviewStage), findsOneWidget);
+        expect(find.byType(HomeSectionsPreviewStage), findsNothing);
+        expect(find.byType(LibraryPagesPreviewStage), findsNothing);
+        expect(
+          find.text(
+            l10n.appearancePreviewLabel(l10n.interfaceSongTitlesHeading),
           ),
+          findsOneWidget,
         );
+        final keep = tester.getRect(
+          find.text(l10n.appearanceKeepTitleVersionLabel),
+        );
+        final stage = tester.getRect(find.byType(SongTitlesPreviewStage));
+        final home = tester.getTopLeft(
+          find.text(l10n.appearanceHomeSectionsLabel),
+        );
+        expect(stage.top, greaterThan(keep.bottom));
+        expect(home.dy, greaterThan(stage.bottom));
+        // It scrolls away with the page.
+        position(tester).jumpTo(position(tester).maxScrollExtent);
         await tester.pump();
-      }
-      final top = tester.getTopLeft(pageText(text)).dy;
-      position(tester).jumpTo(position(tester).pixels + top - bandBottom);
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('three sections, their stages in order, Song Titles at rest', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, phone);
-      await pumpInterface(tester);
-      expect(find.byType(SectionPreviewScrollView), findsOneWidget);
-      final sections = tester
-          .widget<SectionPreviewScrollView>(
-            find.byType(SectionPreviewScrollView),
-          )
-          .sections;
-      expect(sections.map((s) => s.label), <String>[
-        l10n.interfaceSongTitlesHeading,
-        l10n.appearanceHomeSectionsLabel,
-        l10n.appearancePagesSectionLabel,
-      ]);
-      expect(sections.map((s) => s.stage.runtimeType), <Type>[
-        SongTitlesPreviewStage,
-        HomeSectionsPreviewStage,
-        LibraryPagesPreviewStage,
-      ]);
-      // At scroll 0 the band shows Song Titles; the row and the next heading
-      // are on screen under it.
-      expect(find.byType(SongTitlesPreviewStage), findsOneWidget);
-      expect(
-        find.text(l10n.appearancePreviewLabel(l10n.interfaceSongTitlesHeading)),
-        findsOneWidget,
-      );
-      final keep = tester.getRect(
-        find.text(l10n.appearanceKeepTitleVersionLabel),
-      );
-      expect(keep.top, greaterThanOrEqualTo(bandBottom));
-      expect(keep.bottom, lessThan(844));
-      final home = tester.getTopLeft(
-        find.text(l10n.appearanceHomeSectionsLabel),
-      );
-      expect(home.dy, greaterThan(keep.bottom));
-      expect(home.dy, lessThan(844));
-    });
+        expect(find.byType(SongTitlesPreviewStage).hitTestable(), findsNothing);
+      },
+    );
 
     group('Song Titles stage', () {
       const suffix = '(Remastered 2011)';
@@ -728,33 +821,8 @@ void main() {
       });
     });
 
-    testWidgets('scrolling to a heading swaps the stage and the label', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, phone);
-      await pumpInterface(tester);
-      await scrollToHeading(tester, l10n.appearanceHomeSectionsLabel);
-      expect(find.byType(HomeSectionsPreviewStage), findsOneWidget);
-      expect(find.byType(SongTitlesPreviewStage), findsNothing);
-      expect(
-        find.text(
-          l10n.appearancePreviewLabel(l10n.appearanceHomeSectionsLabel),
-        ),
-        findsOneWidget,
-      );
-      await scrollToHeading(tester, l10n.appearancePagesSectionLabel);
-      expect(find.byType(LibraryPagesPreviewStage), findsOneWidget);
-      expect(find.byType(HomeSectionsPreviewStage), findsNothing);
-      expect(
-        find.text(
-          l10n.appearancePreviewLabel(l10n.appearancePagesSectionLabel),
-        ),
-        findsOneWidget,
-      );
-    });
-
     group('search deep links', () {
-      testWidgets('keepVersions lands on its row, clear of the band', (
+      testWidgets('keepVersions lands on its row, clear of the app bar', (
         tester,
       ) async {
         setAdaptiveTestViewport(tester, phone);
@@ -763,12 +831,12 @@ void main() {
         final row = find.text(l10n.appearanceKeepTitleVersionLabel);
         expect(row, findsOneWidget);
         final rect = tester.getRect(row);
-        expect(rect.top, greaterThanOrEqualTo(bandBottom));
+        expect(rect.top, greaterThanOrEqualTo(kToolbarHeight));
         expect(rect.bottom, lessThanOrEqualTo(844));
         expect(row.hitTestable(), findsOneWidget);
       });
 
-      testWidgets('libraryPages lands clear of the band and tints Genres', (
+      testWidgets('libraryPages lands clear of the app bar and tints Genres', (
         tester,
       ) async {
         setAdaptiveTestViewport(tester, phone);
@@ -780,8 +848,8 @@ void main() {
         expect(genres, findsOneWidget);
         expect(
           tester.getRect(genres).top,
-          greaterThanOrEqualTo(bandBottom - 1),
-          reason: 'not under the pinned band',
+          greaterThanOrEqualTo(kToolbarHeight - 1),
+          reason: 'not under the app bar',
         );
         expect(genres.hitTestable(), findsOneWidget);
         final colors = Theme.of(tester.element(genres)).colorScheme;
@@ -793,19 +861,16 @@ void main() {
       });
     });
 
-    testWidgets('a Home row dragged near the pinned band edge still drops '
-        'where it is let go', (tester) async {
+    testWidgets('a Home row dragged up in the disclosure drops where it is '
+        'let go and persists', (tester) async {
       setAdaptiveTestViewport(tester, phone);
       final container = await pumpInterface(tester, live: true);
-      await scrollToHeading(tester, l10n.appearanceHomeSectionsLabel);
-      // Bring the third row (You Might Like) just under the band edge.
+      await openHomeSections(tester);
       final row = find.byKey(
         const ValueKey<String>(HomeSectionIds.randomAlbums),
       );
-      final rowTop = tester.getTopLeft(row).dy;
-      position(tester)
-          .jumpTo(position(tester).pixels + rowTop - bandBottom - 8);
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.ensureVisible(row);
+      await tester.pump();
       final handle = find.descendant(
         of: row,
         matching: find.byIcon(Icons.drag_handle),
@@ -831,23 +896,6 @@ void main() {
         HomeSectionIds.quickPicks,
       ]);
     });
-
-    // scrollToHeading cannot reach the first heading (it jumps to the end
-    // when the heading is not built, and Song Titles is then gone).
-    Future<void> showStage(WidgetTester tester, String heading) async {
-      if (heading == l10n.interfaceSongTitlesHeading) {
-        position(tester).jumpTo(0);
-        await tester.pumpAndSettle();
-      } else {
-        await scrollToHeading(tester, heading);
-      }
-    }
-
-    final stageTypes = <(String, Type)>[
-      (l10n.interfaceSongTitlesHeading, SongTitlesPreviewStage),
-      (l10n.appearanceHomeSectionsLabel, HomeSectionsPreviewStage),
-      (l10n.appearancePagesSectionLabel, LibraryPagesPreviewStage),
-    ];
 
     group('wide windows', () {
       for (final (name, size, desktop) in const <(String, Size, bool)>[
@@ -880,7 +928,9 @@ void main() {
           expect(inFrame(SongTitlesPreviewStage), findsOneWidget);
           // The section list under the frame jumps the page; the column
           // follows it to Page Visibility.
-          await tester.tap(pageText(l10n.appearancePagesSectionLabel));
+          await tester.tap(
+            find.byKey(const ValueKey<String>('sectionIndicator2')),
+          );
           await tester.pumpAndSettle();
           expect(inFrame(LibraryPagesPreviewStage), findsOneWidget);
           expect(inFrame(SongTitlesPreviewStage), findsNothing);
@@ -889,35 +939,27 @@ void main() {
       }
     });
 
-    testWidgets('a short window is a plain list: no band, no stage, no crash', (
+    testWidgets('a short window keeps the inline preview and does not crash', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 500));
       await pumpInterface(tester);
-      expect(find.byType(SongTitlesPreviewStage), findsNothing);
+      expect(find.byType(SongTitlesPreviewStage), findsOneWidget);
       expect(find.byType(HomeSectionsPreviewStage), findsNothing);
-      expect(find.byType(LibraryPagesPreviewStage), findsNothing);
       expect(find.text(l10n.appearanceKeepTitleVersionLabel), findsOneWidget);
       position(tester).jumpTo(position(tester).maxScrollExtent);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('2.0x text at 320x640: every stage, no overflow', (
-      tester,
-    ) async {
+    testWidgets('2.0x text at 320x640: preview and open disclosure, no '
+        'overflow', (tester) async {
       setAdaptiveTestViewport(tester, const Size(320, 640));
       await pumpInterface(tester, textScaler: const TextScaler.linear(2));
       expect(tester.takeException(), isNull);
-      for (final (heading, stage) in stageTypes) {
-        await showStage(tester, heading);
-        expect(
-          find.byWidgetPredicate((w) => w.runtimeType == stage),
-          findsOneWidget,
-          reason: heading,
-        );
-        expect(tester.takeException(), isNull, reason: heading);
-      }
+      expect(find.byType(SongTitlesPreviewStage), findsOneWidget);
+      await openHomeSections(tester);
+      expect(tester.takeException(), isNull);
       position(tester).jumpTo(position(tester).maxScrollExtent);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -928,81 +970,33 @@ void main() {
       ('dark', buildDarkTheme(defaultColorSchemeSeedColor)),
       ('AMOLED', buildOledTheme(defaultColorSchemeSeedColor)),
     ]) {
-      testWidgets('$name: every stage renders', (tester) async {
+      testWidgets('$name: the inline preview renders', (tester) async {
         setAdaptiveTestViewport(tester, phone);
         await pumpInterface(tester, theme: theme);
-        for (final (heading, stage) in stageTypes) {
-          await showStage(tester, heading);
-          expect(
-            find.byWidgetPredicate((w) => w.runtimeType == stage),
-            findsOneWidget,
-            reason: '$name $heading',
-          );
-        }
+        expect(find.byType(SongTitlesPreviewStage), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
 
-    for (final reduced in <bool>[false, true]) {
-      testWidgets(
-        'hiding a Home section ${reduced ? 'swaps at once under '
-                  'Reduce Motion' : 'crossfades'}',
-        (tester) async {
-          setAdaptiveTestViewport(tester, phone);
-          final container = await pumpInterface(
-            tester,
-            live: true,
-            reduceMotion: reduced,
-          );
-          await scrollToHeading(tester, l10n.appearanceHomeSectionsLabel);
-          final first = find.byKey(
-            const ValueKey<String>(
-              'homeStageSection-${HomeSectionIds.jumpBackIn}',
-            ),
-          );
-          expect(first, findsOneWidget);
-          await tester.runAsync(() async {
-            await container
-                .read(navisDatabaseProvider)
-                .appSettingsDao
-                .updateHomeSectionsHidden(
-                  jsonEncode(<String>[HomeSectionIds.jumpBackIn]),
-                );
-            await Future<void>.delayed(const Duration(milliseconds: 50));
-          });
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 16));
-          // Motion on: the old tiles are still fading out a frame later.
-          expect(first, reduced ? findsNothing : findsOneWidget);
-          await tester.pump(const Duration(milliseconds: 300));
-          expect(first, findsNothing);
-        },
-      );
-    }
-
-    testWidgets('semantics: the band label is read, never the stages', (
+    testWidgets('semantics: the preview label is read, never the stage', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, phone);
       final handle = tester.ensureSemantics();
       await pumpInterface(tester);
-      for (final (heading, stage) in stageTypes) {
-        await showStage(tester, heading);
-        expect(
-          find.bySemanticsLabel(l10n.appearancePreviewLabel(heading)),
-          findsOneWidget,
-          reason: heading,
-        );
-        expect(
-          find.ancestor(
-            of: find.byWidgetPredicate((w) => w.runtimeType == stage),
-            matching: find.byType(ExcludeSemantics),
-          ),
-          findsWidgets,
-          reason: '$heading stage is excluded',
-        );
-      }
-      await showStage(tester, l10n.interfaceSongTitlesHeading);
+      expect(
+        find.bySemanticsLabel(
+          l10n.appearancePreviewLabel(l10n.interfaceSongTitlesHeading),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: find.byType(SongTitlesPreviewStage),
+          matching: find.byType(ExcludeSemantics),
+        ),
+        findsWidgets,
+      );
       expect(find.bySemanticsLabel(RegExp('Low Tide')), findsNothing);
       handle.dispose();
     });

@@ -93,6 +93,60 @@ void main() {
     }
   });
 
+  testWidgets('the master card names its state and every row has an icon', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    expect(find.text('Haptics On'), findsOneWidget);
+    expect(find.text('Haptics Off'), findsNothing);
+    expect(
+      find.text(
+        "Vibrate on taps, gestures and alerts. Your phone's touch feedback "
+        'setting also applies.',
+      ),
+      findsOneWidget,
+    );
+    expect(h.tile('haptics-master').secondary, isNotNull);
+    for (final category in HapticCategory.values) {
+      expect(
+        h.tile('haptics-${category.name}').secondary,
+        isNotNull,
+        reason: category.name,
+      );
+    }
+    await h.tap('haptics-master');
+    expect(find.text('Haptics Off'), findsOneWidget);
+    expect(find.text('Haptics On'), findsNothing);
+  });
+
+  testWidgets('rows sit under Feedback For and Alerts, in that order', (
+    tester,
+  ) async {
+    await _pump(tester);
+    double top(Finder f) => tester.getTopLeft(f).dy;
+    final feedback = find.text('Feedback For');
+    final alerts = find.text('Alerts');
+    expect(feedback, findsOneWidget);
+    expect(alerts, findsOneWidget);
+    final first = find.byKey(const ValueKey<String>('haptics-playerGestures'));
+    final last = find.byKey(const ValueKey<String>('haptics-likesAndAlerts'));
+    final note = find.byKey(const ValueKey<String>('haptics-notifications'));
+    expect(top(feedback), lessThan(top(first)));
+    expect(top(last), lessThan(top(alerts)));
+    expect(top(alerts), lessThan(top(note)));
+  });
+
+  testWidgets('iOS has no Alerts heading either', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await _pump(tester);
+      expect(find.text('Alerts'), findsNothing);
+      expect(find.text('Feedback For'), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('iOS hides the Notifications category', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {

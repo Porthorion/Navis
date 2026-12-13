@@ -539,6 +539,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Haptics settings open with a status card and group their switches '
+        'under Feedback For and Alerts, and Home & Library folds the Home '
+        'sections into one list with the song title preview beside its switch',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Speed & Pitch quick picks now step by 0.2: 0.6×, 0.8×, 1×, 1.2× '
         'and 1.4×',
         type: ChangelogEntryType.improvement,

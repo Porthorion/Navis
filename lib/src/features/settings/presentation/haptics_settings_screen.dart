@@ -18,7 +18,9 @@ import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 
 /// Settings › Haptics (phones and tablets): one master switch and one switch
 /// per [HapticCategory].
@@ -81,80 +83,132 @@ class HapticsSettingsScreen extends ConsumerWidget {
         l10n.hapticsNotificationsSubtitle,
       ),
     };
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final scheme = Theme.of(context).colorScheme;
+    const rowPadding = EdgeInsetsDirectional.symmetric(horizontal: 16);
+    Widget row(HapticCategory category) => _target(
+      category,
+      NavisSwitchListTile(
+        key: ValueKey<String>('haptics-${category.name}'),
+        contentPadding: rowPadding,
+        secondary: Icon(_icons[category]),
+        // The stored choice shows even while locked.
+        value: prefs.isOn(category),
+        onChanged: prefs.enabled
+            ? (value) => unawaited(
+                _write(
+                  context,
+                  ref,
+                  (repository) => repository.setHapticCategoryEnabled(
+                    category,
+                    enabled: value,
+                  ),
+                ),
+              )
+            : null,
+        title: Text(copy[category]!.$1),
+        subtitle: Text(copy[category]!.$2),
+      ),
+    );
+    const feedback = <HapticCategory>[
+      HapticCategory.playerGestures,
+      HapticCategory.playbackButtons,
+      HapticCategory.slidersAndRulers,
+      HapticCategory.switchesAndSteppers,
+      HapticCategory.listsAndMenus,
+      HapticCategory.likesAndAlerts,
+    ];
     return SettingsFocusScope(
       focus: focus,
       child: SettingsPageWidth(
+        fill: settingsTwoColumns(context),
         child: DockInsetBuilder(
           builder: (context, dockInset) => ListView(
             scrollCacheExtent: focus != null
                 ? const ScrollCacheExtent.pixels(20000)
                 : null,
-            padding: EdgeInsets.fromLTRB(
-              NavisSpace.md,
-              NavisSpace.xs,
-              NavisSpace.md,
-              NavisSpace.xxl + dockInset,
+            padding: EdgeInsets.only(
+              top: NavisSpace.xs,
+              bottom: NavisSpace.xxl + dockInset,
             ),
-            children: <Widget>[
+            children: SettingsColumns.split(context, <Widget>[
               SettingsSearchTarget(
                 item: SettingsSearchItem.hapticsMaster,
-                child: NavisSwitchListTile(
-                  key: const ValueKey<String>('haptics-master'),
-                  contentPadding: EdgeInsets.zero,
-                  // The master clicks for itself, whatever the preferences say,
-                  // so the user feels this switch work in both directions.
-                  haptic: false,
-                  value: prefs.enabled,
-                  onChanged: (value) {
-                    NavisHaptics.masterToggle(value);
-                    unawaited(
-                      _write(
-                        context,
-                        ref,
-                        (repository) =>
-                            repository.setHapticsEnabled(enabled: value),
+                // The card is the page's one status: the same surface as the
+                // collapsible groups, tokens copied.
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: NavisSpace.md,
+                    vertical: NavisSpace.xxs,
+                  ),
+                  child: Material(
+                    color: scheme.surfaceContainerLow,
+                    borderRadius: NavisShapeData.of(context).mdAll,
+                    clipBehavior: Clip.antiAlias,
+                    child: NavisSwitchListTile(
+                      key: const ValueKey<String>('haptics-master'),
+                      contentPadding: rowPadding,
+                      secondary: Icon(
+                        Icons.vibration_rounded,
+                        color: scheme.primary,
                       ),
-                    );
-                  },
-                  title: Text(l10n.hapticsMasterTitle),
-                  subtitle: Text(l10n.hapticsMasterSubtitle),
-                ),
-              ),
-              const Divider(height: NavisSpace.lg),
-              for (final category in HapticCategory.values)
-                // Download notifications are Android-only (DownloadNotifier).
-                if (category != HapticCategory.notifications ||
-                    defaultTargetPlatform == TargetPlatform.android)
-                  _target(
-                    category,
-                    NavisSwitchListTile(
-                      key: ValueKey<String>('haptics-${category.name}'),
-                      contentPadding: EdgeInsets.zero,
-                      // The stored choice shows even while locked.
-                      value: prefs.isOn(category),
-                      onChanged: prefs.enabled
-                          ? (value) => unawaited(
-                              _write(
-                                context,
-                                ref,
-                                (repository) =>
-                                    repository.setHapticCategoryEnabled(
-                                      category,
-                                      enabled: value,
-                                    ),
-                              ),
-                            )
-                          : null,
-                      title: Text(copy[category]!.$1),
-                      subtitle: Text(copy[category]!.$2),
+                      // The master clicks for itself, whatever the
+                      // preferences say, so the user feels this switch work in
+                      // both directions.
+                      haptic: false,
+                      value: prefs.enabled,
+                      onChanged: (value) {
+                        NavisHaptics.masterToggle(value);
+                        unawaited(
+                          _write(
+                            context,
+                            ref,
+                            (repository) =>
+                                repository.setHapticsEnabled(enabled: value),
+                          ),
+                        );
+                      },
+                      title: Text(
+                        prefs.enabled
+                            ? l10n.hapticsMasterOn
+                            : l10n.hapticsMasterOff,
+                      ),
+                      subtitle: Text(l10n.hapticsMasterSubtitle),
                     ),
                   ),
-            ],
+                ),
+              ),
+              AppearanceHeading(
+                title: l10n.hapticsFeedbackHeading,
+                level: AppearanceHeadingLevel.section,
+              ),
+              for (final category in feedback.take(3)) row(category),
+              const SettingsColumnBreak(),
+              for (final category in feedback.skip(3)) row(category),
+              // Download notifications are Android-only (DownloadNotifier).
+              if (android) ...<Widget>[
+                AppearanceHeading(
+                  title: l10n.hapticsAlertsHeading,
+                  level: AppearanceHeadingLevel.section,
+                ),
+                row(HapticCategory.notifications),
+              ],
+            ]),
           ),
         ),
       ),
     );
   }
+
+  static const _icons = <HapticCategory, IconData>{
+    HapticCategory.playerGestures: Icons.keyboard_tab_rounded,
+    HapticCategory.playbackButtons: Icons.play_arrow_outlined,
+    HapticCategory.slidersAndRulers: Icons.tune_rounded,
+    HapticCategory.switchesAndSteppers: Icons.toggle_on_outlined,
+    HapticCategory.listsAndMenus: Icons.menu_rounded,
+    HapticCategory.likesAndAlerts: Icons.favorite_border_rounded,
+    HapticCategory.notifications: Icons.notifications_none_rounded,
+  };
 
   static const _items = <HapticCategory, SettingsSearchItem>{
     HapticCategory.playerGestures: SettingsSearchItem.hapticsPlayerGestures,

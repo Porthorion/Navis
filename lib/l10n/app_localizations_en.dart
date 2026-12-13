@@ -386,8 +386,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hapticsMasterTitle => 'Haptics';
 
   @override
+  String get hapticsMasterOn => 'Haptics On';
+
+  @override
+  String get hapticsMasterOff => 'Haptics Off';
+
+  @override
   String get hapticsMasterSubtitle =>
-      'Off: Navis never vibrates. Your phone\'s touch feedback setting also applies.';
+      'Vibrate on taps, gestures and alerts. Your phone\'s touch feedback setting also applies.';
+
+  @override
+  String get hapticsFeedbackHeading => 'Feedback For';
+
+  @override
+  String get hapticsAlertsHeading => 'Alerts';
 
   @override
   String get hapticsPlayerGesturesTitle => 'Player Gestures';
@@ -5568,6 +5580,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceHomeSectionsLabel => 'Home Sections';
 
   @override
+  String get interfaceHomeSectionsGroupTitle => 'Show and Order Sections';
+
+  @override
+  String interfaceHomeSectionsCount(int shown, int total) {
+    return '$shown of $total shown';
+  }
+
+  @override
   String get appearanceDensityLabel => 'Density';
 
   @override
@@ -6215,7 +6235,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceRecommendationsAutoAdvance =>
-      'Automatically Advance Recommendations';
+      'Auto-Advance Recommendations';
 
   @override
   String get appearanceRecommendationsAutoAdvanceSub =>
