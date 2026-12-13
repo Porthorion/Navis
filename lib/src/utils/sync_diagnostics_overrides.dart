@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/performance/domain/performance_mode.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
@@ -19,6 +20,9 @@ class SyncDiagnosticsOverrides {
     this.forceSearchRemoteFailure = false,
     this.radioPresentationFixture = false,
     this.artistTopTracksPresentationFixture = false,
+    this.performanceTier,
+    this.thermal,
+    this.powerSave,
   });
 
   factory fromJson(Map<String, Object?> json) {
@@ -48,6 +52,13 @@ class SyncDiagnosticsOverrides {
           json['radioPresentationFixture'] as bool? ?? false,
       artistTopTracksPresentationFixture:
           json['artistTopTracksPresentationFixture'] as bool? ?? false,
+      performanceTier: DeviceTier.values
+          .where((tier) => tier.name == json['performanceTier'])
+          .firstOrNull,
+      thermal: ThermalLevel.values
+          .where((level) => level.name == json['thermal'])
+          .firstOrNull,
+      powerSave: json['powerSave'] as bool?,
     );
   }
 
@@ -63,6 +74,12 @@ class SyncDiagnosticsOverrides {
   final bool radioPresentationFixture;
   final bool artistTopTracksPresentationFixture;
 
+  /// Performance Mode: replace the device tier, the thermal status or the
+  /// battery-saver flag the platform reports.
+  final DeviceTier? performanceTier;
+  final ThermalLevel? thermal;
+  final bool? powerSave;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'networkType': networkType?.name,
     'nativeMetered': nativeMetered,
@@ -75,6 +92,9 @@ class SyncDiagnosticsOverrides {
     'forceSearchRemoteFailure': forceSearchRemoteFailure,
     'radioPresentationFixture': radioPresentationFixture,
     'artistTopTracksPresentationFixture': artistTopTracksPresentationFixture,
+    'performanceTier': performanceTier?.name,
+    'thermal': thermal?.name,
+    'powerSave': powerSave,
   };
 }
 

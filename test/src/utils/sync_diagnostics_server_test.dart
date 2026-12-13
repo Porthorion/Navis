@@ -71,6 +71,8 @@ import 'package:navis/src/features/auth/presentation/server_connection_provider.
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
+import 'package:navis/src/features/performance/domain/performance_mode.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 import 'package:navis/src/utils/sync_diagnostics_server.dart';
 import 'package:path/path.dart' as p;
@@ -2855,6 +2857,38 @@ void main() {
     expect(cleared.body['nativeMetered'], isNull);
     expect(cleared.body['forceSearchRemoteFailure'], isFalse);
     expect(cleared.body['artistTopTracksPresentationFixture'], isFalse);
+  });
+
+  test('performance route reflects overrides and the preference', () async {
+    final fixture = await _startFixture(SyncDiagnosticsMode.clone);
+    addTearDown(fixture.close);
+
+    final idle = await fixture.get('/v1/diagnostics/performance');
+    expect(idle.statusCode, HttpStatus.ok);
+    expect(idle.body['active'], isFalse);
+    expect(idle.body['preference'], 'auto');
+    expect(idle.body['checkVersion'], 1);
+
+    await fixture.post('/v1/diagnostics/overrides', <String, Object?>{
+      'performanceTier': 'weak',
+      'thermal': 'moderate',
+      'powerSave': true,
+    });
+    final weak = await fixture.get('/v1/diagnostics/performance');
+    expect(weak.body['tier'], 'weak');
+    expect(weak.body['thermal'], 'moderate');
+    expect(weak.body['thermalHot'], isTrue);
+    expect(weak.body['powerSave'], isTrue);
+    expect(weak.body['active'], isTrue);
+    expect(weak.body['reason'], 'weakDevice');
+
+    await fixture.container
+        .read(performanceModeProvider.notifier)
+        .setPreference(PerformanceModePreference.off);
+    final off = await fixture.get('/v1/diagnostics/performance');
+    expect(off.body['preference'], 'off');
+    expect(off.body['active'], isFalse);
+    expect(off.body['reason'], isNull);
   });
 
   test('clone diagnostics can simulate foreground sync admission', () async {

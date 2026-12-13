@@ -19,6 +19,14 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// (value 1006). Same lifetime as [homeDefaultsId].
   static const int npDefaultsId = 3;
 
+  /// Row holding the Performance Mode preference: absent is Auto, 1 is On,
+  /// 2 is Off. Reset-proof like [homeDefaultsId]; Auto deletes the row.
+  static const int performanceModeId = 4;
+
+  /// Row caching the last Performance Mode device verdict
+  /// (`checkVersion * 10 + tier`), so a cold start uses it before the check.
+  static const int performanceTierId = 5;
+
   Future<int?> getVersion({int id = singletonId}) async {
     final row =
         await (select(cacheSystemStateTable)
@@ -36,4 +44,8 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
       ),
     );
   }
+
+  Future<void> clearVersion({int id = singletonId}) => (delete(
+    cacheSystemStateTable,
+  )..where((table) => table.id.equals(id))).go();
 }
