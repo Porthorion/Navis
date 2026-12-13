@@ -543,6 +543,30 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
   }
 
+  /// The phone Now Playing body builds its What's Next queue sheet (it
+  /// reports itself after the frame, never during build). The queue is the
+  /// sheet's only while Now Playing is also open: a collapsed player (the
+  /// diagnostics' queue-only open, keyboard) still gets the overlay.
+  bool _npHostsQueue = false;
+
+  /// Only the latest request applies: a sheet disposing (`false`) and its
+  /// successor mounting (`true`) in one frame must not let the older one land
+  /// after the newer and mount the overlay over a live sheet.
+  int _npHostsRequest = 0;
+
+  void _handleNpHostsQueueChanged(bool hosted) {
+    if (!mounted) {
+      return;
+    }
+    final request = ++_npHostsRequest;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || request != _npHostsRequest || _npHostsQueue == hosted) {
+        return;
+      }
+      setState(() => _npHostsQueue = hosted);
+    });
+  }
+
   void _handleCompactWideOverlayActiveChanged(bool active) {
     if (_compactWideInternalOverlayActive == active || !mounted) {
       return;
@@ -1141,6 +1165,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final showPlayer = playback.hasActivePlayback;
     final isExpanded = ref.watch(playerSheetExpandedProvider);
     final showQueueOverlay = ref.watch(queueOverlayVisibleProvider);
+    final npOwnsQueue = _npHostsQueue && isExpanded;
     final visibleLibrarySections = ref.watch(visibleLibrarySectionsProvider);
     final selectedLibrarySection = ref.watch(librarySectionProvider);
     // The remembered section is highlighted only on the Library page itself;
@@ -2735,9 +2760,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     isExpanded: isExpanded,
                                     // A folded (invisible) mini player
                                     // must not take drags over the page.
+                                    // While the Now Playing sheet holds the
+                                    // queue, no list drag may collapse the
+                                    // player (a short queue's list takes none).
                                     dragEnabled:
-                                        isExpanded ||
-                                        !_KeyboardUp.of(sheetContext),
+                                        (isExpanded ||
+                                            !_KeyboardUp.of(sheetContext)) &&
+                                        !(npOwnsQueue && showQueueOverlay),
                                     bottomInset: _BottomNavInset.of(
                                       sheetContext,
                                     ),
@@ -2831,8 +2860,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     // queue edits, so it must not be passed down.
                                     // Paused under the fullscreen queue (endless title marquee).
                                     fullPlayer: TickerMode(
-                                      enabled: !showQueueOverlay,
+                                      enabled: !showQueueOverlay || npOwnsQueue,
                                       child: NowPlayingScreen(
+                                        onHostsQueueChanged:
+                                            _handleNpHostsQueueChanged,
+                                        onHideQueue: _hideQueueWithAnimation,
                                         onShowQueue: () =>
                                             NavService.showQueue(context, ref),
                                         onCollapse: () => ref
@@ -3030,6 +3062,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                           if (showPlayer &&
                               !useDesktopShell &&
                               showQueueOverlay &&
+                              !npOwnsQueue &&
                               !useRailNavigation)
                             Positioned.fill(
                               left: 0,

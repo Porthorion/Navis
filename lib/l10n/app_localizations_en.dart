@@ -3368,6 +3368,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingUpNextEmpty => 'Nothing Up Next';
 
   @override
+  String get nowPlayingQueueCollapse => 'Collapse Queue';
+
+  @override
+  String get nowPlayingQueueExpand => 'Expand Queue';
+
+  @override
+  String get nowPlayingUpNextCollapsed => 'Collapsed';
+
+  @override
+  String get nowPlayingUpNextExpanded => 'Expanded';
+
+  @override
   String nowPlayingQueuePosition(int current, int total) {
     return 'Playing $current of $total';
   }

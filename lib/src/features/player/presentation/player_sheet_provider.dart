@@ -14,7 +14,15 @@ class PlayerOverlayController extends Notifier<List<PlayerOverlayRoute>> {
   @override
   List<PlayerOverlayRoute> build() => const <PlayerOverlayRoute>[];
 
-  void expand() => _push(PlayerOverlayRoute.nowPlaying);
+  /// Opens Now Playing under whatever is open, so a queue opened first
+  /// (diagnostics, keyboard) stays on top and Back still closes it first.
+  void expand() {
+    if (state.contains(PlayerOverlayRoute.nowPlaying)) return;
+    state = List<PlayerOverlayRoute>.unmodifiable(<PlayerOverlayRoute>[
+      PlayerOverlayRoute.nowPlaying,
+      ...state,
+    ]);
+  }
 
   void collapse() => _truncateFrom(PlayerOverlayRoute.nowPlaying);
 

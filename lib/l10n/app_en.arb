@@ -1450,6 +1450,10 @@
   "nowPlayingQueue": "Queue",
   "nowPlayingUpNextTitle": "Up Next",
   "nowPlayingUpNextEmpty": "Nothing Up Next",
+  "nowPlayingQueueCollapse": "Collapse Queue",
+  "nowPlayingQueueExpand": "Expand Queue",
+  "nowPlayingUpNextCollapsed": "Collapsed",
+  "nowPlayingUpNextExpanded": "Expanded",
   "nowPlayingQueuePosition": "Playing {current} of {total}",
   "@nowPlayingQueuePosition": {
     "placeholders": {

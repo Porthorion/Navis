@@ -2989,7 +2989,19 @@ at the full body height and the row count drops 2, 1, 0 only while
 the album line is never folded). The phone peek's rows are compact (56 dp, one
 title line, `nowPlayingUpNextRowHeight(compact: true)`, which `nowPlayingUpNextPeekHeight`
 and `NowPlayingUpNextPeek.compactRows` share) so two rows fit with real system bar
-insets; tablet peeks keep the song-row height. While inline lyrics show, they fill
+insets; tablet peeks keep the song-row height. On the phone the peek is the resting
+state of `NowPlayingQueueSheet` (`now_playing_queue_sheet.dart`): one controller
+(0 peek, 1 full) lifts a body-tall surface, and the peek crossfades into a pill,
+a 56 dp now-playing row and `QueueSheet(embeddedMode, showBottomBar, collapseButton)`
+over the last quarter of the travel. A drag or the Queue button raises it; the
+route (`NavService.showQueue` / `_hideQueueWithAnimation`) is flipped at drag
+release, one haptic per open and close, and an external flip (Back, tab change)
+animates without a haptic. At full `QueueSheetDragTracker` owns the pull-down.
+The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
+`npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
+phone player drag is off while the queue is open, and `showQueueOnly` with Now
+Playing collapsed keeps the overlay. Radio, Classic and Cover First keep the
+overlay; rotating to landscape closes the queue as before. While inline lyrics show, they fill
 the content column (phone: screen less 24 each side; stack form: `g.column`) by the
 cover's height, centred where the cover was (`buildArtOrLyrics(wideLyrics: true)`,
 the stack delegate's `coverWidth`), and no control moves. Touch tablet: as many rows as the height allows, never fewer than 2, with

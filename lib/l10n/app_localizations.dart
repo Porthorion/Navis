@@ -5301,6 +5301,30 @@ abstract class AppLocalizations {
   /// **'Nothing Up Next'**
   String get nowPlayingUpNextEmpty;
 
+  /// No description provided for @nowPlayingQueueCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse Queue'**
+  String get nowPlayingQueueCollapse;
+
+  /// No description provided for @nowPlayingQueueExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand Queue'**
+  String get nowPlayingQueueExpand;
+
+  /// No description provided for @nowPlayingUpNextCollapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapsed'**
+  String get nowPlayingUpNextCollapsed;
+
+  /// No description provided for @nowPlayingUpNextExpanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Expanded'**
+  String get nowPlayingUpNextExpanded;
+
   /// No description provided for @nowPlayingQueuePosition.
   ///
   /// In en, this message translates to:
