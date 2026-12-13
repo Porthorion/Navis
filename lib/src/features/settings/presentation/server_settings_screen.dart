@@ -175,7 +175,9 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                         CrossAxisAlignment.start,
                                     children: <Widget>[
                                       Text(
-                                        config.name ?? config.url,
+                                        config.name ??
+                                            parseServerUrl(config.url)?.host ??
+                                            config.url,
                                         style: theme.textTheme.headlineSmall
                                             ?.copyWith(
                                               fontWeight: FontWeight.w600,
@@ -385,6 +387,13 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
       );
     } on Object catch (error) {
       if (!mounted) return;
+      setState(
+        () => _addressStatus = {
+          primaryRole(config): error is SubsonicAuthException
+              ? AddressProbeStatus.authFailed
+              : AddressProbeStatus.unreachable,
+        },
+      );
       showAppNotice(
         context,
         message: _toUserMessage(error, l10n),
@@ -866,7 +875,8 @@ class _AddressRow extends StatelessWidget {
             ok ? Icons.check_circle_outline : Icons.error_outline,
             size: 20,
             color: ok ? cs.primary : cs.error,
-            semanticLabel: ok ? l10n.serverSettingsAddressReachable : failure,
+            // A failure is read from the text line under the URL.
+            semanticLabel: ok ? l10n.serverSettingsAddressReachable : null,
           );
     return Padding(
       key: ValueKey<String>('server-address-${role.name}'),

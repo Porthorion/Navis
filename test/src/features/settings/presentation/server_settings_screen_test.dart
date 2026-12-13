@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
@@ -30,6 +31,9 @@ class _FakeServerConnectionService extends ServerConnectionService {
     capabilities: ServerCapabilities(),
   );
   int callCount = 0;
+
+  /// Thrown by [probe] (the single-address test) when set.
+  Object? probeError;
   Map<String, AddressProbeStatus> outcomes = {};
   final checks = <({String url, ServerFingerprint? expected})>[];
   final roles = <ServerAddressRole>[];
@@ -50,6 +54,7 @@ class _FakeServerConnectionService extends ServerConnectionService {
     required String password,
   }) async {
     callCount++;
+    if (probeError case final error?) throw error;
     return result;
   }
 
@@ -241,7 +246,7 @@ void main() {
     expect(find.text('Sign Out'), findsOneWidget);
   });
 
-  testWidgets('a server without a name titles the page with its URL', (
+  testWidgets('a server without a name titles the page with its host', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -259,8 +264,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    // Hero title plus the URL row; no second URL line under the title.
-    expect(find.text('https://example.com'), findsNWidgets(2));
+    // The hero titles the page with the host; the URL is only the address row.
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('https://example.com'), findsOneWidget);
     expect(find.text('Name'), findsNothing);
   });
 
@@ -408,6 +414,28 @@ void main() {
       Icons.check_circle_outline,
     );
     expect(find.text('Reachable'), findsNothing);
+  });
+
+  testWidgets('a failed single-address test marks the address and says why', (
+    tester,
+  ) async {
+    final fakeConnection = _FakeServerConnectionService()
+      ..probeError = const SubsonicConnectionException('down');
+    await tester.pumpWidget(
+      _buildTestApp(
+        configNotifier: _TestServerConfigNotifier(initialConfig),
+        connectionService: fakeConnection,
+        signOutService: _FakeSignOutService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test Connection'));
+    await tester.pumpAndSettle(const Duration(seconds: 7));
+    expect(
+      _statusIcon(tester, ServerAddressRole.internal),
+      Icons.error_outline,
+    );
+    expect(find.text('Not reachable from here'), findsOneWidget);
   });
 
   testWidgets('server details are read-only static text', (tester) async {
@@ -654,6 +682,39 @@ void main() {
       expect(
         _statusIcon(tester, ServerAddressRole.internal),
         Icons.check_circle_outline,
+      );
+    });
+
+    testWidgets('the pencil follows the second address when it is outside', (
+      tester,
+    ) async {
+      await pumpAddresses(
+        tester,
+        const ServerConfigModel(
+          name: 'example.com',
+          url: 'http://192.168.1.20:4533',
+          alternateUrl: 'https://music.example.com',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+      );
+      final home = find.byKey(
+        const ValueKey<String>('server-address-internal'),
+      );
+      final outside = find.byKey(
+        const ValueKey<String>('server-address-external'),
+      );
+      expect(
+        find.descendant(
+          of: outside,
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: home, matching: find.byIcon(Icons.edit_outlined)),
+        findsNothing,
       );
     });
 
