@@ -1609,6 +1609,19 @@ void main() {
       SettingsSearchItem.replayGain,
     );
 
+    // The Appearance root carries the focus too (Performance Mode lives there).
+    router.go(AppRoutes.settingsFocus(SettingsSearchItem.performanceMode));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      tester
+          .widget<AppearanceSettingsScreen>(
+            find.byType(AppearanceSettingsScreen),
+          )
+          .focus,
+      SettingsSearchItem.performanceMode,
+    );
+
     await tester.pump(const Duration(milliseconds: 500));
   });
 
