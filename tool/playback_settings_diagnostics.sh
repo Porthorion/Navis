@@ -130,15 +130,20 @@ wait_for_ready() {
   exit 70
 }
 
-# Polls the persisted settings until Scrobbling matches $1, then requires the
-# fields other screens own to keep their seeded values.
+# Polls the persisted settings until Scrobbling matches $1 (and Fast Seeking
+# matches $3, when given), then requires the fields other screens own to keep
+# their seeded values.
 assert_settings() {
-  local scrobble="$1" output="$2"
+  local scrobble="$1" output="$2" fast="${3:-}"
   for _ in $(seq 1 30); do
     api GET /v1/presentation/playback-settings > "$output"
-    if python3 - "$output" "$scrobble" <<'PY'
+    if python3 - "$output" "$scrobble" ${fast:+"$fast"} <<'PY'
 import json, sys
-raise SystemExit(0 if json.load(open(sys.argv[1]))["scrobbleEnabled"] == (sys.argv[2] == "true") else 1)
+value = json.load(open(sys.argv[1]))
+ok = value["scrobbleEnabled"] == (sys.argv[2] == "true")
+if len(sys.argv) > 3:
+    ok = ok and value["fastSeekingEnabled"] == (sys.argv[3] == "true")
+raise SystemExit(0 if ok else 1)
 PY
     then
       python3 - "$output" <<'PY'
@@ -200,12 +205,22 @@ DISCOVER_BUILDS="$(settled_discover_builds "$OUTPUT_ROOT/discover-initial.json")
 api POST /v1/playback/volume '{"value":0.37}' > "$OUTPUT_ROOT/volume-set.json"
 assert_settings true "$OUTPUT_ROOT/settings-seeded.json"
 assert_discover_builds "$DISCOVER_BUILDS" "$OUTPUT_ROOT/discover-after-volume.json"
-api POST /v1/presentation/navigate '{"location":"/settings/playback"}' \
-  > "$OUTPUT_ROOT/navigate-playback.json"
+api POST /v1/presentation/navigate '{"location":"/settings/integrations"}' \
+  > "$OUTPUT_ROOT/navigate-integrations.json"
 wait_for_ready
 api POST /v1/presentation/playback-settings '{"toggle":"scrobble"}' \
   > "$OUTPUT_ROOT/toggle-scrobble.json"
-assert_settings false "$OUTPUT_ROOT/settings-after-autosave.json"
+assert_settings false "$OUTPUT_ROOT/settings-after-scrobble.json" true
+assert_discover_builds "$DISCOVER_BUILDS" "$OUTPUT_ROOT/discover-after-scrobble.json"
+api POST /v1/presentation/screenshot '{"label":"integrations-settings"}' \
+  > "$OUTPUT_ROOT/screenshot-integrations-settings.json"
+# Playback's full-row autosave must keep the Scrobbling value Integrations set.
+api POST /v1/presentation/navigate '{"location":"/settings/playback"}' \
+  > "$OUTPUT_ROOT/navigate-playback.json"
+wait_for_ready
+api POST /v1/presentation/playback-settings '{"toggle":"fastSeeking"}' \
+  > "$OUTPUT_ROOT/toggle-fast-seeking.json"
+assert_settings false "$OUTPUT_ROOT/settings-after-autosave.json" false
 assert_discover_builds "$DISCOVER_BUILDS" "$OUTPUT_ROOT/discover-after-autosave.json"
 api POST /v1/presentation/screenshot '{"label":"playback-settings"}' \
   > "$OUTPUT_ROOT/screenshot-playback-settings.json"
@@ -214,14 +229,20 @@ shutdown_app initial
 launch "${DIAGNOSTICS_LAUNCH_DEFINES[@]}"
 api GET /v1/health > "$OUTPUT_ROOT/health-restart.json"
 wait_for_ready
-assert_settings false "$OUTPUT_ROOT/settings-after-restart.json"
+assert_settings false "$OUTPUT_ROOT/settings-after-restart.json" false
 DISCOVER_BUILDS="$(settled_discover_builds "$OUTPUT_ROOT/discover-restart.json")"
-api POST /v1/presentation/navigate '{"location":"/settings/playback"}' \
-  > "$OUTPUT_ROOT/navigate-playback-restart.json"
+api POST /v1/presentation/navigate '{"location":"/settings/integrations"}' \
+  > "$OUTPUT_ROOT/navigate-integrations-restart.json"
 wait_for_ready
 api POST /v1/presentation/playback-settings '{"toggle":"scrobble"}' \
   > "$OUTPUT_ROOT/toggle-scrobble-restart.json"
-assert_settings true "$OUTPUT_ROOT/settings-after-restart-autosave.json"
+assert_settings true "$OUTPUT_ROOT/settings-after-restart-scrobble.json" false
+api POST /v1/presentation/navigate '{"location":"/settings/playback"}' \
+  > "$OUTPUT_ROOT/navigate-playback-restart.json"
+wait_for_ready
+api POST /v1/presentation/playback-settings '{"toggle":"fastSeeking"}' \
+  > "$OUTPUT_ROOT/toggle-fast-seeking-restart.json"
+assert_settings true "$OUTPUT_ROOT/settings-after-restart-autosave.json" true
 assert_discover_builds "$DISCOVER_BUILDS" \
   "$OUTPUT_ROOT/discover-after-restart-autosave.json"
 shutdown_app final

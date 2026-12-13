@@ -145,7 +145,9 @@ void main() {
       expect(find.text('Wi-Fi Streaming'), findsOneWidget);
       expect(find.text('Cellular Streaming'), findsOneWidget);
       expect(find.text('Play Cached Copies at Any Quality'), findsOneWidget);
-      expect(find.text('Enable Scrobbling'), findsOneWidget);
+      // Scrobbling moved to Integrations; Playback keeps a link row.
+      expect(find.text('Enable Scrobbling'), findsNothing);
+      expect(find.text('Managed in Integrations'), findsOneWidget);
       expect(find.text('Enable Gapless Playback'), findsOneWidget);
       expect(find.text('Experimental'), findsOneWidget);
       expect(find.text('Show Radio page'), findsNothing);
@@ -223,8 +225,7 @@ void main() {
           find.text(l10n.playbackSettingsPrefetchNextTitle),
           header(l10n.playbackSettingsLyricsSectionTitle),
           find.text(l10n.playbackSettingsFullscreenLyricsTitle),
-          header(l10n.playbackSettingsScrobblingSectionTitle),
-          find.text(l10n.playbackSettingsScrobbleTitle),
+          find.text(l10n.playbackSettingsScrobblingManagedIn),
           find.text(l10n.playbackSettingsExperimentalTitle),
           find.text(l10n.playbackSettingsFooterIdle),
           find.text(l10n.playbackSettingsResetAction),
@@ -1689,10 +1690,6 @@ void main() {
       await tester.tap(find.text('OPUS').last);
       await tester.pumpAndSettle();
 
-      final scrobbleToggle = find.widgetWithText(
-        SwitchListTile,
-        'Enable Scrobbling',
-      );
       final cachedFirstToggle = find.widgetWithText(
         SwitchListTile,
         'Play Cached Copies at Any Quality',
@@ -1705,10 +1702,6 @@ void main() {
       await tester.ensureVisible(cachedFirstToggle);
       await tester.pumpAndSettle();
       await tester.tap(cachedFirstToggle);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(scrobbleToggle);
-      await tester.pumpAndSettle();
-      await tester.tap(scrobbleToggle);
       await tester.pumpAndSettle();
       await tester.ensureVisible(gaplessToggle);
       await tester.pumpAndSettle();
@@ -1724,7 +1717,8 @@ void main() {
       expect(savedModel!.wifiMaxBitRate, 320);
       expect(savedModel!.wifiFormat, 'opus');
       expect(savedModel!.cachedPlaybackFirst, isTrue);
-      expect(savedModel!.scrobbleEnabled, isFalse);
+      // Playback does not own Scrobbling: the stored value rides through.
+      expect(savedModel!.scrobbleEnabled, isTrue);
       expect(savedModel!.gaplessEnabled, isFalse);
       expect(savedModel!.skipSilenceEnabled, isFalse);
       // showRadioPage, showPlaylistsPage, showArtistsPage are now read from
@@ -1930,6 +1924,7 @@ void main() {
       tester,
     ) async {
       final storedSettings = initialSettings.copyWith(
+        scrobbleEnabled: false,
         wifiMaxBitRate: 256,
         wifiFormat: 'opus',
         showRadioPage: false,
@@ -1962,13 +1957,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final scrobbleToggle = find.widgetWithText(
+      // Another screen set Scrobbling: a Playback edit must not bring back
+      // the value Playback hydrated with.
+      final cachedFirstToggle = find.widgetWithText(
         SwitchListTile,
-        'Enable Scrobbling',
+        'Play Cached Copies at Any Quality',
       );
-      await tester.ensureVisible(scrobbleToggle);
+      await tester.ensureVisible(cachedFirstToggle);
       await tester.pumpAndSettle();
-      await tester.tap(scrobbleToggle);
+      await tester.tap(cachedFirstToggle);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
@@ -2205,6 +2202,7 @@ void main() {
       // off while Playback is open.
       settings.add(
         initialSettings.copyWith(
+          scrobbleEnabled: false,
           useLrclib: false,
           legacyInstantMixEnabled: true,
           updateCheckEnabled: false,
@@ -2212,13 +2210,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final scrobbleToggle = find.widgetWithText(
+      // Another screen set Scrobbling: a Playback edit must not bring back
+      // the value Playback hydrated with.
+      final cachedFirstToggle = find.widgetWithText(
         SwitchListTile,
-        'Enable Scrobbling',
+        'Play Cached Copies at Any Quality',
       );
-      await tester.ensureVisible(scrobbleToggle);
+      await tester.ensureVisible(cachedFirstToggle);
       await tester.pumpAndSettle();
-      await tester.tap(scrobbleToggle);
+      await tester.tap(cachedFirstToggle);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();

@@ -13,6 +13,7 @@ import 'package:navis/src/features/changelog/presentation/changelog_screen.dart'
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
+import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_settings_screen.dart';
 import 'package:navis/src/features/library/presentation/album_detail_screen.dart';
 import 'package:navis/src/features/library/presentation/artist_detail_screen.dart';
@@ -27,6 +28,7 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:navis/src/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_detail_screen.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
+import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
@@ -531,6 +533,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         focus: _settingsFocus(state),
                       ),
                     ),
+                    routes: [
+                      for (final page in IntegrationsPage.values)
+                        GoRoute(
+                          path: page.segment,
+                          // The list hides Updates where Navis cannot update
+                          // itself; its page is hidden too.
+                          redirect: (context, state) =>
+                              page == IntegrationsPage.updates &&
+                                  !updateUiAvailable
+                              ? SettingsPage.integrations.location
+                              : null,
+                          pageBuilder: (context, state) => buildSlideFadePage(
+                            context: context,
+                            key: state.pageKey,
+                            child: IntegrationServiceScreen(
+                              page: page,
+                              focus: _settingsFocus(state),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   GoRoute(
                     path: AppRoutes.settingsUnavailableItemsSegment,

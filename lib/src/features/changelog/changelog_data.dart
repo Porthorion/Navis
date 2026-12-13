@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Integrations is a tidy list of services with a switch each; tap one '
+        'for its features, key or token. The Scrobbling switch moved here '
+        'from Playback.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The offline, paused downloads and download folder notices share one '
         'calm card, and the paused downloads card has a Resume button.',
         type: ChangelogEntryType.improvement,

@@ -3354,8 +3354,12 @@ Settings):
 - `/library/liked-albums`, `/library/liked-artists` - Full liked lists
 - `/search` - Search
 - `/settings` - Settings
-- `/settings/server` (Server Information), `/settings/integrations`,
-  `/settings/cache`, `/settings/downloads`, `/settings/sync`,
+- `/settings/server` (Server Information), `/settings/integrations` (with one
+  detail page per service: `/deezer`, `/last-fm`, `/listenbrainz`, `/lrclib`,
+  `/radio`, `/linked-artwork`, `/updates`, `/autoeq`; the credential state and
+  the service's feature switches live on the detail page, and the server
+  Scrobbling switch sits on the list, written only through
+  `SettingsRepository.setScrobbleEnabled`), `/settings/cache`, `/settings/downloads`, `/settings/sync`,
   `/settings/playback`, `/settings/equalizer`, `/settings/appearance` (with `/colors`, `/layout`, `/shape`), `/settings/interface`,
   `/settings/about`, `/settings/unavailable-items`
 - `/settings/downloads` layout: from 600 wide the header (back and headline on desktop, tabs on their own row) and a toolbar (search, and on Queue the Pause/Resume, Retry and Clear actions) share one centred 1200 measure (`SettingsPageWidth(maxWidth:)`); phones keep the AppBar tabs and put the Queue actions in a bottom bar. From 840 wide Queue rows are a Song / Status table; Downloaded rows get Format and Size columns and a ⋯ menu; Settings is two columns from 1000.

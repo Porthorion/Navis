@@ -1370,6 +1370,7 @@ class SyncDiagnosticsServer {
             .getSettings();
         await _respond(request, HttpStatus.ok, <String, Object?>{
           'scrobbleEnabled': settings?.scrobbleEnabled ?? true,
+          'fastSeekingEnabled': settings?.fastSeekingEnabled ?? true,
           'backgroundSyncUnmeteredOnly':
               settings?.backgroundSyncUnmeteredOnly ?? true,
           'listenBrainzTokenValid': settings?.listenBrainzTokenValid ?? false,

@@ -3376,17 +3376,29 @@ abstract class AppLocalizations {
   /// **'Listening History'**
   String get integrationsGroupListeningHistory;
 
-  /// No description provided for @integrationsGroupNowPlaying.
+  /// No description provided for @integrationsGroupLyricsRadio.
   ///
   /// In en, this message translates to:
-  /// **'Now Playing'**
-  String get integrationsGroupNowPlaying;
+  /// **'Lyrics & Radio'**
+  String get integrationsGroupLyricsRadio;
 
-  /// No description provided for @integrationsGroupApp.
+  /// No description provided for @integrationsGroupNavis.
   ///
   /// In en, this message translates to:
-  /// **'App'**
-  String get integrationsGroupApp;
+  /// **'Navis'**
+  String get integrationsGroupNavis;
+
+  /// No description provided for @integrationsFeaturesOn.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No features on} =1{1 feature on} other{{count} features on}}'**
+  String integrationsFeaturesOn(int count);
+
+  /// No description provided for @playbackSettingsScrobblingManagedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Managed in Integrations'**
+  String get playbackSettingsScrobblingManagedIn;
 
   /// No description provided for @integrationsServiceUpdates.
   ///

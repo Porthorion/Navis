@@ -62,6 +62,24 @@ enum AppearancePage {
   String get location => '${SettingsPage.appearance.location}/$segment';
 }
 
+/// Service detail pages under Settings > Integrations, by URL slug.
+enum IntegrationsPage {
+  deezer('deezer'),
+  lastFm('last-fm'),
+  listenBrainz('listenbrainz'),
+  lrclib('lrclib'),
+  radio('radio'),
+  linkedArtwork('linked-artwork'),
+  updates('updates'),
+  autoEq('autoeq');
+
+  new(this.segment);
+
+  final String segment;
+
+  String get location => '${SettingsPage.integrations.location}/$segment';
+}
+
 abstract final class AppRoutes {
   // ---------------------------------------------------------------------------
   // Top-level flows

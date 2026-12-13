@@ -325,6 +325,11 @@ class SettingsRepository {
         );
       });
 
+  /// The server scrobbling switch, written alone so no other screen's
+  /// full-row save can bring back a stale value.
+  Future<void> setScrobbleEnabled({required bool enabled}) =>
+      _dao.updateSetupListeningPreferences(scrobbleEnabled: Value(enabled));
+
   /// Writes the "Online services" master switch.
   Future<void> setExternalIntegrationsEnabled({required bool enabled}) =>
       _dao.setExternalIntegrationsEnabled(enabled: enabled);
