@@ -256,12 +256,15 @@ class _NavisAppState extends ConsumerState<NavisApp>
         );
         // Outermost, so every MotionPolicy below (the bootstrap overlay
         // included) sees Performance Mode as Reduce Motion.
-        return performanceActive
-            ? MediaQuery(
-                data: MediaQuery.of(context).copyWith(disableAnimations: true),
-                child: content,
-              )
-            : content;
+        // Always wrapped: a conditional wrapper would change the element
+        // type on toggle and remount the whole app subtree.
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            disableAnimations: performanceActive || mq.disableAnimations,
+          ),
+          child: content,
+        );
       },
       routerConfig: router,
     );

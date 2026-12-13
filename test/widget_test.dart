@@ -846,6 +846,56 @@ void main() {
       expect(reduce(tester), isFalse);
     });
 
+    testWidgets('toggling keeps the app subtree mounted', (tester) async {
+      var dismissed = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _noDbOverrides(
+            extras: [
+              serverConfigStateProvider.overrideWithValue(
+                const AsyncData(null),
+              ),
+              audioBootstrapControllerProvider.overrideWith(
+                () => _StaticAudioBootstrapController(
+                  state: const AudioBootstrapState(
+                    status: AudioBootstrapStatus.ready,
+                  ),
+                ),
+              ),
+              performanceModeActiveProvider.overrideWith(
+                (ref) => ref.watch(active),
+              ),
+              performanceChannelProvider.overrideWithValue(_CapChannel()),
+            ],
+          ),
+          child: NavisApp(
+            requirePlaybackBootstrap: true,
+            splashFactory: NoSplash.splashFactory,
+            onBootstrapOverlayDismissed: () => dismissed++,
+          ),
+        ),
+      );
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(dismissed, 1);
+      final overlay = find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_AppBootstrapOverlay',
+      );
+      final before = tester.state(overlay);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+      );
+
+      container.read(active.notifier).set(true);
+      await tester.pump(const Duration(milliseconds: 100));
+      container.read(active.notifier).set(false);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(tester.state(overlay), same(before));
+      expect(dismissed, 1);
+    });
+
     testWidgets('caps the refresh rate on Android only, on change', (
       tester,
     ) async {
