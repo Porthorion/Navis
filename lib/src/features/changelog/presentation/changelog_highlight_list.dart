@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/features/changelog/changelog_data.dart';
 import 'package:navis/src/features/changelog/changelog_provider.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
 /// A major release's highlights as plain rows, like a track list: a narrow
@@ -33,24 +33,31 @@ class ChangelogHighlightList extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        NavisSectionHeader(title: l10n.changelogHighlights, compact: true),
-        const SizedBox(height: NavisSpace.xxs),
-        if (columns <= 1)
-          ...rows
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final width =
-                  (constraints.maxWidth - NavisSpace.xl * (columns - 1)) /
-                  columns;
-              return Wrap(
-                spacing: NavisSpace.xl,
-                children: <Widget>[
-                  for (final row in rows) SizedBox(width: width, child: row),
-                ],
-              );
-            },
+        AppearanceHeading(
+          title: l10n.changelogHighlights,
+          level: AppearanceHeadingLevel.section,
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: NavisSpace.md,
           ),
+          child: columns <= 1
+              ? Column(children: rows)
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width =
+                        (constraints.maxWidth - NavisSpace.xl * (columns - 1)) /
+                        columns;
+                    return Wrap(
+                      spacing: NavisSpace.xl,
+                      children: <Widget>[
+                        for (final row in rows)
+                          SizedBox(width: width, child: row),
+                      ],
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }
@@ -92,14 +99,12 @@ class _HighlightRow extends StatelessWidget {
                     // Fallback highlights carry a full entry as the title.
                     maxLines: fallback ? 3 : 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: fallback ? null : FontWeight.w600,
-                    ),
+                    style: theme.textTheme.bodyLarge,
                   ),
                   if (!fallback)
                     Text(
                       highlight.body,
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      style: theme.textTheme.bodyMedium?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),

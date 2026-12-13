@@ -2489,24 +2489,25 @@ current]. So a jump from 1.3.1 to 1.4.1 still features 1.4.
 - Tapping opens `/settings/about/changelog?version=<featured or current>`.
   Opening or dismissing records the running version as seen.
 
-**Changelog screen (`/settings/about/changelog`).** A release reads like an
-album page, in the album screen's own grammar rather than banners or cards.
-- `ChangelogReleaseHeader`: the cover on the left (112 px phone, 208 px
-  desktop), then the codename (or "Navis 1.4"), "Navis 1.4" and
-  "Sep 30, 2026 • 90 changes", bottom-aligned like the desktop album header.
-  Patches have no cover.
-- `ChangelogHighlightList`: highlights as track-style rows (a narrow icon
-  column, title, one line), in two columns on desktop.
-- `ChangelogReleaseDetails`: an "All changes" section with Library-style
-  tabs (All, New, Improved, Fixed), plain paragraphs under plain
-  subheadings, and fixes past five behind "Show N more fixes".
-- `ChangelogReleaseRow`: a release in a list, with a 48 px cover for majors
-  and an empty slot for patches so they sit under their major.
-- Phones show the focused release (the `version` query parameter, else the
-  newest), then "Earlier releases" rows; tapping one shows it in place. A
-  patch adds a "Part of Navis 1.4 “Navi”" row that shows its major.
-- The desktop shell keeps the release rows in a list beside the selected
-  release.
+**Changelog screen (`/settings/about/changelog`).** A flat Settings page in
+the shared Settings grammar (section headings, hairlines, no cards).
+- `ChangelogReleaseHeader`: a 56 px cover beside the codename (or "Navis
+  1.4"), "Navis 1.4" and "Sep 30, 2026 • 90 changes". Patches have no cover.
+- `ChangelogHighlightList`: an `AppearanceHeading` and track-style rows (icon,
+  title, one line), in two columns in the desktop rail layout.
+- `ChangelogReleaseDetails`: an "All Changes" heading, filter chips (All, New,
+  Improved, Fixed, each with its count; keys `changelogFilter-<all|type>`),
+  then one `ChangelogEntryTile` per change: a type tag ("NEW"), the text, a
+  hairline between entries. The `changelogSection-<v>-<type>` sections stay;
+  fixes past five sit behind "Show N more fixes" (All view only).
+- `ChangelogReleaseRow`: a flat release row, a 48 px cover for majors and an
+  empty slot for patches so they sit under their major.
+- Phones and the Settings pane show the focused release (the `version` query
+  parameter, else the newest) in one `SettingsPageWidth` column, then
+  "Earlier Releases" rows; tapping one shows it in place. A patch adds a
+  "Part of Navis 1.4 “Navi”" row that shows its major.
+- Only a desktop shell outside the Settings pane keeps the release rows in a
+  rail beside the selected release.
 
 ### Common Widgets (`lib/src/common_widgets/`)
 

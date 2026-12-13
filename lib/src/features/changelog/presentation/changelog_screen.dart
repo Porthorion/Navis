@@ -1,13 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/features/changelog/changelog_data.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_highlight_list.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_release_details.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_release_header.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_release_row.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 
@@ -16,7 +19,8 @@ import 'package:navis/src/common_widgets/dock_inset.dart';
 /// A release reads like an album page: its cover and name, its highlights,
 /// then every change. Phones show one release (the newest, or
 /// [initialVersion]) followed by a list of the others; tapping one shows it.
-/// The desktop shell keeps that list beside the selected release.
+/// The desktop shell keeps that list beside the selected release, except in
+/// the Settings pane, which uses the phone column.
 class ChangelogScreen extends StatefulWidget {
   const new({super.key, this.initialVersion, this.versions = changelogs});
 
@@ -83,12 +87,24 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.aboutChangelog)),
+      appBar: AppBar(
+        automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
+        leading: desktopMode && !settingsInPane(context)
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () =>
+                    NavService.back(context, fallback: AppRoutes.settings),
+              )
+            : null,
+        title: Text(l10n.aboutChangelog),
+      ),
       body: focused == null
           ? Center(child: Text(l10n.changelogEmpty))
           : LayoutBuilder(
               builder: (context, constraints) {
                 if (desktopMode &&
+                    !settingsInPane(context) &&
                     constraints.maxWidth >= kAdaptiveExpandedWidth) {
                   return _buildDesktop(context, focused);
                 }
@@ -105,47 +121,44 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
         .toList();
     final focusedIsNewest = focused.version == widget.versions.first.version;
 
-    return DockInsetBuilder(
-      builder: (context, dockInset) => ListView.builder(
-        key: const ValueKey<String>('changelogList'),
-        controller: _scrollController,
-        padding: const EdgeInsets.fromLTRB(
-          NavisSpace.md,
-          NavisSpace.xs,
-          NavisSpace.md,
-          NavisSpace.xxl,
-        ).add(EdgeInsets.only(bottom: dockInset)),
-        itemCount: others.isEmpty ? 1 : others.length + 2,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _ReleaseBody(
-              key: ValueKey<String>('changelogFocused-${focused.version}'),
-              version: focused,
-              parentMajor: _parentMajor(focused),
-              onOpen: _focus,
-            );
-          }
-          if (index == 1) {
-            return Padding(
-              padding: const EdgeInsets.only(
-                top: NavisSpace.xxl,
-                bottom: NavisSpace.xs,
-              ),
-              child: NavisSectionHeader(
+    return SettingsPageWidth(
+      child: DockInsetBuilder(
+        builder: (context, dockInset) => ListView.builder(
+          key: const ValueKey<String>('changelogList'),
+          controller: _scrollController,
+          padding: const EdgeInsets.fromLTRB(
+            0,
+            NavisSpace.xs,
+            0,
+            NavisSpace.xxl,
+          ).add(EdgeInsets.only(bottom: dockInset)),
+          itemCount: others.isEmpty ? 1 : others.length + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _ReleaseBody(
+                key: ValueKey<String>('changelogFocused-${focused.version}'),
+                version: focused,
+                parentMajor: _parentMajor(focused),
+                onOpen: _focus,
+              );
+            }
+            if (index == 1) {
+              return AppearanceHeading(
                 title: focusedIsNewest
                     ? l10n.changelogEarlierReleases
                     : l10n.changelogReleases,
-                compact: true,
-              ),
+                level: AppearanceHeadingLevel.section,
+                topPadding: NavisSpace.xxl,
+              );
+            }
+            final version = others[index - 2];
+            return ChangelogReleaseRow(
+              version: version,
+              showChevron: true,
+              onTap: () => _focus(version),
             );
-          }
-          final version = others[index - 2];
-          return ChangelogReleaseRow(
-            version: version,
-            showChevron: true,
-            onTap: () => _focus(version),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -159,7 +172,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
           width: 300,
           child: ListView.builder(
             key: const ValueKey<String>('changelogVersionRail'),
-            padding: const EdgeInsets.all(NavisSpace.sm),
+            padding: const EdgeInsets.symmetric(vertical: NavisSpace.sm),
             itemCount: widget.versions.length,
             itemBuilder: (context, index) {
               final version = widget.versions[index];
@@ -181,9 +194,9 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
                 key: const ValueKey<String>('changelogDesktopDetail'),
                 controller: _scrollController,
                 padding: const EdgeInsets.fromLTRB(
-                  NavisSpace.xxl,
-                  NavisSpace.xl,
-                  NavisSpace.xxl,
+                  NavisSpace.sm,
+                  NavisSpace.sm,
+                  NavisSpace.sm,
                   NavisSpace.xxl,
                 ),
                 children: <Widget>[
@@ -230,7 +243,7 @@ class _ReleaseBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        ChangelogReleaseHeader(version: version, desktop: desktop),
+        ChangelogReleaseHeader(version: version),
         if (version.isMajor) ...<Widget>[
           const SizedBox(height: NavisSpace.xl),
           ChangelogHighlightList(version: version, columns: desktop ? 2 : 1),

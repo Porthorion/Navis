@@ -4,10 +4,9 @@ import 'package:navis/src/features/changelog/changelog_data.dart';
 import 'package:navis/src/features/changelog/changelog_provider.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_release_cover.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
-import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
-/// A release in a list, styled like a library row: a cover for major
+/// A release in a list as a flat row (no card, no rounding), like a settings row: a cover for major
 /// releases (patches leave the slot empty so they sit under their major),
 /// the release's name and its date and size.
 class ChangelogReleaseRow extends ConsumerWidget {
@@ -41,14 +40,12 @@ class ChangelogReleaseRow extends ConsumerWidget {
       color: selected
           ? colorScheme.primary.withValues(alpha: 0.08)
           : Colors.transparent,
-      borderRadius: NavisShapeData.of(context).mdAll,
       child: InkWell(
         key: ValueKey<String>('changelogReleaseRow-${version.version}'),
-        borderRadius: NavisShapeData.of(context).mdAll,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: NavisSpace.xs,
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: NavisSpace.md,
             vertical: NavisSpace.xs,
           ),
           child: Row(
