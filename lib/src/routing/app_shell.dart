@@ -1462,7 +1462,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // bottom field (S-M1); the shell then makes its own card transparent.
     final routePath = GoRouter.of(context).state.uri.path;
     final mergedDock =
-        scrollUnder &&
+        touchDock &&
+        showPlayer &&
         !wideDock &&
         (routePath == AppRoutes.search || routePath == AppRoutes.settings);
     final dockCardRadius = miniDockCardRadius(
@@ -2649,6 +2650,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             frame: dockGeometry,
                                             radius: dockCardRadius,
                                             merged: mergedDock,
+                                            docked: dockStyle.isDocked,
                                             // Pages clear a right system strip
                                             // or a notch here, once; the player
                                             // sheet below keeps the real

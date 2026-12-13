@@ -349,6 +349,7 @@ class _ScrollUnderInset extends StatelessWidget {
     this.frame,
     this.radius = 0,
     this.merged = false,
+    this.docked = false,
   });
 
   final double? slot;
@@ -359,13 +360,16 @@ class _ScrollUnderInset extends StatelessWidget {
   final double radius;
   final bool merged;
 
+  /// The Docked styles: the page's field is one flat block ([DockFrame.docked]).
+  final bool docked;
+
   @override
   Widget build(BuildContext context) {
     final slot = this.slot;
-    if (slot == null) return child;
+    if (slot == null && frame == null) return child;
     final mq = MediaQuery.of(context);
     final keyboardUp = frame != null && _KeyboardUp.of(context);
-    final effective = keyboardUp ? 0.0 : slot;
+    final effective = keyboardUp ? 0.0 : slot ?? 0.0;
     var page = child;
     if (frame case final g?) {
       page = DockFrame(
@@ -373,14 +377,19 @@ class _ScrollUnderInset extends StatelessWidget {
         bottom: g.bottom,
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
+        docked: docked,
         child: page,
       );
     }
+    // Always the same tree with a frame (Docked, nothing playing, floating),
+    // so a style flip never rebuilds the page; only a slot changes the padding.
     return MediaQuery(
-      data: mq.copyWith(
-        padding: mq.padding.copyWith(bottom: effective),
-        viewPadding: mq.viewPadding.copyWith(bottom: effective),
-      ),
+      data: slot == null
+          ? mq
+          : mq.copyWith(
+              padding: mq.padding.copyWith(bottom: effective),
+              viewPadding: mq.viewPadding.copyWith(bottom: effective),
+            ),
       child: page,
     );
   }

@@ -115,6 +115,7 @@ List<Override> _overrides(
   String miniPlayerStyle = 'floating',
   String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
+  Stream<AppSettingsModel>? settingsStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
   downloadServiceProvider.overrideWith((ref) => _IdleDownloads()),
@@ -169,14 +170,17 @@ List<Override> _overrides(
       instrumental: false,
     ),
   ),
-  appSettingsProvider.overrideWithValue(
-    AsyncData(
-      const AppSettingsModel.defaults().copyWith(
-        miniPlayerStyle: miniPlayerStyle,
-        themeMode: themeMode,
+  if (settingsStream != null)
+    appSettingsProvider.overrideWith((ref) => settingsStream)
+  else
+    appSettingsProvider.overrideWithValue(
+      AsyncData(
+        const AppSettingsModel.defaults().copyWith(
+          miniPlayerStyle: miniPlayerStyle,
+          themeMode: themeMode,
+        ),
       ),
     ),
-  ),
   showPlaylistsPageProvider.overrideWithValue(true),
   showArtistsPageProvider.overrideWithValue(true),
   showRadioPageProvider.overrideWithValue(true),
@@ -197,6 +201,7 @@ Future<ProviderContainer> _pump(
   bool desktopRuntime = false,
   bool reduceMotion = false,
   Stream<PlaybackSnapshot>? playbackStream,
+  Stream<AppSettingsModel>? settingsStream,
 }) async {
   tester.view.devicePixelRatio = _ratio;
   tester.view.physicalSize = size * _ratio;
@@ -225,6 +230,7 @@ Future<ProviderContainer> _pump(
         miniPlayerStyle: style,
         themeMode: themeMode,
         playbackStream: playbackStream,
+        settingsStream: settingsStream,
       ),
     ],
   );
@@ -844,4 +850,320 @@ void main() {
     await _settle(tester, 8);
     expect(find.byType(TextField).first.hitTestable(), findsOneWidget);
   });
+
+  // SM2 P3: Docked (D) and Docked + Compact (DC) draw one flat block: the page
+  // field row on the same fill as the strip, a hairline between them.
+  const docks = <(String, double)>[('docked', 64), ('dockedCompact', 52)];
+  final reserveFinder = find.byKey(
+    const ValueKey<String>('bottomNavPlayerReserve'),
+  );
+  Material blockMaterial(WidgetTester tester) => tester.widget<Material>(
+    find.descendant(of: pageCard, matching: find.byType(Material)).first,
+  );
+  // The strip's outermost box: its top border is null under the seam.
+  BoxDecoration stripBox(WidgetTester tester) =>
+      tester
+              .widget<DecoratedBox>(
+                find
+                    .descendant(of: _strip, matching: find.byType(DecoratedBox))
+                    .first,
+              )
+              .decoration
+          as BoxDecoration;
+  DockFrame pageFrame(WidgetTester tester) =>
+      DockFrame.maybeOf(tester.element(find.byType(Scrollable).first))!;
+  void goTo(WidgetTester tester, String route) =>
+      GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+
+  for (final (style, height) in docks) {
+    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+      _testApp('phone 390x844 $style $route: one flat block over the strip', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          padding: homeBar,
+          style: style,
+        );
+        // Off the merged routes the strip keeps its own top border.
+        expect(stripBox(tester).border, isNotNull);
+        goTo(tester, route);
+        await _settle(tester, 15);
+        final card = tester.getRect(pageCard);
+        final strip = tester.getRect(_strip.first);
+        expect(card.left, 0);
+        expect(card.width, 390);
+        expect(strip.height, height);
+        expect(card.bottom, closeTo(strip.top, 0.5));
+        expect(pageFrame(tester).docked, isTrue);
+        final material = blockMaterial(tester);
+        expect(material.elevation, 0);
+        expect((material.shape! as Border).top.style, BorderStyle.solid);
+        expect(
+          material.color,
+          dockedStripFill(tester.element(find.byType(Scaffold).first)),
+        );
+        expect(stripBox(tester).border, isNull);
+        expect(
+          find.descendant(of: pageCard, matching: find.byType(Divider)),
+          findsOneWidget,
+        );
+        final divider = tester.widget<Divider>(
+          find.descendant(of: pageCard, matching: find.byType(Divider)),
+        );
+        expect((divider.indent, divider.endIndent), (16.0, 16.0));
+        expect(
+          find.byKey(const ValueKey<String>('dockFieldHalo')).evaluate().length,
+          1,
+        );
+        final halo = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey<String>('dockFieldHalo')),
+        );
+        expect((halo.decoration as BoxDecoration).boxShadow, isNull);
+        expect(tester.takeException(), isNull);
+        // A sub-page or Home: the block is gone, the strip's border is back.
+        goTo(tester, AppRoutes.home);
+        await _settle(tester, 15);
+        expect(pageCard, findsNothing);
+        expect(stripBox(tester).border, isNotNull);
+        expect(pageFrame(tester).miniHeight, 0);
+      });
+    }
+
+    _testApp('phone 390x844 $style nothing playing: block on the nav bar', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const Size(390, 844),
+        padding: homeBar,
+        style: style,
+        playback: null,
+      );
+      for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+        goTo(tester, route);
+        await _settle(tester, 15);
+        final card = tester.getRect(pageCard);
+        final reserve = tester.getRect(reserveFinder);
+        expect(reserve.height, 0);
+        expect(card.bottom, closeTo(reserve.top, 0.5));
+        expect(card.width, 390);
+        expect(
+          find.descendant(of: pageCard, matching: find.byType(Divider)),
+          findsNothing,
+        );
+        expect(
+          (blockMaterial(tester).shape! as Border).top.style,
+          BorderStyle.solid,
+        );
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    for (final route in <String>[AppRoutes.settings, AppRoutes.search]) {
+      _testApp('phone 390x844 $style $route keyboard 300: field bar on the '
+          'keyboard, strip folded, focus survives', (tester) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          padding: homeBar,
+          style: style,
+        );
+        goTo(tester, route);
+        await _settle(tester, 15);
+        final field = find.byType(TextField).first;
+        await tester.tap(field);
+        await tester.enterText(field, 'abc');
+        await tester.pump();
+        EditableTextState editable() => tester.state<EditableTextState>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        );
+        final before = editable();
+        for (final kb in <double>[300, 0, 300]) {
+          _setInsets(tester, homeBar, kb);
+          await tester.pump();
+          if (kb > 0) {
+            // Instant: folded on the first frame.
+            expect(_fold(tester), (opacity: 0.0, ignoring: true));
+          }
+          await _settle(tester, 8);
+          expect(editable(), same(before));
+          expect(before.widget.focusNode.hasFocus, isTrue);
+          expect(before.widget.controller.text, 'abc');
+          if (kb > 0) {
+            expect(tester.getRect(pageCard).bottom, closeTo(844 - kb, 0.5));
+            expect(tester.getSize(reserveFinder).height, 0);
+            expect(pageFrame(tester).miniHeight, 0);
+            expect(
+              find.descendant(of: pageCard, matching: find.byType(Divider)),
+              findsNothing,
+            );
+          } else {
+            expect(tester.getSize(reserveFinder).height, height);
+            expect(pageFrame(tester).miniHeight, height);
+          }
+        }
+      });
+    }
+
+    for (final width in <double>[320, 390]) {
+      _testApp('phone ${width.toInt()} $style Settings text 2.0: no overflow, '
+          'strip stays $height', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pump(
+          tester,
+          Size(width, width == 320 ? 568 : 844),
+          padding: homeBar,
+          style: style,
+        );
+        goTo(tester, AppRoutes.settings);
+        await _settle(tester, 15);
+        expect(tester.takeException(), isNull);
+        final strip = tester.getRect(_strip.first);
+        expect(strip.height, height);
+        final card = tester.getRect(pageCard);
+        expect(card.bottom, closeTo(strip.top, 0.5));
+        expect(card.width, width);
+        expect(
+          tester.getSize(find.byType(TextField).first).height,
+          greaterThanOrEqualTo(48),
+        );
+      });
+    }
+  }
+
+  _testApp('phone 390x844 docked OLED: the block and the strip are one tone', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const Size(390, 844),
+      padding: homeBar,
+      style: 'docked',
+      themeMode: 'oled',
+    );
+    goTo(tester, AppRoutes.settings);
+    await _settle(tester, 15);
+    final stripMaterial = tester.widget<Material>(
+      find.descendant(of: _strip, matching: find.byType(Material)).first,
+    );
+    expect(blockMaterial(tester).color, stripMaterial.color);
+    expect(
+      blockMaterial(tester).color,
+      dockedStripFill(tester.element(find.byType(Scaffold).first)),
+    );
+  });
+
+  _testApp('phone 390x844 style flips while Settings and Search are offstage', (
+    tester,
+  ) async {
+    const base = AppSettingsModel.defaults();
+    final settings = StreamController<AppSettingsModel>();
+    addTearDown(settings.close);
+    settings.add(base);
+    await _pump(
+      tester,
+      const Size(390, 844),
+      padding: homeBar,
+      settingsStream: settings.stream,
+    );
+    goTo(tester, AppRoutes.search);
+    await _settle(tester, 15);
+    await tester.enterText(find.byType(TextField).first, 'abc');
+    await tester.pump();
+    goTo(tester, AppRoutes.settings);
+    await _settle(tester, 15);
+    goTo(tester, AppRoutes.home);
+    await _settle(tester, 15);
+    for (final style in <String>['docked', 'dockedCompact', 'floating']) {
+      settings.add(base.copyWith(miniPlayerStyle: style));
+      await _settle(tester, 15);
+      expect(tester.takeException(), isNull);
+    }
+    settings.add(base.copyWith(miniPlayerStyle: 'docked'));
+    await _settle(tester, 15);
+    goTo(tester, AppRoutes.search);
+    await _settle(tester, 15);
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(pageCard).width, 390);
+    expect(find.text('abc'), findsOneWidget);
+  });
+
+  for (final (name, style, route, kb) in <(String, String, String, double)>[
+    ('settings_one_dock_docked', 'docked', AppRoutes.settings, 0),
+    (
+      'settings_one_dock_docked_compact',
+      'dockedCompact',
+      AppRoutes.settings,
+      0,
+    ),
+    ('search_one_dock_docked_keyboard', 'docked', AppRoutes.search, 300),
+  ]) {
+    _testApp('phone 390x844 $name golden', (tester) async {
+      await _pump(tester, const Size(390, 844), padding: homeBar, style: style);
+      goTo(tester, route);
+      await _settle(tester, 15);
+      if (kb > 0) {
+        await tester.tap(find.byType(TextField).first);
+        _setInsets(tester, homeBar, kb);
+        await tester.pump();
+        await _settle(tester, 8);
+      }
+      await expectLater(
+        find.byType(MaterialApp).first,
+        matchesGoldenFile('goldens/${name}_390x844.png'),
+      );
+    });
+  }
+
+  for (final dir in TextDirection.values) {
+    testWidgets('DockFieldCard docked ${dir.name}: icon on the start side', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: dir,
+            child: const Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: DockFrame(
+                  side: 0,
+                  bottom: 0,
+                  radius: 32,
+                  miniHeight: 64,
+                  docked: true,
+                  child: DockFieldCard(
+                    field: Row(
+                      children: <Widget>[
+                        SizedBox(
+                          key: ValueKey<String>('probe'),
+                          width: 48,
+                          height: 48,
+                        ),
+                        Spacer(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final probe = tester.getRect(find.byKey(const ValueKey<String>('probe')));
+      // Start padding 12 on the start side only.
+      if (dir == TextDirection.ltr) {
+        expect(probe.left, 12);
+      } else {
+        expect(probe.right, 390 - 12);
+      }
+      expect(tester.getRect(find.byType(DockFieldCard)).width, 390);
+    });
+  }
 }

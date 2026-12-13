@@ -38,6 +38,7 @@ class DockFrame extends InheritedWidget {
     required this.radius,
     required this.miniHeight,
     required super.child,
+    this.docked = false,
     super.key,
   });
 
@@ -50,6 +51,10 @@ class DockFrame extends InheritedWidget {
   /// (keyboard up, nothing playing, not a merged route).
   final double miniHeight;
 
+  /// The Docked styles: the page block is one flat full-width row on the
+  /// strip's fill ([DockFieldCard] reads this); the divider replaces the band.
+  final bool docked;
+
   static DockFrame? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<DockFrame>();
 
@@ -58,7 +63,8 @@ class DockFrame extends InheritedWidget {
       side != old.side ||
       bottom != old.bottom ||
       radius != old.radius ||
-      miniHeight != old.miniHeight;
+      miniHeight != old.miniHeight ||
+      docked != old.docked;
 }
 
 /// The halo of the dock card (SM2): how far the page colour spreads past the
@@ -94,28 +100,35 @@ class DockFieldCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final frame = DockFrame.maybeOf(context);
-    final side = frame?.side ?? 12;
-    final bottom = frame?.bottom ?? 8;
+    final docked = frame?.docked ?? false;
+    final side = docked ? 0.0 : frame?.side ?? 12;
+    final bottom = docked ? 0.0 : frame?.bottom ?? 8;
     final miniHeight = frame?.miniHeight ?? 0;
     final radius = frame?.radius ?? miniDockCardRadius('rounded', 48);
     final reduceMotion = MotionPolicy.of(context).reduceMotion;
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 0, side, bottom),
       // Under the card's own shadow, so the list above it fades into the page.
+      // Docked: a flat block, no halo (the page ends above it).
       child: DecoratedBox(
         key: const ValueKey<String>('dockFieldHalo'),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          boxShadow: <BoxShadow>[dockHaloShadow(context)],
+          borderRadius: docked ? null : BorderRadius.circular(radius),
+          boxShadow: docked ? null : <BoxShadow>[dockHaloShadow(context)],
         ),
         child: MiniDockCard(
           key: const ValueKey<String>('dockFieldCard'),
           radius: radius,
+          flat: docked,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsetsDirectional.only(start: 8, end: 4),
+                // Docked: the 48 px prefix box centres on the strip's cover (x 12).
+                padding: EdgeInsetsDirectional.only(
+                  start: docked ? 12 : 8,
+                  end: 4,
+                ),
                 child: field,
               ),
               // Same timing as the mini player's own slide.
@@ -139,7 +152,8 @@ class DockFieldCard extends StatelessWidget {
                                   .withValues(alpha: 0.5),
                             ),
                           ),
-                          SizedBox(height: miniHeight),
+                          // Docked: the strip is its own row below the page.
+                          if (!docked) SizedBox(height: miniHeight),
                         ],
                       )
                     : const SizedBox(width: double.infinity),
