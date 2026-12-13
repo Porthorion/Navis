@@ -325,6 +325,29 @@ void main() {
     expect(find.text('New thing 1'), findsNothing);
   });
 
+  testWidgets('a filtered view has no fold toggle and chips are 48dp tall', (
+    tester,
+  ) async {
+    await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('changelogToggleFixes')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'Fixed'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Fixed thing 8'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('changelogToggleFixes')),
+      findsNothing,
+    );
+    expect(
+      tester.getSize(find.widgetWithText(FilterChip, 'All')).height,
+      greaterThanOrEqualTo(48),
+    );
+  });
+
   testWidgets('All shows every change again after a filter', (tester) async {
     await _pump(tester, initialVersion: '9.9.0', size: const Size(390, 3000));
 

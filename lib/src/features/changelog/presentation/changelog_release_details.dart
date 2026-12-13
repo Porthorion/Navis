@@ -29,8 +29,6 @@ class ChangelogReleaseDetails extends ConsumerStatefulWidget {
 
 class _ChangelogReleaseDetailsState
     extends ConsumerState<ChangelogReleaseDetails> {
-  late List<ChangelogEntryType> _types = _presentTypes();
-
   /// The chosen type chip; null is All.
   ChangelogEntryType? _filter;
   bool _showAllFixes = false;
@@ -55,7 +53,6 @@ class _ChangelogReleaseDetailsState
   void didUpdateWidget(covariant ChangelogReleaseDetails oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.version.version != widget.version.version) {
-      _types = _presentTypes();
       _filter = null;
       _showAllFixes = false;
       _showOtherPlatforms = false;
@@ -69,10 +66,12 @@ class _ChangelogReleaseDetailsState
     final version = widget.version;
     final platform = ref.watch(changelogPlatformProvider);
     final relevant = _relevant();
-    final showChips = _types.length > 1;
-    final selected = showChips ? _filter : null;
+    final types = _presentTypes();
+    final showChips = types.length > 1;
+    // A filter whose type this platform no longer has falls back to All.
+    final selected = showChips && types.contains(_filter) ? _filter : null;
     final visibleTypes = selected == null
-        ? _types
+        ? types
         : <ChangelogEntryType>[selected];
 
     Widget chip(String key, String label, int count, ChangelogEntryType? type) {
@@ -80,7 +79,6 @@ class _ChangelogReleaseDetailsState
       return FilterChip(
         key: ValueKey<String>('changelogFilter-$key'),
         showCheckmark: false,
-        visualDensity: VisualDensity.compact,
         labelPadding: const EdgeInsets.symmetric(horizontal: 2),
         selected: isSelected,
         onSelected: (_) => setState(() => _filter = type),
@@ -115,7 +113,7 @@ class _ChangelogReleaseDetailsState
               runSpacing: NavisSpace.xs,
               children: <Widget>[
                 chip('all', l10n.changelogFilterAll, relevant.length, null),
-                for (final type in _types)
+                for (final type in types)
                   chip(
                     type.name,
                     entryLabel(type, l10n),
@@ -139,7 +137,8 @@ class _ChangelogReleaseDetailsState
                 type == ChangelogEntryType.fix &&
                 selected == null &&
                 !_showAllFixes,
-            expanded: _showAllFixes,
+            // Only the All view folds fixes, so only it can unfold them.
+            expanded: _showAllFixes && selected == null,
             onToggle: () => setState(() => _showAllFixes = !_showAllFixes),
           ),
         _OtherPlatforms(
