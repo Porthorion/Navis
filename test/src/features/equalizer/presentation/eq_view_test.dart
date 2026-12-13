@@ -337,12 +337,14 @@ void main() {
     // A reload that still holds the old value: the body shows its spinner
     // (`when` does not skip a loading reload), so Edit must not float over it.
     final held = _state(container);
-    container
-        .read(equalizerProvider.notifier)
-        .state = const AsyncLoading<EqState>().copyWithPrevious(
+    // copyWithPrevious is how Riverpod itself builds a reload state; the
+    // test needs exactly that state.
+    // ignore: invalid_use_of_internal_member
+    final reload = const AsyncLoading<EqState>().copyWithPrevious(
       AsyncData(held),
       isRefresh: false,
     );
+    container.read(equalizerProvider.notifier).state = reload;
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(_edit, findsNothing);

@@ -563,11 +563,11 @@ class EqBandInspector extends StatelessWidget {
               wrap: wrapBands,
             ),
           );
-    final stripRow = strip == null || !dock || collapsed
+    final stripRow = !dock || collapsed
         ? strip
         : Row(
             children: [
-              Expanded(child: strip),
+              Expanded(child: strip ?? const SizedBox.shrink()),
               IconButton(
                 key: const ValueKey('eq-band-panel-toggle'),
                 tooltip: l10n.eqHideBandControls,
@@ -677,7 +677,7 @@ class EqBandInspector extends StatelessWidget {
             padding: _inset.add(const EdgeInsets.symmetric(vertical: 12)),
             child: Text(l10n.eqNoBands, style: theme.textTheme.bodyMedium),
           ),
-        if (advanced && !(dock && collapsed)) ...[
+        if (advanced && (!(dock && collapsed) || filter == null)) ...[
           const SizedBox(height: 8),
           Padding(
             padding: _inset,

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
@@ -36,6 +37,7 @@ final _golden = EqConfiguration(
 );
 
 void main() {
+  zeroBands();
   testWidgets('the top bar reads Close, title, mode, Undo, Redo, Save', (
     tester,
   ) async {
@@ -279,6 +281,20 @@ void main() {
       final state = _state(container);
       expect(state.hasDraft(state.workspaceId), isFalse);
       expect(_key('eq-draft-menu'), findsNothing);
+      // The discarded draft is gone for good: a later edit and Discard goes
+      // back to the saved preset, not to the draft that was thrown away.
+      final saved = state.configuration;
+      final filters = [...saved.filters];
+      filters[0] = filters[0].copyWith(gainDb: filters[0].gainDb + 1);
+      await container
+          .read(equalizerProvider.notifier)
+          .setConfiguration(saved.copyWith(filters: filters));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('eq-editor-close'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('eq-close-discard'));
+      await tester.pumpAndSettle();
+      expect(sameEqCurve(_state(container).configuration, saved), isTrue);
     },
     skip: !sqliteAvailable,
   );
@@ -307,5 +323,20 @@ void main() {
       find.byType(EqEditorScreen),
       matchesGoldenFile('goldens/eq_editor_dark_1280.png'),
     );
+  }, skip: !sqliteAvailable);
+}
+
+void zeroBands() {
+  testWidgets('an Advanced preset with no bands can still add one', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      configuration: EqConfiguration(mode: EqMode.advanced, filters: const []),
+    );
+    expect(_key('eq-add-band'), findsOneWidget);
+    await tester.tap(_key('eq-add-band'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EqParameterCell), findsNWidgets(3));
   }, skip: !sqliteAvailable);
 }

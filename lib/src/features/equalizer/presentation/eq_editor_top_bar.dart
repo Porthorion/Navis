@@ -81,7 +81,8 @@ class EqEditorTopBar extends StatelessWidget {
           // takes another button's width.
           final labelled =
               !twoRows &&
-              constraints.maxWidth - (onDiscardDraft == null ? 0 : 48) >= 380;
+              constraints.maxWidth - (onDiscardDraft == null ? 0 : 48) >=
+                  380 * scale;
           final actions = _actions(context, labelled: labelled);
           if (twoRows) {
             return Column(

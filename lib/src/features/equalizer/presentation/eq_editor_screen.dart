@@ -813,6 +813,11 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       confirmLabel: l10n.eqDiscardChanges,
       cancelLabel: l10n.eqCancel,
     );
-    if (discard && mounted) await controller.discardChanges();
+    if (!discard || !mounted) return;
+    await controller.discardChanges();
+    // The discarded draft is no longer the session's starting point.
+    _opened = null;
+    final value = ref.read(equalizerProvider).asData?.value;
+    if (value != null) _snapshot(value);
   }
 }
