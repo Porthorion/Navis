@@ -185,8 +185,36 @@ class RemoteNavisPlayer implements NavisPlayer {
   void stopRendering() {
     if (_renderOff) return;
     _renderOff = true;
+    // A rendered next the renderer already holds goes back to passthrough.
+    final held = _next;
+    final r = held == null ? null : _renders[held.token];
+    if (held != null && r != null && held.media.renderedFile != null) {
+      final plain = _next = RemoteEntry(
+        token: ++_tokens,
+        source: held.source,
+        media: r.plain,
+      );
+      _renders[plain.token] = _renders.remove(held.token)!;
+      _rates.remove(held.token);
+      if (_loaded) {
+        final gen = _gen;
+        // Re-read at run time: it supersedes a queued rendered setNext.
+        _run(() async {
+          if (gen == _gen && identical(_next, plain)) {
+            await _transport.setNext(plain);
+          }
+        });
+      }
+    }
+    // An Apply now render in flight is rejected: release its caller too.
+    final applying = _applying;
+    if (applying != null) _endApply(applying);
     _emit();
   }
+
+  /// A finished render that may still be presented (none once stopped).
+  RenderedTrack? _trackOf(int token) =>
+      _renderOff ? null : _renders[token]?.track;
 
   /// The renderer refused a rate (or lacks the command): speed stays 1.
   bool _rateOff = false;
@@ -646,6 +674,7 @@ class RemoteNavisPlayer implements NavisPlayer {
         gen != _gen ||
         _detached ||
         _closed ||
+        _renderOff ||
         !_loaded ||
         !identical(_current, base) ||
         _state == ProcessingState.completed;
@@ -918,7 +947,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (_detached || _closed) return;
     final before = _next;
     if (before == null || before.token != token) return;
-    final track = _renders[token]?.track;
+    final track = _trackOf(token);
     final next = track == null
         ? before
         : _next = _withTrack(before, track, token: ++_tokens);
@@ -1038,7 +1067,6 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (current == null) return;
     if (_waitingGen == _gen || _pending(current)) return _wait(current);
     _loaded = true;
-    final next = _handable(_next);
     final play = _playing;
     final gen = _gen;
     _startBuffering();
@@ -1050,14 +1078,15 @@ class RemoteNavisPlayer implements NavisPlayer {
       final entry = held != null && identical(held.source, current.source)
           ? held
           : current;
-      await _handOver(_swapped(entry), next, position, play);
+      // Re-read at run time: a stop of rendering may have swapped the next.
+      await _handOver(_swapped(entry), _handable(_next), position, play);
     });
   }
 
   /// [current] with its finished render, if it has one (same token: the
   /// renderer has not seen it yet).
   RemoteEntry _swapped(RemoteEntry current) {
-    final track = _renders[current.token]?.track;
+    final track = _trackOf(current.token);
     if (track == null || current.media.renderedFile != null) return current;
     _current = _withTrack(current, track);
     _emit(); // the rendered flag flips: listeners re-read the capabilities
@@ -1102,9 +1131,8 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   Future<void> _finishWait(RemoteEntry current, int gen) async {
     final r = _renders[current.token]!;
-    RenderedTrack? track;
     try {
-      track = await r.result.future.timeout(_renderDeadline);
+      await r.result.future.timeout(_renderDeadline);
     } on TimeoutException {
       // A deadline from a wait that a stop or skip ended acts on nothing.
       if (gen == _gen && !_detached && !_closed) {
@@ -1117,7 +1145,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     try {
       if (gen != _gen || _detached || _closed) return;
       _waitingGen = null;
-      final entry = track == null ? current : _swapped(current);
+      final entry = _swapped(current);
       if (!entry.media.ranged && _anchorPosition != Duration.zero) {
         _anchor(Duration.zero); // a seek during the wait cannot apply to it
         _emit();
