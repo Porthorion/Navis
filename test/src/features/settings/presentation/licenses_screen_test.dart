@@ -51,14 +51,12 @@ void main() {
   ) async {
     await pump(tester);
 
-    expect(find.text('MIT License'), findsOneWidget);
-    expect(find.text('Apache License'), findsOneWidget);
+    expect(find.text('MIT License · 3 packages'), findsOneWidget);
+    expect(find.text('Apache License · 1 package'), findsOneWidget);
     // alpha appears in two entries of the same text: counted once.
-    expect(find.text('3 packages'), findsOneWidget);
-    expect(find.text('1 package'), findsOneWidget);
     // Packages build lazily, when their group opens.
     expect(find.text('alpha'), findsNothing);
-    await tester.tap(find.text('MIT License'));
+    await tester.tap(find.text('MIT License · 3 packages'));
     await tester.pumpAndSettle();
     for (final name in <String>['alpha', 'beta', 'gamma']) {
       expect(find.text(name), findsOneWidget, reason: name);
@@ -66,10 +64,31 @@ void main() {
     expect(find.text('delta'), findsNothing);
   });
 
+  testWidgets('long titles and counts fit at 320 px and 2x text', (
+    tester,
+  ) async {
+    setAdaptiveTestViewport(tester, const Size(320, 900));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const LicensesScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('tapping a package shows its licence text', (tester) async {
     await pump(tester);
 
-    await tester.tap(find.text('MIT License'));
+    await tester.tap(find.text('MIT License · 3 packages'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Permission is hereby granted.'), findsNothing);
     await tester.tap(find.text('beta'));

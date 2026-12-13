@@ -2462,6 +2462,7 @@
   "privacyTitle": "Privacy",
   "privacySub": "How Navis handles your data. Includes the full policy.",
   "aboutDataUsageTitle": "Network Usage",
+  "aboutDataUsageSubtitle": "Local network usage estimates by feature and network type.",
   "aboutDataUsageToday": "Today",
   "aboutDataUsageSevenDays": "Last 7 Days",
   "aboutDataUsageThirtyDays": "Last 30 Days",

@@ -79,6 +79,8 @@ class _LicensesScreenState extends State<LicensesScreen> {
                 future: _groups,
                 builder: (context, snapshot) {
                   final groups = snapshot.data;
+                  // A failing registry leaves the Navis row above.
+                  if (snapshot.hasError) return const SizedBox.shrink();
                   if (groups == null) {
                     return const Padding(
                       padding: EdgeInsets.all(24),
@@ -165,13 +167,8 @@ class _LicenseGroupState extends State<_LicenseGroup> {
     final data = widget.data;
     return SettingsCollapsibleGroup(
       leading: const Icon(Icons.description_outlined),
-      title: data.title,
-      adornment: Text(
-        l10n.licensesPackageCount(data.packages.length),
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
+      title:
+          '${data.title} · ${l10n.licensesPackageCount(data.packages.length)}',
       // Lazy: the real registry holds hundreds of packages.
       buildCollapsed: false,
       child: Column(

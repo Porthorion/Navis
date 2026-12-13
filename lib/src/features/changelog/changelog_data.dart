@@ -480,9 +480,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Settings › About, Privacy and Open-Source Licenses are redesigned: '
-        'the update check sits under the version, network usage is a three-day '
-        'strip, Privacy opens one topic at a time and ends with the full '
-        'policy, and licenses are grouped by licence text on their own page.',
+        'the update check sits under the version, network usage shows Today, '
+        'Last 7 Days and Last 30 Days side by side, Privacy topics open on '
+        'tap and end with the full policy, and licenses are grouped by '
+        'license text on their own page.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

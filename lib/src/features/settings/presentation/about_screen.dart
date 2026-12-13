@@ -206,6 +206,15 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
           level: AppearanceHeadingLevel.section,
         ),
         Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 4),
+          child: Text(
+            l10n.aboutDataUsageSubtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Material(
             color: theme.colorScheme.surfaceContainerLow,

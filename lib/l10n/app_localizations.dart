@@ -8055,6 +8055,12 @@ abstract class AppLocalizations {
   /// **'Network Usage'**
   String get aboutDataUsageTitle;
 
+  /// No description provided for @aboutDataUsageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Local network usage estimates by feature and network type.'**
+  String get aboutDataUsageSubtitle;
+
   /// No description provided for @aboutDataUsageToday.
   ///
   /// In en, this message translates to:

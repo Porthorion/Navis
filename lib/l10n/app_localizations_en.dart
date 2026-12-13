@@ -5143,6 +5143,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutDataUsageTitle => 'Network Usage';
 
   @override
+  String get aboutDataUsageSubtitle =>
+      'Local network usage estimates by feature and network type.';
+
+  @override
   String get aboutDataUsageToday => 'Today';
 
   @override
