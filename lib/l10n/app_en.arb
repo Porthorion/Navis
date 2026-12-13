@@ -561,6 +561,7 @@
   "cacheSettingsResetLibraryCacheMeteredConfirmBody": "Rebuilding your library can download a large amount of metadata over your current connection.",
   "cacheSettingsResetLibraryCacheMeteredConfirmAction": "Rebuild on Mobile Data",
   "playbackSettingsLoadError": "Could Not Load Playback Settings",
+  "playbackSettingsSoundSectionTitle": "Sound",
   "playbackSettingsWifiSectionTitle": "Wi-Fi Streaming",
   "playbackSettingsWifiQualityLabel": "Max Bitrate",
   "playbackSettingsWifiFormatLabel": "Preferred Format",

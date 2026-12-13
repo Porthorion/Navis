@@ -7,7 +7,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
-import 'package:navis/src/common_widgets/navis_section_header.dart';
+import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
     show
@@ -13379,11 +13379,14 @@ void main() {
         expect(hairline.end.width, 1);
         // Two columns mirror: the first is the right one.
         final queue = tester.getRect(target(SettingsSearchItem.queue));
-        final speed = tester.getRect(
-          target(SettingsSearchItem.streamingQuality),
-        );
+        final speed = tester.getRect(target(SettingsSearchItem.speedPitch));
         expect(queue.right, greaterThan(speed.right));
-        expect(speed.top, queue.top, reason: 'columns start level');
+        // Sound heads the first column.
+        expect(
+          speed.top,
+          tester.getTopLeft(find.byType(AppearanceHeading).first).dy,
+          reason: 'columns start level',
+        );
         expect(tester.takeException(), isNull);
       });
 
@@ -13638,8 +13641,16 @@ void main() {
                   .first,
             )
             .dx;
+        // The heading's own text, inside its 16 gutter.
         final optionX = tester
-            .getTopLeft(target(SettingsSearchItem.replayGain))
+            .getTopLeft(
+              find
+                  .descendant(
+                    of: target(SettingsSearchItem.replayGain),
+                    matching: find.byType(Text),
+                  )
+                  .first,
+            )
             .dx;
         final rest = bar(tester);
         expect(rest.elevation, 0, reason: 'no hairline at rest');
@@ -13726,11 +13737,14 @@ void main() {
         expect(find.byType(SettingsColumns), findsOneWidget);
         expect(groups(tester), 2);
         final left = tester.getRect(target(SettingsSearchItem.queue));
-        final right = tester.getRect(
-          target(SettingsSearchItem.streamingQuality),
-        );
+        final right = tester.getRect(target(SettingsSearchItem.speedPitch));
         expect(right.left, greaterThan(left.right));
-        expect(right.top, left.top, reason: 'columns start level');
+        // Sound heads the first column.
+        expect(
+          right.top,
+          tester.getTopLeft(find.byType(AppearanceHeading).first).dy,
+          reason: 'columns start level',
+        );
         expect(
           tester.getTopLeft(target(SettingsSearchItem.replayGain)).dx,
           left.left,
@@ -14066,24 +14080,28 @@ void main() {
           );
           final cols = columnRects(tester);
           final headers = tester
-              .widgetList<NavisSectionHeader>(
+              .widgetList<AppearanceHeading>(
                 find.descendant(
                   of: find.byType(SettingsColumns),
-                  matching: find.byType(NavisSectionHeader),
+                  matching: find.byType(AppearanceHeading),
                 ),
               )
               .toList();
           var heads = 0;
           for (final col in cols) {
-            final inCol = <(Rect, NavisSectionHeader)>[
+            final inCol = <(Rect, AppearanceHeading)>[
               for (final h in headers)
                 if (col.contains(tester.getTopLeft(find.byWidget(h))))
                   (tester.getRect(find.byWidget(h)), h),
             ]..sort((a, b) => a.$1.top.compareTo(b.$1.top));
             expect(inCol.length, greaterThan(1));
             for (final (i, (rect, h)) in inCol.indexed) {
-              final top = (h.padding as EdgeInsetsDirectional).top;
-              expect(top, i == 0 ? 0 : 24, reason: '${h.title} in a column');
+              final top = h.topPadding ?? kAppearanceHeadingTop;
+              expect(
+                top,
+                i == 0 ? 0 : kAppearanceHeadingTop,
+                reason: '${h.title} in a column',
+              );
               if (i == 0) {
                 heads++;
                 expect(rect.top, col.top, reason: '${h.title} heads a column');
@@ -14594,9 +14612,8 @@ void main() {
       });
     });
 
-    testWidgets('a menu open on the page closes when the index changes it', (
-      tester,
-    ) async {
+    testWidgets('a choice popover open on the page closes before the index '
+        'changes the page', (tester) async {
       final container = await pumpSettings(
         tester,
         const Size(1280, 800),
@@ -14604,13 +14621,15 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('playbackSettingsQueueEnd')));
       await tester.pumpAndSettle();
-      expect(find.byType(DropdownMenuItem<bool>), findsWidgets);
+      expect(find.byType(RadioListTile<bool>), findsWidgets);
+      // The popover's barrier takes the first tap and closes it.
+      await tapRow(tester, en.settingsSyncTitle);
+      expect(find.byType(RadioListTile<bool>), findsNothing);
       await tapRow(tester, en.settingsSyncTitle);
       expect(location(container), SettingsPage.sync.location);
-      expect(find.byType(DropdownMenuItem<bool>), findsNothing);
     });
 
-    testWidgets('a menu opened from a page stays inside the pane', (
+    testWidgets('a choice popover opened from a page lands inside the pane', (
       tester,
     ) async {
       await pumpSettings(
@@ -14621,7 +14640,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('playbackSettingsQueueEnd')));
       await tester.pumpAndSettle();
       final pane = tester.getRect(find.byType(PlaybackSettingsScreen));
-      final item = tester.getRect(find.byType(DropdownMenuItem<bool>).last);
+      final item = tester.getRect(find.byType(RadioListTile<bool>).last);
       expect(pane.contains(item.topLeft), isTrue);
       expect(pane.contains(item.bottomRight), isTrue);
     });

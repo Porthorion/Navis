@@ -53,6 +53,13 @@ final _unindexed = <String, Map<String, String>>{
       'Enable Gapless Playback',
       'Enable Cross-Fade',
     ]),
+    ..._because('value row under an indexed Playback section', [
+      'Equalizer',
+      'When the queue ends',
+      'Loudness',
+      'Max Bitrate',
+      'Preferred Format',
+    ]),
     ..._because('ReplayGain option, folded into the ReplayGain entry', [
       'Quiet',
       'Normal',

@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Playback settings is one flat page: choices such as the queue end, '
+        'ReplayGain mode, loudness and streaming quality are rows that open a '
+        'short list, and an Equalizer row sits at the top.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Integrations is a tidy list of services with a switch each; tap one '
         'for its features, key or token. The Scrobbling switch moved here '
         'from Playback.',
