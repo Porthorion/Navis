@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -61,6 +61,41 @@ typedef _Fetch = Future<StreamAudioResponse> Function(
   int? endExclusive,
   Future<void> cancelled,
 );
+
+/// The late-bound tail of a composite entry: bytes `[start, length)` are
+/// decided the first time a read needs one (the lock). [lock] returns the
+/// replacement bytes (exactly `length - start` of them) or null for the plain
+/// tail; the session calls it at most once per entry and keeps the answer, so
+/// a locked slot serves the same bytes to every later Range. An error or a
+/// wrong size counts as plain (the lock never throws into a response).
+class CastTail {
+  const new({required this.start, required this.lock});
+
+  final int start;
+  final Future<Uint8List?> Function() lock;
+}
+
+/// Hands a composite entry's bytes out no faster than the renderer plays
+/// them: a request that began at byte `requestStart` is sent only up to
+/// `allowedEnd(requestStart)` (exclusive). A wait for more allowance polls
+/// every [poll] and gives up after [maxWait], then serves the next chunk, so
+/// a renderer-initiated seek or a stuck playhead never deadlocks a socket.
+/// [farFromTail] says the playhead is more than lead + 2 s before the tail:
+/// only then, while the slot is unlocked, is a request that starts in the
+/// last 64 KiB a probe, served plain at once without locking or waiting.
+class CastPacing {
+  const new({
+    required this.allowedEnd,
+    this.farFromTail,
+    this.poll = const Duration(milliseconds: 250),
+    this.maxWait = const Duration(seconds: 5),
+  });
+
+  final int Function(int requestStart) allowedEnd;
+  final bool Function()? farFromTail;
+  final Duration poll;
+  final Duration maxWait;
+}
 
 /// A read-only snapshot of a session's counters, for diagnostics.
 class CastServerStats {
@@ -157,6 +192,29 @@ typedef CastGenaNotification = ({String sid, int seq, String body});
 
 /// The largest `NOTIFY` body read; a bigger one is answered 413.
 const _genaMaxBody = 64 * 1024;
+
+/// The memoized lock of a [CastTail] on one entry.
+class _TailSlot {
+  new(this._tail, this._length);
+
+  final CastTail _tail;
+  final int _length;
+  Future<Uint8List?>? _decided;
+
+  int get start => _tail.start;
+  bool get locked => _decided != null;
+
+  Future<Uint8List?> decide() => _decided ??= () async {
+    try {
+      final bytes = await _tail.lock();
+      if (bytes == null || bytes.length == _length - start) return bytes;
+      AppLogger.debug('Cast tail slot: ${bytes.length} bytes, plain tail');
+    } on Object catch (e) {
+      AppLogger.debug('Cast tail slot lock failed (${e.runtimeType}), plain');
+    }
+    return null;
+  }();
+}
 
 class _RangeNotSatisfiable implements Exception {
   const new(this.length);
@@ -644,6 +702,97 @@ class CastMediaSession {
       () => saf.length(document),
       (from, to) => saf.openRead(document, from, to),
     );
+  }
+
+  /// Serves `length` bytes made of [open] (bytes `[from, to)` of the plain
+  /// entry, e.g. `wavSliceOpener`), with an optional late-bound [tail] slot
+  /// and [pacing] (crossfade entries; see [CastTail], [CastPacing]). Same
+  /// 200/206/416 framing as [registerFile].
+  Uri registerSlices(
+    String format, {
+    required int length,
+    required Stream<List<int>> Function(int from, int to) open,
+    CastTail? tail,
+    CastPacing? pacing,
+  }) {
+    final slot = tail == null ? null : _TailSlot(tail, length);
+    return _registerRanged(
+      'slices',
+      format,
+      () async => length,
+      (from, to) => _serveSlices(length, open, slot, pacing, from, to),
+    );
+  }
+
+  static const _sliceChunk = 32 * 1024;
+  static const _probeWindow = 64 * 1024;
+
+  Stream<List<int>> _serveSlices(
+    int length,
+    Stream<List<int>> Function(int from, int to) open,
+    _TailSlot? slot,
+    CastPacing? pacing,
+    int requestStart,
+    int to,
+  ) async* {
+    if (slot != null &&
+        pacing?.farFromTail != null &&
+        requestStart >= length - _probeWindow &&
+        !slot.locked &&
+        pacing!.farFromTail!()) {
+      yield* open(requestStart, to); // a probe: plain, no lock, no wait
+      return;
+    }
+    // Bytes the pacer lets out at `pos` now (>= 1): waits for the playhead,
+    // and after maxWait serves one chunk anyway.
+    Future<int> room(int pos) async {
+      if (pacing == null) return to - pos;
+      final waited = Stopwatch()..start();
+      while (true) {
+        final allowed = pacing.allowedEnd(requestStart) - pos;
+        if (allowed > 0) return allowed;
+        if (waited.elapsed >= pacing.maxWait) return _sliceChunk;
+        await Future<void>.delayed(pacing.poll);
+      }
+    }
+
+    var pos = requestStart;
+    while (pos < to) {
+      final inTail = slot != null && pos >= slot.start;
+      final segEnd = inTail || slot == null ? to : min(to, slot.start);
+      var credit = await room(pos); // the lock waits for the playhead too
+      final Stream<List<int>> source;
+      if (inTail) {
+        final bytes = await slot.decide();
+        source = bytes == null
+            ? open(pos, segEnd)
+            : Stream.value(
+                bytes.sublist(pos - slot.start, segEnd - slot.start),
+              );
+      } else {
+        source = open(pos, segEnd);
+      }
+      final it = StreamIterator(source);
+      try {
+        while (pos < segEnd && await it.moveNext()) {
+          final chunk = it.current;
+          var off = 0;
+          while (off < chunk.length && pos < segEnd) {
+            if (credit <= 0) credit = await room(pos);
+            final n = min(min(credit, chunk.length - off), segEnd - pos);
+            yield off == 0 && n == chunk.length
+                ? chunk
+                : chunk.sublist(off, off + n);
+            off += n;
+            pos += n;
+            credit -= n;
+          }
+        }
+      } finally {
+        await it.cancel();
+      }
+      if (pos < segEnd) throw StateError('Slice source ended early');
+    }
   }
 
   Uri _registerRanged(
