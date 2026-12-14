@@ -44,10 +44,15 @@ class EqGraphSamples {
       math.max(minimum, (maximum / 6).ceil() * 6.0);
 }
 
+String _kilo(double hz) => eqNumber(hz / 1000, decimals: hz >= 10000 ? 0 : 1);
+
 /// Short axis/chip label: `63`, `1k`, `1.2k`, `16k`.
-String eqShortFrequency(double hz) => hz >= 1000
-    ? '${eqNumber(hz / 1000, decimals: hz >= 10000 ? 0 : 1)}k'
-    : eqNumber(hz, decimals: 0);
+String eqShortFrequency(double hz) =>
+    hz >= 1000 ? '${_kilo(hz)}k' : eqNumber(hz, decimals: 0);
+
+/// [eqShortFrequency] with its unit: `63 Hz`, `4 kHz`.
+String eqShortFrequencyWithUnit(double hz) =>
+    hz >= 1000 ? '${_kilo(hz)} kHz' : '${eqNumber(hz, decimals: 0)} Hz';
 
 /// Signed gain readout that keeps the up-to-two-decimal display contract.
 String eqSignedGain(double db) {

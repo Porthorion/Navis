@@ -55,7 +55,6 @@ class EqEditorTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
-    final twoRows = scale > 1.3;
     final close = IconButton(
       key: const ValueKey('eq-editor-close'),
       tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
@@ -77,7 +76,7 @@ class EqEditorTopBar extends StatelessWidget {
         : Text(
             eyebrow!,
             key: const ValueKey('eq-editor-eyebrow'),
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.primary,
@@ -92,6 +91,8 @@ class EqEditorTopBar extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(start: 4, end: 8),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          // Large text, or a phone narrower than the one-row bar needs.
+          final twoRows = scale > 1.3 || constraints.maxWidth < 360;
           // Room for the Save label next to the title; the overflow menu
           // takes another button's width.
           final labelled =
@@ -130,8 +131,12 @@ class EqEditorTopBar extends StatelessWidget {
                         ),
                       )
                     else ...[
-                      Flexible(child: modeButton),
-                      const Spacer(),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: modeButton,
+                        ),
+                      ),
                       ...actions,
                     ],
                   ],

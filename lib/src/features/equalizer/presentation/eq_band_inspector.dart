@@ -896,18 +896,22 @@ class EqFaderPanel extends StatelessWidget {
           Padding(
             padding: _inset,
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
+                // The switch gets twice the title's share: at large text the
+                // title wraps by word and "Band Enabled" stays whole.
+                Flexible(
                   child: Text(
                     l10n.eqBandLabel(
                       eqZoneLabel(l10n, eqZoneOf(filter.frequencyHz)),
-                      eqNumber(filter.frequencyHz, decimals: 0),
+                      eqShortFrequencyWithUnit(filter.frequencyHz),
                     ),
                     style: theme.textTheme.titleSmall,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Flexible(
+                  flex: 2,
                   child: _BandSwitch(
                     value: filter.enabled,
                     onChanged: (enabled) =>

@@ -292,14 +292,17 @@ class EqFaderBankState extends State<EqFaderBank> {
               _pointer = e.pointer;
               _pointerColumn = index;
               _pointerDownY = e.position.dy;
-              _nodes[index].requestFocus();
               widget.onSelect(index);
             },
             onPointerMove: (e) {
               if (e.pointer == _pointer) _move(index, e.position.dy);
             },
             onPointerUp: (e) {
-              if (e.pointer == _pointer) _release(index);
+              if (e.pointer != _pointer) return;
+              _release(index);
+              // Not on pointer down: the desktop shell clears primary focus
+              // on every down, after this listener has run.
+              _nodes[index].requestFocus();
             },
             // A cancelled touch reverts the drag (the recognizer would report
             // it as an ordinary end).
