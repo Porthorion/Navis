@@ -19,6 +19,70 @@ class _Repository extends Mock implements EqRepository;
 
 void main() {
   setUpAll(() => registerFallbackValue(EqConfiguration.flat()));
+  test('clearHistory drops only the current workspace history and changes nothing else', () async {
+    final db = createTestDatabase();
+    final container = ProviderContainer(
+      overrides: withTestDatabase(
+        db,
+        overrides: [audioHandlerProvider.overrideWithValue(null)],
+      ),
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+    await container
+        .read(eqRepositoryProvider)
+        .saveConfiguration(
+          configuration: EqConfiguration.flat(),
+          selectedPresetId: null,
+          originPresetId: null,
+        );
+    await container.read(equalizerProvider.future);
+    final controller = container.read(equalizerProvider.notifier);
+    Future<void> gain(double g) async {
+      final c = container.read(equalizerProvider).requireValue.configuration;
+      await controller.setConfiguration(
+        c.copyWith(
+          filters: [
+            c.filters.first.copyWith(gainDb: g),
+            ...c.filters.skip(1),
+          ],
+        ),
+      );
+    }
+
+    await controller.setConfiguration(
+      EqConfiguration(
+        mode: EqMode.advanced,
+        filters: const [EqFilter(frequencyHz: 1000, gainDb: 0, q: 1)],
+      ),
+    );
+    await gain(3); // Custom workspace history
+    await gain(5);
+    await controller.selectPreset(EqPreset.builtIns.first);
+    final presetBefore = container
+        .read(equalizerProvider)
+        .requireValue
+        .configuration;
+    await controller.setConfiguration(
+      presetBefore.copyWith(preampDb: presetBefore.preampDb - 1),
+    );
+    await controller.undo(); // leaves a Redo entry in the preset workspace
+    expect(controller.canRedo, isTrue);
+    final before = container.read(equalizerProvider).requireValue;
+    controller.clearHistory();
+    expect(controller.canUndo, isFalse);
+    expect(controller.canRedo, isFalse);
+    expect(
+      identical(container.read(equalizerProvider).requireValue, before),
+      isTrue,
+      reason: 'clearHistory must not write state',
+    );
+    await controller.selectCustom();
+    expect(controller.canUndo, isTrue, reason: 'Custom history survives');
+  }, skip: !sqliteAvailable);
+
   test('storage failure remains visible and identical configuration retries persistence', () async {
     final database = createTestDatabase();
     final real = EqRepository(database.eqDao);

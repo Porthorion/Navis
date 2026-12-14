@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
@@ -245,6 +247,89 @@ void main() {
     expect(find.text('Resume Editing'), findsOneWidget);
     expect(_state(container).configuration.filters, older.filters);
   }, skip: !sqliteAvailable);
+
+  bool undoEnabled(WidgetTester tester) =>
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('eq-undo')))
+          .onPressed !=
+      null;
+
+  testWidgets(
+    'Discard in a Custom Resume Editing session also drops that session Undo',
+    (tester) async {
+      final container = await mountView(tester);
+      // Seed an unnamed Custom workspace (no preset selected), then reload.
+      await container
+          .read(eqRepositoryProvider)
+          .saveConfiguration(
+            configuration: eqPrecisionFixture,
+            selectedPresetId: null,
+            originPresetId: null,
+          );
+      container.invalidate(equalizerProvider);
+      await container.read(equalizerProvider.future);
+      await tester.pumpAndSettle();
+      final controller = container.read(equalizerProvider.notifier);
+      expect(_state(container).selected, isNull); // Custom workspace
+      await _nudge(container); // the older draft: gain 6
+      final older = _state(container).configuration;
+      await tester.pumpAndSettle();
+      await _open(tester);
+      await _setGain(container, -4);
+      await tester.pumpAndSettle();
+      expect(undoEnabled(tester), isTrue);
+      await tester.tap(find.byKey(const ValueKey('eq-editor-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('eq-close-discard')));
+      await tester.pumpAndSettle();
+      expect(_state(container).configuration.filters, older.filters);
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      // Reopen: the top bar shows Undo disabled, nothing to re-apply.
+      await _open(tester);
+      expect(undoEnabled(tester), isFalse);
+      expect(_state(container).configuration.filters, older.filters);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets(
+    'Discard in a preset Resume Editing session never applies the saved preset',
+    (tester) async {
+      final container = await mountView(tester);
+      final controller = container.read(equalizerProvider.notifier);
+      await controller.discardChanges();
+      final saved = _state(container).configuration;
+      await _nudge(container); // the older draft: gain 6
+      final older = _state(container).configuration;
+      await tester.pumpAndSettle();
+      await _open(tester);
+      await _setGain(container, -4);
+      await controller.changeMode(EqMode.tenBand); // a mode first visited now
+      await controller.changeMode(older.mode);
+      await tester.pumpAndSettle();
+      expect(undoEnabled(tester), isTrue);
+      final seen = <EqConfiguration>[];
+      container.listen(equalizerProvider, (_, next) {
+        final value = next.asData?.value;
+        if (value != null) seen.add(value.configuration);
+      });
+      await tester.tap(find.byKey(const ValueKey('eq-editor-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('eq-close-discard')));
+      await tester.pumpAndSettle();
+      expect(_state(container).configuration.filters, older.filters);
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      expect(_state(container).workspace.curves.keys, [older.mode]);
+      expect(
+        seen.any((c) => sameEqCurve(c, saved) && !sameEqCurve(c, older)),
+        isFalse,
+        reason: 'the saved preset curve must never be applied in between',
+      );
+    },
+    skip: !sqliteAvailable,
+  );
 
   testWidgets('the curve is one button with the response and an edit hint', (
     tester,

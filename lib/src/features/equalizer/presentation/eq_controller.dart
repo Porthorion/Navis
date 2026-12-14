@@ -565,14 +565,45 @@ class EqController extends AsyncNotifier<EqState> {
     await preview(restore, next);
   }
 
+  /// Forgets Undo and Redo for every mode of the current workspace. It changes
+  /// no state and never reaches the audio engine.
+  void clearHistory() {
+    final prefix = '${state.requireValue.workspaceId}:';
+    _undo.removeWhere((key, _) => key.startsWith(prefix));
+    _redo.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
+  /// Puts the current workspace back to [opened] in one write, dropping any
+  /// mode curve added since, and forgets its Undo history. The saved preset is
+  /// never applied on the way.
+  Future<bool> restoreWorkspace(EqWorkspace opened) async {
+    if (state.asData == null) await future;
+    if (!ref.mounted) return false;
+    final current = state.requireValue;
+    final enabled = current.configuration.enabled;
+    final restored = EqWorkspace(
+      mode: opened.mode,
+      curves: {
+        for (final e in opened.curves.entries)
+          e.key: e.value.copyWith(enabled: enabled),
+      },
+    );
+    clearHistory();
+    return _transition(
+      current.copyWith(
+        configuration: restored.configuration,
+        workspaces: {...current.workspaces, current.workspaceId: restored},
+      ),
+    );
+  }
+
   Future<bool> discardChanges() async {
     if (state.asData == null) await future;
     final current = state.requireValue;
     final saved = current.selected ?? EqPreset.builtIns.first;
     final workspaces = {...current.workspaces}..remove(current.workspaceId);
     workspaces[saved.id] = EqWorkspace.fromConfiguration(saved.configuration);
-    _undo.removeWhere((key, _) => key.startsWith('${current.workspaceId}:'));
-    _redo.removeWhere((key, _) => key.startsWith('${current.workspaceId}:'));
+    clearHistory();
     return _transition(
       current.copyWith(
         configuration: saved.configuration.copyWith(
