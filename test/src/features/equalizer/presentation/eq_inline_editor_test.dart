@@ -307,13 +307,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(identical(_screen(tester), state), isTrue);
       expect(find.text('4.5'), findsOneWidget);
-      expect(
-        tester
-            .widget<EditableText>(find.byType(EditableText))
-            .focusNode
-            .hasPrimaryFocus,
-        isTrue,
-      );
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.controller.text, '4.5');
+      expect(field.focusNode.hasPrimaryFocus, isTrue);
     }
     await tester.tap(_key('eq-number-done'));
     await tester.pumpAndSettle();
@@ -497,9 +493,14 @@ void main() {
       expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
       await _open(tester);
       _screen(tester).editNumber(EqParameter.preamp);
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('eq-edit-preamp'), '4.5');
+      await tester.pump();
       unawaited(_screen(tester).requestClose(interactive: false));
       await tester.pumpAndSettle();
       expect(_editor, findsOneWidget); // first close only cancels the number
+      expect(_key('eq-edit-preamp'), findsNothing);
+      expect(_state(container).configuration.preampDb, 0);
       unawaited(
         _screen(tester).requestClose(answer: 'discard', interactive: false),
       );
@@ -512,6 +513,26 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  testWidgets('onExit fires once when a footer exit and a switch race', (
+    tester,
+  ) async {
+    var exits = 0;
+    final container = await _page(
+      tester,
+      home: EqNoticeFrame(
+        child: Scaffold(
+          body: EqEditorScreen(onExit: ({required refocus}) => exits++),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    unawaited(_screen(tester).requestClose(interactive: false));
+    unawaited(_screen(tester).requestClose(interactive: false));
+    await _ctl(container).selectPreset(EqPreset.builtIns[2]);
+    await tester.pumpAndSettle();
+    expect(exits, 1);
+  }, skip: !sqliteAvailable);
 
   testWidgets(
     'engine reload mid-edit drops the editor, Resume Editing returns',
