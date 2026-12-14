@@ -5319,6 +5319,12 @@ abstract class AppLocalizations {
   /// **'Expand Queue'**
   String get nowPlayingQueueExpand;
 
+  /// No description provided for @nowPlayingQueuePeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Up Next'**
+  String get nowPlayingQueuePeek;
+
   /// No description provided for @nowPlayingUpNextCollapsed.
   ///
   /// In en, this message translates to:

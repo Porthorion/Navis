@@ -3377,6 +3377,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingQueueExpand => 'Expand Queue';
 
   @override
+  String get nowPlayingQueuePeek => 'Show Up Next';
+
+  @override
   String get nowPlayingUpNextCollapsed => 'Collapsed';
 
   @override

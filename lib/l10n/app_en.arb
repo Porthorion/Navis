@@ -1453,6 +1453,7 @@
   "nowPlayingUpNextEmpty": "Nothing Up Next",
   "nowPlayingQueueCollapse": "Collapse Queue",
   "nowPlayingQueueExpand": "Expand Queue",
+  "nowPlayingQueuePeek": "Show Up Next",
   "nowPlayingUpNextCollapsed": "Collapsed",
   "nowPlayingUpNextExpanded": "Expanded",
   "nowPlayingUpNextHalf": "Half",

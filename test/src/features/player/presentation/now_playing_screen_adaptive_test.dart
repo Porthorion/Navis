@@ -4070,6 +4070,7 @@ void main() {
       VoidCallback? onShowQueue,
       bool reduceMotion = false,
       ({String title, String artist})? playing,
+      NowPlayingBackground? background,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
       // dispose timer fire before the test ends.
@@ -4119,6 +4120,8 @@ void main() {
           equalizerProvider.overrideWith(FakeEqController.new),
           castingEnabledProvider.overrideWithValue(cast || casting),
           castControllerProvider.overrideWithValue(fake),
+          if (background != null)
+            nowPlayingBackgroundProvider.overrideWithValue(background),
         ],
       );
       container.read(nowPlayingTestPlaybackProvider.notifier).state = snapshot;
@@ -5656,6 +5659,42 @@ void main() {
             'goldens/now_playing_classic_phone_390x844_peek'
             '${casting ? '_casting' : ''}.png',
           ),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    // QP1 P2b-2: Cover First and Just the Music host it the same way, and the
+    // Artwork background paints the sheet surface over the art.
+    for (final (layout, file, background) in const <(String, String, bool)>[
+      ('coverFirst', 'now_playing_cover_first_phone_390x844_peek', false),
+      ('justTheMusic', 'now_playing_just_the_music_phone_390x844_peek', false),
+      (
+        'coverFirst',
+        'now_playing_cover_first_phone_390x844_peek_artwork',
+        true,
+      ),
+    ]) {
+      testWidgets('golden $file', (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          layout: layout,
+          background: background ? NowPlayingBackground.artwork : null,
+        );
+        expect(header, findsNothing, reason: 'hidden at rest');
+        final sheet = tester.state<NowPlayingQueueSheetState>(
+          find.byType(NowPlayingQueueSheet),
+        );
+        sheet
+          ..dragStart()
+          ..dragUpdate(-300)
+          ..dragEnd(0);
+        await settleSheet(tester);
+        expect(header, findsOneWidget);
+        expect(visibleRows(), 3);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$file.png'),
         );
       }, skip: !sqliteAvailable);
     }

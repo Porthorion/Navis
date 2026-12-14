@@ -49,6 +49,7 @@ import 'package:navis/src/features/player/presentation/playback_surface_presenta
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:navis/l10n/app_localizations.dart';
@@ -1494,6 +1495,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
   final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
   final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
+  // The block a pull raises the Up Next sheet from (Cover First, Just the Music).
+  final _controlsKey = GlobalKey(debugLabel: 'nowPlayingControls');
   final _halfFade = ValueNotifier<double>(0);
 
   bool _dismissInternalOverlaysIfVisible() {
@@ -3394,6 +3397,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         Widget withQueueSheet(
           Widget body, {
           List<GlobalKey> claimRegions = const <GlobalKey>[],
+          List<GlobalKey> claimExclusions = const <GlobalKey>[],
         }) {
           final full =
               ref.watch(queueOverlayVisibleProvider) &&
@@ -3406,7 +3410,25 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   excluding: full,
                   child: ExcludeSemantics(
                     excluding: full,
-                    child: TickerMode(enabled: !full, child: body),
+                    // Assistive tech has no pull: while the sheet is hidden the
+                    // body offers "Show Up Next" (the sheet's own Expand takes
+                    // over from the peek).
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _halfFade,
+                      child: TickerMode(enabled: !full, child: body),
+                      builder: (context, t, child) => Semantics(
+                        customSemanticsActions:
+                            <CustomSemanticsAction, VoidCallback>{
+                              if (t == 0)
+                                CustomSemanticsAction(
+                                  label: AppLocalizations.of(context)!
+                                      .nowPlayingQueuePeek,
+                                ): () =>
+                                    _upNextSheetKey.currentState?.showPeek(),
+                            },
+                        child: child,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -3426,6 +3448,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   onHostedChanged: widget.onHostsQueueChanged,
                   innerDrag: widget.innerDrag,
                   claimRegions: claimRegions,
+                  claimExclusions: claimExclusions,
                 ),
               ),
             ],
@@ -3629,6 +3652,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     );
                     final p = phoneLayout!;
                     return FittedBox(
+                      key: _controlsKey,
                       fit: BoxFit.scaleDown,
                       child: SizedBox(
                         width: constraints.maxWidth,
@@ -3665,12 +3689,26 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                   SizedBox(height: p.afterInfo),
                                   ?entrance(
                                     NowPlayingEntranceGroup.meta,
-                                    seekBar,
+                                    coveredAtPeek(
+                                      seekBar == null
+                                          ? null
+                                          : KeyedSubtree(
+                                              key: _seekKey,
+                                              child: seekBar,
+                                            ),
+                                      _seekKey,
+                                    ),
                                   ),
                                   SizedBox(height: p.afterSeek),
                                   ?entrance(
                                     NowPlayingEntranceGroup.transport,
-                                    transportControls,
+                                    coveredAtPeek(
+                                      KeyedSubtree(
+                                        key: _transportKey,
+                                        child: transportControls,
+                                      ),
+                                      _transportKey,
+                                    ),
                                   ),
                                   SizedBox(height: p.afterTransport),
                                 ],
@@ -3679,7 +3717,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                             // Full width, like the transport's outer buttons.
                             ?entrance(
                               NowPlayingEntranceGroup.actions,
-                              actionRow,
+                              coveredAtPeek(
+                                actionRow == null
+                                    ? null
+                                    : KeyedSubtree(
+                                        key: _actionsKey,
+                                        child: actionRow,
+                                      ),
+                                _actionsKey,
+                              ),
                             ),
                             SizedBox(height: p.bottom),
                           ],
@@ -3705,7 +3751,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             );
           }
           if (!widget.wideEmbeddedMode) {
-            return cfLayout;
+            return hostsQueueSheet && !tablet
+                ? withQueueSheet(
+                    cfLayout,
+                    claimRegions: <GlobalKey>[_controlsKey],
+                    claimExclusions: <GlobalKey>[_seekKey],
+                  )
+                : cfLayout;
           }
           final onSwipeUp = tablet ? showQueue : null;
           final cfSwipe = GestureDetector(
@@ -3890,23 +3942,44 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   ),
                 ),
                 Padding(
+                  key: _controlsKey,
                   padding: inset,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       ?entrance(NowPlayingEntranceGroup.meta, quietTitle),
                       const SizedBox(height: 20),
-                      ?entrance(NowPlayingEntranceGroup.meta, seekBar),
+                      ?entrance(
+                        NowPlayingEntranceGroup.meta,
+                        coveredAtPeek(
+                          seekBar == null
+                              ? null
+                              : KeyedSubtree(key: _seekKey, child: seekBar),
+                          _seekKey,
+                        ),
+                      ),
                       SizedBox(height: isRadio ? 24 : 28),
                       ?entrance(
                         NowPlayingEntranceGroup.transport,
-                        quietTransport,
+                        coveredAtPeek(
+                          KeyedSubtree(
+                            key: _transportKey,
+                            child: quietTransport,
+                          ),
+                          _transportKey,
+                        ),
                       ),
                       const SizedBox(height: 10),
                     ],
                   ),
                 ),
-                ?entrance(NowPlayingEntranceGroup.actions, quietRow),
+                ?entrance(
+                  NowPlayingEntranceGroup.actions,
+                  coveredAtPeek(
+                    KeyedSubtree(key: _actionsKey, child: quietRow),
+                    _actionsKey,
+                  ),
+                ),
               ],
             );
           } else {
@@ -3939,7 +4012,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             );
           }
           if (widget.desktopStage) return stageOut(quiet);
-          if (!widget.wideEmbeddedMode) return quiet;
+          if (!widget.wideEmbeddedMode) {
+            return hostsQueueSheet && !tablet
+                ? withQueueSheet(
+                    quiet,
+                    claimRegions: <GlobalKey>[_controlsKey, _actionsKey],
+                    claimExclusions: <GlobalKey>[_seekKey],
+                  )
+                : quiet;
+          }
           final onSwipeUp = tablet ? showQueue : null;
           final jtmSwipe = GestureDetector(
             behavior: HitTestBehavior.opaque,

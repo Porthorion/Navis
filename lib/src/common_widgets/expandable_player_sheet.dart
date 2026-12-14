@@ -300,10 +300,14 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
     // subtree, so the system inset is read from the view itself, as Now
     // Playing does for its own bottom padding.
     final view = View.of(context);
+    // Both insets describe the same edge: the larger, never the sum (as the
+    // system strip above).
     final guardHeight =
         _bottomQueueSwipeGuardHeight +
-        view.viewPadding.bottom / view.devicePixelRatio +
-        MediaQuery.systemGestureInsetsOf(context).bottom;
+        math.max(
+          view.viewPadding.bottom / view.devicePixelRatio,
+          MediaQuery.systemGestureInsetsOf(context).bottom,
+        );
     return details.globalPosition.dy >=
         MediaQuery.sizeOf(context).height - guardHeight;
   }
