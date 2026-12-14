@@ -31,6 +31,7 @@ class EqGraphEditor extends StatefulWidget {
     required this.onPreampInput,
     this.sampleRate = 48000,
     this.compact = false,
+    this.eagerPan = false,
     this.enabled = true,
     this.readOnly = false,
     this.readOnlyMinimumLimit = 24,
@@ -55,6 +56,10 @@ class EqGraphEditor extends StatefulWidget {
 
   /// A compact preview omits the toolbar; the page then offers preamp elsewhere.
   final bool compact;
+
+  /// Inside a scroll view: win the gesture arena at the scroll slop (the touch
+  /// pan slop is twice the scroll slop, so the page would scroll instead).
+  final bool eagerPan;
   final bool enabled;
   final bool readOnly;
 
@@ -651,82 +656,101 @@ class EqGraphEditorState extends State<EqGraphEditor> {
                 onPointerSignal: interactive
                     ? (event) => _wheel(event, geometry)
                     : null,
-                child: GestureDetector(
+                child: RawGestureDetector(
                   key: const ValueKey('eq-graph-plot'),
                   behavior: HitTestBehavior.opaque,
-                  onPanDown: interactive
-                      ? (details) => _down = details.localPosition
-                      : null,
-                  onTapUp: interactive
-                      ? (details) => unawaited(
-                          _choose(
-                            geometry.target(
-                              current.filters,
-                              details.localPosition,
-                            ),
-                          ),
-                        )
-                      : null,
-                  onPanStart: interactive
-                      ? (details) {
-                          _endWheel();
-                          final pointer = _down ?? details.localPosition;
-                          final targets = geometry.target(
-                            current.filters,
-                            pointer,
-                            selected: widget.selectedBand,
-                          );
-                          if (targets.length != 1) {
-                            unawaited(_choose(targets));
-                            return;
-                          }
-                          final index = targets.single;
-                          _focus.requestFocus();
-                          if (widget.selectedBand != index) {
-                            NavisHaptics.contextClick(
-                              HapticCategory.slidersAndRulers,
-                            );
-                          }
-                          widget.onSelect(index);
-                          _lastGainDb = current.filters[index].gainDb;
-                          _dragStart = current;
-                          _dragGeometry = geometry;
-                          setState(() => _dragBand = index);
-                          widget.onBegin();
-                        }
-                      : null,
-                  onPanUpdate: interactive
-                      ? (details) {
-                          if (_dragStart == null || _dragBand == null) {
-                            return;
-                          }
-                          final start = _dragStart!;
-                          final band = start.filters[_dragBand!];
-                          final fine = HardwareKeyboard.instance.isShiftPressed
-                              ? .1
-                              : 1.0;
-                          final filters = [...start.filters];
-                          filters[_dragBand!] = _dragGeometry!.drag(
-                            band,
-                            _dragGeometry!.handle(band),
-                            (details.localPosition - _down!) * fine,
-                            start.mode,
-                          );
-                          final gain = filters[_dragBand!].gainDb;
-                          _tickGain(_lastGainDb, gain);
-                          _lastGainDb = gain;
-                          widget.onChanged(start.copyWith(filters: filters));
-                        }
-                      : null,
-                  onPanEnd: interactive
-                      ? (_) {
-                          if (_dragStart != null) widget.onCommit();
-                          _dragStart = null;
-                          _dragGeometry = null;
-                          setState(() => _dragBand = null);
-                        }
-                      : null,
-                  onPanCancel: _cancel,
+                  gestures: {
+                    TapGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          TapGestureRecognizer
+                        >(TapGestureRecognizer.new, (r) {
+                          r.onTapUp = interactive
+                              ? (details) => unawaited(
+                                  _choose(
+                                    geometry.target(
+                                      current.filters,
+                                      details.localPosition,
+                                    ),
+                                  ),
+                                )
+                              : null;
+                        }),
+                    _EqPanRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          _EqPanRecognizer
+                        >(_EqPanRecognizer.new, (r) {
+                          r
+                            ..eager = widget.eagerPan
+                            ..onDown = interactive
+                                ? (details) => _down = details.localPosition
+                                : null
+                            ..onStart = interactive
+                                ? (details) {
+                                    _endWheel();
+                                    final pointer =
+                                        _down ?? details.localPosition;
+                                    final targets = geometry.target(
+                                      current.filters,
+                                      pointer,
+                                      selected: widget.selectedBand,
+                                    );
+                                    if (targets.length != 1) {
+                                      unawaited(_choose(targets));
+                                      return;
+                                    }
+                                    final index = targets.single;
+                                    _focus.requestFocus();
+                                    if (widget.selectedBand != index) {
+                                      NavisHaptics.contextClick(
+                                        HapticCategory.slidersAndRulers,
+                                      );
+                                    }
+                                    widget.onSelect(index);
+                                    _lastGainDb = current.filters[index].gainDb;
+                                    _dragStart = current;
+                                    _dragGeometry = geometry;
+                                    setState(() => _dragBand = index);
+                                    widget.onBegin();
+                                  }
+                                : null
+                            ..onUpdate = interactive
+                                ? (details) {
+                                    if (_dragStart == null ||
+                                        _dragBand == null) {
+                                      return;
+                                    }
+                                    final start = _dragStart!;
+                                    final band = start.filters[_dragBand!];
+                                    final fine =
+                                        HardwareKeyboard.instance.isShiftPressed
+                                        ? .1
+                                        : 1.0;
+                                    final filters = [...start.filters];
+                                    filters[_dragBand!] = _dragGeometry!.drag(
+                                      band,
+                                      _dragGeometry!.handle(band),
+                                      (details.localPosition - _down!) * fine,
+                                      start.mode,
+                                    );
+                                    final gain = filters[_dragBand!].gainDb;
+                                    _tickGain(_lastGainDb, gain);
+                                    _lastGainDb = gain;
+                                    widget.onChanged(
+                                      start.copyWith(filters: filters),
+                                    );
+                                  }
+                                : null
+                            ..onEnd = interactive
+                                ? (_) {
+                                    if (_dragStart != null) widget.onCommit();
+                                    _dragStart = null;
+                                    _dragGeometry = null;
+                                    setState(() => _dragBand = null);
+                                  }
+                                : null
+                            ..onCancel = _cancel;
+                        }),
+                  },
                   child: CustomPaint(
                     painter: EqGraphPainter(
                       samples: _samples,
@@ -824,4 +848,22 @@ double _calculateOutputGain((EqConfiguration, double) input) {
   return configuration.supportsSampleRate(sampleRate)
       ? EqResponse(configuration, sampleRate: sampleRate).headroomDb
       : 0;
+}
+
+/// Pan that accepts at the scroll slop when [eager], so a graph drag inside the
+/// page's scroll view moves the node instead of scrolling the page.
+class _EqPanRecognizer extends PanGestureRecognizer {
+  bool eager = false;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) => eager
+      ? globalDistanceMoved.abs() >
+            computeHitSlop(pointerDeviceKind, gestureSettings)
+      : super.hasSufficientGlobalDistanceToAccept(
+          pointerDeviceKind,
+          deviceTouchSlop,
+        );
 }

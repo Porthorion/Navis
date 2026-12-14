@@ -12,6 +12,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
@@ -470,6 +471,55 @@ void main() {
       expect(_gain(container, 1), greaterThan(0));
       expect(scroll.position.pixels, 0);
     }, skip: !sqliteAvailable);
+  }
+
+  for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+    testWidgets(
+      'a graph node drag with ${kind.name} does not scroll the page',
+      (tester) async {
+        final container = await _page(
+          tester,
+          config: eqPrecisionFixture,
+          home: Builder(
+            builder: (context) => ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse},
+              ),
+              child: const EqNoticeFrame(child: EqualizerScreen()),
+            ),
+          ),
+        );
+        await _open(tester);
+        setAdaptiveTestViewport(tester, const Size(952, 520));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(_key('eq-graph-plot'));
+        await tester.pumpAndSettle();
+        final scroll = tester.state<ScrollableState>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Scrollable && w.physics is! NeverScrollableScrollPhysics,
+          ),
+        );
+        final before = scroll.position.pixels;
+        final saved = _state(container).configuration.filters.first.gainDb;
+        final plot = tester.getRect(_key('eq-graph-plot'));
+        final from =
+            plot.topLeft +
+            EqGraphGeometry.inside(plot.size)
+                .handle(_state(container).configuration.filters.first);
+        // Realistic small steps: the pointer crosses the scroll slop first.
+        final g = await tester.startGesture(from, kind: kind);
+        for (var i = 0; i < 12; i++) {
+          await g.moveBy(const Offset(0, -5));
+          await tester.pump();
+        }
+        await g.up();
+        await tester.pumpAndSettle();
+        expect(_gain(container, 0), isNot(saved));
+        expect(scroll.position.pixels, before);
+      },
+      skip: !sqliteAvailable,
+    );
   }
 
   testWidgets('text 2.0 and narrow panes do not overflow', (tester) async {

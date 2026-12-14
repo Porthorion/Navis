@@ -223,14 +223,14 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// end the session and keep the old preset's draft. Leaves focus alone.
   Future<void> _leaveForSwitch() async {
     await cancelNumber();
-    await controller.flushEdits();
+    await _owner.flushEdits();
     if (mounted) _exit(refocus: false);
   }
 
   /// Footer Done/Save paths end any open number entry first.
   Future<void> _settleForFooter() async {
     if (_parameter != null) await cancelNumber();
-    await controller.flushEdits();
+    await _owner.flushEdits();
   }
 
   Future<void> _footerDone() async {
@@ -240,6 +240,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
 
   Future<void> _footerSave() async {
     await _settleForFooter();
+    if (!mounted) return;
     final ok = await controller.updatePreset();
     if (ok && mounted) _exit(refocus: true);
   }
@@ -801,6 +802,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
           value.application?.sampleRate ??
           48000,
       compact: compact || editing,
+      eagerPan: _inline,
       enabled: !editing,
       onSelect: selectBand,
       onBegin: _beginGraph,
