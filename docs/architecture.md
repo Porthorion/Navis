@@ -258,7 +258,9 @@ by fixed baselines and ignores `minTileHeight` once the text is tall), with
 12 dp / 4 dp directional insets and `minTileHeight` from
 `trackRowReservedHeight`, so short and long titles give equally tall rows at
 any text scale; a disabled row dims both lines. Desktop and the loading, unknown
-and error rows keep the plain `ListTile`.
+and error rows keep the plain `ListTile`. The Up Next panel's rows override the
+insets (`contentPadding`) with the header's: 24 dp start, and an end inset that
+puts the duration on the Queue chevron icon's right edge.
 
 **queue_track_row.dart** (swipe to remove): a normal `QueueTrackRow` is a
 `Dismissible` in the end-to-start direction only (a left swipe in LTR, directional

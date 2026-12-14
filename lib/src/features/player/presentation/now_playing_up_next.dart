@@ -40,6 +40,18 @@ List<int> nowPlayingUpNextIndexes({
   return out;
 }
 
+/// The panel's start content edge: header title and row cover art.
+const double nowPlayingUpNextStartGutter = 24;
+
+/// The header's end padding, outside the Queue button.
+const double nowPlayingUpNextHeaderEnd = 12;
+
+/// The rows' end inset: their duration ends where the header's chevron icon
+/// ends: [nowPlayingUpNextHeaderEnd] plus the Queue button's 16 dp own inset
+/// (Material's default button padding at text scale 1; it shrinks as the text
+/// scale grows, so the duration then sits a few dp inside the chevron).
+const double nowPlayingUpNextEndGutter = nowPlayingUpNextHeaderEnd + 16;
+
 /// Height of one peek row: a song row, or with [compact] (the phone peek) a
 /// 56 dp row of one title line, so two rows fit under the cover with insets.
 double nowPlayingUpNextRowHeight(
@@ -365,6 +377,10 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
                 ),
                 actionsDisabled: actionsDisabled,
                 fixedHeight: widget.compactRows ? rowHeight : null,
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: nowPlayingUpNextStartGutter,
+                  end: nowPlayingUpNextEndGutter,
+                ),
                 onTap: () => ref.read(queueProvider.notifier).playFromIndex(i),
                 trailing: duration == null
                     ? null
@@ -389,7 +405,10 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
           SizedBox(
             height: 48,
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 24, end: 12),
+              padding: const EdgeInsetsDirectional.only(
+                start: nowPlayingUpNextStartGutter,
+                end: nowPlayingUpNextHeaderEnd,
+              ),
               child: Row(
                 children: <Widget>[
                   Expanded(

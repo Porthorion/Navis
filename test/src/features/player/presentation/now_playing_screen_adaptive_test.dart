@@ -5538,6 +5538,44 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    // QR1: the rows' cover art and trailing duration sit on the header's
+    // content edges (title start, chevron icon end), at the peek and at half.
+    for (final half in const <bool>[false, true]) {
+      testWidgets('(QR1) phone 390x844 ${half ? 'half' : 'peek'}: rows line '
+          'up with the header gutters', (tester) async {
+        if (half) {
+          await openPeek(tester, const Size(390, 844));
+          await raiseHalf(tester);
+        } else {
+          await pump(tester, const Size(390, 844));
+        }
+        final art = find.descendant(
+          of: rowsAny.first,
+          matching: find.byType(CoverArtImage),
+        );
+        final duration = find.descendant(
+          of: rowsAny.first,
+          matching: find.text('3:00'),
+        );
+        final chevron = find.descendant(
+          of: queueButton,
+          matching: find.byIcon(Icons.keyboard_arrow_up),
+        );
+        expect(art, findsOneWidget);
+        expect(duration, findsOneWidget);
+        expect(
+          tester.getTopLeft(art).dx,
+          closeTo(tester.getTopLeft(header.first).dx, 0.5),
+          reason: 'cover art starts where the header title starts',
+        );
+        expect(
+          tester.getTopRight(duration).dx,
+          closeTo(tester.getTopRight(chevron).dx, 0.5),
+          reason: 'duration ends where the chevron icon ends',
+        );
+      }, skip: !sqliteAvailable);
+    }
+
     testWidgets('golden tablet 1280x800', (tester) async {
       await upNextGolden(
         tester,

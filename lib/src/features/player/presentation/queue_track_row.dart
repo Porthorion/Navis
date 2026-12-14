@@ -413,6 +413,7 @@ class QueueTrackTile extends StatelessWidget {
     required this.onTap,
     this.trailing,
     this.fixedHeight,
+    this.contentPadding,
   });
 
   final SongsTableData song;
@@ -426,6 +427,10 @@ class QueueTrackTile extends StatelessWidget {
   /// A compact row of this height: one title line instead of two. Null keeps
   /// the song-row sizing.
   final double? fixedHeight;
+
+  /// Overrides the phone row's start/end insets (12/4 dp): the Up Next panel
+  /// lines its rows up with its header's gutters.
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -512,9 +517,11 @@ class QueueTrackTile extends StatelessWidget {
         trailing: trailing,
         // Phones size the row like a song row: two title lines, so
         // short and long titles are equally tall.
-        contentPadding: touch
-            ? const EdgeInsetsDirectional.only(start: 12, end: 4)
-            : null,
+        contentPadding:
+            contentPadding ??
+            (touch
+                ? const EdgeInsetsDirectional.only(start: 12, end: 4)
+                : null),
         horizontalTitleGap: touch ? 12 : null,
         minVerticalPadding: touch ? rowPadding.vertical / 2 : null,
         minTileHeight:
