@@ -386,11 +386,18 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       final curveHeight = twoColumns
           ? ((contentWidth - 24 - outputWidth - 32) * .55).clamp(200.0, 360.0)
           : 200.0;
+      final innerWidth =
+          (twoColumns
+              ? contentWidth - 24 - outputWidth
+              : math.min(contentWidth, 720)) -
+          32;
       final card = _presetCard(
         value,
         wide: !phone,
         curveHeight: curveHeight,
-        stackEdit: scale > 1.3,
+        // The summary needs room beside the button: stack at large text or
+        // in a narrow card.
+        stackEdit: scale > 1.3 || innerWidth < 380,
       );
       final Widget content;
       if (phone) {

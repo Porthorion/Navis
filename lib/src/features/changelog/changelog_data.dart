@@ -227,8 +227,8 @@ const List<ChangelogVersion> changelogs = [
         'curve in a full-window editor with a compact top bar. Simple and 10 '
         'Bands edit with vertical faders; Advanced keeps the graph and a band '
         'panel docked under it. Close, Back or Escape ask before throwing '
-        'your changes away. On desktop and tablets the preset and Output '
-        'sit side by side.',
+        'your changes away. On wide desktop and tablet screens the preset and '
+        'Output sit side by side.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

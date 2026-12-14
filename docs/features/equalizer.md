@@ -231,8 +231,9 @@ non-phone form factor) put Output in a card of its own and, once the page is
 preset card fills the row, the Output card is 40% of the page (320–400 px), and
 the row is capped at 1280 px and centred (Output is on the left in RTL).
 Narrower pages, tablets in portrait and large text stack them in one column
-capped at 720 px. In two columns the curve grows with the card (200–360 px), and
-the summary and the Edit button share a row (stacked above 1.3 text scale). The
+capped at 720 px. In two columns the curve grows with the card (200–360 px). On
+desktop and tablets the summary and the Edit button share a row, stacked (the
+button full width) above 1.3 text scale or in a card under 380 px wide. The
 app bar holds the On/Off switch alone. The card's selector shows the preset (a Built In tag for
 built-ins); tapping it opens **Choose a Preset**, a bottom sheet on phones and
 an anchored popover on desktop and tablets, as wide as the selector (360–560 px)

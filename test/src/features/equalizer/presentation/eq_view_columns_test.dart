@@ -278,4 +278,39 @@ void main() {
       matchesGoldenFile('goldens/eq_view_popover_dark_1280.png'),
     );
   }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'text scale thresholds: Edit stacks above 1.3, columns end above 1.4',
+    (tester) async {
+      for (final (scale, stacked, two) in const [
+        (1.3, false, true),
+        (1.31, true, true),
+        (1.4, true, true),
+        (1.41, true, false),
+      ]) {
+        await _view(tester, const Size(1280, 900), scale: scale);
+        expect(
+          tester.getRect(_edit).top >= tester.getRect(_picker).bottom &&
+              tester.getSize(_edit).width == tester.getSize(_picker).width,
+          stacked,
+          reason: 'stacked at $scale',
+        );
+        expect(
+          tester.getRect(_outputCard).left > tester.getRect(_presetCard).right,
+          two,
+          reason: 'two columns at $scale',
+        );
+        expect(tester.takeException(), isNull, reason: '$scale');
+      }
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets('a narrow card stacks Edit instead of squeezing the summary', (
+    tester,
+  ) async {
+    await _view(tester, const Size(360, 800));
+    expect(tester.getSize(_edit).width, tester.getSize(_picker).width);
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
 }
