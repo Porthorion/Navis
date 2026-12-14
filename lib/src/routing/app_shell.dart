@@ -549,6 +549,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// diagnostics' queue-only open, keyboard) still gets the overlay.
   bool _npHostsQueue = false;
 
+  /// Hands an upward drag on the expanded player to the Now Playing sheet.
+  final _playerInnerDrag = PlayerSheetInnerDrag();
+
   /// Only the latest request applies: a sheet disposing (`false`) and its
   /// successor mounting (`true`) in one frame must not let the older one land
   /// after the newer and mount the overlay over a live sheet.
@@ -2770,6 +2773,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 child: Builder(
                                   builder: (sheetContext) => ExpandablePlayerSheet(
                                     isExpanded: isExpanded,
+                                    innerDrag: _playerInnerDrag,
                                     // A folded (invisible) mini player
                                     // must not take drags over the page.
                                     // While the Now Playing sheet holds the
@@ -2874,6 +2878,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     fullPlayer: TickerMode(
                                       enabled: !showQueueOverlay || npOwnsQueue,
                                       child: NowPlayingScreen(
+                                        innerDrag: _playerInnerDrag,
                                         onHostsQueueChanged:
                                             _handleNpHostsQueueChanged,
                                         onHideQueue: _hideQueueWithAnimation,

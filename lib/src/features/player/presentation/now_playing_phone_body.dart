@@ -18,6 +18,8 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
     this.actions,
     this.peek,
     this.lyricsBand,
+    this.transportKey,
+    this.actionsKey,
   });
 
   final NowPlayingPhoneLayout layout;
@@ -35,6 +37,11 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
   /// LY1: the lyrics layer, filling the room above the title block (12 dp
   /// clear of it). The cover fades out under it; null keeps the cover alone.
   final Widget? lyricsBand;
+
+  /// Cover with What's Next: mark the transport and the action row, whose
+  /// bounding box is where a pull-up starts the sheet. Null leaves them bare.
+  final GlobalKey? transportKey;
+  final GlobalKey? actionsKey;
 
   @override
   Widget build(BuildContext context) {
@@ -128,7 +135,7 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
               SizedBox(height: layout.afterInfo),
               ?seek,
               SizedBox(height: layout.afterSeek),
-              transport,
+              KeyedSubtree(key: transportKey, child: transport),
               SizedBox(height: layout.afterTransport),
             ],
           ),
@@ -136,7 +143,7 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
         // The action row spans the full width (its slots line up with the
         // transport's outer buttons) and ends on the bottom: the safe area,
         // or the Up Next peek.
-        ?actions,
+        if (actions != null) KeyedSubtree(key: actionsKey, child: actions!),
         SizedBox(height: layout.bottom),
         ?peek,
       ],
