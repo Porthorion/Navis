@@ -182,8 +182,15 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
         l10n.eqDraftNotSaved,
     ].join(' · ');
     final application = value.application;
+    // A draft over a saved preset shows that preset as a ghost curve; Custom
+    // has nothing saved to compare against.
+    final reference = hasDraft ? value.selected?.configuration : null;
+    final added = config.filters.length - (reference?.filters.length ?? 0);
     final summary = [
-      eqPresetSummary(l10n, config),
+      [
+        eqPresetSummary(l10n, config),
+        if (reference != null && added > 0) l10n.eqFiltersAdded(added),
+      ].join(' '),
       '${l10n.eqPreamp} ${eqSignedGain(config.preampDb)} dB',
       if (application != null)
         '${l10n.eqOutput} ${eqSignedGain(config.preampDb + application.headroomDb)} dB',
@@ -265,6 +272,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
               opacity: config.enabled ? 1 : .5,
               child: EqResponseGraph(
                 configuration: config,
+                reference: reference,
                 sampleRate: value.application?.responseSampleRate ?? 48000,
                 height: 200,
                 showCaption: false,

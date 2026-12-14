@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
@@ -40,6 +42,43 @@ Future<void> _tapMenu(WidgetTester tester, EqPreset preset, String item) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text(item));
   await tester.pumpAndSettle();
+}
+
+EqGraphPainter _painter(WidgetTester tester) => tester
+    .widgetList<CustomPaint>(find.byType(CustomPaint))
+    .map((p) => p.painter)
+    .whereType<EqGraphPainter>()
+    .single;
+
+/// Saves [_goldenCurve] as "Mine" and edits it: one more filter, or just a
+/// gain change when [addFilter] is false.
+Future<ProviderContainer> _mountDraft(
+  WidgetTester tester, {
+  bool addFilter = true,
+  double scale = 1,
+  ThemeData? theme,
+}) async {
+  final container = await mountView(
+    tester,
+    configuration: _goldenCurve,
+    scale: scale,
+    theme: theme,
+  );
+  final controller = container.read(equalizerProvider.notifier);
+  await controller.saveAs('Mine');
+  final saved = _state(container).configuration;
+  await controller.setConfiguration(
+    addFilter
+        ? saved.copyWith(
+            filters: [
+              ...saved.filters,
+              const EqFilter(frequencyHz: 1000, gainDb: 4, q: 1),
+            ],
+          )
+        : saved.copyWith(preampDb: -6),
+  );
+  await tester.pumpAndSettle();
+  return container;
 }
 
 void main() {
@@ -349,6 +388,71 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(_edit, findsNothing);
   }, skip: !sqliteAvailable);
+
+  group('draft ghost curve', () {
+    testWidgets('a draft over a saved preset draws the preset as a ghost', (
+      tester,
+    ) async {
+      final container = await _mountDraft(tester);
+      expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+      final ghost = _painter(tester).reference;
+      expect(ghost, isNotNull);
+      expect(ghost!.combined, isNotEmpty);
+      expect(find.textContaining('(1 added)'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('no "(N added)" when the filter count is unchanged', (
+      tester,
+    ) async {
+      await _mountDraft(tester, addFilter: false);
+      expect(_painter(tester).reference, isNotNull);
+      expect(find.textContaining('added'), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a saved preset without a draft has no ghost', (tester) async {
+      final container = await mountView(tester, configuration: _goldenCurve);
+      await container.read(equalizerProvider.notifier).saveAs('Mine');
+      await tester.pumpAndSettle();
+      expect(
+        _state(container).hasDraft(_state(container).workspaceId),
+        isFalse,
+      );
+      expect(_painter(tester).reference, isNull);
+      expect(find.textContaining('added'), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the Custom workspace draws no ghost', (tester) async {
+      final container = await mountView(tester, configuration: _goldenCurve);
+      final controller = container.read(equalizerProvider.notifier);
+      // Deleting the selected preset leaves its curve in Custom.
+      final mine = (await controller.saveAs('Mine'))!;
+      await controller.deletePreset(mine);
+      await tester.pumpAndSettle();
+      expect(_state(container).selectedPresetId, isNull);
+      expect(_state(container).hasDraft(eqCustomWorkspace), isTrue);
+      expect(_painter(tester).reference, isNull);
+      expect(find.textContaining('added'), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('large text and light mode keep the summary line whole', (
+      tester,
+    ) async {
+      await _mountDraft(tester, scale: 2, theme: buildLightTheme(Colors.teal));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('(1 added)'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden: the view with a draft, dark, 390', (tester) async {
+      await _mountDraft(
+        tester,
+        theme: buildDarkTheme(defaultColorSchemeSeedColor),
+      );
+      await expectLater(
+        find.byType(EqualizerScreen),
+        matchesGoldenFile('goldens/eq_view_draft_dark_390.png'),
+      );
+    }, skip: !sqliteAvailable);
+  });
 
   testWidgets('golden: the view, dark, 390', (tester) async {
     await mountView(

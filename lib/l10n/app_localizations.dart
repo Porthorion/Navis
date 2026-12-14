@@ -11103,6 +11103,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 filter} other{{count} filters}}'**
   String eqFilterCount(int count);
 
+  /// No description provided for @eqFiltersAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'({count} added)'**
+  String eqFiltersAdded(int count);
+
   /// No description provided for @eqCatalogueRevision.
   ///
   /// In en, this message translates to:

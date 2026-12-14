@@ -3240,6 +3240,15 @@
       }
     }
   },
+  "eqFiltersAdded": "({count} added)",
+  "@eqFiltersAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "eqCatalogueRevision": "Catalogue revision: {revision}",
   "@eqCatalogueRevision": {
     "placeholders": {

@@ -7000,6 +7000,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String eqFiltersAdded(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '($countString added)';
+  }
+
+  @override
   String eqCatalogueRevision(String revision) {
     return 'Catalogue revision: $revision';
   }
