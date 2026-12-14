@@ -2714,8 +2714,9 @@ Sheet motion. A tap on the mini player opens in `MotionPolicy.surfaceOpen`
 release keeps the velocity fling. Reduce Motion makes the tap instant. The
 sheet publishes its progress (`ExpandablePlayerSheet.progressOf`) and Now
 Playing keys its entrance to it (`nowPlayingEntranceAt`,
-`NowPlayingEntrance`): the cover fades in place, then the title block, the
-transport and the action row rise in turn. The entrance only wraps the phone
+`NowPlayingEntrance`): the cover fades in place right after the mini player is gone
+(`edgeFade`, full by half way), then the title block, the transport and the
+action row rise in turn. The entrance only wraps the phone
 sheet and sheet-hosted tablet widths (classicWide in a sheet, 760-839 wide);
 the rail host, desktop stage and compact-wide have none. A collapsed sheet
 is excluded from focus (`ExcludeFocus` while progress is 0). Track changes

@@ -17,22 +17,33 @@ _F _at(double p, NowPlayingEntranceGroup g, {bool reduce = false}) =>
 void main() {
   test('pure table: the interval mapping uses Easing.emphasizedDecelerate', () {
     final t = Easing.emphasizedDecelerate.transform(0.5);
-    final cover = _at(0.8, NowPlayingEntranceGroup.cover);
+    final cover = _at(0.325, NowPlayingEntranceGroup.cover);
     expect(cover.opacity, t);
     expect(cover.scale, 1 - 0.02 * (1 - t));
     expect(cover.dy, 0);
+    // AR1: the cover shows as soon as the mini player is gone, long before
+    // the text rows start at 0.6.
+    expect(
+      _at(
+        ExpandablePlayerSheet.edgeFade,
+        NowPlayingEntranceGroup.cover,
+      ).opacity,
+      0,
+    );
+    expect(_at(0.3, NowPlayingEntranceGroup.cover).opacity, greaterThan(0.5));
+    expect(_at(0.5, NowPlayingEntranceGroup.cover).opacity, 1);
     final transport = _at(0.9, NowPlayingEntranceGroup.transport);
     expect((transport.opacity, transport.dy, transport.scale), (1.0, 0.0, 1.0));
     final actions = _at(0.9, NowPlayingEntranceGroup.actions);
     expect(actions.opacity, lessThan(1));
     expect(actions.dy, greaterThan(0));
-    expect(_at(0.6, NowPlayingEntranceGroup.cover).opacity, 0);
+    expect(_at(0.6, NowPlayingEntranceGroup.cover).opacity, 1);
     expect(_at(0.6, NowPlayingEntranceGroup.meta).opacity, 0);
     expect(_at(0.6, NowPlayingEntranceGroup.transport).opacity, 0);
     expect(_at(0.6, NowPlayingEntranceGroup.actions).opacity, 0);
     expect(_at(0.6, NowPlayingEntranceGroup.meta).dy, 12);
     expect(_at(0.6, NowPlayingEntranceGroup.transport).dy, 16);
-    expect(_at(0.6, NowPlayingEntranceGroup.cover).scale, 0.98);
+    expect(_at(0.6, NowPlayingEntranceGroup.cover).scale, 1);
     for (final g in NowPlayingEntranceGroup.values) {
       final f = _at(1, g);
       expect((f.opacity, f.dy, f.scale), (1.0, 0.0, 1.0), reason: '$g');

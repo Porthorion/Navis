@@ -7,7 +7,8 @@ enum NowPlayingEntranceGroup { cover, meta, transport, actions }
 
 /// Opacity, rise (px, downwards at 0) and scale of [group] at sheet progress
 /// [p]. Each group runs over its own slice of the open; at the end of the
-/// slice the result is exactly `(1, 0, 1)`. Reduced motion keeps only the
+/// slice the result is exactly `(1, 0, 1)`. The cover starts the moment the
+/// mini player is gone, the text rows follow from 0.6. Reduced motion keeps only the
 /// opacity change.
 ({double opacity, double dy, double scale}) nowPlayingEntranceAt(
   double p,
@@ -15,7 +16,12 @@ enum NowPlayingEntranceGroup { cover, meta, transport, actions }
   required bool reduceMotion,
 }) {
   final (a, b, rise, coverScale) = switch (group) {
-    NowPlayingEntranceGroup.cover => (0.6, 1.0, 0.0, true),
+    NowPlayingEntranceGroup.cover => (
+      ExpandablePlayerSheet.edgeFade,
+      0.5,
+      0.0,
+      true,
+    ),
     NowPlayingEntranceGroup.meta => (0.6, 1.0, 12.0, false),
     NowPlayingEntranceGroup.transport => (0.6, 0.9, 16.0, false),
     NowPlayingEntranceGroup.actions => (0.7, 1.0, 16.0, false),
