@@ -4144,12 +4144,24 @@ void main() {
       expect(find.byType(NowPlayingUpNextPeek), findsNothing);
     }, skip: !sqliteAvailable);
 
+    // The phone-style body (compact, under 760 dp) retires it too, tablets in
+    // portrait included; the stored value stays, a wide tablet shows it again.
     for (final size in const [Size(744, 1133), Size(600, 960)]) {
       testWidgets('(QU1) a ${size.width.toInt()}x${size.height.toInt()} '
-          'tablet keeps Cover with What\'s Next', (tester) async {
+          'tablet renders stored upNext as Cover First with a hidden sheet', (
+        tester,
+      ) async {
         await pump(tester, size);
-        expect(byKey('nowPlayingCoverFirstBand'), findsNothing);
-        expect(find.byType(NowPlayingUpNextPeek), findsOneWidget);
+        expect(byKey('nowPlayingCoverFirstBand'), findsOneWidget);
+        expect(find.byType(NowPlayingQueueSheet), findsOneWidget);
+        expect(find.byType(NowPlayingUpNextPeek), findsNothing);
+        expect(header, findsNothing, reason: 'Hidden at rest');
+        final s = tester.state<NowPlayingQueueSheetState>(
+          find.byType(NowPlayingQueueSheet),
+        );
+        expect(s.showPeek(), isTrue);
+        await tester.pumpAndSettle();
+        expect(header, findsOneWidget, reason: 'Peek');
       }, skip: !sqliteAvailable);
     }
 

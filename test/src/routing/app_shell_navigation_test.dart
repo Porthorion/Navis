@@ -16502,13 +16502,73 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('the Up Next layout on a narrow tablet offers no "Show Up '
-        'Next" action', (tester) async {
+    testWidgets('the Up Next layout on a narrow tablet renders Cover First '
+        'and offers "Show Up Next" (QU1 A2)', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester, layout: 'upNext', size: const Size(744, 1133));
-      expect(showUpNextActions(tester), isEmpty);
+      expect(showUpNextActions(tester), isNotEmpty);
+      expect(find.byType(NowPlayingUpNextPeek), findsNothing);
       handle.dispose();
     });
+
+    // QU1 A2: Hidden on open, and Back walks Full -> Hidden, Peek -> Hidden,
+    // then the player itself.
+    for (final layout in <String>['classic', 'coverFirst']) {
+      group('QU1 A2 stops ($layout)', () {
+        NowPlayingQueueSheetState sheetState(WidgetTester tester) =>
+            tester.state<NowPlayingQueueSheetState>(
+              find.byType(NowPlayingQueueSheet),
+            );
+
+        testWidgets('opening Now Playing starts Hidden, also after leaving it '
+            'at the Peek or at Full', (tester) async {
+          final container = await open(tester, layout: layout);
+          expect(header, findsNothing);
+          for (final stop in <String>['peek', 'full']) {
+            if (stop == 'peek') {
+              expect(sheetState(tester).showPeek(), isTrue);
+            } else {
+              container.read(playerOverlayStackProvider.notifier).showQueue();
+            }
+            await bounded(tester);
+            if (stop == 'peek') {
+              expect(header, findsOneWidget, reason: stop);
+            } else {
+              expect(queueOpen(container), isTrue, reason: stop);
+            }
+            container.read(playerOverlayStackProvider.notifier).collapse();
+            await bounded(tester);
+            container.read(playerOverlayStackProvider.notifier).expand();
+            await bounded(tester);
+            expect(header, findsNothing, reason: 'Hidden after $stop');
+            expect(queueOpen(container), isFalse);
+            expect(sheetState(tester).debugValue, 0);
+          }
+        });
+
+        testWidgets('Back: Full -> Hidden, Peek -> Hidden, Hidden -> the '
+            'player collapses', (tester) async {
+          final container = await open(tester, layout: layout);
+          container.read(playerOverlayStackProvider.notifier).showQueue();
+          await bounded(tester);
+          expect(sheetState(tester).debugValue, 1);
+          await tester.binding.handlePopRoute();
+          await bounded(tester);
+          expect(queueOpen(container), isFalse);
+          expect(expanded(container), isTrue);
+          expect(header, findsNothing, reason: 'Full goes to Hidden');
+          expect(sheetState(tester).showPeek(), isTrue);
+          await bounded(tester);
+          await tester.binding.handlePopRoute();
+          await bounded(tester);
+          expect(header, findsNothing, reason: 'Peek goes to Hidden');
+          expect(expanded(container), isTrue);
+          await tester.binding.handlePopRoute();
+          await bounded(tester);
+          expect(expanded(container), isFalse);
+        });
+      });
+    }
 
     testWidgets('a tablet offers no "Show Up Next" action', (tester) async {
       final handle = tester.ensureSemantics();

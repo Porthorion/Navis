@@ -98,10 +98,9 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// has no phone layout, so it sets this; tablet and desktop keep the accent.
   final bool plainTitle;
 
-  /// False drops the album line (the half stop's header: title and artist).
-  /// Without a [phone] layout the two lines then have a fixed height (a forced
-  /// strut), so a script with taller fallback metrics (Arabic, CJK) cannot
-  /// grow the block past what [halfHeight] measured.
+  /// False drops the album line (title and artist only). Without a [phone]
+  /// layout the two lines then have a fixed height (a forced strut), so a
+  /// script with taller fallback metrics (Arabic, CJK) cannot grow the block.
   final bool showAlbum;
 
   /// A fixed-line strut for [style]: its font at its theme line height.
@@ -110,19 +109,6 @@ class NowPlayingTitleBlock extends StatelessWidget {
     height: style.height ?? 1.2,
     forceStrutHeight: true,
   );
-
-  /// The height of the half stop's header block (compact, no phone layout,
-  /// [showAlbum] false) at the current text scale: the title and artist lines
-  /// ([_fixedStrut] heights) and the gap between them. A remote-source
-  /// indicator line would add to it.
-  static double halfHeight(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final scaler = MediaQuery.textScalerOf(context);
-    double line(TextStyle? base, double size) =>
-        scaler.scale(size) * (base?.height ?? 1.2);
-    // The sizes and gap [build] uses when compact.
-    return line(textTheme.titleLarge, 20) + 2 + line(textTheme.bodyLarge, 15);
-  }
 
   @override
   Widget build(BuildContext context) {

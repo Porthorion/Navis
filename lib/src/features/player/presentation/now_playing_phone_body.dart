@@ -16,7 +16,6 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
     this.info,
     this.seek,
     this.actions,
-    this.peek,
     this.lyricsBand,
     this.transportKey,
     this.actionsKey,
@@ -29,10 +28,6 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
   final Widget? seek;
   final Widget transport;
   final Widget? actions;
-
-  /// Cover with What's Next: the Up Next panel under the controls, full width.
-  /// Null keeps the Classic tree.
-  final Widget? peek;
 
   /// LY1: the lyrics layer, filling the room above the title block (12 dp
   /// clear of it). The cover fades out under it; null keeps the cover alone.
@@ -145,7 +140,6 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
         // or the Up Next peek.
         if (actions != null) KeyedSubtree(key: actionsKey, child: actions!),
         SizedBox(height: layout.bottom),
-        ?peek,
       ],
     );
   }
