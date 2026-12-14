@@ -1090,7 +1090,6 @@ class _AppShellState extends ConsumerState<AppShell> {
           _queueCoverArtPrefetchDebounce?.cancel();
           _playerSheetProgress.value = 0;
           ref.read(playerOverlayStackProvider.notifier).clear();
-          _nowPlayingBackInterceptor = null;
           _compactWideInternalOverlayActive = false;
           _compactWideQueueRequestHandler = null;
           NavService.clearExitPrompt();

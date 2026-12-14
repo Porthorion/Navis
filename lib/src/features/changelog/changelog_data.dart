@@ -336,6 +336,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Back at the Up Next half stop steps down to the peek again, and Back '
+        'still closes lyrics before the player after a brief playback gap.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Saving your appearance works from every state: the bar stays in view '
         'while you edit Appearance, a starter Look offers Save as a named '
         'copy, and a custom appearance offers Save as New Look.',
