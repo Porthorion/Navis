@@ -5,7 +5,7 @@ Settings, Playback, and the player's compact equalizer surfaces. The Equalizer
 button beside Instant Mix in the Now Playing transport and desktop player bar,
 and the compact desktop Mini Player menu open a mini
 equalizer: on/off, a read-only response graph and a preset menu pill (your
-presets, imported headphone profiles and built-ins), with **Open Equalizer** (or
+presets, imported headphone presets and built-ins), with **Open Equalizer** (or
 a tap on the graph) for editing. The Now Playing
 settings sheet shows the same controls inline in its Sound section. Choosing a
 preset there turns the EQ on; drafts behave exactly as on this page. The player
@@ -14,9 +14,10 @@ is tinted while EQ is enabled and becomes a Close toggle while this page is
 open. Leaving the page returns to where it was opened, re-expanding Now Playing
 or Mini Player. EQ is installation-wide and is
 independent of the current server account. The page is a graph-first
-**view** (hero, read-only curve, summary, **Edit** / **Resume Editing**, the
-preset library and the Output settings, all inline on one scrollable page) that
-opens a full-window **editor** for the curve; see
+**view**: one preset card (the preset selector, a status line, the read-only
+curve with Bass/Mids/Treble labels, three mean-gain chips, a summary and
+**Edit Preset** / **Edit a Copy** / **Resume Editing**) above the Output
+settings, with the equalizer switch in the app bar. It opens a full-window **editor** for the curve; see
 [Editing workspace](#editing-workspace). While a saved preset has a draft, the
 view draws that preset as a dashed ghost curve under the draft, and its summary
 adds "(N added)" when the draft has more filters. The Custom workspace has no
@@ -197,7 +198,7 @@ inactive control in this release.
   editors. Filter ranges are 20–20,000 Hz, ±24 dB, and Q 0.1–20; preamp is
   −60 to +24 dB. Invalid values are rejected, not silently clamped.
 - Every preset retains its own mode and exact values. Imported fixed-band
-  profiles retain their original frequencies and Q; parametric imports always
+  presets retain their original frequencies and Q; parametric imports always
   open in Advanced, even when they contain ten filters.
 - Each selected preset owns persistent working curves for its visited modes.
   First entering Advanced copies the current curve; first entering a fixed mode
@@ -223,17 +224,24 @@ precision; accepting an untouched numeric field does not round it.
 
 ## Editing workspace
 
-The Equalizer page is a read-only view. **Edit** (**Resume Editing** while a
-draft exists) opens the editor as a full-window route on the root navigator,
-over the app shell and without a transition under reduced motion. On a phone
-or narrow page Edit is a sticky 52 px bar at the bottom; on a wide page (760 px
-and up, text up to 1.4x) it sits under the curve. The **Presets** section
-(AutoEQ, Import, Save as New, your presets, built-ins, per-preset menu) and the
+The Equalizer page is a read-only view: a single column capped at 720 px and
+centred, on phones and desktop alike. The app bar holds the On/Off switch alone. The card's selector shows the preset (a Built In tag for
+built-ins); tapping it opens **Choose a Preset**, a bottom sheet on phones and
+an anchored popover on desktop. The sheet holds Find in AutoEQ, Import and
+Save as New, then Your Presets and Built In; the per-preset menu reads Rename,
+Duplicate, Export, Delete (Rename and Delete only for your own presets). Tapping
+a preset applies it and closes the sheet; choosing a preset never changes the
+switch. The status line reads "On · Applied", "On · Not applied" (with its
+reason notice) or "Off · The equalizer is not being applied", plus "Unsaved
+Changes" while a draft exists. The chips show the mean gain of the curve over
+Bass (below 250 Hz), Mids and Treble (above 4 kHz), computed by
+`eq_zones.dart`. **Edit Preset** (**Edit a Copy** for a built-in, **Resume
+Editing** while a draft exists) opens the editor as a full-window route on the
+root navigator, over the app shell and without a transition under reduced motion;
+the editor's eyebrow reads "Editing preset" or "Editing a copy of <name>". The
 **Output** section (Automatic Headroom, the gain breakdown, Reset to Flat,
-Source collapsed) are inline on the page; tapping a preset applies it and stays
-there. A wide page puts the hero and curve beside those sections, and both
-columns scroll together as one page. Deleting a preset shows a toast with Undo.
-Neither lives in the editor.
+Source collapsed) sits under the card. Deleting a preset shows a toast with
+Undo. Neither the sheet nor the Output section lives in the editor.
 
 **Close, Back and Escape** share one handler. With no change since the editor
 opened (or only mode switches), it closes straight away. After a curve edit it
@@ -417,7 +425,7 @@ and one latest pending command with a 33 ms pacing interval. Numeric previews ar
 temporary until Done. Commit creates one Undo step; cancel restores the start.
 Transitions invalidate old gestures and previews so delayed work cannot edit a
 new workspace. Storage failures retain the
-working curve in memory with retry and suppress the “Draft saved” message.
+working curve in memory with retry and suppress the “Unsaved Changes” message.
 Engine failures retain the persisted draft while exposing retry and the actual
 applied state. Desired and applied state remain separate. Paused edits are
 checked again after resume. Both playback decks and recreation retain the

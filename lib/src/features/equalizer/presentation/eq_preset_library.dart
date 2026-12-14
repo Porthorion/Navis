@@ -14,7 +14,6 @@ import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_import_dialogs.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_import_messages.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/file_utils.dart';
@@ -67,7 +66,8 @@ String eqPresetSummary(AppLocalizations l10n, EqConfiguration configuration) =>
     ? eqModeLabel(l10n, configuration.mode)
     : '${eqModeLabel(l10n, configuration.mode)} · ${l10n.eqFilterCount(configuration.filters.length)}';
 
-/// The per-preset overflow menu: duplicate, export, rename, delete.
+/// The per-preset overflow menu: rename, duplicate, export, delete (rename and
+/// delete for your own presets only).
 class EqPresetMenu extends ConsumerWidget {
   const new({super.key, required this.preset, this.onDeleted, this.host});
 
@@ -83,15 +83,15 @@ class EqPresetMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     return PopupMenuButton<String>(
-      tooltip: l10n.eqPresets,
+      tooltip: l10n.eqPresetActions(preset.name),
       onSelected: (action) => unawaited(_action(context, ref, action)),
       itemBuilder: (_) => [
+        if (!preset.builtIn)
+          PopupMenuItem(value: 'rename', child: Text(l10n.eqRename)),
         PopupMenuItem(value: 'duplicate', child: Text(l10n.eqDuplicate)),
         PopupMenuItem(value: 'export', child: Text(l10n.eqExport)),
-        if (!preset.builtIn) ...[
-          PopupMenuItem(value: 'rename', child: Text(l10n.eqRename)),
+        if (!preset.builtIn)
           PopupMenuItem(value: 'delete', child: Text(l10n.eqDelete)),
-        ],
       ],
     );
   }
@@ -179,11 +179,17 @@ class EqPresetMenu extends ConsumerWidget {
   }
 }
 
-/// The preset library, inline on the Equalizer page (which scrolls it): AutoEQ,
-/// import, save as, drafts, user and built-in presets. Selecting a preset
-/// applies it and stays on the page.
+/// The preset library, shown in Choose a Preset: AutoEQ, import, save as,
+/// drafts, user and built-in presets. Selecting a preset applies it and calls
+/// [onSelected] (the sheet closes).
 class EqPresetLibrary extends ConsumerStatefulWidget {
-  const new({super.key, this.onDeleted, this.host, this.importing});
+  const new({
+    super.key,
+    this.onDeleted,
+    this.host,
+    this.importing,
+    this.onSelected,
+  });
 
   /// The long-lived owner (the Equalizer page). Rename, duplicate, Save as and
   /// import commit, and their dialogs open, while it is mounted even if this
@@ -197,6 +203,10 @@ class EqPresetLibrary extends ConsumerStatefulWidget {
 
   /// Called after a user preset was deleted, so the owner can offer Undo.
   final ValueChanged<EqPreset>? onDeleted;
+
+  /// Called after a preset (or the Custom draft) was chosen, so the owner can
+  /// close the sheet it shows this in.
+  final VoidCallback? onSelected;
 
   @override
   ConsumerState<EqPresetLibrary> createState() => _EqPresetLibraryState();
@@ -273,7 +283,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        onTap: () => unawaited(controller.selectPreset(preset)),
+        onTap: () => unawaited(_choose(controller.selectPreset(preset))),
         trailing: EqPresetMenu(
           preset: preset,
           onDeleted: widget.onDeleted,
@@ -283,37 +293,55 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
     }
 
     final user = value.presets;
-    // Import and Save as share a row; large text stacks them.
-    final stack = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final importButton = _importButton();
-    final saveAs = OutlinedButton.icon(
-      onPressed: () => unawaited(eqSaveAs(context, ref, host: widget.host)),
-      icon: const Icon(Icons.add),
-      label: Text(l10n.eqSaveAs),
-    );
+    // AutoEQ, Import and Save as New share a row of tiles; large text or a
+    // narrow sheet stacks them as full-width rows.
+    final tiles = <Widget Function({required bool row})>[
+      ({required row}) => _ActionTile(
+        key: const ValueKey('eq-autoeq'),
+        icon: Icons.headphones_outlined,
+        label: l10n.eqFindInAutoEq,
+        row: row,
+        onTap: _importing ? null : () => unawaited(_import('autoeq')),
+      ),
+      ({required row}) => _importTile(row: row),
+      ({required row}) => _ActionTile(
+        icon: Icons.add,
+        label: l10n.eqSaveAs,
+        row: row,
+        onTap: () => unawaited(eqSaveAs(context, ref, host: widget.host)),
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.tonalIcon(
-          style: NavisColorStyleData.tonalStyleOf(context),
-          key: const ValueKey('eq-autoeq'),
-          onPressed: _importing ? null : () => unawaited(_import('autoeq')),
-          icon: const Icon(Icons.headphones_outlined),
-          label: Text(l10n.eqAutoEq),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final stack =
+                MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+                constraints.maxWidth < 340;
+            return stack
+                ? Column(
+                    children: [
+                      for (final (i, tile) in tiles.indexed) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        tile(row: true),
+                      ],
+                    ],
+                  )
+                : IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, tile) in tiles.indexed) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(child: tile(row: false)),
+                        ],
+                      ],
+                    ),
+                  );
+          },
         ),
-        const SizedBox(height: 8),
-        if (stack) ...[
-          importButton,
-          const SizedBox(height: 8),
-          saveAs,
-        ] else
-          Row(
-            children: [
-              Expanded(child: importButton),
-              const SizedBox(width: 8),
-              Expanded(child: saveAs),
-            ],
-          ),
         if (value.hasDraft(eqCustomWorkspace)) ...[
           section(l10n.eqUnsavedWork),
           ListTile(
@@ -325,7 +353,7 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
             ),
             title: Text('${l10n.eqCustom}*'),
             selected: value.selectedPresetId == null,
-            onTap: () => unawaited(controller.selectCustom()),
+            onTap: () => unawaited(_choose(controller.selectCustom())),
           ),
         ],
         if (user.isNotEmpty) ...[
@@ -341,7 +369,13 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
   String _presetSummary(EqConfiguration configuration) =>
       eqPresetSummary(l10n, configuration);
 
-  Widget _importButton() => PopupMenuButton<String>(
+  /// Applies the choice, then lets the owner close the sheet once it took.
+  Future<void> _choose(Future<bool> choice) async {
+    await choice;
+    if (mounted) widget.onSelected?.call();
+  }
+
+  Widget _importTile({required bool row}) => PopupMenuButton<String>(
     enabled: !_importing,
     tooltip: l10n.eqImport,
     onSelected: (action) => unawaited(_import(action)),
@@ -350,10 +384,11 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
       PopupMenuItem(value: 'paste', child: Text(l10n.eqImportPaste)),
     ],
     child: IgnorePointer(
-      child: OutlinedButton.icon(
-        onPressed: _importing ? null : () {},
-        icon: const Icon(Icons.file_download_outlined),
-        label: Text(l10n.eqImport),
+      child: _ActionTile(
+        icon: Icons.file_download_outlined,
+        label: l10n.eqImport,
+        row: row,
+        onTap: _importing ? null : () {},
       ),
     ),
   );
@@ -441,5 +476,76 @@ class _EqPresetLibraryState extends ConsumerState<EqPresetLibrary> {
     } finally {
       if (host.mounted) flag.value = false;
     }
+  }
+}
+
+/// One of the three action tiles above the list: icon over label, at least
+/// 64 dp tall; [row] is the full-width row form.
+class _ActionTile extends StatelessWidget {
+  const new({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.row = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool row;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final content = row
+        ? Row(
+            children: [
+              Icon(icon),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label)),
+            ],
+          )
+        : Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelMedium,
+              ),
+            ],
+          );
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      excludeSemantics: true,
+      label: label,
+      onTap: onTap,
+      child: Opacity(
+        opacity: onTap == null ? .5 : 1,
+        child: Material(
+          color: colors.secondaryContainer,
+          shape: NavisShapeData.of(context).mdShape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: content,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

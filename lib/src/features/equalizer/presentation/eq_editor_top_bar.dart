@@ -10,6 +10,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 class EqEditorTopBar extends StatelessWidget {
   const new({
     required this.name,
+    this.eyebrow,
     required this.mode,
     required this.modes,
     required this.onMode,
@@ -28,6 +29,9 @@ class EqEditorTopBar extends StatelessWidget {
   });
 
   final String name;
+
+  /// A line above the name ("Editing preset"), or null.
+  final String? eyebrow;
   final EqMode mode;
   final List<EqMode> modes;
   final ValueChanged<EqMode> onMode;
@@ -68,6 +72,17 @@ class EqEditorTopBar extends StatelessWidget {
         style: theme.textTheme.titleMedium,
       ),
     );
+    final eyebrowText = eyebrow == null
+        ? null
+        : Text(
+            eyebrow!,
+            key: const ValueKey('eq-editor-eyebrow'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          );
     final modeButton = EqModeSelector(
       mode: mode,
       modes: modes,
@@ -91,7 +106,12 @@ class EqEditorTopBar extends StatelessWidget {
                 Row(
                   children: [
                     close,
-                    Expanded(child: title),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [?eyebrowText, title],
+                      ),
+                    ),
                   ],
                 ),
                 Row(
@@ -129,7 +149,10 @@ class EqEditorTopBar extends StatelessWidget {
                   children: [
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 8),
-                      child: title,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [?eyebrowText, title],
+                      ),
                     ),
                     modeButton,
                   ],

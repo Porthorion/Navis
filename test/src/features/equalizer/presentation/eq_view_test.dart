@@ -5,14 +5,12 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
-import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 import 'eq_test_harness.dart';
 
@@ -27,14 +25,21 @@ Finder _menuOf(EqPreset preset) => find.descendant(
   matching: find.byType(PopupMenuButton<String>),
 );
 
-/// Moves the window under a mounted harness (the harness's adaptive context
-/// is fixed, so the view must size itself from its own constraints).
-Future<void> _resize(WidgetTester tester, Size size) async {
-  setAdaptiveTestViewport(tester, size);
+Future<void> _openSheet(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
   await tester.pumpAndSettle();
 }
 
+/// Removes the Choose a Preset route from under whatever is open on top of it
+/// (a dialog), so the library unmounts.
+Future<void> _removeSheet(WidgetTester tester) async {
+  final context = tester.element(find.byType(EqPresetLibrary));
+  Navigator.of(context).removeRoute(ModalRoute.of(context)!);
+  await tester.pump();
+}
+
 Future<void> _tapMenu(WidgetTester tester, EqPreset preset, String item) async {
+  if (find.byType(EqPresetLibrary).evaluate().isEmpty) await _openSheet(tester);
   final menu = _menuOf(preset);
   await tester.ensureVisible(menu);
   await tester.pumpAndSettle();
@@ -82,45 +87,6 @@ Future<ProviderContainer> _mountDraft(
 }
 
 void main() {
-  testWidgets(
-    'the view shows Presets and Output inline, with no sheet buttons',
-    (tester) async {
-      await mountView(tester);
-      expect(find.byType(EqPresetLibrary), findsOneWidget);
-      expect(find.byType(EqOutputSection), findsOneWidget);
-      expect(find.byKey(const ValueKey('eq-preset-picker')), findsNothing);
-      expect(find.byKey(const ValueKey('eq-output')), findsNothing);
-      expect(find.byTooltip('Output Settings'), findsNothing);
-      final graph = tester.widget<EqGraphEditor>(find.byType(EqGraphEditor));
-      expect(graph.readOnly, isTrue);
-      expect(_edit, findsOneWidget);
-      expect(find.byType(EqEditorScreen), findsNothing);
-    },
-    skip: !sqliteAvailable,
-  );
-
-  testWidgets('a preset row applies the preset and stays on the view', (
-    tester,
-  ) async {
-    final container = await mountView(tester);
-    await container.read(equalizerProvider.notifier).discardChanges();
-    await tester.pumpAndSettle();
-    final preset = EqPreset.builtIns.last;
-    final row = find.byKey(ValueKey('eq-preset-${preset.id}'));
-    await tester.ensureVisible(row);
-    await tester.pumpAndSettle();
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    expect(_state(container).selectedPresetId, preset.id);
-    expect(find.byType(EqualizerScreen), findsOneWidget);
-    expect(find.byType(EqPresetLibrary), findsOneWidget);
-    final before = _state(container).configuration.enabled;
-    await tester.ensureVisible(find.byKey(const ValueKey('eq-enable')));
-    await tester.tap(find.byKey(const ValueKey('eq-enable')));
-    await tester.pumpAndSettle();
-    expect(_state(container).configuration.enabled, !before);
-  }, skip: !sqliteAvailable);
-
   testWidgets('deleting a preset toasts with Undo, and Undo restores it', (
     tester,
   ) async {
@@ -133,8 +99,11 @@ void main() {
     await _tapMenu(tester, mine, 'Delete');
     expect(_state(container).presets.any((p) => p.id == mine.id), isFalse);
     expect(find.text('Deleted Mine'), findsOneWidget);
-    // The Output section no longer carries its own Undo button.
+    // The Output section no longer carries its own Undo button. This frame's
+    // notice host sits under the sheet's barrier, so close the sheet first.
     expect(find.widgetWithText(TextButton, 'Undo'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Undo'));
     await tester.pumpAndSettle();
     expect(_state(container).presets.any((p) => p.id == mine.id), isTrue);
@@ -153,81 +122,6 @@ void main() {
     await _tapMenu(tester, mine, 'Delete');
     expect(find.text('Deleted Mine'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
-  }, skip: !sqliteAvailable);
-
-  testWidgets('wide text keeps the sticky bar to the content column', (
-    tester,
-  ) async {
-    await mountView(
-      tester,
-      size: const Size(1280, 800),
-      scale: 1.5,
-      desktop: true,
-    );
-    final rect = tester.getRect(_edit);
-    expect(rect.width, lessThanOrEqualTo(640));
-    expect(rect.center.dx, 640);
-  }, skip: !sqliteAvailable);
-
-  group('Edit placement', () {
-    testWidgets('a phone has a sticky 52 px bar at the bottom', (tester) async {
-      await mountView(tester, size: const Size(390, 844));
-      final rect = tester.getRect(_edit);
-      expect(rect.height, 52);
-      expect(rect.left, 16);
-      expect(rect.right, 374);
-      expect(rect.bottom, 844 - 8);
-      await tester.drag(
-        find.byKey(const ValueKey('eq-view')),
-        const Offset(0, -300),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.getRect(_edit), rect);
-    }, skip: !sqliteAvailable);
-
-    for (final width in const [834.0, 1280.0]) {
-      testWidgets('at $width it sits inline under the curve and scrolls', (
-        tester,
-      ) async {
-        await mountView(tester, size: Size(width, 500), desktop: width > 1000);
-        final rect = tester.getRect(_edit);
-        expect(rect.height, 52);
-        final curve = tester.getRect(find.byKey(const ValueKey('eq-curve')));
-        expect(rect.top, greaterThanOrEqualTo(curve.bottom));
-        // The button is as wide as its column, not a pinned bar.
-        expect(rect.width, greaterThan(300));
-        expect(rect.width, lessThan(width * .6));
-        await tester.drag(
-          find.byKey(const ValueKey('eq-view')),
-          const Offset(0, -150),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.getRect(_edit).top, lessThan(rect.top));
-      }, skip: !sqliteAvailable);
-    }
-  });
-
-  testWidgets('wide: one scrollable page, both columns move together', (
-    tester,
-  ) async {
-    await mountView(tester, size: const Size(1280, 500), desktop: true);
-    expect(find.byType(Scrollable), findsOneWidget);
-    final hero = find.byKey(const ValueKey('eq-enable'));
-    final presets = find.byType(EqPresetLibrary);
-    final heroTop = tester.getTopLeft(hero).dy;
-    final presetsTop = tester.getTopLeft(presets).dy;
-    // Left and right start side by side, not stacked.
-    expect(
-      tester.getTopLeft(presets).dx,
-      greaterThan(tester.getTopRight(hero).dx - 200),
-    );
-    await tester.drag(
-      find.byKey(const ValueKey('eq-view')),
-      const Offset(0, -120),
-    );
-    await tester.pumpAndSettle();
-    expect(heroTop - tester.getTopLeft(hero).dy, 120);
-    expect(presetsTop - tester.getTopLeft(presets).dy, 120);
   }, skip: !sqliteAvailable);
 
   for (final (size, scale) in const [
@@ -252,100 +146,94 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
-  testWidgets(
-    'a rename still applies when the library remounts under its dialog',
-    (tester) async {
-      final container = await mountView(
-        tester,
-        size: const Size(1280, 800),
-        desktop: true,
-      );
-      final mine = (await container
-          .read(equalizerProvider.notifier)
-          .saveAs('Mine'))!;
-      await tester.pumpAndSettle();
-      await _tapMenu(tester, mine, 'Rename');
-      await tester.enterText(find.byType(TextField), 'Renamed');
-      final before = tester.state(find.byType(EqPresetLibrary));
-      // Narrow layout: the library is rebuilt in another place in the tree.
-      await _resize(tester, const Size(600, 900));
-      expect(tester.state(find.byType(EqPresetLibrary)), isNot(same(before)));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(_state(container).presets.map((p) => p.name), contains('Renamed'));
-    },
-    skip: !sqliteAvailable,
-  );
+  testWidgets('a rename still applies when the sheet closes under its dialog', (
+    tester,
+  ) async {
+    final container = await mountView(
+      tester,
+      size: const Size(1280, 800),
+      desktop: true,
+    );
+    final mine = (await container
+        .read(equalizerProvider.notifier)
+        .saveAs('Mine'))!;
+    await tester.pumpAndSettle();
+    await _tapMenu(tester, mine, 'Rename');
+    await tester.enterText(find.byType(TextField), 'Renamed');
+    // The sheet closes under the name dialog (the library unmounts).
+    await _removeSheet(tester);
+    expect(find.byType(EqPresetLibrary), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(_state(container).presets.map((p) => p.name), contains('Renamed'));
+  }, skip: !sqliteAvailable);
 
-  testWidgets(
-    'the import preview shows and saves after the library remounted',
-    (tester) async {
-      final container = await mountView(
-        tester,
-        size: const Size(1280, 800),
-        desktop: true,
-      );
-      await tester.tap(find.byTooltip('Import'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Paste Settings'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextField),
-        'Preamp: -3 dB\nFilter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1',
-      );
-      await _resize(tester, const Size(600, 900));
-      await tester.tap(find.text('Preview Preset'));
-      await tester.pumpAndSettle();
-      expect(find.text('Save'), findsWidgets);
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(_state(container).presets.length, 1);
-    },
-    skip: !sqliteAvailable,
-  );
+  testWidgets('the import preview shows and saves after the sheet closed', (
+    tester,
+  ) async {
+    final container = await mountView(
+      tester,
+      size: const Size(1280, 800),
+      desktop: true,
+    );
+    await _openSheet(tester);
+    await tester.tap(find.byTooltip('Import'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste Settings'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'Preamp: -3 dB\nFilter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1',
+    );
+    await _removeSheet(tester);
+    await tester.tap(find.text('Preview Preset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save'), findsWidgets);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(_state(container).presets.length, 1);
+  }, skip: !sqliteAvailable);
 
-  testWidgets(
-    'Delete with a draft offers Save as New after the library remounted',
-    (tester) async {
-      final container = await mountView(
-        tester,
-        size: const Size(1280, 800),
-        desktop: true,
-      );
-      final notifier = container.read(equalizerProvider.notifier);
-      final mine = (await notifier.saveAs('Mine'))!;
-      await notifier.selectPreset(mine);
-      await notifier.setConfiguration(
-        _state(container).configuration.copyWith(preampDb: -4),
-      );
-      await tester.pumpAndSettle();
-      expect(_state(container).hasDraft(mine.id), isTrue);
-      await _tapMenu(tester, mine, 'Delete');
-      expect(find.text('Save as New'), findsWidgets);
-      await _resize(tester, const Size(600, 900));
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Save as New'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      // The name prompt opens even though the row that asked is gone.
-      expect(tester.takeException(), isNull);
-      expect(find.byType(TextField), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Kept');
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(_state(container).presets.map((p) => p.name), contains('Kept'));
-      expect(
-        _state(container).presets.map((p) => p.id),
-        isNot(contains(mine.id)),
-      );
-      await tester.pump(const Duration(seconds: 10));
-    },
-    skip: !sqliteAvailable,
-  );
+  testWidgets('Delete with a draft offers Save as New after the sheet closed', (
+    tester,
+  ) async {
+    final container = await mountView(
+      tester,
+      size: const Size(1280, 800),
+      desktop: true,
+    );
+    final notifier = container.read(equalizerProvider.notifier);
+    final mine = (await notifier.saveAs('Mine'))!;
+    await notifier.selectPreset(mine);
+    await notifier.setConfiguration(
+      _state(container).configuration.copyWith(preampDb: -4),
+    );
+    await tester.pumpAndSettle();
+    expect(_state(container).hasDraft(mine.id), isTrue);
+    await _tapMenu(tester, mine, 'Delete');
+    expect(find.text('Save as New'), findsWidgets);
+    await _removeSheet(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Save as New'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The name prompt opens even though the row that asked is gone.
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Kept');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(_state(container).presets.map((p) => p.name), contains('Kept'));
+    expect(
+      _state(container).presets.map((p) => p.id),
+      isNot(contains(mine.id)),
+    );
+    await tester.pump(const Duration(seconds: 10));
+  }, skip: !sqliteAvailable);
 
   testWidgets('closing the editor twice leaves the view on screen', (
     tester,
@@ -368,9 +256,7 @@ void main() {
     expect(find.byType(EqEditorScreen), findsNothing);
   }, skip: !sqliteAvailable);
 
-  testWidgets('the sticky Edit bar hides while the body shows a spinner', (
-    tester,
-  ) async {
+  testWidgets('Edit hides while the body shows a spinner', (tester) async {
     final container = await mountView(tester);
     expect(_edit, findsOneWidget);
     // A reload that still holds the old value: the body shows its spinner

@@ -53,7 +53,7 @@ void main() {
     await container.read(equalizerProvider.notifier).discardChanges();
     await tester.pumpAndSettle();
     expect(find.text('Resume Editing'), findsNothing);
-    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Edit a Copy'), findsOneWidget);
     await _open(tester);
     await _nudge(container);
     await tester.pumpAndSettle();
@@ -82,7 +82,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('eq-close-discard')));
     await tester.pumpAndSettle();
     expect(find.byType(EqEditorScreen), findsNothing);
-    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Edit a Copy'), findsOneWidget);
     expect(_state(container).configuration.filters, saved.filters);
   }, skip: !sqliteAvailable);
 
@@ -346,7 +346,7 @@ void main() {
     handle.dispose();
   }, skip: !sqliteAvailable);
 
-  testWidgets('the hero name, status and switch are one semantics node', (
+  testWidgets('the switch is one node; the selector names the preset', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
@@ -355,8 +355,8 @@ void main() {
     await tester.pumpAndSettle();
     final name = _state(container).displayName('Custom');
     final node = tester.getSemantics(find.byKey(const ValueKey('eq-enable')));
-    expect(node.label, contains(name));
     expect(node.label, contains('Enable'));
+    expect(find.bySemanticsLabel('Preset, $name'), findsOneWidget);
     handle.dispose();
   }, skip: !sqliteAvailable);
 
@@ -494,7 +494,7 @@ void main() {
       value: 'discard',
     );
     expect(find.byType(EqEditorScreen), findsNothing);
-    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Edit a Copy'), findsOneWidget);
     await expectLater(
       diagnostics.activateEqualizerControl(action: 'close'),
       throwsA(isA<DiagnosticsPresentationUnavailable>()),

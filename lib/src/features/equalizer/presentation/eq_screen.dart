@@ -1,28 +1,34 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_response_graph.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_zones.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 export 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart'
     show eqModeLabel;
 
-/// The Equalizer page: what is active and how it sounds, with Edit opening the
-/// full-window editor (`EqEditorScreen`) and the preset library and output
-/// settings inline below. One scrollable page: wide layouts put the hero and
-/// curve beside Presets and Output, and both columns scroll together.
+/// The Equalizer page: one preset card (selector, status, curve, Bass/Mids/
+/// Treble means, Edit) over the output settings. Choose a Preset opens the
+/// library in a sheet or popover; Edit opens the full-window editor
+/// (`EqEditorScreen`). One column, capped and centred on wide windows.
 class EqualizerScreen extends ConsumerStatefulWidget {
   const new({super.key});
   @override
@@ -82,90 +88,286 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final adaptive = resolveAdaptiveContextFor(context);
     final capabilities = ref.watch(eqCapabilitiesProvider);
     final async = capabilities.supported ? ref.watch(equalizerProvider) : null;
-    // The same branches the body takes, so the sticky Edit bar is only up
-    // while the body shows content (never over a spinner or the Retry).
-    final value = async?.when(
-      loading: () => null,
-      error: (_, _) => null,
-      data: (value) => value,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = _isWide(context, constraints.maxWidth);
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(l10n.eqTitle),
-            leading: adaptive.useDesktopShell
-                ? IconButton(
-                    tooltip: MaterialLocalizations.of(context)
-                        .backButtonTooltip,
-                    // Returns to wherever the page was opened from (for example
-                    // the player), not always the Settings root.
-                    onPressed: () =>
-                        unawaited(NavService.closeEqualizer(context, ref)),
-                    icon: const Icon(Icons.arrow_back),
-                  )
-                : null,
-          ),
-          body: !capabilities.supported
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(l10n.eqUnavailable),
-                  ),
-                )
-              : async!.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (_, _) => Center(
-                    child: TextButton(
-                      onPressed: () => ref.invalidate(equalizerProvider),
-                      child: Text(l10n.commonRetry),
-                    ),
-                  ),
-                  data: (value) => _body(value, wide: wide),
+    final value = async?.asData?.value;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.eqTitle),
+        leading: adaptive.useDesktopShell
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                // Returns to wherever the page was opened from (for example
+                // the player), not always the Settings root.
+                onPressed: () =>
+                    unawaited(NavService.closeEqualizer(context, ref)),
+                icon: const Icon(Icons.arrow_back),
+              )
+            : null,
+        actions: [if (value != null) _enableSwitch(value)],
+      ),
+      body: !capabilities.supported
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(l10n.eqUnavailable),
+              ),
+            )
+          : async!.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) => Center(
+                child: TextButton(
+                  onPressed: () => ref.invalidate(equalizerProvider),
+                  child: Text(l10n.commonRetry),
                 ),
-          // Phone and narrow pages: a sticky bar. Wide pages put the same button
-          // under the curve.
-          bottomNavigationBar: value == null || wide
-              ? null
-              : _stickyEdit(value),
-        );
-      },
+              ),
+              data: _body,
+            ),
     );
   }
 
-  /// Two columns from a 760 page width, unless large text needs the room.
-  bool _isWide(BuildContext context, double width) =>
-      width >= 760 && MediaQuery.textScalerOf(context).scale(1) <= 1.4;
-
-  Widget _stickyEdit(EqState value) => Material(
-    color: Theme.of(context).colorScheme.surface,
-    child: SafeArea(
-      child: Center(
-        heightFactor: 1,
-        // The content column's width, not the whole window's.
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: _editButton(value),
-          ),
+  /// The master switch: one merged node for screen readers (label plus the
+  /// toggled state).
+  Widget _enableSwitch(EqState value) => Padding(
+    padding: const EdgeInsetsDirectional.only(end: 12),
+    child: MergeSemantics(
+      child: Semantics(
+        label: l10n.eqEnable,
+        child: NavisSwitch.adaptive(
+          key: const ValueKey('eq-enable'),
+          value: value.configuration.enabled,
+          onChanged: (enabled) =>
+              unawaited(controller.setEnabled(enabled: enabled)),
         ),
       ),
     ),
   );
 
-  Widget _editButton(EqState value) => FilledButton(
+  String _editLabel(EqState value) => value.hasDraft(value.workspaceId)
+      ? l10n.eqResumeEditing
+      : value.selected?.builtIn == true
+      ? l10n.eqEditCopy
+      : l10n.eqEditPreset;
+
+  Widget _editButton(EqState value) => FilledButton.icon(
     key: const ValueKey('eq-edit'),
     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     onPressed: _edit,
-    child: Text(
-      value.hasDraft(value.workspaceId) ? l10n.eqResumeEditing : l10n.eqEdit,
-    ),
+    icon: const Icon(Icons.edit_outlined),
+    label: Text(_editLabel(value)),
   );
 
-  Widget _body(EqState value, {required bool wide}) {
+  /// The preset field: label and Built In tag over the name, a chevron at the
+  /// end. Tapping opens Choose a Preset anchored to it.
+  Widget _selector(EqState value) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final name = value.displayName(l10n.eqCustom);
+    final builtIn = value.selected?.builtIn == true;
+    return Builder(
+      builder: (anchor) => Semantics(
+        button: true,
+        label: '${l10n.eqPresetLabel}, $name',
+        hint: l10n.eqChoosePreset,
+        onTap: () => unawaited(_choosePreset(anchor)),
+        excludeSemantics: true,
+        child: Material(
+          shape: RoundedRectangleBorder(
+            borderRadius: NavisShapeData.of(context).mdAll,
+            side: BorderSide(color: colors.outline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('eq-preset-picker'),
+            onTap: () => unawaited(_choosePreset(anchor)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
+                              Text(
+                                l10n.eqPresetLabel,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                              if (builtIn)
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: colors.secondaryContainer,
+                                    borderRadius: NavisRadius.smAll,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1,
+                                    ),
+                                    child: Text(
+                                      l10n.eqBuiltIn,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: colors.onSecondaryContainer,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.expand_more, color: colors.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Bass / Mids / Treble under the curve, each centred under its frequency
+  /// span (the graph's own log mapping), LTR like the painter.
+  Widget _zoneLabels() {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final names = {
+      EqZone.bass: l10n.eqZoneBass,
+      EqZone.mids: l10n.eqZoneMids,
+      EqZone.treble: l10n.eqZoneTreble,
+    };
+    // Widths follow the graph's log axis (20 Hz - 20 kHz) inside its plot
+    // insets, so each label sits under its own frequency span.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: EqGraphGeometry.plotInsets.left,
+          right: EqGraphGeometry.plotInsets.right,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final MapEntry(key: zone, value: (low, high))
+                in eqZoneSpans.entries)
+              Expanded(
+                flex: (math.log(high / low) / math.log(1000) * 10000).round(),
+                child: Column(
+                  children: [
+                    Divider(
+                      height: 1,
+                      indent: 2,
+                      endIndent: 2,
+                      color: theme.colorScheme.outlineVariant,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(names[zone]!, style: style),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Three tonal boxes with the mean curve gain of each zone.
+  Widget _chips(EqState value) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final means = eqZoneMeans(
+      value.configuration,
+      sampleRate: value.application?.responseSampleRate ?? 48000,
+    );
+    final names = {
+      EqZone.bass: l10n.eqZoneBass,
+      EqZone.mids: l10n.eqZoneMids,
+      EqZone.treble: l10n.eqZoneTreble,
+    };
+    Widget chip(EqZone zone) {
+      final mean = means?[zone];
+      final rounded = mean == null ? 0.0 : (mean * 10).round() / 10;
+      final text = mean == null
+          ? '–'
+          : rounded == 0
+          ? '0.0'
+          : '${rounded > 0 ? '+' : '-'}${rounded.abs().toStringAsFixed(1)}';
+      return Expanded(
+        child: Semantics(
+          key: ValueKey('eq-chip-${zone.name}'),
+          label: names[zone],
+          value: mean == null ? null : '$text dB',
+          excludeSemantics: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHigh,
+              borderRadius: NavisShapeData.of(context).mdAll,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Column(
+                children: [
+                  Text(names[zone]!, style: theme.textTheme.labelMedium),
+                  Text.rich(
+                    TextSpan(
+                      text: text,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: rounded > 0.05 ? colors.primary : null,
+                      ),
+                      children: [
+                        if (mean != null)
+                          TextSpan(
+                            text: ' dB',
+                            style: theme.textTheme.labelSmall,
+                          ),
+                      ],
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Opacity(
+      opacity: value.configuration.enabled ? 1 : .5,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            chip(EqZone.bass),
+            const SizedBox(width: 8),
+            chip(EqZone.mids),
+            const SizedBox(width: 8),
+            chip(EqZone.treble),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body(EqState value) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final config = value.configuration;
@@ -173,7 +375,10 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final unsaved = hasDraft && !value.draftPersisted && !value.pending;
     final applied = value.application?.applied.enabled == true;
     final status = [
-      eqApplicationStatusLabel(value, l10n),
+      if (config.enabled)
+        l10n.eqStatusOn(eqApplicationStatusLabel(value, l10n))
+      else
+        l10n.eqStatusOff,
       if (hasDraft && value.draftPersisted)
         l10n.eqDraftSaved
       else if (hasDraft && value.pending)
@@ -189,7 +394,9 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final added = config.mode == EqMode.simple || config.mode == EqMode.tenBand
         ? 0
         : config.filters.length - (reference?.filters.length ?? 0);
+    final builtIn = value.selected?.builtIn == true;
     final summary = [
+      if (builtIn) l10n.eqBuiltIn,
       [
         eqPresetSummary(l10n, config),
         if (reference != null && added > 0) l10n.eqFiltersAdded(added),
@@ -198,65 +405,6 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       if (application != null)
         '${l10n.eqOutput} ${eqSignedGain(config.preampDb + application.headroomDb)} dB',
     ].join(' · ');
-    final heroCard = MergeSemantics(
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value.displayName(l10n.eqCustom),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge,
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: applied ? colors.primary : null,
-                        border: Border.all(
-                          color: applied ? colors.primary : colors.outline,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        status,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: unsaved
-                              ? colors.error
-                              : colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Semantics(
-            label: l10n.eqEnable,
-            child: NavisSwitch.adaptive(
-              key: const ValueKey('eq-enable'),
-              value: config.enabled,
-              onChanged: (enabled) =>
-                  unawaited(controller.setEnabled(enabled: enabled)),
-            ),
-          ),
-        ],
-      ),
-    );
     final curve = // One button that keeps the curve's own label and value and says
         // what activating it does (not a second plain "Edit" button).
         Semantics(
@@ -283,78 +431,160 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
             ),
           ),
         );
-    final summaryText = Text(
-      summary,
-      textAlign: TextAlign.center,
-      style: theme.textTheme.bodyMedium?.copyWith(
-        color: colors.onSurfaceVariant,
-      ),
-    );
-    Widget heading(String title) => Semantics(
-      header: true,
+    final card = Card(
+      color: colors.surfaceContainerLow,
+      margin: EdgeInsets.zero,
+      shape: const RoundedRectangleBorder(borderRadius: NavisRadius.xlAll),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-        child: Text(title, style: theme.textTheme.titleMedium),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _selector(value),
+            const SizedBox(height: 12),
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: applied ? colors.primary : null,
+                      border: Border.all(
+                        color: applied ? colors.primary : colors.outline,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      status,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: unsaved ? colors.error : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            EqNotices(value),
+            const CastNextTrackHint(),
+            curve,
+            _zoneLabels(),
+            const SizedBox(height: 12),
+            _chips(value),
+            const SizedBox(height: 12),
+            Text(
+              summary,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            if (builtIn) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.eqBuiltInNote,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            _editButton(value),
+          ],
+        ),
       ),
     );
-    final top = [
-      heroCard,
-      const SizedBox(height: 12),
-      EqNotices(value),
-      const CastNextTrackHint(),
-      curve,
-      const SizedBox(height: 12),
-      summaryText,
-      if (wide) ...[const SizedBox(height: 20), _editButton(value)],
-    ];
-    final library = [
-      heading(l10n.eqPresets),
-      EqPresetLibrary(
-        onDeleted: _onDeleted,
-        host: _host,
-        importing: _importing,
-      ),
-    ];
-    final output = [heading(l10n.eqOutput), const EqOutputSection()];
     return SingleChildScrollView(
       key: const ValueKey('eq-view'),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Align(
         alignment: Alignment.topCenter,
+        // One column on every width: the phone layout, centred on desktop.
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: wide ? 1120 : 640),
-          child: wide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: Column(children: top)),
-                    const SizedBox(width: 32),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ...library,
-                          const SizedBox(height: 24),
-                          ...output,
-                        ],
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ...top,
-                    const SizedBox(height: 24),
-                    ...library,
-                    const SizedBox(height: 24),
-                    ...output,
-                  ],
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              card,
+              const SizedBox(height: 24),
+              Semantics(
+                header: true,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text(
+                    l10n.eqOutput,
+                    style: theme.textTheme.titleMedium,
+                  ),
                 ),
+              ),
+              const EqOutputSection(),
+            ],
+          ),
         ),
       ),
     );
   }
+
+  /// Choose a Preset: a bottom sheet on phones, a popover anchored to the
+  /// field on wider windows. Tapping a preset applies it and closes it.
+  Future<void> _choosePreset(BuildContext anchor) => showNavisModalSheet<void>(
+    context: context,
+    anchorContext: anchor,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    popoverWidth: 420,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetContext).height * .85,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  l10n.eqChoosePreset,
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                l10n.eqChoosePresetHint,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              EqPresetLibrary(
+                onDeleted: _onDeleted,
+                host: _host,
+                importing: _importing,
+                // Once: a second tap during the exit animation must not pop
+                // the page underneath.
+                onSelected: () {
+                  if (ModalRoute.of(sheetContext)?.isCurrent ?? false) {
+                    Navigator.of(sheetContext).pop();
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 
   /// Offers Undo for a deleted preset as a toast: it centres on the app
   /// window, and the Output section no longer carries an Undo button.

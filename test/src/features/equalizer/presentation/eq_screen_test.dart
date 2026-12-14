@@ -81,8 +81,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Find Headphones in AutoEQ'));
-    await tester.tap(find.text('Find Headphones in AutoEQ'));
+    await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Find in AutoEQ'));
+    await tester.tap(find.text('Find in AutoEQ'));
 
     await tester.pumpAndSettle();
     verify(catalogue.load).called(1);

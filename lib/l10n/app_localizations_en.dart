@@ -6657,7 +6657,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqTitle => 'Equalizer';
 
   @override
-  String get eqSubtitle => 'Shape your sound and save headphone profiles';
+  String get eqSubtitle => 'Shape your sound and save headphone presets';
 
   @override
   String get eqUnavailable =>
@@ -6683,9 +6683,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqMode => 'Editing Mode';
-
-  @override
-  String get eqPresets => 'Presets';
 
   @override
   String get eqBuiltIn => 'Built In';
@@ -6746,7 +6743,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqAutoHeadroomDescription =>
-      'Reduce gain when the combined curve would exceed 0 dB. The authored preamp stays unchanged.';
+      'Lowers the volume slightly when your EQ boosts sound enough to distort it.';
 
   @override
   String get eqClippingRisk =>
@@ -6759,7 +6756,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqApplied => 'Applied';
 
   @override
-  String get eqBypassed => 'Bypassed';
+  String get eqBypassed => 'Not applied';
 
   @override
   String get eqPending => 'Waiting for audio';
@@ -6769,7 +6766,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqLegacyReset =>
-      'The experimental equalizer and loudness booster have been replaced. Equalizer starts disabled with a flat curve; please create or import your new profiles.';
+      'The experimental equalizer and loudness booster have been replaced. Equalizer starts disabled with a flat curve; please create or import your new presets.';
 
   @override
   String get eqDismiss => 'Dismiss';
@@ -6809,7 +6806,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'AutoEQ ParametricEQ / FixedBandEQ text, or Navis preset JSON';
 
   @override
-  String get eqFixedImport => 'This is a FixedBandEQ profile';
+  String get eqFixedImport => 'This is a FixedBandEQ preset';
 
   @override
   String get eqImportPreview => 'Preview Preset';
@@ -6839,7 +6836,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqCatalogueOffline =>
-      'Search is available offline. Downloading a new profile requires a connection. Saved presets always work offline.';
+      'Search is available offline. Downloading a new preset requires a connection. Saved presets always work offline.';
 
   @override
   String get eqAttribution =>
@@ -6847,11 +6844,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqNoResults =>
-      'No matching headphones. Try the full index or import a profile.';
+      'No matching headphones. Try the full index or import a preset.';
 
   @override
   String get eqDownloadError =>
-      'Could not download this profile. Check your connection and try again.';
+      'Could not download this preset. Check your connection and try again.';
 
   @override
   String get eqAutoEqOnlineOff =>
@@ -6862,7 +6859,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not refresh. The existing catalogue is still available.';
 
   @override
-  String get eqImportDefaultName => 'Imported profile';
+  String get eqImportDefaultName => 'Imported preset';
 
   @override
   String get eqImportErrorTooLarge => 'EQ files must be smaller than 1 MB.';
@@ -6901,8 +6898,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'EQ profiles can have at most $count filters.',
-      one: 'EQ profiles can have at most 1 filter.',
+      other: 'EQ presets can have at most $count filters.',
+      one: 'EQ presets can have at most 1 filter.',
     );
     return '$_temp0';
   }
@@ -6916,7 +6913,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqImportErrorFixedBand =>
-      'Fixed-band profiles can only contain peaking filters.';
+      'Fixed-band presets can only contain peaking filters.';
 
   @override
   String get eqImportErrorGraphic =>
@@ -7022,7 +7019,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get eqDraftSaved => 'Draft saved on this device';
+  String get eqDraftSaved => 'Unsaved Changes';
 
   @override
   String get eqDraftSaving => 'Saving draft…';
@@ -7184,9 +7181,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqUnsavedWork => 'Unsaved Work';
 
   @override
-  String get eqEdit => 'Edit';
-
-  @override
   String get eqEditHint => 'Double-tap to edit';
 
   @override
@@ -7199,6 +7193,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqOutput => 'Output';
+
+  @override
+  String get eqPresetLabel => 'Preset';
+
+  @override
+  String get eqChoosePreset => 'Choose a Preset';
+
+  @override
+  String get eqChoosePresetHint =>
+      'Tap a preset to switch to it. The switch at the top turns the equalizer on or off.';
+
+  @override
+  String eqStatusOn(String status) {
+    return 'On · $status';
+  }
+
+  @override
+  String get eqStatusOff => 'Off · The equalizer is not being applied';
+
+  @override
+  String get eqZoneBass => 'Bass';
+
+  @override
+  String get eqZoneMids => 'Mids';
+
+  @override
+  String get eqZoneTreble => 'Treble';
+
+  @override
+  String get eqEditPreset => 'Edit Preset';
+
+  @override
+  String get eqEditCopy => 'Edit a Copy';
+
+  @override
+  String get eqBuiltInNote =>
+      'Built-in presets can\'t be changed. Edit makes your own copy; Save as New keeps it.';
+
+  @override
+  String get eqFindInAutoEq => 'Find in AutoEQ';
+
+  @override
+  String eqPresetActions(String name) {
+    return 'More options for $name';
+  }
+
+  @override
+  String get eqEditingPreset => 'Editing preset';
+
+  @override
+  String eqEditingCopyOf(String name) {
+    return 'Editing a copy of $name';
+  }
 
   @override
   String get eqDiscardSessionTitle => 'Discard Changes?';
