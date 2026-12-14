@@ -188,7 +188,8 @@ class FakeRenderer implements RendererClient {
   @override
   Uri? get eventSubUrl => Uri.parse('http://192.168.1.50:8080/event');
   @override
-  Future<List<ProtocolInfo>> sinkProtocols() async => const [];
+  Future<List<ProtocolInfo>> sinkProtocols() async => sink;
+  var sink = const <ProtocolInfo>[];
   Completer<void>? actionsGate;
   @override
   Future<List<String>> actions() async {
@@ -1641,6 +1642,33 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 2));
       }
       expect(ready(), isTrue, reason: 'condition never held $what');
+    }
+
+    List<ProtocolInfo> sinkOf(List<String> entries) => [
+      for (final e in entries) ProtocolInfo.tryParse('http-get:*:$e:*')!,
+    ];
+
+    test('a sink without WAV gets no render path (BE-35)', () async {
+      final r = await rendering();
+      r.renderer.sink = sinkOf(['audio/mpeg', 'audio/flac']);
+      await r.connect();
+      await pumpEventQueue();
+      final c = r.controller.session.capabilities;
+      expect(
+        (c.renderable, c.crossfade, c.replayGain, c.eq),
+        (false, false, false, false),
+      );
+    });
+
+    for (final wav in ['audio/wav', 'audio/x-wav']) {
+      test('a sink listing $wav stays renderable (BE-35)', () async {
+        final r = await rendering();
+        r.renderer.sink = sinkOf(['audio/mpeg', wav]);
+        await r.connect();
+        await pumpEventQueue();
+        final c = r.controller.session.capabilities;
+        expect((c.renderable, c.crossfade), (true, true));
+      });
     }
 
     test(
