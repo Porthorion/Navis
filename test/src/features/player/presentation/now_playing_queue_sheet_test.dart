@@ -1,4 +1,5 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
@@ -17,7 +19,10 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart';
+
+import '../../../../helpers/haptics_spy.dart';
 
 class _QueueSpy extends QueueController {
   new(this.ids);
@@ -64,6 +69,7 @@ void main() {
     double inset = 0,
     PlayerSheetInnerDrag? relay,
     bool withHalf = false,
+    bool withBlock = false,
   }) async {
     tester.view.physicalSize = Size(size.width, size.height + inset);
     tester.view.devicePixelRatio = 1;
@@ -176,6 +182,9 @@ void main() {
                         key: ValueKey<String>(id),
                         hiddenRest: hidden,
                         halfTop: stop?.top,
+                        halfBlock: withBlock
+                            ? const SizedBox(height: 40)
+                            : null,
                         halfRows: stop?.rows ?? 0,
                         peekRows: peekRows,
                         peekHeight: hidden
@@ -905,6 +914,162 @@ void main() {
       await settle(tester);
       expect(container.read(queueOverlayVisibleProvider), isTrue);
       expect(sheet(tester).debugValue, 1);
+    });
+  });
+  group('HT1: the half-stop tick', () {
+    // Haptics play on Android and iOS only, and the test binding insists the
+    // platform override is gone when the body ends (a tearDown is too late).
+    void hapticTest(
+      String name,
+      Future<void> Function(WidgetTester tester) body,
+    ) => testWidgets(name, (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await body(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    /// Drags the sheet by [px] per frame until it reaches [target] (up when
+    /// the target is above it), as a finger the relay hands over.
+    Future<void> drive(
+      WidgetTester tester,
+      double target, {
+      required double px,
+    }) async {
+      final s = sheet(tester);
+      final up = target > s.debugValue;
+      for (var i = 0; i < 400; i++) {
+        if (up ? s.debugValue >= target : s.debugValue <= target) return;
+        s.dragUpdate(up ? -px : px);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      fail('never reached $target');
+    }
+
+    hapticTest('a slow drag from the peek past half ticks on the way in and '
+        'on the way out, and again on the way back', (tester) async {
+      await pumpSheet(tester, withHalf: true, withBlock: true);
+      final spy = HapticsSpy.install(tester);
+      final s = sheet(tester)..dragStart();
+      await drive(tester, s.debugHalfValue, px: 6);
+      expect(await spy.take(tester), ['tick'], reason: 'entered the zone');
+      await drive(tester, 0.95, px: 6);
+      expect(await spy.take(tester), ['tick'], reason: 'left the zone');
+      await drive(tester, 0.02, px: 6);
+      expect(await spy.take(tester), ['tick', 'tick'], reason: 'in and out');
+      s.dragEnd(0);
+      await settle(tester);
+      expect(await spy.take(tester), isEmpty, reason: 'the settle is silent');
+    });
+
+    hapticTest('a fast flick to full is silent', (tester) async {
+      await pumpSheet(tester, withHalf: true, withBlock: true);
+      final spy = HapticsSpy.install(tester);
+      final s = sheet(tester)..dragStart();
+      await drive(tester, 0.98, px: 40);
+      s.dragEnd(-2000);
+      await settle(tester);
+      // The route opening plays its own dragEnd; the half zone adds no tick.
+      expect(await spy.take(tester), isNot(contains('tick')));
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    hapticTest('a finger drag on the header ticks too', (tester) async {
+      await pumpSheet(tester, withHalf: true, withBlock: true);
+      final spy = HapticsSpy.install(tester);
+      final g = await tester.startGesture(tester.getCenter(upNextHeader.first));
+      for (var i = 0; i < 40; i++) {
+        await g.moveBy(const Offset(0, -6));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      await settle(tester);
+      expect(await spy.take(tester), contains('tick'));
+    });
+
+    hapticTest('a flick after an idle UI is silent too', (tester) async {
+      await pumpSheet(tester, withHalf: true, withBlock: true);
+      final spy = HapticsSpy.install(tester);
+      await tester.pump(const Duration(seconds: 2));
+      final s = sheet(tester)..dragStart();
+      // Two events land in the first frame, then 33 px (about 2000 px/s) a
+      // frame.
+      s.dragUpdate(-16);
+      s.dragUpdate(-17);
+      await drive(tester, 0.98, px: 33);
+      expect(await spy.take(tester), isEmpty);
+    });
+
+    hapticTest('a slow pull down from full (the raw-pointer tracker) ticks', (
+      tester,
+    ) async {
+      final container = await pumpSheet(
+        tester,
+        withHalf: true,
+        withBlock: true,
+      );
+      final spy = HapticsSpy.install(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await settle(tester);
+      await spy.take(tester);
+      final g = await tester.startGesture(const Offset(195, 80));
+      for (var i = 0; i < 200 && sheet(tester).debugValue > 0.05; i++) {
+        await g.moveBy(const Offset(0, 6));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(sheet(tester).debugValue, lessThan(0.1));
+      expect(await spy.take(tester), ['tick', 'tick']);
+      await g.up();
+      await settle(tester);
+    });
+
+    hapticTest('the Haptics setting off silences it', (tester) async {
+      await pumpSheet(tester, withHalf: true, withBlock: true);
+      final spy = HapticsSpy.install(tester);
+      NavisHaptics.prefs = const HapticsPrefs(enabled: false);
+      sheet(tester).dragStart();
+      await drive(tester, 0.95, px: 6);
+      expect(await spy.take(tester), isEmpty);
+    });
+
+    hapticTest('a hidden-rest sheet (its peek is the half stop) is silent', (
+      tester,
+    ) async {
+      await pumpSheet(tester, hidden: true);
+      final spy = HapticsSpy.install(tester);
+      sheet(tester).dragStart();
+      await drive(tester, 0.95, px: 6);
+      expect(await spy.take(tester), isEmpty);
+    });
+
+    hapticTest('the Queue button animating past half is silent', (
+      tester,
+    ) async {
+      final container = await pumpSheet(
+        tester,
+        withHalf: true,
+        withBlock: true,
+      );
+      final spy = HapticsSpy.install(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await settle(tester);
+      expect(sheet(tester).debugValue, 1);
+      expect(await spy.take(tester), isNot(contains('tick')));
+    });
+
+    hapticTest('reduced motion still ticks a finger drag', (tester) async {
+      await pumpSheet(
+        tester,
+        withHalf: true,
+        withBlock: true,
+        reduceMotion: true,
+      );
+      final spy = HapticsSpy.install(tester);
+      sheet(tester).dragStart();
+      await drive(tester, 0.95, px: 6);
+      expect(await spy.take(tester), ['tick', 'tick']);
     });
   });
 }

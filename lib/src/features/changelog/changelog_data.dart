@@ -411,6 +411,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Phones: dragging the Up Next panel gives a light tick as it enters '
+        'and leaves its half-open stop (not on a fast flick to full, and not '
+        'when Haptics is off).',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Tablets: the Up Next list in Now Playing fills the height it has '
         '(at least two rows, no longer capped at six). On the desktop, Just '
         'the Music puts Cast at the top right, before the side panel and Mini '
