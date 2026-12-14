@@ -525,10 +525,10 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         NavService.showSettingsLocation(
           context,
           ref,
-          AppRoutes.settingsFocus(item),
+          AppRoutes.settingsFocus(item, opt: hit.entry.opt),
         );
       } else {
-        NavService.openSettingsTarget(context, ref, item);
+        NavService.openSettingsTarget(context, ref, item, opt: hit.entry.opt);
       }
     } else if (hit.entry.page case final page?) {
       if (inPane) {

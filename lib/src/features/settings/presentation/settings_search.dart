@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
@@ -11,40 +13,108 @@ import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/search_text.dart';
 
+/// What a [SettingsSearchItem] is on its page.
+enum SettingsSearchKind {
+  /// One control (a switch, a choice row, a slider).
+  row,
+
+  /// A section heading (or a card standing for a section); lands on it.
+  section,
+
+  /// A row that only opens another page or an external target.
+  link,
+}
+
+/// Where a row exists. Rows the current layout never mounts are not listed.
+enum SettingsRowAvailability {
+  always,
+
+  /// Mini Player Style, Progress and Title Alignment: touch shells except the
+  /// compact-wide landscape strip.
+  touchDock,
+
+  /// Lyrics Style: the desktop runtime and touch tablets that can show lyrics
+  /// mode.
+  lyricsStage;
+
+  bool isAvailable({required bool touchDock, required bool desktop}) =>
+      switch (this) {
+        always => true,
+        SettingsRowAvailability.touchDock => touchDock,
+        lyricsStage => desktop,
+      };
+}
+
 /// One searchable Settings row. Each value names a widget wrapped in a
-/// [SettingsSearchTarget] on its page, so a result can scroll to it.
+/// [SettingsSearchTarget] (or a row built with `searchItem:`) on its page, so
+/// a result can scroll to it. This enum is the one registry: the page, the
+/// parent chain (the breadcrumb), the gate, the kind and the platform are
+/// declared here, and the exhaustive [strings] switch does not compile until
+/// a new value has its title, helper and intents (or an explicit `null`).
 ///
-/// State-dependent sub-options (OLED for Auto, night times, ReplayGain
-/// sub-rows) are keywords of their always-visible parent, never entries, so a
-/// target is always mounted.
+/// State-dependent sub-options that are not yet entries (OLED for Auto, night
+/// times, ReplayGain sub-rows) are keywords of their always-visible parent, so
+/// a target is always mounted.
+///
+/// `?focus=<enum name>` is a deep-link contract: never rename a value.
 enum SettingsSearchItem {
-  serverConnection(SettingsPage.server),
-  onlineServices(SettingsPage.integrations),
-  queue(SettingsPage.playback),
-  transitions(SettingsPage.playback),
+  serverConnection(SettingsPage.server, kind: SettingsSearchKind.section),
+  onlineServices(SettingsPage.integrations, kind: SettingsSearchKind.section),
+  queue(SettingsPage.playback, kind: SettingsSearchKind.section),
+  albumQueue(SettingsPage.playback, parent: queue),
+  likedQueue(SettingsPage.playback, parent: queue, gate: albumQueue),
+  transitions(SettingsPage.playback, kind: SettingsSearchKind.section),
+  crossfadeEnable(SettingsPage.playback, parent: transitions),
+  crossfadeMode(
+    SettingsPage.playback,
+    parent: transitions,
+    gate: crossfadeEnable,
+  ),
   speedPitch(SettingsPage.playback),
-  streamingQuality(SettingsPage.playback),
+  streamingQuality(SettingsPage.playback, kind: SettingsSearchKind.section),
   replayGain(SettingsPage.playback),
   cachedPlayback(SettingsPage.playback),
   prefetchNext(SettingsPage.playback),
   lyrics(SettingsPage.playback),
   scrobbling(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
-  rollingCache(SettingsPage.cache),
-  coverArtCache(SettingsPage.cache),
-  resetCache(SettingsPage.cache),
-  themeMode(SettingsPage.appearance, AppearancePage.colors),
-  colorScheme(SettingsPage.appearance, AppearancePage.colors),
-  artworkSize(SettingsPage.appearance, AppearancePage.layout),
-  artistView(SettingsPage.appearance, AppearancePage.layout),
-  nowPlayingLayout(SettingsPage.appearance, AppearancePage.layout),
-  nowPlayingTitleAlign(SettingsPage.appearance, AppearancePage.layout),
-  lyricsModeStyle(SettingsPage.appearance, AppearancePage.layout),
-  miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
-  miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
-  miniPlayerArtShape(SettingsPage.appearance, AppearancePage.layout),
+  rollingCache(SettingsPage.cache, kind: SettingsSearchKind.section),
+  coverArtCache(SettingsPage.cache, kind: SettingsSearchKind.section),
+  resetCache(SettingsPage.cache, kind: SettingsSearchKind.section),
+  themeMode(SettingsPage.appearance, appearancePage: AppearancePage.colors),
+  colorScheme(SettingsPage.appearance, appearancePage: AppearancePage.colors),
+  artworkSize(SettingsPage.appearance, appearancePage: AppearancePage.layout),
+  artistView(SettingsPage.appearance, appearancePage: AppearancePage.layout),
+  nowPlayingLayout(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+  ),
+  nowPlayingTitleAlign(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  lyricsModeStyle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.lyricsStage,
+  ),
+  miniPlayerStyle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  miniPlayerProgress(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  miniPlayerArtShape(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+  ),
   performanceMode(SettingsPage.appearance),
-  libraryPages(SettingsPage.interface),
+  libraryPages(SettingsPage.interface, kind: SettingsSearchKind.section),
   keepVersions(SettingsPage.interface),
   hapticsMaster(SettingsPage.haptics),
   hapticsPlayerGestures(SettingsPage.haptics),
@@ -55,301 +125,496 @@ enum SettingsSearchItem {
   hapticsLikes(SettingsPage.haptics),
   miniPlayer(SettingsPage.desktop),
   keepOnTop(SettingsPage.desktop),
-  navbar(SettingsPage.desktop),
-  sidePanelStyle(SettingsPage.desktop),
-  keyboardShortcuts(SettingsPage.desktop),
-  shortcutPlayPause(SettingsPage.shortcuts),
-  shortcutPrevious(SettingsPage.shortcuts),
-  shortcutNext(SettingsPage.shortcuts),
-  shortcutDismiss(SettingsPage.shortcuts),
-  changelog(SettingsPage.about),
-  privacy(SettingsPage.about),
-  reportBug(SettingsPage.about),
-  licenses(SettingsPage.about),
-  saveLogs(SettingsPage.about);
+  navbar(SettingsPage.desktop, kind: SettingsSearchKind.section),
+  sidePanelStyle(SettingsPage.desktop, kind: SettingsSearchKind.section),
+  keyboardShortcuts(SettingsPage.desktop, kind: SettingsSearchKind.link),
+  shortcutPlayPause(SettingsPage.shortcuts, parent: keyboardShortcuts),
+  shortcutPrevious(SettingsPage.shortcuts, parent: keyboardShortcuts),
+  shortcutNext(SettingsPage.shortcuts, parent: keyboardShortcuts),
+  shortcutDismiss(SettingsPage.shortcuts, parent: keyboardShortcuts),
+  changelog(SettingsPage.about, kind: SettingsSearchKind.link),
+  privacy(SettingsPage.about, kind: SettingsSearchKind.link),
+  reportBug(SettingsPage.about, kind: SettingsSearchKind.link),
+  licenses(SettingsPage.about, kind: SettingsSearchKind.link),
+  saveLogs(SettingsPage.about, kind: SettingsSearchKind.link);
 
-  new(this.page, [this.appearancePage]);
+  new(
+    this.page, {
+    this.appearancePage,
+    // ponytail: no row sits on a service page yet; P5c's service and feature
+    // rows are the first users.
+    // ignore: unused_element_parameter
+    this.integrationsPage,
+    this.parent,
+    this.gate,
+    this.kind = SettingsSearchKind.row,
+    this.availability = SettingsRowAvailability.always,
+  });
 
   final SettingsPage page;
   final AppearancePage? appearancePage;
 
-  String get location => appearancePage?.location ?? page.location;
+  /// The service page under Integrations this row sits on, when it is not the
+  /// Integrations list.
+  final IntegrationsPage? integrationsPage;
+
+  /// The section or row this one is listed under; the breadcrumb is the
+  /// parent's breadcrumb plus its title. Always in the same [category].
+  final SettingsSearchItem? parent;
+
+  /// The row that must be on for this one to be shown. When the page has no
+  /// target for this row, [SettingsFocusScope] lands on the gate instead and
+  /// says why. Always on the same page (category).
+  final SettingsSearchItem? gate;
+
+  final SettingsSearchKind kind;
+  final SettingsRowAvailability availability;
+
+  String get location =>
+      appearancePage?.location ?? integrationsPage?.location ?? page.location;
 
   /// The index-screen category this row belongs to; a row is searchable only
   /// while its category is listed there (so platform gating is shared).
   SettingsPage get category =>
       page == SettingsPage.shortcuts ? SettingsPage.desktop : page;
 
-  /// Title, path and synonyms. Titles reuse the row's own strings, so a
-  /// renamed row renames its result.
-  ({String title, String path, String? keywords}) strings(AppLocalizations l) {
-    String p(String page, [String? section]) =>
-        section == null ? page : '$page › $section';
-    final playback = l.settingsPlaybackTitle;
-    final appearance = l.settingsAppearanceTitle;
-    final desktop = l.desktopSettingsTitle;
+  /// Breadcrumb of the page levels above this row: Page › Sub-page ›
+  /// parents › section. The separator is ‹ in right-to-left locales. Titles
+  /// reuse the page and row strings, so a renamed row renames its path.
+  String path(AppLocalizations l) {
+    final sep = Bidi.isRtlLanguage(l.localeName) ? ' ‹ ' : ' › ';
+    return _crumbs(l).join(sep);
+  }
+
+  List<String> _crumbs(AppLocalizations l) {
+    final parent = this.parent;
+    return <String>[
+      if (parent != null) ...<String>[
+        ...parent._crumbs(l),
+        parent.strings(l).title,
+      ] else ...<String>[
+        settingsPageTitle(page, l),
+        if (appearancePage case final sub?)
+          switch (sub) {
+            AppearancePage.colors => l.appearanceColorsTitle,
+            AppearancePage.layout => l.appearanceLayoutTitle,
+            AppearancePage.shape => l.appearanceShapeTitle,
+          },
+      ],
+      ?strings(l).section,
+    ];
+  }
+
+  /// Title, helper, intents, options and the heading it sits under. Titles
+  /// reuse the row's own strings, so a renamed row renames its result.
+  /// [helper] is the row's own subtitle; [intents] are synonyms (the
+  /// `settingsSearchKeywords*` keys); [options] are the labels of a choice
+  /// sheet the row opens. `null` says the row has none yet.
+  ({
+    String title,
+    String? helper,
+    String? intents,
+    List<String>? options,
+    String? section,
+  })
+  strings(AppLocalizations l) {
     final shortcuts = l.settingsDesktopShortcutsTitle;
-    final about = l.aboutTitle;
-    final haptics = l.hapticsTitle;
     return switch (this) {
       serverConnection => (
         title: l.serverSettingsAddressesSection,
-        path: l.settingsServerTitle,
-        keywords: l.settingsSearchKeywordsServerConnection,
+        helper: null,
+        intents: l.settingsSearchKeywordsServerConnection,
+        options: null,
+        section: null,
       ),
       onlineServices => (
         title: l.integrationsMasterTitle,
-        path: l.integrationsTitle,
-        keywords: l.settingsSearchKeywordsOnlineServices,
+        helper: null,
+        intents: l.settingsSearchKeywordsOnlineServices,
+        options: null,
+        section: null,
       ),
       queue => (
         title: l.playbackSettingsQueueSectionTitle,
-        path: playback,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       transitions => (
         title: l.playbackSettingsTransitionsSectionTitle,
-        path: playback,
-        keywords: l.settingsSearchKeywordsTransitions,
+        helper: null,
+        intents: l.settingsSearchKeywordsTransitions,
+        options: null,
+        section: null,
       ),
       speedPitch => (
         title: l.playbackSpeedPitchTitle,
-        path: playback,
-        keywords: l.settingsSearchKeywordsSpeedPitch,
+        helper: null,
+        intents: l.settingsSearchKeywordsSpeedPitch,
+        options: null,
+        section: null,
       ),
       streamingQuality => (
         title: l.playbackSettingsStreamingSectionTitle,
-        path: playback,
-        keywords: l.settingsSearchKeywordsStreamingQuality,
+        helper: null,
+        intents: l.settingsSearchKeywordsStreamingQuality,
+        options: null,
+        section: null,
       ),
       replayGain => (
         title: l.playbackSettingsReplayGainModeLabel,
-        path: p(playback, l.playbackSettingsVolumeSectionTitle),
-        keywords: l.settingsSearchKeywordsReplayGain,
+        helper: null,
+        intents: l.settingsSearchKeywordsReplayGain,
+        options: null,
+        section: l.playbackSettingsVolumeSectionTitle,
       ),
       cachedPlayback => (
         title: l.playbackSettingsCachedFirstTitle,
-        path: playback,
-        keywords: l.settingsSearchKeywordsCachedPlayback,
+        helper: null,
+        intents: l.settingsSearchKeywordsCachedPlayback,
+        options: null,
+        section: null,
       ),
       prefetchNext => (
         title: l.playbackSettingsPrefetchNextTitle,
-        path: playback,
-        keywords: l.settingsSearchKeywordsPrefetchNext,
+        helper: null,
+        intents: l.settingsSearchKeywordsPrefetchNext,
+        options: null,
+        section: null,
       ),
       lyrics => (
         title: l.playbackSettingsFullscreenLyricsTitle,
-        path: p(playback, l.playbackSettingsLyricsSectionTitle),
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: l.playbackSettingsLyricsSectionTitle,
       ),
       scrobbling => (
         title: l.playbackSettingsScrobbleTitle,
-        path: p(l.integrationsTitle, l.integrationsGroupListeningHistory),
-        keywords: l.settingsSearchKeywordsScrobbling,
+        helper: null,
+        intents: l.settingsSearchKeywordsScrobbling,
+        options: null,
+        section: l.integrationsGroupListeningHistory,
       ),
       syncMobileData => (
         title: l.syncSettingsBackgroundUnmeteredOnlyLabel,
-        path: l.settingsSyncTitle,
-        keywords: l.settingsSearchKeywordsSyncMobileData,
+        helper: null,
+        intents: l.settingsSearchKeywordsSyncMobileData,
+        options: null,
+        section: null,
       ),
       rollingCache => (
         title: l.cacheSettingsRollingSection,
-        path: l.settingsCacheTitle,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       coverArtCache => (
         title: l.cacheSettingsCoverArtSection,
-        path: l.settingsCacheTitle,
-        keywords: l.settingsSearchKeywordsCoverArtCache,
+        helper: null,
+        intents: l.settingsSearchKeywordsCoverArtCache,
+        options: null,
+        section: null,
       ),
       resetCache => (
         title: l.cacheSettingsResetSection,
-        path: l.settingsCacheTitle,
-        keywords: l.settingsSearchKeywordsResetCache,
+        helper: null,
+        intents: l.settingsSearchKeywordsResetCache,
+        options: null,
+        section: null,
       ),
       themeMode => (
         title: l.appearanceThemeModeLabel,
-        path: p(
-          p(appearance, l.appearanceColorsTitle),
-          l.appearanceSectionTheme,
-        ),
-        keywords: l.settingsSearchKeywordsThemeMode,
+        helper: null,
+        intents: l.settingsSearchKeywordsThemeMode,
+        options: null,
+        section: l.appearanceSectionTheme,
       ),
       colorScheme => (
         title: l.appearanceColorSchemeLabel,
-        path: p(
-          p(appearance, l.appearanceColorsTitle),
-          l.appearanceSectionColor,
-        ),
-        keywords: l.settingsSearchKeywordsColorScheme,
+        helper: null,
+        intents: l.settingsSearchKeywordsColorScheme,
+        options: null,
+        section: l.appearanceSectionColor,
       ),
       artworkSize => (
         title: l.appearanceArtworkSizeLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsArtworkSize,
+        helper: null,
+        intents: l.settingsSearchKeywordsArtworkSize,
+        options: null,
+        section: null,
       ),
       artistView => (
         title: l.appearanceArtistViewModeLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       nowPlayingLayout => (
         title: l.appearanceNowPlayingLayoutLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsNowPlayingLayout,
+        helper: null,
+        intents: l.settingsSearchKeywordsNowPlayingLayout,
+        options: null,
+        section: null,
       ),
       nowPlayingTitleAlign => (
         title: l.appearanceNowPlayingTitleAlign,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsNowPlayingTitleAlign,
+        helper: null,
+        intents: l.settingsSearchKeywordsNowPlayingTitleAlign,
+        options: null,
+        section: null,
       ),
       lyricsModeStyle => (
         title: l.appearanceLyricsModeStyleLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsLyricsModeStyle,
+        helper: null,
+        intents: l.settingsSearchKeywordsLyricsModeStyle,
+        options: null,
+        section: null,
       ),
       miniPlayerStyle => (
         title: l.appearanceMiniPlayerStyleLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsMiniPlayerStyle,
+        helper: null,
+        intents: l.settingsSearchKeywordsMiniPlayerStyle,
+        options: null,
+        section: null,
       ),
       miniPlayerProgress => (
         title: l.appearanceMiniPlayerProgressLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsMiniPlayerProgress,
+        helper: null,
+        intents: l.settingsSearchKeywordsMiniPlayerProgress,
+        options: null,
+        section: null,
       ),
       miniPlayerArtShape => (
         title: l.appearanceMiniPlayerArtShapeLabel,
-        path: p(appearance, l.appearanceLayoutTitle),
-        keywords: l.settingsSearchKeywordsMiniPlayerArtShape,
+        helper: null,
+        intents: l.settingsSearchKeywordsMiniPlayerArtShape,
+        options: null,
+        section: null,
       ),
       performanceMode => (
         title: l.performanceModeTitle,
-        path: appearance,
-        keywords: l.settingsSearchKeywordsPerformanceMode,
+        helper: null,
+        intents: l.settingsSearchKeywordsPerformanceMode,
+        options: null,
+        section: null,
       ),
       libraryPages => (
         title: l.appearancePagesSectionLabel,
-        path: l.settingsInterfaceTitle,
-        keywords: l.settingsSearchKeywordsLibraryPages,
+        helper: null,
+        intents: l.settingsSearchKeywordsLibraryPages,
+        options: null,
+        section: null,
       ),
       keepVersions => (
         title: l.appearanceKeepTitleVersionLabel,
-        path: p(l.settingsInterfaceTitle, l.interfaceSongTitlesHeading),
-        keywords: l.settingsSearchKeywordsKeepVersions,
+        helper: null,
+        intents: l.settingsSearchKeywordsKeepVersions,
+        options: null,
+        section: l.interfaceSongTitlesHeading,
       ),
       hapticsMaster => (
         title: l.hapticsMasterTitle,
-        path: haptics,
-        keywords: l.settingsSearchKeywordsHapticsMaster,
+        helper: null,
+        intents: l.settingsSearchKeywordsHapticsMaster,
+        options: null,
+        section: null,
       ),
       hapticsPlayerGestures => (
         title: l.hapticsPlayerGesturesTitle,
-        path: haptics,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       hapticsPlaybackButtons => (
         title: l.hapticsPlaybackButtonsTitle,
-        path: haptics,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       hapticsSliders => (
         title: l.hapticsSlidersAndRulersTitle,
-        path: haptics,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       hapticsSwitches => (
         title: l.hapticsSwitchesAndSteppersTitle,
-        path: haptics,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       hapticsLists => (
         title: l.hapticsListsAndMenusTitle,
-        path: haptics,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       hapticsLikes => (
         title: l.hapticsLikesAndAlertsTitle,
-        path: haptics,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       miniPlayer => (
         title: l.desktopMiniPlayerTitle,
-        path: p(desktop, l.desktopSettingsWindowSection),
-        keywords: l.settingsSearchKeywordsMiniPlayer,
+        helper: null,
+        intents: l.settingsSearchKeywordsMiniPlayer,
+        options: null,
+        section: l.desktopSettingsWindowSection,
       ),
       keepOnTop => (
         title: l.desktopMiniPlayerKeepOnTop,
-        path: p(desktop, l.desktopSettingsWindowSection),
-        keywords: l.settingsSearchKeywordsKeepOnTop,
+        helper: null,
+        intents: l.settingsSearchKeywordsKeepOnTop,
+        options: null,
+        section: l.desktopSettingsWindowSection,
       ),
       navbar => (
         title: l.desktopNavbarSectionLabel,
-        path: desktop,
-        keywords: l.settingsSearchKeywordsNavbar,
+        helper: null,
+        intents: l.settingsSearchKeywordsNavbar,
+        options: null,
+        section: null,
       ),
       sidePanelStyle => (
         title: l.desktopSidePanelSectionLabel,
-        path: desktop,
-        keywords: l.settingsSearchKeywordsSidePanelStyle,
+        helper: null,
+        intents: l.settingsSearchKeywordsSidePanelStyle,
+        options: null,
+        section: null,
       ),
-      // The configurable shortcuts live behind this link row, so their labels
-      // are its keywords.
       keyboardShortcuts => (
         title: shortcuts,
-        path: desktop,
-        keywords: configurableDesktopShortcutActions
+        helper: null,
+        intents: configurableDesktopShortcutActions
             .map((action) => desktopShortcutActionTitle(action, l))
             .join(' '),
+        options: null,
+        section: null,
       ),
       shortcutPlayPause => (
         title: l.desktopShortcutsPlayPauseTitle,
-        path: shortcuts,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       shortcutPrevious => (
         title: l.desktopShortcutsPreviousTrackTitle,
-        path: shortcuts,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       shortcutNext => (
         title: l.desktopShortcutsNextTrackTitle,
-        path: shortcuts,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       shortcutDismiss => (
         title: l.desktopShortcutsDismissOverlayTitle,
-        path: shortcuts,
-        keywords: null,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
       changelog => (
         title: l.aboutChangelog,
-        path: about,
-        keywords: l.settingsSearchKeywordsChangelog,
+        helper: null,
+        intents: l.settingsSearchKeywordsChangelog,
+        options: null,
+        section: null,
       ),
       privacy => (
         title: l.privacyTitle,
-        path: about,
-        keywords: l.settingsSearchKeywordsPrivacy,
+        helper: null,
+        intents: l.settingsSearchKeywordsPrivacy,
+        options: null,
+        section: null,
       ),
       reportBug => (
         title: l.aboutReportBug,
-        path: about,
-        keywords: l.settingsSearchKeywordsReportBug,
+        helper: null,
+        intents: l.settingsSearchKeywordsReportBug,
+        options: null,
+        section: null,
       ),
       licenses => (
         title: l.aboutLicenses,
-        path: about,
-        keywords: l.settingsSearchKeywordsLicenses,
+        helper: null,
+        intents: l.settingsSearchKeywordsLicenses,
+        options: null,
+        section: null,
       ),
       saveLogs => (
         title: l.aboutSaveRecentLogs,
-        path: about,
-        keywords: l.settingsSearchKeywordsSaveLogs,
+        helper: null,
+        intents: l.settingsSearchKeywordsSaveLogs,
+        options: null,
+        section: null,
+      ),
+      albumQueue => (
+        title: l.playbackSettingsAlbumQueueTitle,
+        helper: l.playbackSettingsAlbumQueueSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      likedQueue => (
+        title: l.playbackSettingsLikedQueueTitle,
+        helper: l.playbackSettingsLikedQueueSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      crossfadeEnable => (
+        title: l.playbackSettingsCrossfadeEnableTitle,
+        helper: l.playbackSettingsCrossfadeEnableSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      crossfadeMode => (
+        title: l.playbackSettingsCrossfadeTypeLabel,
+        helper: null,
+        intents: null,
+        options: null,
+        section: null,
       ),
     };
   }
 }
+
+/// The index-screen title of [page].
+String settingsPageTitle(SettingsPage page, AppLocalizations l) =>
+    switch (page) {
+      SettingsPage.server => l.settingsServerTitle,
+      SettingsPage.integrations => l.integrationsTitle,
+      SettingsPage.cache => l.settingsCacheTitle,
+      SettingsPage.downloads => l.downloadsTitle,
+      SettingsPage.sync => l.settingsSyncTitle,
+      SettingsPage.playback => l.settingsPlaybackTitle,
+      SettingsPage.equalizer => l.eqTitle,
+      SettingsPage.appearance => l.settingsAppearanceTitle,
+      SettingsPage.interface => l.settingsInterfaceTitle,
+      SettingsPage.haptics => l.hapticsTitle,
+      SettingsPage.about => l.aboutTitle,
+      SettingsPage.desktop => l.desktopSettingsTitle,
+      SettingsPage.shortcuts => l.settingsDesktopShortcutsTitle,
+      SettingsPage.unavailableItems => l.unavailableReviewTitle,
+    };
 
 /// Synonyms for a category (index-screen row), which has no
 /// [SettingsSearchItem].
@@ -364,33 +629,58 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
 /// [touchDock] is whether the Mini Player Style, Progress and Title Alignment
-/// rows exist
-/// (touch shells except compact-wide landscape); [desktop] is whether the
-/// Lyrics Style row exists (the desktop runtime and touch tablets that can show
-/// lyrics mode).
+/// rows exist (touch shells except compact-wide landscape); [desktop] is
+/// whether the Lyrics Style row exists (the desktop runtime and touch tablets
+/// that can show lyrics mode).
+///
+/// The index is built once per (locale, platform flags, categories) and
+/// returned as is until one changes: a keystroke never rebuilds it.
+// ponytail: one cached index. Add the identity of generated data (shortcuts,
+// presets) to the key when those families are indexed (P5).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
   bool touchDock = true,
   bool desktop = false,
-}) => <SettingsSearchEntry>[
-  ...categories,
-  for (final item in SettingsSearchItem.values)
-    if ((touchDock ||
-            (item != SettingsSearchItem.miniPlayerStyle &&
-                item != SettingsSearchItem.miniPlayerProgress &&
-                item != SettingsSearchItem.nowPlayingTitleAlign)) &&
-        (desktop || item != SettingsSearchItem.lyricsModeStyle))
-      if (categories.where((c) => c.page == item.category).firstOrNull
-          case final category?)
-        SettingsSearchEntry(
-          title: item.strings(l).title,
-          icon: category.icon,
-          item: item,
-          path: item.strings(l).path,
-          keywords: item.strings(l).keywords,
-        ),
-];
+}) {
+  final key = <Object?>[
+    l.localeName,
+    touchDock,
+    desktop,
+    for (final c in categories) ...<Object?>[
+      c.page,
+      c.title,
+      c.subtitle,
+      c.keywords,
+      c.icon,
+    ],
+  ];
+  final cached = _entriesCache;
+  if (cached != null && listEquals(cached.key, key)) return cached.entries;
+  final entries = <SettingsSearchEntry>[
+    ...categories,
+    for (final item in SettingsSearchItem.values)
+      if (item.availability.isAvailable(touchDock: touchDock, desktop: desktop))
+        if (categories.where((c) => c.page == item.category).firstOrNull
+            case final category?)
+          () {
+            final strings = item.strings(l);
+            return SettingsSearchEntry(
+              title: strings.title,
+              icon: category.icon,
+              item: item,
+              path: item.path(l),
+              keywords: strings.intents,
+              helper: strings.helper,
+              options: strings.options,
+            );
+          }(),
+  ];
+  _entriesCache = (key: key, entries: entries);
+  return entries;
+}
+
+({List<Object?> key, List<SettingsSearchEntry> entries})? _entriesCache;
 
 /// Whether the Mini Player Style row exists: every touch layout with a dock
 /// card reads it (phone and tablet); the desktop shell and the compact-wide
@@ -418,6 +708,9 @@ class SettingsSearchEntry {
     this.path,
     this.subtitle,
     this.keywords,
+    this.helper,
+    this.options,
+    this.opt,
   });
 
   final String title;
@@ -431,6 +724,16 @@ class SettingsSearchEntry {
   final String? path;
   final String? subtitle;
   final String? keywords;
+
+  /// The row's own subtitle; carried for the matcher (SS1 P2).
+  final String? helper;
+
+  /// Labels of the choice sheet the row opens (SS1 P2/P3).
+  final List<String>? options;
+
+  /// The sub-key of a generated entry (a shortcut action, a preset id),
+  /// passed to the page as `opt`.
+  final String? opt;
 }
 
 class SettingsSearchHit {
@@ -446,6 +749,13 @@ class SettingsSearchHit {
   final TextRange? highlight;
 }
 
+/// The normalised title, keywords and path of an entry, computed once per
+/// entry (the index is memoised), not per keystroke.
+final _normalizedFields =
+    Expando<({String title, String? keywords, String? path})>(
+      'settingsSearchFields',
+    );
+
 /// Entries matching [query], best first: title (+0), keywords (+8) and path
 /// (+12) scored by [searchFieldScore]; categories before rows on equal
 /// score, then the given order. Empty for a query with nothing searchable.
@@ -460,25 +770,20 @@ List<SettingsSearchHit> searchSettings(
   final tokens = normalized.split(' ');
   final hits = <SettingsSearchHit>[];
   for (final entry in entries) {
-    final title = searchFieldScore(
-      normalizeSearchText(entry.title),
-      normalized,
-      tokens,
+    final fields = _normalizedFields[entry] ??= (
+      title: normalizeSearchText(entry.title),
+      keywords: entry.keywords == null
+          ? null
+          : normalizeSearchText(entry.keywords!),
+      path: entry.path == null ? null : normalizeSearchText(entry.path!),
     );
-    final keywords = entry.keywords == null
+    final title = searchFieldScore(fields.title, normalized, tokens);
+    final keywords = fields.keywords == null
         ? null
-        : searchFieldScore(
-            normalizeSearchText(entry.keywords!),
-            normalized,
-            tokens,
-          );
-    final path = entry.path == null
+        : searchFieldScore(fields.keywords!, normalized, tokens);
+    final path = fields.path == null
         ? null
-        : searchFieldScore(
-            normalizeSearchText(entry.path!),
-            normalized,
-            tokens,
-          );
+        : searchFieldScore(fields.path!, normalized, tokens);
     final scores = <int>[
       ?title,
       ?keywords == null ? null : keywords + 8,
@@ -518,10 +823,21 @@ List<SettingsSearchHit> searchSettings(
 
 /// Hands the page's `focus` to its [SettingsSearchTarget]s, once: a row that
 /// mounts again later (a lazy list, a revisit of the page) never re-fires.
+///
+/// A target matches `(item, opt)` exactly. When no target carries the focus's
+/// `opt` (a sheet option, an unknown key) the scope retries the same item
+/// without it, which lands on the host row.
+///
+/// When no target takes the focus by the first post-frame (the row is gated
+/// off, so it is not built), the scope moves the focus to the row's `gate`,
+/// then the gate's gate, and finally to the `parent` section, so the user
+/// always lands on something real. Landing on a gate also carries a hint
+/// ("Turn on X to change Y") that the target shows with its tint.
 class SettingsFocusScope extends StatefulWidget {
-  const new({required this.focus, required this.child, super.key});
+  const new({required this.focus, this.opt, required this.child, super.key});
 
   final SettingsSearchItem? focus;
+  final String? opt;
   final Widget child;
 
   @override
@@ -531,20 +847,70 @@ class SettingsFocusScope extends StatefulWidget {
 class _SettingsFocusScopeState extends State<SettingsFocusScope> {
   bool _consumed = false;
   int _generation = 0;
+  SettingsSearchItem? _item;
+  String? _opt;
+
+  /// Set while the focus sits on a gate of [SettingsFocusScope.focus].
+  ({SettingsSearchItem gate, SettingsSearchItem row})? _hint;
+
+  @override
+  void initState() {
+    super.initState();
+    _reset();
+  }
+
+  void _reset() {
+    _item = widget.focus;
+    _opt = widget.opt;
+    _hint = null;
+    _consumed = false;
+    if (_item != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fallBack());
+    }
+  }
 
   @override
   void didUpdateWidget(SettingsFocusScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The page stays open under a new `focus` (a search result shown in the
     // two-pane page): its targets are told, and the new one reveals.
-    if (widget.focus != null && widget.focus != oldWidget.focus) {
-      _consumed = false;
-      _generation++;
+    if (widget.focus != oldWidget.focus || widget.opt != oldWidget.opt) {
+      // A cleared focus clears the scope too, so a row that mounts later is
+      // not lit by a stale one.
+      if (widget.focus != null) _generation++;
+      _reset();
     }
   }
 
-  bool consume(SettingsSearchItem item) {
-    if (_consumed || widget.focus != item) return false;
+  /// A gated-off row has no target: move to its gate, else its parent.
+  void _fallBack() {
+    final item = _item;
+    if (!mounted || _consumed || item == null) return;
+    if (_opt != null) {
+      // No target carries this opt: land on the host row itself.
+      setState(() {
+        _opt = null;
+        _generation++;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fallBack());
+      return;
+    }
+    final next = item.gate ?? item.parent;
+    if (next == null) return;
+    setState(() {
+      _hint = item.gate == null
+          ? null
+          : (gate: next, row: _hint?.row ?? widget.focus ?? item);
+      _item = next;
+      _opt = null;
+      _generation++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fallBack());
+  }
+
+  bool consume(SettingsSearchItem item, String? opt) {
+    if (_consumed || _item != item) return false;
+    if (opt != _opt) return false;
     return _consumed = true;
   }
 
@@ -570,12 +936,14 @@ class _ScopeMarker extends InheritedWidget {
       generation != oldWidget.generation;
 }
 
-/// Wraps one indexed row. When its page was opened on [item] it scrolls the
-/// row into view and tints it for 2.5 s.
+/// Wraps one indexed row. When its page was opened on [item] (and [opt], when
+/// the row is one of a generated family) it scrolls the row into view and
+/// tints it for 2.5 s.
 class SettingsSearchTarget extends StatefulWidget {
-  const new({required this.item, required this.child, super.key});
+  const new({required this.item, this.opt, required this.child, super.key});
 
   final SettingsSearchItem item;
+  final String? opt;
   final Widget child;
 
   @override
@@ -587,6 +955,9 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
   bool _lit = false;
   int? _seenGeneration;
 
+  /// Why the focus landed here instead of on the row that was asked for.
+  ({SettingsSearchItem gate, SettingsSearchItem row})? _hint;
+
   // Runs on mount, whenever the page gets a new `focus`, and for theme or
   // MediaQuery changes (those must not cut a live tint short).
   @override
@@ -597,15 +968,17 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
     final newFocus =
         _seenGeneration != null && marker?.generation != _seenGeneration;
     _seenGeneration = marker?.generation;
-    if (scope == null || !scope.consume(widget.item)) {
+    if (scope == null || !scope.consume(widget.item, widget.opt)) {
       // The page's focus moved to another row: this one's tint ends now.
       if (newFocus) {
         _timer?.cancel();
         _lit = false;
+        _hint = null;
       }
       return;
     }
     _lit = true;
+    _hint = scope._hint;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 2500), () {
       if (mounted) setState(() => _lit = false);
@@ -634,11 +1007,52 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
     // The tint is a Material (a ListTile asserts under a coloured
     // DecoratedBox) and the accent is painted over the row, so neither
     // shifts the layout.
     final motion = MotionPolicy.of(context).tint;
+    final hint = _hint;
+    Widget child = widget.child;
+    if (hint != null) {
+      final l = AppLocalizations.of(context)!;
+      // One line under the lit row; it fades with the tint (instantly under
+      // Reduce Motion) and is announced when it appears.
+      child = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          widget.child,
+          AnimatedSwitcher(
+            duration: motion,
+            child: _lit
+                ? Semantics(
+                    key: const ValueKey<String>('settings-search-hint'),
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        16,
+                        0,
+                        16,
+                        8,
+                      ),
+                      child: Text(
+                        l.settingsSearchGateHint(
+                          hint.gate.strings(l).title,
+                          hint.row.strings(l).title,
+                        ),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ],
+      );
+    }
     return AnimatedContainer(
       duration: motion,
       foregroundDecoration: BoxDecoration(
@@ -652,7 +1066,7 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
       child: Material(
         animationDuration: motion,
         color: _lit ? primary.withValues(alpha: 0.22) : Colors.transparent,
-        child: widget.child,
+        child: child,
       ),
     );
   }

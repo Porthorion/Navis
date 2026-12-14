@@ -318,8 +318,9 @@ abstract final class NavService {
   static void openSettingsTarget(
     BuildContext context,
     WidgetRef ref,
-    SettingsSearchItem item,
-  ) => _drillIn(context, ref, AppRoutes.settingsFocus(item));
+    SettingsSearchItem item, {
+    String? opt,
+  }) => _drillIn(context, ref, AppRoutes.settingsFocus(item, opt: opt));
 
   /// Open Playback settings scrolled to the ReplayGain section.
   static void openPlaybackReplayGainSettings(

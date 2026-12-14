@@ -1,8 +1,11 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
@@ -175,7 +178,10 @@ Future<_ReferenceSummary> _collectReferences(
 }
 
 class UnavailableReviewScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.focus, this.focusOpt, super.key});
+
+  final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<UnavailableReviewScreen> createState() =>
@@ -276,13 +282,20 @@ class _UnavailableReviewScreenState
                       for (final entry in block) item(entry),
                   ],
           ];
-          return SettingsPageWidth(
-            fill: split,
-            child: DockInsetBuilder(
-              builder: (context, dockInset) => ListView.builder(
-                padding: EdgeInsets.only(bottom: 16 + dockInset),
-                itemCount: children.length,
-                itemBuilder: (context, index) => children[index],
+          return SettingsFocusScope(
+            focus: widget.focus,
+            opt: widget.focusOpt,
+            child: SettingsPageWidth(
+              fill: split,
+              child: DockInsetBuilder(
+                builder: (context, dockInset) => ListView.builder(
+                  scrollCacheExtent: widget.focus != null
+                      ? const ScrollCacheExtent.pixels(20000)
+                      : null,
+                  padding: EdgeInsets.only(bottom: 16 + dockInset),
+                  itemCount: children.length,
+                  itemBuilder: (context, index) => children[index],
+                ),
               ),
             ),
           );

@@ -952,6 +952,12 @@ abstract class AppLocalizations {
   /// **'integrations internet lastfm deezer lyrics lookup privacy'**
   String get settingsSearchKeywordsOnlineServices;
 
+  /// One line under a Settings search result that landed on the switch that enables the row the user searched for. Shown with the 2.5 s highlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on {gate} to change {row}'**
+  String settingsSearchGateHint(String gate, String row);
+
   /// No description provided for @settingsSearchKeywordsTransitions.
   ///
   /// In en, this message translates to:

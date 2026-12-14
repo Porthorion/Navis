@@ -33,10 +33,11 @@ import 'package:navis/src/theme/navis_tokens.dart';
 typedef _StatusLine = ({String text, Key? key});
 
 class SyncSettingsScreen extends ConsumerWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   /// Supported interval choices in minutes. 0 = manual only.
   static const List<int> _intervalChoices = [0, 15, 30, 60, 120, 360, 720];
@@ -319,6 +320,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                   level: AppearanceHeadingLevel.section,
                 ),
                 SettingsChoiceRow<int>(
+                  searchItem: null,
                   key: const ValueKey<String>('sync-settings-interval'),
                   keyPrefix: 'sync-interval',
                   title: l10n.syncSettingsIntervalLabel,

@@ -39,12 +39,13 @@ import 'package:navis/src/features/settings/presentation/settings_choice_sheet.d
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 
 class PlaybackSettingsScreen extends ConsumerStatefulWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// Scrolls to the ReplayGain section once the settings have loaded (the
   /// link from holding the ReplayGain line on Now Playing).
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<PlaybackSettingsScreen> createState() =>
@@ -178,6 +179,7 @@ class _PlaybackSettingsScreenState
     // The scope keeps the Loudness "New" tag up for the whole visit.
     return SettingsFocusScope(
       focus: widget.focus,
+      opt: widget.focusOpt,
       child: AppearanceVisitScope(
         child: SettingsPageWidth(
           fill: twoColumns,
@@ -213,6 +215,7 @@ class _PlaybackSettingsScreenState
                         _isSaving,
                         l10n.playbackSettingsQueueEndLabel,
                         SettingsChoiceRow<bool>(
+                          searchItem: null,
                           key: const ValueKey('playbackSettingsQueueEnd'),
                           keyPrefix: 'playbackSettingsQueueEnd',
                           title: l10n.playbackSettingsQueueEndLabel,
@@ -232,30 +235,38 @@ class _PlaybackSettingsScreenState
                               _edit(() => _queueEndStartAgain = value),
                         ),
                       ),
-                      NavisSwitchListTile(
-                        contentPadding: _rowPadding,
-                        value: _albumQueueEnabled,
-                        onChanged: _isSaving
-                            ? null
-                            : (value) =>
-                                  setState(() => _albumQueueEnabled = value),
-                        title: Text(l10n.playbackSettingsAlbumQueueTitle),
-                        subtitle: Text(l10n.playbackSettingsAlbumQueueSubtitle),
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.albumQueue,
+                        child: NavisSwitchListTile(
+                          contentPadding: _rowPadding,
+                          value: _albumQueueEnabled,
+                          onChanged: _isSaving
+                              ? null
+                              : (value) =>
+                                    setState(() => _albumQueueEnabled = value),
+                          title: Text(l10n.playbackSettingsAlbumQueueTitle),
+                          subtitle: Text(
+                            l10n.playbackSettingsAlbumQueueSubtitle,
+                          ),
+                        ),
                       ),
                       if (_albumQueueEnabled)
                         Padding(
                           padding: _indent,
-                          child: NavisSwitchListTile(
-                            contentPadding: _rowPadding,
-                            value: _likedQueueEnabled,
-                            onChanged: _isSaving
-                                ? null
-                                : (value) => setState(
-                                    () => _likedQueueEnabled = value,
-                                  ),
-                            title: Text(l10n.playbackSettingsLikedQueueTitle),
-                            subtitle: Text(
-                              l10n.playbackSettingsLikedQueueSubtitle,
+                          child: SettingsSearchTarget(
+                            item: SettingsSearchItem.likedQueue,
+                            child: NavisSwitchListTile(
+                              contentPadding: _rowPadding,
+                              value: _likedQueueEnabled,
+                              onChanged: _isSaving
+                                  ? null
+                                  : (value) => setState(
+                                      () => _likedQueueEnabled = value,
+                                    ),
+                              title: Text(l10n.playbackSettingsLikedQueueTitle),
+                              subtitle: Text(
+                                l10n.playbackSettingsLikedQueueSubtitle,
+                              ),
                             ),
                           ),
                         ),
@@ -276,19 +287,22 @@ class _PlaybackSettingsScreenState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              NavisSwitchListTile(
-                                contentPadding: _rowPadding,
-                                value: _crossfadeEnabled,
-                                onChanged: _isSaving || castNoCrossfade
-                                    ? null
-                                    : _setCrossfadeEnabled,
-                                title: Text(
-                                  l10n.playbackSettingsCrossfadeEnableTitle,
-                                ),
-                                subtitle: Text(
-                                  castNoCrossfade
-                                      ? l10n.castNotAvailableWhileCasting
-                                      : l10n.playbackSettingsCrossfadeEnableSubtitle,
+                              SettingsSearchTarget(
+                                item: SettingsSearchItem.crossfadeEnable,
+                                child: NavisSwitchListTile(
+                                  contentPadding: _rowPadding,
+                                  value: _crossfadeEnabled,
+                                  onChanged: _isSaving || castNoCrossfade
+                                      ? null
+                                      : _setCrossfadeEnabled,
+                                  title: Text(
+                                    l10n.playbackSettingsCrossfadeEnableTitle,
+                                  ),
+                                  subtitle: Text(
+                                    castNoCrossfade
+                                        ? l10n.castNotAvailableWhileCasting
+                                        : l10n.playbackSettingsCrossfadeEnableSubtitle,
+                                  ),
                                 ),
                               ),
                               if (_crossfadeEnabled && !castNoCrossfade) ...[
@@ -324,6 +338,8 @@ class _PlaybackSettingsScreenState
                                   l10n.playbackSettingsCrossfadeTypeLabel,
                                   SettingsChoiceRow<String>(
                                     keyPrefix: 'crossfade-type',
+                                    searchItem:
+                                        SettingsSearchItem.crossfadeMode,
                                     title:
                                         l10n.playbackSettingsCrossfadeTypeLabel,
                                     subtitle: _crossfadeType == 'smart'
@@ -381,6 +397,7 @@ class _PlaybackSettingsScreenState
                         castNoReplayGain || _isSaving,
                         l10n.playbackSettingsReplayGainModeLabel,
                         SettingsChoiceRow<String>(
+                          searchItem: null,
                           keyPrefix: 'replay-gain-mode',
                           title: l10n.playbackSettingsReplayGainModeLabel,
                           subtitle: switch (_replayGainMode) {
@@ -721,6 +738,7 @@ class _PlaybackSettingsScreenState
     _isSaving,
     title,
     SettingsChoiceRow<int>(
+      searchItem: null,
       keyPrefix: keyPrefix,
       title: title,
       current: value ?? 0,
@@ -746,6 +764,7 @@ class _PlaybackSettingsScreenState
     _isSaving,
     title,
     SettingsChoiceRow<String>(
+      searchItem: null,
       keyPrefix: keyPrefix,
       title: title,
       current: value ?? '',
@@ -1311,6 +1330,7 @@ class _PlaybackSettingsScreenState
                 _isSaving,
                 l10n.playbackSettingsLoudnessLabel,
                 SettingsChoiceRow<String>(
+                  searchItem: null,
                   key: const ValueKey('playbackSettingsLoudness'),
                   keyPrefix: 'loudness',
                   title: l10n.playbackSettingsLoudnessLabel,

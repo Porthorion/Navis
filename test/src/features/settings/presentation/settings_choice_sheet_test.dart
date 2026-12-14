@@ -30,6 +30,7 @@ void main() {
             body: Align(
               alignment: Alignment.topCenter,
               child: SettingsChoiceRow<String>(
+                searchItem: null,
                 title: 'Style',
                 description: 'Pick one.',
                 current: current,
@@ -93,6 +94,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: SettingsChoiceRow<int>(
+            searchItem: null,
             title: 'Style',
             subtitle: 'A hint.',
             current: 1,
@@ -125,6 +127,7 @@ void main() {
         ),
         home: Scaffold(
           body: SettingsChoiceRow<int>(
+            searchItem: null,
             title: 'Style',
             subtitle: 'A hint that is long enough to wrap.',
             current: 1,

@@ -49,12 +49,13 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 /// Shape; a page shows that page's controls. The page comes from the
 /// constructor, never the router, so a pane can host it.
 class AppearanceSettingsScreen extends ConsumerWidget {
-  const new({super.key, this.page, this.focus});
+  const new({super.key, this.page, this.focus, this.focusOpt});
 
   final AppearancePage? page;
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -87,9 +88,14 @@ class AppearanceSettingsScreen extends ConsumerWidget {
         title: Text(title),
       ),
       body: page == null
-          ? SettingsFocusScope(focus: focus, child: const _AppearanceRoot())
+          ? SettingsFocusScope(
+              focus: focus,
+              opt: focusOpt,
+              child: const _AppearanceRoot(),
+            )
           : SettingsFocusScope(
               focus: focus,
+              opt: focusOpt,
               child: _AppearancePageBody(page: page, focus: focus),
             ),
     );

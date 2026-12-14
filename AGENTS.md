@@ -173,6 +173,7 @@ test requires them.
 | Change | Update |
 |---|---|
 | Architecture, routing, providers, playback, adaptive layout | `docs/architecture.md` |
+| A new or changed Settings row (it must be searchable) | `docs/architecture.md`, "Adding a setting" under Settings search |
 | Schema or migration | relevant architecture detail + migration test |
 | Quality gate or `tool/*` behavior | `docs/development/ci-cd.md` and `docs/development/development-workflow.md` |
 | User-visible behavior | `changelog_data.dart` (feeds the release notes) |

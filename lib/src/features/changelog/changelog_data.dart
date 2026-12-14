@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'A Settings search result for an option that is switched off opens the switch that turns it on, with a short hint.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Storage & Cache bar uses fixed colours with a small gap between parts, and even a tiny part stays visible.',
         type: ChangelogEntryType.improvement,
       ),

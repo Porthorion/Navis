@@ -32,12 +32,13 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 
 class InterfaceSettingsScreen extends ConsumerStatefulWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result; the Library
   /// pages group also tints its Genres row (the link from a genre chip while
   /// the page is hidden).
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<InterfaceSettingsScreen> createState() =>
@@ -333,6 +334,7 @@ class _InterfaceSettingsScreenState
       ),
       body: SettingsFocusScope(
         focus: widget.focus,
+        opt: widget.focusOpt,
         child: AppearanceVisitScope(
           child: SettingsPageWidth(
             // The preview column takes the whole page column.
@@ -461,6 +463,7 @@ class LanguageSelector extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     // System default is the empty code: the sheet's choices are non-null.
     return SettingsChoiceRow<String>(
+      searchItem: null,
       key: const ValueKey<String>('interfaceLanguage'),
       keyPrefix: 'interface-language',
       title: l10n.appearanceLanguageLabel,

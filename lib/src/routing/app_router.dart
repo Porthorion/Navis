@@ -522,7 +522,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: ServerSettingsScreen(focus: _settingsFocus(state)),
+                      child: ServerSettingsScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -532,6 +535,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: IntegrationsSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                     routes: [
@@ -551,6 +555,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                             child: IntegrationServiceScreen(
                               page: page,
                               focus: _settingsFocus(state),
+                              focusOpt: _settingsOpt(state),
                             ),
                           ),
                         ),
@@ -561,7 +566,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const UnavailableReviewScreen(),
+                      child: UnavailableReviewScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -569,7 +577,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: CacheSettingsScreen(focus: _settingsFocus(state)),
+                      child: CacheSettingsScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -577,7 +588,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const DownloadSettingsScreen(),
+                      child: DownloadSettingsScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                     routes: <RouteBase>[
                       GoRoute(
@@ -601,7 +615,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const EqualizerScreen(),
+                      child: EqualizerScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -611,6 +628,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: PlaybackSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                     routes: <RouteBase>[
@@ -655,7 +673,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: SyncSettingsScreen(focus: _settingsFocus(state)),
+                      child: SyncSettingsScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -665,6 +686,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: AppearanceSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                     routes: [
@@ -677,6 +699,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                             child: AppearanceSettingsScreen(
                               page: page,
                               focus: _settingsFocus(state),
+                              focusOpt: _settingsOpt(state),
                             ),
                           ),
                         ),
@@ -689,6 +712,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: InterfaceSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                   ),
@@ -697,7 +721,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: AboutScreen(focus: _settingsFocus(state)),
+                      child: AboutScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
                     ),
                     routes: [
                       GoRoute(
@@ -716,7 +743,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         pageBuilder: (context, state) => buildSlideFadePage(
                           context: context,
                           key: state.pageKey,
-                          child: const PrivacyScreen(),
+                          child: PrivacyScreen(
+                            focus: _settingsFocus(state),
+                            focusOpt: _settingsOpt(state),
+                          ),
                         ),
                       ),
                       GoRoute(
@@ -737,6 +767,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: HapticsSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                   ),
@@ -748,6 +779,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: DesktopSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                   ),
@@ -759,6 +791,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       key: state.pageKey,
                       child: DesktopShortcutsSettingsScreen(
                         focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
                       ),
                     ),
                   ),
@@ -776,3 +809,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 SettingsSearchItem? _settingsFocus(GoRouterState state) => SettingsSearchItem
     .values
     .asNameMap()[state.uri.queryParameters[AppRoutes.settingsFocusParam]];
+
+/// The sub-key of a generated Settings entry on the focused row, if any.
+String? _settingsOpt(GoRouterState state) =>
+    state.uri.queryParameters[AppRoutes.settingsOptParam];

@@ -1,7 +1,10 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/downloads/presentation/custom_download_folder_controller.dart';
@@ -43,7 +46,10 @@ final downloadsInFilesAppProvider = Provider<bool>((ref) => Platform.isIOS);
 /// Settings > Downloads: usage and the way into the manager, quality,
 /// automatic downloads, the advanced group and Remove All Downloads.
 class DownloadSettingsScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.focus, this.focusOpt, super.key});
+
+  final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<DownloadSettingsScreen> createState() =>
@@ -367,6 +373,9 @@ class _DownloadSettingsScreenState
         fill: settingsTwoColumns(context),
         child: DockInsetBuilder(
           builder: (context, dockInset) => ListView(
+            scrollCacheExtent: widget.focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
             padding: EdgeInsets.fromLTRB(
               desktopMode ? 8 : 0,
               8,
@@ -503,7 +512,11 @@ class _DownloadSettingsScreenState
             : null,
         title: Text(l10n.downloadsTitle),
       ),
-      body: body,
+      body: SettingsFocusScope(
+        focus: widget.focus,
+        opt: widget.focusOpt,
+        child: body,
+      ),
     );
   }
 }
@@ -532,6 +545,7 @@ class _DownloadQualitySettings extends ConsumerWidget {
     return Column(
       children: <Widget>[
         SettingsChoiceRow<String>(
+          searchItem: null,
           key: const ValueKey<String>('downloadQualityMode'),
           keyPrefix: 'download-quality',
           title: l10n.downloadsSettingsQualityLabel,
@@ -568,6 +582,7 @@ class _DownloadQualitySettings extends ConsumerWidget {
         ),
         // Original quality is never transcoded, so the format does not apply.
         SettingsChoiceRow<String>(
+          searchItem: null,
           key: const ValueKey<String>('downloadFormat'),
           keyPrefix: 'download-format',
           title: l10n.downloadsSettingsFormatLabel,

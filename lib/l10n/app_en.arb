@@ -149,6 +149,14 @@
   "settingsGroupHelpAbout": "Help & About",
   "settingsSearchKeywordsServerConnection": "address url login sign out account username",
   "settingsSearchKeywordsOnlineServices": "integrations internet lastfm deezer lyrics lookup privacy",
+  "settingsSearchGateHint": "Turn on {gate} to change {row}",
+  "@settingsSearchGateHint": {
+    "description": "One line under a Settings search result that landed on the switch that enables the row the user searched for. Shown with the 2.5 s highlight.",
+    "placeholders": {
+      "gate": {"type": "String", "example": "Enable Cross-Fade"},
+      "row": {"type": "String", "example": "Cross-Fade Mode"}
+    }
+  },
   "settingsSearchKeywordsTransitions": "gapless crossfade fade gap",
   "settingsSearchKeywordsSpeedPitch": "tempo rate playback faster slower key",
   "settingsSearchKeywordsStreamingQuality": "bitrate transcode wifi cellular mobile data format",
