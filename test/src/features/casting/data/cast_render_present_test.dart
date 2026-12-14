@@ -11,6 +11,7 @@ import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
@@ -611,5 +612,51 @@ void main() {
       await bridge(session).present(rendered(1));
       expect(session.files, [wav]);
     });
+  });
+
+  // BE-37 (r10 cause 2): on Android a song whose rolling-cache download is
+  // still running is a lock-cache writer. The bridge reads format and duration
+  // from the MediaItem tag, which the writer lacks; a cast deck is therefore
+  // queued the tagged clone (the audio handler's remote-deck path).
+  group('a song still downloading on a cast deck (BE-37)', () {
+    ResolvedPlaybackSource downloading() =>
+        ResolvedPlaybackSource.lockCachedStream(
+          songId: 'song',
+          lockCachingStreamUri: Uri.parse(
+            'https://srv/rest/stream.view?id=song',
+          ),
+          // ignore: experimental_member_use, reason: the Android rolling-cache writer under test.
+          lockCachingAudioSource: LockCachingAudioSource(
+            Uri.parse('https://srv/rest/stream.view?id=song'),
+            cacheFile: File('${tmp.path}/rolling/song'),
+          ),
+          cachedFilePath: '${tmp.path}/rolling/song',
+          metadata: const ResolvedPlaybackMetadata(isTranscoded: false),
+        );
+
+    test('the tagged clone is offered as FLAC with a duration', () async {
+      final item = _item().copyWith(duration: _dur);
+      final source = downloading().asClonedAudioSource(tag: item);
+      expect(source.tag, same(item));
+      final b = bridge(await realSession(), cast: false);
+      final media = b.map(source);
+      await b.present(RemoteEntry(token: 1, source: source, media: media));
+      expect(media.mime, 'audio/flac');
+      expect(media.duration, _dur);
+    });
+
+    test(
+      'the bare writer cannot be presented (why the deck gets a clone)',
+      () async {
+        final writer = downloading().asAudioSource();
+        final b = bridge(await realSession(), cast: false);
+        await expectLater(
+          () => b.present(
+            RemoteEntry(token: 1, source: writer, media: b.map(writer)),
+          ),
+          throwsUnsupportedError,
+        );
+      },
+    );
   });
 }

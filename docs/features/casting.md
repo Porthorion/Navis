@@ -806,10 +806,14 @@ through the `permanent_download_playback` plugin (`length`/`read`, kind
 `content`; a lost grant or deleted document cuts that response like a deleted
 file); an http(s) `UriAudioSource` is relayed
 upstream (credentials stay on the device, app User-Agent; every cold request is
-a new upstream fetch); `LockCachingAudioSource` and `LockCacheFollowerSource` go
-through their writer, so only on those (mobile, where the resolver builds a
-lock-cached stream) an uncached song is fetched once and fills the rolling
-cache. On desktop the resolver returns `directStream` with a sidecar download:
+a new upstream fetch); `LockCachingAudioSource` and `LockCacheFollowerSource` would go
+through their writer, but a remote deck never queues one: on mobile, where the
+resolver builds a lock-cached stream, `_prepareSingleItem` gives the remote deck
+the tagged stream URI instead (`asClonedAudioSource(tag:)`; a bare writer has
+no `MediaItem` tag, so its format is unknown and it has no MP3 fallback), so a
+song not yet cached is relayed upstream and does not fill the rolling cache.
+`UpnpTransport` treats a next it cannot present as no next (the current plays
+alone, no gapless to it); a current it cannot present still fails the load. On desktop the resolver returns `directStream` with a sidecar download:
 the queue holds a plain http `UriAudioSource`, which the proxy relays upstream.
 While a remote deck is active the sidecar chain is not started
 (`_syncSidecarChain`), so a cold desktop song is fetched once. A source with a non-zero `positionOffset` (an offset transcode),

@@ -26,6 +26,7 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
@@ -220,6 +221,7 @@ void main() {
     ScrobbleService? scrobbles,
     bool Function(Uri)? radioAllowed,
     Future<bool> Function()? deviceConnected,
+    PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
   }) async {
     transport = FakeRemoteTransport();
     decks = [];
@@ -249,6 +251,7 @@ void main() {
       readRadioPlaybackAllowed: radioAllowed,
       checkDeviceConnected: deviceConnected,
       crossfadeDeckFactory: crossfadeBuild,
+      wrapResolver: wrapResolver,
       deckFactory: useDeckParameter
           ? null
           : build ??
@@ -720,7 +723,9 @@ void main() {
       bool Function(Uri)? radioAllowed,
       Future<bool> Function()? deviceConnected,
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+      PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
     }) => make(
+      wrapResolver: wrapResolver,
       deviceConnected: deviceConnected,
       timeouts: timeouts,
       crossfade: crossfade,
@@ -743,6 +748,68 @@ void main() {
 
     ControllableAudioPlayer active() =>
         handler.debugActivePlayer as ControllableAudioPlayer;
+
+    // BE-37: on Android a song whose rolling-cache download is still running
+    // is a bare lock-cache writer without a MediaItem tag; the cast bridge
+    // reads format and duration from the tag and cannot present such a source.
+    group('songs still downloading (BE-37)', () {
+      Future<void> makeDownloading() async {
+        final directory = await Directory.systemTemp.createTemp('navis-lock-');
+        addTearDown(() => directory.delete(recursive: true));
+        await makeLocal(
+          wrapResolver: (base) =>
+              FreshRangeResolver(base, directory, <WarmRangeSource>[]),
+        );
+      }
+
+      Iterable<IndexedAudioSource> writers(NavisPlayer player) =>
+          // ignore: experimental_member_use, the rolling-cache writer type
+          player.sequence.whereType<LockCachingAudioSource>();
+
+      test('the remote deck queues every lock-cached song tagged', () async {
+        await makeDownloading();
+        await start();
+        await handler.switchOutput(remoteDeck);
+        final sequence = decks.single.sequence;
+        expect(sequence, hasLength(3));
+        expect(writers(decks.single), isEmpty);
+        for (final source in sequence) {
+          expect(source.tag, isA<MediaItem>());
+        }
+        expect(sequence.map((s) => (s.tag as MediaItem).id), [
+          'song-0',
+          'song-1',
+          'song-2',
+        ]);
+      });
+
+      test(
+        'a local deck still gets the bare writer, again after hand-back',
+        () async {
+          await makeDownloading();
+          await start();
+          expect(writers(active()), hasLength(3));
+          await handler.switchOutput(remoteDeck);
+          await handler.switchOutput(null);
+          await pumpEventQueue(times: 30);
+          expect(handler.debugActivePlayer.isRemote, isFalse);
+          expect(writers(active()), hasLength(3));
+        },
+      );
+
+      test('a song inserted while casting is queued tagged', () async {
+        await makeDownloading();
+        await start();
+        await handler.switchOutput(remoteDeck);
+        await handler.playNext(['song-2'], expandMatchFlows: false);
+        await settle();
+        expect(decks.single.sequence, hasLength(4));
+        expect(writers(decks.single), isEmpty);
+        for (final source in decks.single.sequence) {
+          expect(source.tag, isA<MediaItem>());
+        }
+      });
+    });
 
     test('the output factory beats the test player factory', () async {
       await makeLocal();
