@@ -16,33 +16,51 @@ class CastTitleWithStatus extends ConsumerWidget {
     final text = Text(title, style: titleStyle);
     final device = ref.watch(castActiveDeviceNameProvider);
     if (device == null) return text;
-    final theme = Theme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         text,
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.cast_connected,
-              size: 14,
+        CastStatusLine(
+          device: device,
+          textKey: const ValueKey<String>('castStatusLine'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The cast icon and "Playing on {device}" text, shared by the title status and
+/// the Now Playing peek header. The text takes the width the row is given and
+/// ellipsizes; [textKey] goes on it.
+class CastStatusLine extends StatelessWidget {
+  const new({required this.device, this.textKey, super.key});
+
+  final String device;
+  final Key? textKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(
+          Icons.cast_connected,
+          size: 14,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            AppLocalizations.of(context)!.castPlayingOn(device),
+            key: textKey,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                AppLocalizations.of(context)!.castPlayingOn(device),
-                key: const ValueKey<String>('castStatusLine'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );

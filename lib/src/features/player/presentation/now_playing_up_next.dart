@@ -7,6 +7,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
@@ -462,42 +463,42 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
                     child: Semantics(
                       header: true,
                       container: true,
-                      child: Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: Text(
-                              l10n.nowPlayingUpNextTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                      // The title keeps its natural width (at most 60% of
+                      // the row while casting); the cast status takes the rest.
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final title = Text(
+                            l10n.nowPlayingUpNextTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                          if (castDevice != null) ...<Widget>[
-                            const SizedBox(width: 12),
-                            Icon(
-                              Icons.cast_connected,
-                              size: 14,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              flex: 2,
-                              child: Text(
-                                l10n.castPlayingOn(castDevice),
-                                key: const ValueKey<String>(
-                                  'nowPlayingPeekCastStatus',
+                          );
+                          return Row(
+                            children: <Widget>[
+                              if (castDevice == null)
+                                Flexible(child: title)
+                              else ...<Widget>[
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: box.maxWidth * 0.6,
+                                  ),
+                                  child: title,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: CastStatusLine(
+                                    device: castDevice,
+                                    textKey: const ValueKey<String>(
+                                      'nowPlayingPeekCastStatus',
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
-                        ],
+                              ],
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),

@@ -489,6 +489,22 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _shellDrawsBackdrop = false;
 
+  /// The body's Back handler, kept so Escape follows the Back order (lyrics,
+  /// the Up Next peek, then collapse) before it closes the player.
+  bool Function()? _bodyBackInterceptor;
+
+  void _trackBackInterceptor(
+    bool Function()? interceptor, {
+    bool Function()? release,
+  }) {
+    if (interceptor != null ||
+        release == null ||
+        _bodyBackInterceptor == release) {
+      _bodyBackInterceptor = interceptor;
+    }
+    widget.onBackInterceptorChanged?.call(interceptor, release: release);
+  }
+
   /// The stage is in lyrics mode (reported by the body after the frame).
   bool _stageLyricsOn = false;
 
@@ -653,7 +669,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 miniPlayerWindow: widget.miniPlayerWindow,
                 onCollapse: widget.onCollapse,
                 onShowQueue: widget.onShowQueue,
-                onBackInterceptorChanged: widget.onBackInterceptorChanged,
+                onBackInterceptorChanged: _trackBackInterceptor,
                 onCompactWideOverlayActiveChanged:
                     widget.onCompactWideOverlayActiveChanged,
                 onCompactWideQueueRequestChanged:
@@ -813,6 +829,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               AppLogger.debug(
                 '[ACP_INPUT] nowPlaying escape dismissed via local shortcut',
               );
+              // Back's order: the queue, then lyrics / the peek, then collapse.
+              if (ref.read(queueOverlayVisibleProvider)) {
+                (widget.onHideQueue ??
+                    ref.read(playerOverlayStackProvider.notifier).hideQueue)();
+                return null;
+              }
+              if (_bodyBackInterceptor?.call() ?? false) return null;
               widget.onCollapse!.call();
               return null;
             },
@@ -1470,6 +1493,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   /// starts the Up Next sheet.
   final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
   final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
+  final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
   final _halfFade = ValueNotifier<double>(0);
 
   bool _dismissInternalOverlaysIfVisible() {
@@ -3329,23 +3353,39 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             !widget.desktopStage &&
             !widget.miniPlayerWindow;
 
-        // The peek stop: its panel covers the action row, and with two or more
-        // rows the transport and seek bar too. What it covers leaves semantics
-        // and focus from then on.
+        // The peek stop: its panel covers whatever of the action row,
+        // transport and seek bar sits under its top (by geometry: a short
+        // phone peeks a single row and leaves the transport clear). What it
+        // covers leaves semantics and focus from then on.
         final peekStop = nowPlayingPeekStopFit(
           context,
           bodyHeight: constraints.maxHeight,
         );
-        Widget? coveredAtPeek(Widget? child, {bool controls = false}) =>
-            child == null || !hostsQueueSheet || (controls && peekStop.rows < 2)
+        bool underPeek(GlobalKey key) {
+          final box = key.currentContext?.findRenderObject();
+          final sheet = _upNextSheetKey.currentContext?.findRenderObject();
+          if (box is! RenderBox || sheet is! RenderBox) return false;
+          if (!box.attached || !box.hasSize) return false;
+          final centre = box.localToGlobal(
+            box.size.center(Offset.zero),
+            ancestor: sheet,
+          );
+          return centre.dy >= peekStop.top;
+        }
+
+        Widget? coveredAtPeek(Widget? child, GlobalKey key) =>
+            child == null || !hostsQueueSheet
             ? child
             : ValueListenableBuilder<double>(
                 valueListenable: _halfFade,
                 child: child,
-                builder: (_, t, child) => ExcludeFocus(
-                  excluding: t >= 0.5,
-                  child: ExcludeSemantics(excluding: t >= 0.5, child: child),
-                ),
+                builder: (_, t, child) {
+                  final covered = t >= 0.5 && underPeek(key);
+                  return ExcludeFocus(
+                    excluding: covered,
+                    child: ExcludeSemantics(excluding: covered, child: child),
+                  );
+                },
               );
 
         // The one way a phone body hosts the sheet: [body] under it, a pull
@@ -3939,18 +3979,25 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             seek: entrance(
               NowPlayingEntranceGroup.meta,
               upNextFit == null
-                  ? coveredAtPeek(seekBar, controls: true)
+                  ? coveredAtPeek(
+                      seekBar == null
+                          ? null
+                          : KeyedSubtree(key: _seekKey, child: seekBar),
+                      _seekKey,
+                    )
                   : seekBar,
             ),
             transport: entrance(
               NowPlayingEntranceGroup.transport,
               upNextFit == null
-                  ? coveredAtPeek(transportControls, controls: true)!
+                  ? coveredAtPeek(transportControls, _transportKey)!
                   : transportControls,
             )!,
             actions: entrance(
               NowPlayingEntranceGroup.actions,
-              upNextFit == null ? coveredAtPeek(actionRow) : actionRow,
+              upNextFit == null
+                  ? coveredAtPeek(actionRow, _actionsKey)
+                  : actionRow,
             ),
             lyricsBand: lyricsBandLayer,
             // The sheet (below) draws the panel; the column keeps its height.

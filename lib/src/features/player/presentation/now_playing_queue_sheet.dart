@@ -469,6 +469,15 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       final peekFrom = widget.hiddenRest
           ? nowPlayingUpNextRowHeight(context, compact: true) / _range
           : _halfValue / 2;
+      // A slow pull down from a hidden sheet's peek that took more than half
+      // of the peek away closes it (plan: down while the peek is open).
+      if (!up &&
+          widget.hiddenRest &&
+          _startStop > 0 &&
+          _startStop < 1 &&
+          value < _startStop - _halfValue / 2) {
+        return _goPeek();
+      }
       if (!up && halfOn && value > peekFrom) return _goHalf();
     }
     up ? _goFull() : _goPeek();

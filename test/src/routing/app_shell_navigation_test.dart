@@ -24,7 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/semantics.dart'
-    show CustomSemanticsAction, SemanticsAction;
+    show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
@@ -371,6 +371,22 @@ class _ScriptedInstantMix extends InstantMixNotifier {
   InstantMixState build() => const InstantMixState.inactive();
 
   void emit(InstantMixState next) => state = next;
+}
+
+/// How many semantics nodes carry [text] in their label, tooltip or hint.
+int _semanticsNodesWith(WidgetTester tester, String text) {
+  var n = 0;
+  void visit(SemanticsNode node) {
+    final d = node.getSemanticsData();
+    if ('${d.label}|${d.tooltip}|${d.hint}'.contains(text)) n++;
+    node.visitChildren((c) {
+      visit(c);
+      return true;
+    });
+  }
+
+  visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+  return n;
 }
 
 Future<void> pumpBounded(WidgetTester tester) async {
@@ -6876,13 +6892,14 @@ void main() {
       expect(releaseSpeed, greaterThan(dragSpeed * 0.5));
     });
 
-    for (final (fromBottom, opens) in [(60.0, false), (300.0, true)]) {
+    for (final (fromBottom, opens) in [(20.0, false), (300.0, true)]) {
       testWidgets('docked: a swipe up from ${fromBottom.toInt()} px above the '
           'bottom ${opens ? 'opens' : 'does not open'} the queue', (
         tester,
       ) async {
-        // QP1 P2b-1: Classic claims a pull from the action row, so the 60 px
-        // start is the gesture-navigation edge (view padding plus inset).
+        // QP1 P2b-1: Classic claims a pull from the action row, so the start
+        // that must not open is inside the gesture-navigation edge (the larger
+        // of the view padding and the inset), where the 120 dp guard begins.
         if (!opens) {
           const inset = FakeViewPadding(bottom: 34);
           tester.view
@@ -16352,6 +16369,7 @@ void main() {
       double textScale = 1,
       NavisPlaybackHandler? handler,
       bool casting = false,
+      String castDeviceName = 'Living Room TV',
       bool expand = true,
     }) async {
       final fakeCast = FakeCastController();
@@ -16362,7 +16380,7 @@ void main() {
             status: CastStatus.casting,
             device: CastDevice(
               id: 'tv',
-              name: 'Living Room TV',
+              name: castDeviceName,
               kind: CastDeviceKind.upnp,
               lastSeen: DateTime(2026),
             ),
@@ -16457,7 +16475,13 @@ void main() {
       await bounded(tester);
     }
 
-    testWidgets('at rest nothing of the sheet shows, hits or announces', (
+    // Whether the Pause button / seek slider are in the semantics tree.
+    bool pauseInTree(WidgetTester tester) =>
+        _semanticsNodesWith(tester, 'Pause') > 0;
+    bool seekInTree() =>
+        find.semantics.byAction(SemanticsAction.increase).evaluate().isNotEmpty;
+
+    testWidgets('at rest the sheet is mounted but shows no header or rows', (
       tester,
     ) async {
       await open(tester);
@@ -16584,7 +16608,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('every showQueue path on the open phone player lands in the '
+    testWidgets('showQueue on the open phone player lands in the '
         'sheet, not the overlay', (tester) async {
       final container = await open(tester);
       container.read(playerOverlayStackProvider.notifier).showQueue();
@@ -16664,9 +16688,10 @@ void main() {
       addTearDown(tester.view.resetSystemGestureInsets);
       await open(tester);
       final rect = tester.getRect(actionRow.first);
-      // The relay's strip: the view padding plus the gesture inset.
-      final stripTop = 844 - 2 * inset;
+      // Both insets describe one edge: the strip is the larger, not the sum.
+      final stripTop = 844 - inset;
       final y = math.min(rect.bottom - 2, stripTop - 2);
+      expect(y, greaterThan(844 - 2 * inset), reason: 'the old double count');
       expect(y, greaterThan(rect.top), reason: 'the row reaches the strip');
       final g = await hold(tester, Offset(rect.center.dx, y), -120);
       expect(header, findsOneWidget, reason: 'claimed: the sheet tracks it');
@@ -16675,14 +16700,14 @@ void main() {
       expect(peekRows, findsNWidgets(3));
     });
 
-    testWidgets('text 2.0 at 320x568: the peek is one row and the thresholds '
-        'still reach it', (tester) async {
+    testWidgets('text 2.0 at 320x568: the thresholds still reach a two-row '
+        'peek', (tester) async {
       await open(tester, size: const Size(320, 568), textScale: 2);
       final g = await hold(tester, onActions(tester), -100);
       await g.up();
       await bounded(tester);
       expect(header, findsOneWidget);
-      expect(peekRows.evaluate().length, inInclusiveRange(1, 2));
+      expect(peekRows, findsNWidgets(2));
     });
 
     testWidgets('casting: the peek shows the cast status and the covered '
@@ -16699,18 +16724,140 @@ void main() {
       bool actionRowExcluded() => excluded(actionRow);
       expect(actionRowExcluded(), isFalse);
       expect(excluded(pause), isFalse);
+      expect(seekInTree(), isTrue, reason: 'at rest');
       await peekFrom(tester, onActions(tester));
       expect(castStatus, findsOneWidget);
       expect(tester.widget<Text>(castStatus).data, 'Playing on Living Room TV');
       expect(actionRowExcluded(), isTrue);
       expect(excluded(pause), isTrue, reason: 'the 3-row peek covers it');
-      expect(excluded(seek), isTrue);
+      expect(seekInTree(), isFalse, reason: 'the 3-row peek covers the seek');
       container.read(playerOverlayStackProvider.notifier).showQueue();
       await tester.pumpAndSettle();
       expect(sheetRow, findsOneWidget);
       expect(find.byKey(const ValueKey('castStatusLine')), findsOneWidget);
       expect(overlay, findsNothing);
       handle.dispose();
+    });
+
+    for (final (size, scale, rows, seekClear) in <(Size, double, int, bool)>[
+      (const Size(390, 844), 1.0, 3, false),
+      (const Size(390, 480), 1.0, 2, false),
+      (const Size(390, 380), 1.0, 1, true),
+      (const Size(390, 480), 2.0, 1, false),
+    ]) {
+      testWidgets('peek at ${size.width.toInt()}x${size.height.toInt()} text '
+          '$scale ($rows row${rows == 1 ? '' : 's'}): what sits under the sheet '
+          'leaves the semantics tree, what is clear stays', (tester) async {
+        final handle = tester.ensureSemantics();
+        await open(tester, size: size, textScale: scale);
+        expect(pauseInTree(tester), isTrue, reason: 'at rest');
+        expect(seekInTree(), isTrue, reason: 'at rest');
+        await peekFrom(tester, onActions(tester));
+        expect(peekRows, findsNWidgets(rows));
+        expect(
+          pauseInTree(tester),
+          isFalse,
+          reason: 'the transport is covered',
+        );
+        expect(
+          seekInTree(),
+          seekClear,
+          reason: seekClear
+              ? 'the seek bar is clear'
+              : 'the seek bar is covered',
+        );
+        handle.dispose();
+      });
+    }
+
+    for (final (vp, gi) in <(double, double)>[
+      (24, 24),
+      (24, 32),
+      (34, 34),
+      (48, 48),
+      (0, 0),
+    ]) {
+      testWidgets('system edge $vp/$gi: the action row centre claims, a start '
+          'inside the real strip does not', (tester) async {
+        tester.view
+          ..padding = FakeViewPadding(bottom: vp)
+          ..viewPadding = FakeViewPadding(bottom: vp)
+          ..systemGestureInsets = FakeViewPadding(bottom: gi);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+        addTearDown(tester.view.resetSystemGestureInsets);
+        await open(tester);
+        final strip = math.max(vp, gi);
+        final centre = onActions(tester);
+        expect(
+          centre.dy,
+          lessThan(844 - strip),
+          reason: 'above the real strip',
+        );
+        var g = await hold(tester, centre, -120);
+        expect(header, findsOneWidget, reason: 'claimed: the sheet tracks it');
+        await g.up();
+        await bounded(tester);
+        expect(peekRows, findsNWidgets(3));
+        if (strip == 0) return;
+        // A fresh start inside the strip (gesture navigation's home swipe).
+        await tester.binding.handlePopRoute();
+        await bounded(tester);
+        expect(header, findsNothing);
+        g = await hold(tester, Offset(195, 844 - strip / 2), -120);
+        expect(header, findsNothing, reason: 'the strip belongs to the OS');
+        await g.up();
+        await bounded(tester);
+        expect(header, findsNothing);
+      });
+    }
+
+    testWidgets('Escape at full closes the sheet, not the player', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueAction);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await bounded(tester);
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue, reason: 'one Escape, one step');
+    });
+
+    testWidgets('a slow pull down from the peek that takes away more than '
+        'half of it closes the sheet', (tester) async {
+      await open(tester);
+      await peekFrom(tester, onActions(tester));
+      final g = await hold(tester, tester.getCenter(header), 150, steps: 30);
+      await g.up();
+      await bounded(tester);
+      expect(header, findsNothing);
+      expect(peekRows, findsNothing);
+    });
+
+    testWidgets('a small wobble on the peek leaves it open', (tester) async {
+      await open(tester);
+      await peekFrom(tester, onActions(tester));
+      final g = await hold(tester, tester.getCenter(header), 10, steps: 5);
+      await g.up();
+      await bounded(tester);
+      expect(header, findsOneWidget);
+      expect(peekRows, findsNWidgets(3));
+    });
+
+    testWidgets('the peek header keeps "Up Next" whole: the cast status gives '
+        'way, not the title', (tester) async {
+      await open(tester, casting: true);
+      await peekFrom(tester, onActions(tester));
+      expect(
+        tester.renderObject<RenderParagraph>(header).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.getRect(header).right,
+        lessThan(tester.getRect(castStatus).left),
+      );
     });
 
     testWidgets('without casting the peek shows no cast status', (
@@ -16875,6 +17022,20 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(expanded(container), isFalse);
+    });
+
+    testWidgets('Escape at full closes the sheet, not the player', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue, reason: 'one Escape, one step');
+      expect(header, findsOneWidget);
     });
 
     testWidgets('Back at half returns to the peek, the next Back collapses '
