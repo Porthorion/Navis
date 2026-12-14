@@ -880,6 +880,37 @@ class EqFaderPanel extends StatelessWidget {
   final ValueChanged<String> onEdit;
   final VoidCallback onEditAdvanced;
 
+  /// Title and Band On side by side; at large text or on a narrow panel the
+  /// switch drops under the title, so neither is cut ("Band Enabled").
+  Widget _bandHeader(
+    BuildContext context, {
+    required Widget title,
+    required Widget toggle,
+  }) {
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (large || constraints.maxWidth < 300) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              title,
+              Align(alignment: AlignmentDirectional.centerEnd, child: toggle),
+            ],
+          );
+        }
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(flex: 2, child: title),
+            const SizedBox(width: 12),
+            Flexible(flex: 3, child: toggle),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -895,30 +926,20 @@ class EqFaderPanel extends StatelessWidget {
         if (filter != null) ...[
           Padding(
             padding: _inset,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // The switch gets twice the title's share: at large text the
-                // title wraps by word and "Band Enabled" stays whole.
-                Flexible(
-                  child: Text(
-                    l10n.eqBandLabel(
-                      eqZoneLabel(l10n, eqZoneOf(filter.frequencyHz)),
-                      eqShortFrequencyWithUnit(filter.frequencyHz),
-                    ),
-                    style: theme.textTheme.titleSmall,
-                  ),
+            child: _bandHeader(
+              context,
+              title: Text(
+                l10n.eqBandLabel(
+                  eqZoneLabel(l10n, eqZoneOf(filter.frequencyHz)),
+                  eqShortFrequencyWithUnit(filter.frequencyHz),
                 ),
-                const SizedBox(width: 12),
-                Flexible(
-                  flex: 2,
-                  child: _BandSwitch(
-                    value: filter.enabled,
-                    onChanged: (enabled) =>
-                        onUpdateBand(index!, filter.copyWith(enabled: enabled)),
-                  ),
-                ),
-              ],
+                style: theme.textTheme.titleSmall,
+              ),
+              toggle: _BandSwitch(
+                value: filter.enabled,
+                onChanged: (enabled) =>
+                    onUpdateBand(index!, filter.copyWith(enabled: enabled)),
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -1208,11 +1229,11 @@ class EqModeSelector extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Shrinks instead of cutting ("Simple · 5 Bands" at text 2.0).
             Flexible(
-              child: Text(
-                eqModeLabel(l10n, mode),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(eqModeLabel(l10n, mode), maxLines: 1),
               ),
             ),
             const Icon(Icons.arrow_drop_down, size: 20),

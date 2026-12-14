@@ -76,7 +76,8 @@ class EqEditorTopBar extends StatelessWidget {
         : Text(
             eyebrow!,
             key: const ValueKey('eq-editor-eyebrow'),
-            maxLines: 2,
+            // Wraps for a long name; large text has no height to spare.
+            maxLines: scale > 1.3 ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.primary,
