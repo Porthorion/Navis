@@ -317,6 +317,9 @@ void main() {
           tester.getSize(find.byKey(ValueKey('storageBar$i'))).width,
       ];
       expect(widths[1], 8);
+      for (var i = 0; i < 3; i++) {
+        expect(tester.getSize(find.byKey(ValueKey('storageBar$i'))).height, 8);
+      }
       final barBox = tester.getRect(
         find
             .ancestor(

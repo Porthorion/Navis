@@ -921,6 +921,7 @@ class _StorageHero extends StatelessWidget {
                             if (widths[i] > 0) i,
                         ];
                         return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
                             for (final (n, i) in kept.indexed) ...<Widget>[
                               if (n > 0) const SizedBox(width: _storageGap),
