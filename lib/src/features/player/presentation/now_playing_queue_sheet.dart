@@ -785,6 +785,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                               child: NowPlayingUpNextPeek(
                                 rows: rows,
                                 compactRows: true,
+                                castStatus: widget.hiddenRest,
                                 swipeOpens: false,
                                 bottomBleed: widget.bottomInset,
                                 onOpenQueue: _goFull,

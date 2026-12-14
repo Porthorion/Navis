@@ -5622,6 +5622,68 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    // QP1 P2b-1: Classic hosts the sheet, hidden at rest (the rest goldens of
+    // the N2a group are unchanged); a pull raises it to its three-row peek,
+    // which keeps the cast status visible over the covered controls.
+    for (final casting in const <bool>[false, true]) {
+      testWidgets('golden Classic phone 390x844 peek'
+          '${casting ? ' casting' : ''}', (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          layout: 'classic',
+          cast: casting,
+          casting: casting,
+        );
+        expect(header, findsNothing, reason: 'hidden at rest');
+        final sheet = tester.state<NowPlayingQueueSheetState>(
+          find.byType(NowPlayingQueueSheet),
+        );
+        sheet
+          ..dragStart()
+          ..dragUpdate(-300)
+          ..dragEnd(0);
+        await settleSheet(tester);
+        expect(header, findsOneWidget);
+        expect(visibleRows(), 3);
+        expect(
+          byKey('nowPlayingPeekCastStatus'),
+          casting ? findsOneWidget : findsNothing,
+        );
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile(
+            'goldens/now_playing_classic_phone_390x844_peek'
+            '${casting ? '_casting' : ''}.png',
+          ),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('golden Classic phone 390x844 queue sheet full casting', (
+      tester,
+    ) async {
+      final p = await pump(
+        tester,
+        const Size(390, 844),
+        layout: 'classic',
+        cast: true,
+        casting: true,
+      );
+      final stack = p.container.read(playerOverlayStackProvider.notifier);
+      stack.expand();
+      stack.showQueue();
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(byKey('castStatusLine'), findsOneWidget);
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile(
+          'goldens/now_playing_classic_phone_390x844_full_casting.png',
+        ),
+      );
+    }, skip: !sqliteAvailable);
+
     testWidgets('golden tablet 1280x800', (tester) async {
       await upNextGolden(
         tester,
