@@ -39,5 +39,8 @@
   "lib/src/features/settings/presentation/appearance_settings_screen.dart": {
     "colorLiteral": 1,
     "paletteColor": 8
+  },
+  "lib/src/features/settings/presentation/cache_settings_screen.dart": {
+    "colorLiteral": 8
   }
 }

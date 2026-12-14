@@ -279,22 +279,100 @@ void main() {
         );
       }
       expect(dots, bars, reason: 'each legend dot matches its bar segment');
-      int step(Color a, Color b) => <int>[
-        ((a.r - b.r) * 255).round().abs(),
-        ((a.g - b.g) * 255).round().abs(),
-        ((a.b - b.b) * 255).round().abs(),
-      ].reduce((x, y) => x > y ? x : y);
+      expect(
+        bars,
+        brightness == Brightness.dark
+            ? const <Color>[
+                Color(0xFF6D63FA),
+                Color(0xFFFFFBE6),
+                Color(0xFFC96A26),
+              ]
+            : const <Color>[
+                Color(0xFF1B7B70),
+                Color(0xFF101C36),
+                Color(0xFF96692E),
+              ],
+        reason: 'fixed hexes, whatever the seed or look',
+      );
+      final track = tester
+          .widget<ColoredBox>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('storageBar0')),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color;
+      expect(
+        track,
+        brightness == Brightness.dark
+            ? const Color(0xFF2C2A2F)
+            : const Color(0xFFD9D4CF),
+      );
+      // Cover art is 512 B of ~3 MB: still 8 dp wide, with 2 dp gaps and the
+      // bar filling the width.
+      final widths = [
+        for (var i = 0; i < 3; i++)
+          tester.getSize(find.byKey(ValueKey('storageBar$i'))).width,
+      ];
+      expect(widths[1], 8);
       for (var i = 0; i < 3; i++) {
-        for (var j = i + 1; j < 3; j++) {
-          expect(
-            step(bars[i], bars[j]),
-            greaterThanOrEqualTo(40),
-            reason: 'segments $i and $j: ${bars[i]} vs ${bars[j]}',
-          );
-        }
+        expect(tester.getSize(find.byKey(ValueKey('storageBar$i'))).height, 8);
       }
+      final barBox = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('storageBar0')),
+              matching: find.byType(LayoutBuilder),
+            )
+            .first,
+      );
+      expect(widths.reduce((a, b) => a + b) + 4, closeTo(barBox.width, 0.01));
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('storageBar1'))).dx -
+            tester.getTopRight(find.byKey(const ValueKey('storageBar0'))).dx,
+        2,
+      );
     });
   }
+
+  group('storageSegmentWidths', () {
+    double sum(List<double> w, int kept) =>
+        w.fold<double>(0, (a, b) => a + b) + 2 * (kept - 1);
+
+    test('three parts at 100 dp share the room after the gaps', () {
+      final w = storageSegmentWidths(100, [50, 25, 25]);
+      expect(w, [48.0, 24.0, 24.0]);
+      expect(sum(w, 3), closeTo(100, 1e-9));
+    });
+
+    test('a tiny part is 8 dp and the largest pays for it', () {
+      final w = storageSegmentWidths(300, [1000000, 1, 999999]);
+      expect(w[1], 8);
+      expect(sum(w, 3), closeTo(300, 1e-9));
+      expect(w[0], greaterThan(8));
+    });
+
+    test('one part is the full width with no gap', () {
+      expect(storageSegmentWidths(320, [0, 7, 0]), [0, 320, 0]);
+    });
+
+    test('all zero gives no segments', () {
+      expect(storageSegmentWidths(320, [0, 0, 0]), [0, 0, 0]);
+    });
+
+    test('zero parts are dropped and get no gap', () {
+      final w = storageSegmentWidths(200, [10, 0, 10]);
+      expect(w, [99.0, 0, 99.0]);
+    });
+
+    test('a very narrow bar shares evenly instead of going negative', () {
+      final w = storageSegmentWidths(20, [1, 1, 1]);
+      expect(w.every((x) => x > 0), isTrue);
+      expect(sum(w, 3), closeTo(20, 1e-9));
+    });
+  });
 
   testWidgets('clearing the cover art cache says what is happening', (
     tester,

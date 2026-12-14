@@ -794,6 +794,60 @@ class _DangerButton extends StatelessWidget {
   }
 }
 
+const double _storageGap = 2;
+const double _storageMin = 8;
+const _storageTrackDark = Color(0xFF2C2A2F);
+const _storageTrackLight = Color(0xFFD9D4CF);
+const _storageColorsDark = <Color>[
+  Color(0xFF6D63FA),
+  Color(0xFFFFFBE6),
+  Color(0xFFC96A26),
+];
+const _storageColorsLight = <Color>[
+  Color(0xFF1B7B70),
+  Color(0xFF101C36),
+  Color(0xFF96692E),
+];
+
+/// Segment widths for the storage bar, aligned with [bytes]: zero-byte parts
+/// get 0 and no gap, every other part is at least [min] wide (the shortfall
+/// comes off the largest part), and the widths plus a [gap] between each
+/// pair of kept parts add up to [width].
+@visibleForTesting
+List<double> storageSegmentWidths(
+  double width,
+  List<int> bytes, {
+  double min = _storageMin,
+  double gap = _storageGap,
+}) {
+  final total = bytes.fold<int>(0, (a, b) => a + b);
+  final kept = bytes.where((b) => b > 0).length;
+  if (total == 0 || width <= 0) return List<double>.filled(bytes.length, 0);
+  final room = width - gap * (kept - 1);
+  if (room <= min * kept) {
+    // Too narrow for the minimum: share what there is evenly.
+    return [
+      for (final b in bytes)
+        if (b > 0) room / kept else 0.0,
+    ];
+  }
+  final widths = [
+    for (final b in bytes)
+      if (b > 0) room * b / total else 0.0,
+  ];
+  var shortfall = 0.0;
+  var largest = 0;
+  for (var i = 0; i < widths.length; i++) {
+    if (widths[i] > widths[largest]) largest = i;
+    if (widths[i] > 0 && widths[i] < min) {
+      shortfall += min - widths[i];
+      widths[i] = min;
+    }
+  }
+  widths[largest] -= shortfall;
+  return widths;
+}
+
 /// What is on the device: one total, a stacked bar and a legend. The three
 /// sizes come from the streaming and download stats and the cover art scan;
 /// nothing is shown until all three are known, so the total never flashes a
@@ -817,22 +871,15 @@ class _StorageHero extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final total = s + c + d;
-    // One accent stepped toward the track: primary, onSurface and tertiary
-    // collapse to the same near-white on the monochrome looks, so the steps
-    // (not separate theme roles) are what keep the segments apart.
-    final track = scheme.surfaceContainerHighest;
+    // Fixed hexes per brightness (owner board): the 3:1 ratios were measured
+    // against these tracks, so they hold on every look, monochrome included.
+    final dark = theme.brightness == Brightness.dark;
+    final track = dark ? _storageTrackDark : _storageTrackLight;
+    final colors = dark ? _storageColorsDark : _storageColorsLight;
     final parts = <(int, Color, String)>[
-      (s, scheme.primary, l10n.cacheSettingsLegendStreaming(formatBytes(s))),
-      (
-        c,
-        Color.lerp(scheme.primary, track, 0.4)!,
-        l10n.cacheSettingsLegendCoverArt(formatBytes(c)),
-      ),
-      (
-        d,
-        Color.lerp(scheme.primary, track, 0.7)!,
-        l10n.cacheSettingsLegendDownloads(formatBytes(d)),
-      ),
+      (s, colors[0], l10n.cacheSettingsLegendStreaming(formatBytes(s))),
+      (c, colors[1], l10n.cacheSettingsLegendCoverArt(formatBytes(c))),
+      (d, colors[2], l10n.cacheSettingsLegendDownloads(formatBytes(d))),
     ];
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: scheme.onSurfaceVariant,
@@ -864,19 +911,31 @@ class _StorageHero extends StatelessWidget {
                   height: 8,
                   child: ColoredBox(
                     color: track,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        for (final (i, (bytes, color, _)) in parts.indexed)
-                          if (bytes > 0)
-                            Expanded(
-                              flex: bytes,
-                              child: ColoredBox(
-                                key: ValueKey('storageBar$i'),
-                                color: color,
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final widths = storageSegmentWidths(box.maxWidth, [
+                          for (final part in parts) part.$1,
+                        ]);
+                        final kept = <int>[
+                          for (var i = 0; i < parts.length; i++)
+                            if (widths[i] > 0) i,
+                        ];
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            for (final (n, i) in kept.indexed) ...<Widget>[
+                              if (n > 0) const SizedBox(width: _storageGap),
+                              SizedBox(
+                                width: widths[i],
+                                child: ColoredBox(
+                                  key: ValueKey('storageBar$i'),
+                                  color: parts[i].$2,
+                                ),
                               ),
-                            ),
-                      ],
+                            ],
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
