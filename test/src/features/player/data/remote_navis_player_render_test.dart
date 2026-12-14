@@ -716,6 +716,140 @@ void main() {
     filters: const [],
   );
 
+  group('a manual skip reuses the rendered next (BE-32 r10)', () {
+    final b = _song('b', rg: -3);
+
+    /// a playing and rendered, b rendered as the next; the renderer's
+    /// calls are cleared so the skip's own are all that is left.
+    Future<(RemoteNavisPlayer, File)> ready() async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), b]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      await finishJobOf('a', _min3);
+      await finishJobOf('b', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await until(() => transport.setNexts.isNotEmpty);
+      transport.calls.clear();
+      return (player, jobOf('b').out);
+    }
+
+    test('r10-1 skip to an already rendered next: no stop, no new job, the '
+        'rendered file loads', () async {
+      final (player, bFile) = await ready();
+      expect(transport.setNexts.last!.media.renderedFile, bFile);
+      await player.seek(null, index: 1);
+      await settle();
+      expect(
+        transport.calls,
+        isNot(contains('stop')),
+        reason: 'the renderer must not be stopped for a ready next',
+      );
+      expect(jobs, hasLength(2), reason: 'b must not be rendered again');
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, bFile);
+    });
+
+    test('r10-2 the reused entry has a fresh token and no trim', () async {
+      final (player, bFile) = await ready();
+      final oldNext = transport.setNexts.last!;
+      await player.seek(null, index: 1);
+      await until(() => transport.loads.length == 2);
+      final cur = transport.loads.last.current;
+      expect(cur.token, isNot(oldNext.token));
+      expect(cur.media.renderedFile, bFile);
+      expect(cur.media.headTrim, isNull);
+      expect(player.duration, _min3);
+      expect(player.currentIndex, 1);
+      expect(transport.calls, isNot(contains('stop')));
+    });
+
+    test('r10-3 skip while the next is still rendering: one shared job, '
+        'then its file loads', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), b]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      await finishJobOf('a', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await player.seek(null, index: 1);
+      await settle();
+      expect(jobs, hasLength(2), reason: 'b joins its running job');
+      expect(transport.loads, hasLength(1), reason: 'waiting for b');
+      await finishJobOf('b', _min3);
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, jobOf('b').out);
+      expect(jobs, hasLength(2));
+    });
+
+    test('r10-4 skip to a next that never finishes: the deadline still '
+        'plays the passthrough', () async {
+      final player = build(renderDeadline: const Duration(milliseconds: 60));
+      await player.setAudioSources([_song('a', rg: -6), b]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      await finishJobOf('a', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await player.seek(null, index: 1);
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNull);
+      await until(() => jobOf('b').cancelled);
+      expect(jobs, hasLength(2));
+    });
+
+    test('r10-5 a DSP push after the next rendered: the skip joins the new '
+        'render, not the old file', () async {
+      final (player, bFile) = await ready();
+      await player.setReplayGainLevels(bySource: {b: -1});
+      await until(() => jobs.length == 3);
+      await player.seek(null, index: 1);
+      await settle();
+      expect(jobs, hasLength(3), reason: 'the new render is shared');
+      finishJob(2, _min3);
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, jobs[2].out);
+      expect(transport.loads.last.current.media.renderedFile, isNot(bFile));
+    });
+
+    test('r10-6 Apply now pending, then a skip to the next: Apply now ends, '
+        'the next is reused', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), b]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      await finishJobOf('a', _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      await player.setSpeed(1.25); // b re-renders at 1.25
+      await until(() => jobs.length == 3);
+      final newB = jobs[2];
+      finishJob(2, const Duration(seconds: 144));
+      await until(() => transport.setNexts.isNotEmpty);
+      var done = false;
+      unawaited(player.applyProcessingNow().then((_) => done = true));
+      await until(() => jobs.length == 4); // a at 1.25, never finished
+      await settle();
+      final before = jobs.length;
+      transport.calls.clear();
+      await player.seek(null, index: 1);
+      await until(() => done);
+      await settle();
+      expect(jobs.length, before, reason: 'b is reused, nothing re-rendered');
+      expect(transport.calls, isNot(contains('stop')));
+      expect(player.currentIndex, 1);
+      expect(transport.loads.last.current.media.renderedFile, newB.out);
+    });
+
+    test('r10-7 after stopRendering a skip presents a plain entry', () async {
+      final (player, _) = await ready();
+      player.stopRendering();
+      await player.seek(null, index: 1);
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNull);
+      expect(jobs, hasLength(2));
+    });
+  });
+
   group('stopRendering (D12)', () {
     test('new entries play untouched and the capabilities fall', () async {
       final player = build();

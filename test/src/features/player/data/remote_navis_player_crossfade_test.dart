@@ -882,6 +882,73 @@ void main() {
       return newNexts().single!;
     }
 
+    test('r10-3 a manual skip to T presents the full file: no trim, no new '
+        'render, no stop, T forgotten', () async {
+      final player = await start([_song('a'), _song('b')]);
+      final t = await lockedT(player);
+      expect(t.media.headTrim, isNotNull);
+      expect(player.trimCount, 1);
+      final rendersBefore = renderedIds.length;
+      transport.calls.clear();
+      await player.seek(null, index: 1);
+      await until(() => transport.loads.length == 2);
+      final cur = transport.loads.last.current;
+      expect(cur.media.headTrim, anyOf(isNull, 0));
+      expect(cur.media.renderedFile, isNotNull);
+      expect(cur.token, isNot(t.token));
+      expect(transport.loads.last.position, Duration.zero);
+      expect(player.duration, const Duration(minutes: 3));
+      expect(renderedIds, hasLength(rendersBefore), reason: 'no new job');
+      expect(player.trimCount, 0);
+      expect(transport.calls, isNot(contains('stop')));
+      await settle();
+      expect(baked, isEmpty, reason: 'no baked boundary was crossed');
+    });
+
+    test(
+      'r10-5 a skip during the tail lock: no T is swapped in afterwards',
+      () async {
+        final player = await start([_song('a'), _song('b'), _song('c')]);
+        final gate = Completer<Uint8List?>();
+        mixResult = () => gate.future;
+        final lock = tailOf(transport.loads.single.current).lock();
+        await until(() => mixes.isNotEmpty);
+        await player.seek(null, index: 1);
+        await until(() => transport.loads.length == 2);
+        gate.complete(Uint8List(16));
+        await lock;
+        await settle();
+        expect(player.trimCount, 0);
+        expect(
+          transport.next?.media.headTrim,
+          isNull,
+          reason: 'no T of the skipped-from track survives',
+        );
+        expect(transport.current?.media.headTrim, anyOf(isNull, 0));
+      },
+    );
+
+    test(
+      'r10-6 T next, RG push, then a skip: the new spec is rendered',
+      () async {
+        final b = _song('b');
+        final player = await start([_song('a'), b]);
+        await tailOf(transport.loads.single.current).lock();
+        await until(() => newNexts().isNotEmpty);
+        final before = renderedIds.length;
+        await player.setReplayGainLevels(bySource: {b: -6});
+        await settle();
+        expect(newNexts().single!.media.headTrim, isNotNull); // T kept
+        await player.seek(null, index: 1);
+        await settle();
+        expect(
+          renderedIds.length,
+          before + 1,
+          reason: 'the stale-spec file must not be reused',
+        );
+      },
+    );
+
     test('1: a lock slower than its timeout never swaps T', () async {
       await start([_song('a'), _song('b')], lockTimeout: _ms(50));
       final full = transport.next!;
