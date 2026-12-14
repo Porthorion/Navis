@@ -3329,14 +3329,23 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             !widget.desktopStage &&
             !widget.miniPlayerWindow;
 
-        // The sheet's peek covers the action row: out of semantics from then.
-        Widget? coveredAtPeek(Widget? child) => child == null
-            ? null
+        // The peek stop: its panel covers the action row, and with two or more
+        // rows the transport and seek bar too. What it covers leaves semantics
+        // and focus from then on.
+        final peekStop = nowPlayingPeekStopFit(
+          context,
+          bodyHeight: constraints.maxHeight,
+        );
+        Widget? coveredAtPeek(Widget? child, {bool controls = false}) =>
+            child == null || !hostsQueueSheet || (controls && peekStop.rows < 2)
+            ? child
             : ValueListenableBuilder<double>(
                 valueListenable: _halfFade,
                 child: child,
-                builder: (_, t, child) =>
-                    ExcludeSemantics(excluding: t >= 0.5, child: child),
+                builder: (_, t, child) => ExcludeFocus(
+                  excluding: t >= 0.5,
+                  child: ExcludeSemantics(excluding: t >= 0.5, child: child),
+                ),
               );
 
         // The one way a phone body hosts the sheet: [body] under it, a pull
@@ -3349,10 +3358,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final full =
               ref.watch(queueOverlayVisibleProvider) &&
               ref.watch(playerSheetExpandedProvider);
-          final stop = nowPlayingPeekStopFit(
-            context,
-            bodyHeight: constraints.maxHeight,
-          );
           return Stack(
             clipBehavior: Clip.none,
             children: <Widget>[
@@ -3371,8 +3376,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   hiddenRest: true,
                   peekRows: 0,
                   peekHeight: 0,
-                  halfTop: stop.top,
-                  halfRows: stop.rows,
+                  halfTop: peekStop.top,
+                  halfRows: peekStop.rows,
                   halfFade: _halfFade,
                   bodyHeight: constraints.maxHeight,
                   bottomInset: widget.bottomInset,
@@ -3931,16 +3936,21 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               NowPlayingEntranceGroup.meta,
               phoneLayout.showInfo ? infoPanel : null,
             ),
-            seek: entrance(NowPlayingEntranceGroup.meta, seekBar),
+            seek: entrance(
+              NowPlayingEntranceGroup.meta,
+              upNextFit == null
+                  ? coveredAtPeek(seekBar, controls: true)
+                  : seekBar,
+            ),
             transport: entrance(
               NowPlayingEntranceGroup.transport,
-              transportControls,
+              upNextFit == null
+                  ? coveredAtPeek(transportControls, controls: true)!
+                  : transportControls,
             )!,
             actions: entrance(
               NowPlayingEntranceGroup.actions,
-              upNextFit == null && hostsQueueSheet
-                  ? coveredAtPeek(actionRow)
-                  : actionRow,
+              upNextFit == null ? coveredAtPeek(actionRow) : actionRow,
             ),
             lyricsBand: lyricsBandLayer,
             // The sheet (below) draws the panel; the column keeps its height.

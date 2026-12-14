@@ -16691,19 +16691,20 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       final container = await open(tester, casting: true);
-      bool actionRowExcluded() => tester
+      bool excluded(Finder f) => tester
           .widgetList<ExcludeSemantics>(
-            find.ancestor(
-              of: actionRow.first,
-              matching: find.byType(ExcludeSemantics),
-            ),
+            find.ancestor(of: f.first, matching: find.byType(ExcludeSemantics)),
           )
           .any((w) => w.excluding);
+      bool actionRowExcluded() => excluded(actionRow);
       expect(actionRowExcluded(), isFalse);
+      expect(excluded(pause), isFalse);
       await peekFrom(tester, onActions(tester));
       expect(castStatus, findsOneWidget);
       expect(tester.widget<Text>(castStatus).data, 'Playing on Living Room TV');
       expect(actionRowExcluded(), isTrue);
+      expect(excluded(pause), isTrue, reason: 'the 3-row peek covers it');
+      expect(excluded(seek), isTrue);
       container.read(playerOverlayStackProvider.notifier).showQueue();
       await tester.pumpAndSettle();
       expect(sheetRow, findsOneWidget);
