@@ -17,6 +17,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_style_schemes.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -200,6 +201,101 @@ void main() {
     expect(find.text('Downloads 2.0 MB'), findsOneWidget);
   });
 
+  for (final (name, seed, brightness, oled)
+      in <(String, Color, Brightness, bool)>[
+        ('white seed dark', const Color(0xFFFFFFFF), Brightness.dark, false),
+        ('white seed oled', const Color(0xFFFFFFFF), Brightness.dark, true),
+        ('grey seed dark', const Color(0xFF808080), Brightness.dark, false),
+        ('white seed light', const Color(0xFFFFFFFF), Brightness.light, false),
+        ('blue seed dark', const Color(0xFF3F7FD0), Brightness.dark, false),
+      ]) {
+    testWidgets('usage bar segments and legend dots are distinct: $name', (
+      tester,
+    ) async {
+      final database = createTestDatabase();
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          database,
+          overrides: <Override>[
+            rollingCacheStatsProvider.overrideWith(
+              (ref) => Stream.value(
+                const CacheStats(trackCount: 2, totalBytes: 1024 * 1024),
+              ),
+            ),
+            permanentCacheStatsProvider.overrideWith(
+              (ref) => Stream.value(
+                const CacheStats(trackCount: 5, totalBytes: 2 * 1024 * 1024),
+              ),
+            ),
+          ],
+        ),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+      final temp = Directory.systemTemp.createTempSync('navis-cache-hero-');
+      File(p.join(temp.path, coverArtCacheKey, 'a.bin'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List<int>.filled(512, 1));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => temp.path);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        temp.deleteSync(recursive: true);
+      });
+      await _pump(
+        tester,
+        container,
+        theme: ThemeData(
+          colorScheme: buildStyledColorScheme(
+            seed: seed,
+            brightness: brightness,
+            oled: oled,
+          ),
+        ),
+      );
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+
+      final bars = <Color>[];
+      final dots = <Color>[];
+      for (var i = 0; i < 3; i++) {
+        bars.add(
+          tester.widget<ColoredBox>(find.byKey(ValueKey('storageBar$i'))).color,
+        );
+        dots.add(
+          (tester
+                      .widget<Container>(find.byKey(ValueKey('storageDot$i')))
+                      .decoration!
+                  as BoxDecoration)
+              .color!,
+        );
+      }
+      expect(dots, bars, reason: 'each legend dot matches its bar segment');
+      int step(Color a, Color b) => <int>[
+        ((a.r - b.r) * 255).round().abs(),
+        ((a.g - b.g) * 255).round().abs(),
+        ((a.b - b.b) * 255).round().abs(),
+      ].reduce((x, y) => x > y ? x : y);
+      for (var i = 0; i < 3; i++) {
+        for (var j = i + 1; j < 3; j++) {
+          expect(
+            step(bars[i], bars[j]),
+            greaterThanOrEqualTo(40),
+            reason: 'segments $i and $j: ${bars[i]} vs ${bars[j]}',
+          );
+        }
+      }
+    });
+  }
+
   testWidgets('clearing the cover art cache says what is happening', (
     tester,
   ) async {
@@ -368,11 +464,16 @@ void main() {
   });
 }
 
-Future<void> _pump(WidgetTester tester, ProviderContainer container) async {
+Future<void> _pump(
+  WidgetTester tester,
+  ProviderContainer container, {
+  ThemeData? theme,
+}) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: theme,
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const CacheSettingsScreen(),
