@@ -928,6 +928,27 @@ void main() {
       },
     );
 
+    test(
+      'r10-6 T next, RG push, then a skip: the new spec is rendered',
+      () async {
+        final b = _song('b');
+        final player = await start([_song('a'), b]);
+        await tailOf(transport.loads.single.current).lock();
+        await until(() => newNexts().isNotEmpty);
+        final before = renderedIds.length;
+        await player.setReplayGainLevels(bySource: {b: -6});
+        await settle();
+        expect(newNexts().single!.media.headTrim, isNotNull); // T kept
+        await player.seek(null, index: 1);
+        await settle();
+        expect(
+          renderedIds.length,
+          before + 1,
+          reason: 'the stale-spec file must not be reused',
+        );
+      },
+    );
+
     test('1: a lock slower than its timeout never swaps T', () async {
       await start([_song('a'), _song('b')], lockTimeout: _ms(50));
       final full = transport.next!;
