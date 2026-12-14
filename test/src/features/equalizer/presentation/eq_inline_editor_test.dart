@@ -15,6 +15,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
+import 'package:navis/src/theme/navis_theme.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
@@ -39,6 +40,7 @@ Future<ProviderContainer> _page(
   Size size = const Size(952, 900),
   EqConfiguration? config,
   double scale = 1,
+  ThemeData? theme,
   Widget? home,
   Widget Function(Widget child)? wrap,
 }) async {
@@ -47,6 +49,7 @@ Future<ProviderContainer> _page(
     size: size,
     desktop: true,
     scale: scale,
+    theme: theme,
     configuration: config ?? EqConfiguration.flat(mode: EqMode.simple),
     home: home ?? const EqNoticeFrame(child: EqualizerScreen()),
     wrap: wrap,
@@ -552,4 +555,53 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  group('goldens', () {
+    final dark = buildDarkTheme(defaultColorSchemeSeedColor);
+    final light = buildLightTheme(defaultColorSchemeSeedColor);
+    Future<void> shot(WidgetTester tester, String name) async {
+      await _open(tester);
+      // `_open` scrolled the Edit button into view: shoot from the top.
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pump();
+      await expectLater(
+        find.byType(EqualizerScreen),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('inline Ten Band faders, dark, 1280', (tester) async {
+      final flat = EqConfiguration.flat(mode: EqMode.tenBand);
+      const gains = [4.0, 3.0, 1.5, 0.0, -1.0, -2.0, 0.0, 1.0, 2.5, 3.5];
+      await _page(
+        tester,
+        theme: dark,
+        config: flat.copyWith(
+          filters: [
+            for (var i = 0; i < flat.filters.length; i++)
+              flat.filters[i].copyWith(gainDb: gains[i]),
+          ],
+        ),
+      );
+      await shot(tester, 'eq_inline_fader10_dark_1280_pane');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('inline Advanced, dark, 1280', (tester) async {
+      await _page(
+        tester,
+        size: const Size(952, 1100),
+        theme: dark,
+        config: eqPrecisionFixture,
+      );
+      await shot(tester, 'eq_inline_advanced_dark_1280_pane');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('inline built-in Simple faders, light, 960', (tester) async {
+      await _page(tester, size: const Size(632, 900), theme: light);
+      await shot(tester, 'eq_inline_fader5_builtin_light_960_pane');
+    }, skip: !sqliteAvailable);
+  });
 }

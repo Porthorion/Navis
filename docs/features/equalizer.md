@@ -246,9 +246,12 @@ reason notice) or "Off · The equalizer is not being applied", plus "Unsaved
 Changes" while a draft exists. The chips show the mean gain of the curve over
 Bass (below 250 Hz), Mids and Treble (above 4 kHz), computed by
 `eq_zones.dart`. **Edit Preset** (**Edit a Copy** for a built-in, **Resume
-Editing** while a draft exists) opens the editor as a full-window route on the
-root navigator, over the app shell and without a transition under reduced motion;
-the editor's eyebrow reads "Editing preset" or "Editing a copy of <name>". The
+Editing** while a draft exists) opens the editor. On phones and tablets that is
+a full-window route on the root navigator, over the app shell and without a
+transition under reduced motion. On desktop (mouse and keyboard) the editor
+replaces the preset card's content in place, with no route; the Output card and
+the On/Off switch stay live (Reset to Flat and Automatic Headroom are disabled
+while editing); the editor's eyebrow reads "Editing preset" or "Editing a copy of <name>". The
 **Output** section (Automatic Headroom, the gain breakdown, Reset to Flat,
 Source collapsed) sits under the card. Deleting a preset shows a toast with
 Undo. Neither the sheet nor the Output section lives in the editor.
@@ -261,6 +264,20 @@ the editor opened with; in a Resume Editing session that is the earlier draft).
 Modes added during the session remain after Discard. While exact number entry
 is open, Back/Escape cancel the entry first; the Close X is unreachable then.
 The editor shows its own notices.
+
+**Inline editing (desktop).** The card's footer replaces Close and the top-bar
+Save: **Discard** (while a draft exists; asks, then drops the whole draft) or
+**Done** (no draft), and **Save Changes** (your preset) or **Save as New**
+(built-ins, plus a secondary Save as New for your own presets). Save, Save as
+New, Discard and Done return to the view with focus on the Edit button. Leaving
+the page (navigation, quitting, an error or loading body) never asks: the draft
+is kept and the view offers Resume Editing. Switching preset from outside
+(Now Playing quick EQ, diagnostics) ends the session and keeps the old preset's
+draft; the editor's own switches (Save as New, the Advanced copy) do not. A
+window resize or text-scale change keeps the session (the editor keeps its
+`GlobalKey`). Escape does nothing outside the number field (cancelling the
+entry inside it); an emptied field lets the shell handle Escape. Window blur
+and the master switch both end an open number entry.
 
 The editor has three regions, each with one job:
 
