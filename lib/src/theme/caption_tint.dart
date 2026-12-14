@@ -116,8 +116,9 @@ Color inkWithContrast(
   Color background,
   double minContrast,
 ) {
+  var from = ink;
   bool ok(Color c) => captionContrast(c, background) >= minContrast;
-  if (ok(ink)) return ink;
+  if (ok(from)) return from;
   final extreme =
       captionContrast(Colors.white, background) >=
           captionContrast(_ink, background)
@@ -125,10 +126,10 @@ Color inkWithContrast(
       : _ink;
   for (final target in <Color>[toward, extreme]) {
     for (var t = 0.05; t <= 1.0001; t += 0.05) {
-      final c = Color.lerp(ink, target, t)!;
+      final c = Color.lerp(from, target, t)!;
       if (ok(c)) return c;
     }
-    ink = target;
+    from = target;
   }
-  return ink;
+  return from;
 }

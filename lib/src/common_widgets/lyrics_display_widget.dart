@@ -578,8 +578,15 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
                   Text(
                     unsyncedLyrics,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge
-                        ?.copyWith(height: 1.8, fontSize: fontSize),
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      height: 1.8,
+                      fontSize: fontSize,
+                      color: _readable(
+                        context,
+                        Theme.of(context).colorScheme.onSurface,
+                        lyricsActiveMinContrast,
+                      ),
+                    ),
                   ),
                   if (hasFooter) ...<Widget>[
                     const SizedBox(height: 20),
@@ -722,8 +729,12 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
           Text(
             source,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.85),
+              color: _readable(
+                context,
+                Theme.of(context).colorScheme.onSurfaceVariant
+                    .withValues(alpha: 0.85),
+                lyricsInactiveMinContrast,
+              ),
             ),
             textAlign: align,
           ),
@@ -731,8 +742,12 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
           Text(
             attribution,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.75),
+              color: _readable(
+                context,
+                Theme.of(context).colorScheme.onSurfaceVariant
+                    .withValues(alpha: 0.75),
+                lyricsInactiveMinContrast,
+              ),
             ),
             textAlign: align,
           ),
@@ -767,8 +782,11 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
             Icon(
               Icons.lyrics_outlined,
               size: 64,
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.3),
+              color: _readable(
+                context,
+                Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3),
+                lyricsInactiveMinContrast,
+              ),
             ),
             const SizedBox(height: 16),
             Text(
@@ -776,8 +794,12 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
                   ? AppLocalizations.of(context)!.lyricsInstrumental
                   : AppLocalizations.of(context)!.lyricsNoneAvailable,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurface
-                    .withValues(alpha: 0.6),
+                color: _readable(
+                  context,
+                  Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.6),
+                  lyricsActiveMinContrast,
+                ),
               ),
             ),
           ],
