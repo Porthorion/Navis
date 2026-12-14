@@ -817,10 +817,22 @@ class _StorageHero extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final total = s + c + d;
+    // One accent stepped toward the track: primary, onSurface and tertiary
+    // collapse to the same near-white on the monochrome looks, so the steps
+    // (not separate theme roles) are what keep the segments apart.
+    final track = scheme.surfaceContainerHighest;
     final parts = <(int, Color, String)>[
       (s, scheme.primary, l10n.cacheSettingsLegendStreaming(formatBytes(s))),
-      (c, scheme.onSurface, l10n.cacheSettingsLegendCoverArt(formatBytes(c))),
-      (d, scheme.tertiary, l10n.cacheSettingsLegendDownloads(formatBytes(d))),
+      (
+        c,
+        Color.lerp(scheme.primary, track, 0.4)!,
+        l10n.cacheSettingsLegendCoverArt(formatBytes(c)),
+      ),
+      (
+        d,
+        Color.lerp(scheme.primary, track, 0.7)!,
+        l10n.cacheSettingsLegendDownloads(formatBytes(d)),
+      ),
     ];
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: scheme.onSurfaceVariant,
@@ -851,15 +863,18 @@ class _StorageHero extends StatelessWidget {
                 child: SizedBox(
                   height: 8,
                   child: ColoredBox(
-                    color: scheme.surfaceContainerHighest,
+                    color: track,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        for (final (bytes, color, _) in parts)
+                        for (final (i, (bytes, color, _)) in parts.indexed)
                           if (bytes > 0)
                             Expanded(
                               flex: bytes,
-                              child: ColoredBox(color: color),
+                              child: ColoredBox(
+                                key: ValueKey('storageBar$i'),
+                                color: color,
+                              ),
                             ),
                       ],
                     ),
@@ -872,11 +887,12 @@ class _StorageHero extends StatelessWidget {
                 spacing: 16,
                 runSpacing: 4,
                 children: <Widget>[
-                  for (final (_, color, label) in parts)
+                  for (final (i, (_, color, label)) in parts.indexed)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         Container(
+                          key: ValueKey('storageDot$i'),
                           width: 8,
                           height: 8,
                           decoration: BoxDecoration(
