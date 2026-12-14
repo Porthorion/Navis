@@ -4329,6 +4329,12 @@ abstract class AppLocalizations {
   /// **'Sync more metadata or change filters to browse by year.'**
   String get libraryAlbumsByYearEmptySubtitle;
 
+  /// No description provided for @sortPillLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort'**
+  String get sortPillLabel;
+
   /// No description provided for @libraryAlbumsSortLabel.
   ///
   /// In en, this message translates to:

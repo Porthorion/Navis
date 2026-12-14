@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,15 +107,19 @@ void main() {
     return container;
   }
 
+  /// The value the preset pill reads ("Preset: Deep" shows "Deep").
   String presetText(WidgetTester tester) => tester
-      .widget<TextField>(
+      .widget<Text>(
         find.descendant(
           of: find.byKey(const ValueKey('playbackPresetDropdown')),
-          matching: find.byType(TextField),
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.textSpan != null,
+          ),
         ),
       )
-      .controller!
-      .text;
+      .textSpan!
+      .toPlainText()
+      .replaceFirst(RegExp('^[^:]*: '), '');
 
   Future<void> presetAction(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(const ValueKey('playbackPresetActions')));
@@ -659,11 +664,11 @@ void main() {
         ),
       ),
     );
-    final menu = tester.widget<DropdownMenu<String>>(
+    final menu = tester.widget<NavisMenuPicker<String>>(
       find.byKey(const ValueKey('playbackPresetDropdown')),
     );
-    final deep = menu.dropdownMenuEntries.singleWhere(
-      (entry) => entry.value == 'user:deep',
+    final deep = menu.options.singleWhere(
+      (option) => option.value == 'user:deep',
     );
     expect(deep.enabled, isFalse);
   });

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
@@ -107,6 +108,31 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  testWidgets('the filter type is a 56 dp menu field that applies the choice', (
+    tester,
+  ) async {
+    final container = await mount(tester, configuration: _golden);
+    await expandPanel(tester);
+    expect(find.byType(DropdownButtonFormField<EqFilterType>), findsNothing);
+    final field = find.byType(NavisMenuPicker<EqFilterType>);
+    expect(field, findsOneWidget);
+    expect(tester.getSize(field).height, 56);
+    final before = _state(container).configuration.filters.first.type;
+    expect(before, EqFilterType.lowShelf);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(MenuItemButton),
+      findsNWidgets(EqFilterType.values.length),
+    );
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Notch'));
+    await tester.pumpAndSettle();
+    expect(
+      _state(container).configuration.filters.first.type,
+      EqFilterType.notch,
+    );
+  }, skip: !sqliteAvailable);
 
   testWidgets('Simple mode fixes Frequency and Q in the cells', (tester) async {
     await mount(

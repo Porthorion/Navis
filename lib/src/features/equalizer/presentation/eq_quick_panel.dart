@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -169,56 +170,39 @@ class EqQuickControls extends ConsumerWidget {
     }
 
     final customDraft = value.hasDraft(eqCustomWorkspace);
-    DropdownMenuEntry<String> entry(String id, String label, IconData icon) =>
-        DropdownMenuEntry<String>(
-          value: id,
-          label: label,
-          leadingIcon: Icon(icon, size: 20),
-        );
-    final entries = <DropdownMenuEntry<String>>[
+    final options = <NavisMenuOption<String>>[
       if (value.selectedPresetId == null || customDraft)
-        entry(
-          eqCustomWorkspace,
-          '${l10n.eqCustom}${customDraft ? '*' : ''}',
-          Icons.edit_outlined,
+        NavisMenuOption(
+          value: eqCustomWorkspace,
+          label: '${l10n.eqCustom}${customDraft ? '*' : ''}',
+          icon: Icons.edit_outlined,
         ),
       for (final preset in value.presets)
-        entry(
-          preset.id,
-          '${preset.name}${value.hasDraft(preset.id) ? '*' : ''}',
-          preset.source != null ? Icons.headphones_outlined : Icons.tune,
+        NavisMenuOption(
+          value: preset.id,
+          label: '${preset.name}${value.hasDraft(preset.id) ? '*' : ''}',
+          icon: preset.source != null ? Icons.headphones_outlined : Icons.tune,
         ),
       for (final preset in EqPreset.builtIns)
-        entry(
-          preset.id,
-          '${preset.name}${value.hasDraft(preset.id) ? '*' : ''}',
-          Icons.graphic_eq,
+        NavisMenuOption(
+          value: preset.id,
+          label: '${preset.name}${value.hasDraft(preset.id) ? '*' : ''}',
+          icon: Icons.graphic_eq,
         ),
     ];
-    final selected = value.selectedPresetId ?? eqCustomWorkspace;
-    final selectedEntry = entries.where((e) => e.value == selected).firstOrNull;
-    // Keyed by the shown selection so a change made elsewhere (for example on
-    // the full page) refreshes the field text.
-    final presetPicker = KeyedSubtree(
-      key: ValueKey<String>('eq-quick-preset-${selectedEntry?.label}'),
-      child: DropdownMenu<String>(
-        key: const ValueKey<String>('eq-quick-preset'),
-        enabled: !value.pending,
-        expandedInsets: EdgeInsets.zero,
-        requestFocusOnTap: false,
-        menuHeight: 320,
-        label: Text(l10n.eqPresets),
-        leadingIcon: selectedEntry?.leadingIcon,
-        initialSelection: selectedEntry?.value,
-        dropdownMenuEntries: entries,
-        onSelected: (id) {
-          if (id == null) return;
-          final preset = value.allPresets
-              .where((candidate) => candidate.id == id)
-              .firstOrNull;
-          unawaited(select(id == eqCustomWorkspace ? null : preset));
-        },
-      ),
+    final presetPicker = NavisMenuPicker<String>(
+      key: const ValueKey<String>('eq-quick-preset'),
+      enabled: !value.pending,
+      expand: true,
+      label: l10n.playbackPresetLabel,
+      value: value.selectedPresetId ?? eqCustomWorkspace,
+      options: options,
+      onSelected: (id) {
+        final preset = value.allPresets
+            .where((candidate) => candidate.id == id)
+            .firstOrNull;
+        unawaited(select(id == eqCustomWorkspace ? null : preset));
+      },
     );
 
     return Column(

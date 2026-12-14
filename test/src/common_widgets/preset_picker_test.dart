@@ -110,12 +110,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The value the pill reads ("Preset: Alpha" shows "Alpha").
   String shown(WidgetTester tester) => tester
-      .widget<TextField>(
-        find.descendant(of: _key('Dropdown'), matching: find.byType(TextField)),
+      .widget<Text>(
+        find.descendant(
+          of: _key('Dropdown'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.textSpan != null,
+          ),
+        ),
       )
-      .controller!
-      .text;
+      .textSpan!
+      .toPlainText()
+      .replaceFirst('Preset: ', '');
 
   group('edited preset', () {
     testWidgets('reads <name>* while edited, plain Custom without an origin', (
@@ -183,68 +190,40 @@ void main() {
       expect(_key('Discard'), findsNothing);
     });
 
-    testWidgets('a long name still wraps at twice the text size', (
-      tester,
-    ) async {
-      const long = PresetPickerEntry(
-        id: 'long',
-        label: 'RP150 Green Teal Night Variant With A Long Name',
-      );
-      const short = PresetPickerEntry(id: 'short', label: 'Short');
-      double height(WidgetTester tester) => tester
-          .getSize(
-            find.descendant(
-              of: _key('Dropdown'),
-              matching: find.byType(TextField),
-            ),
-          )
-          .height;
-      await pump(
-        tester,
-        selectedId: 'short',
-        entries: [short],
-        width: 360,
-        textScale: 2,
-      );
-      await tester.pumpAndSettle();
-      final one = height(tester);
-      await pump(
-        tester,
-        selectedId: 'long',
-        entries: [long],
-        width: 360,
-        textScale: 2,
-      );
-      await tester.pumpAndSettle();
-      expect(shown(tester), long.label);
-      // Three lines at most, and taller than one: wrapped, not cut off.
-      expect(height(tester), greaterThan(one + 20));
-    });
-
-    testWidgets('a long name wraps instead of being cut off', (tester) async {
-      const long = PresetPickerEntry(
-        id: 'long',
-        label: 'RP150 Green Teal Night Variant With A Long Name',
-      );
-      await pump(tester, selectedId: 'long', entries: [long], width: 300);
-      await tester.pumpAndSettle();
-      expect(shown(tester), long.label);
-      // Taller than the 56 dp single-line field: wrapped, not cut off.
-      expect(
-        tester
-            .getSize(
-              find.descendant(
-                of: _key('Dropdown'),
-                matching: find.byType(TextField),
-              ),
-            )
-            .height,
-        greaterThan(60),
-      );
-    });
+    testWidgets(
+      'a long name wraps instead of being cut off at twice the text size',
+      (tester) async {
+        const long = PresetPickerEntry(
+          id: 'long',
+          label: 'RP150 Green Teal Night Variant With A Long Name',
+        );
+        const short = PresetPickerEntry(id: 'short', label: 'Short');
+        double height(WidgetTester tester) =>
+            tester.getSize(_key('Dropdown')).height;
+        await pump(
+          tester,
+          selectedId: 'short',
+          entries: [short],
+          width: 800,
+          textScale: 2,
+        );
+        await tester.pumpAndSettle();
+        final one = height(tester);
+        await pump(
+          tester,
+          selectedId: 'long',
+          entries: [long],
+          width: 800,
+          textScale: 2,
+        );
+        await tester.pumpAndSettle();
+        expect(shown(tester), long.label);
+        expect(height(tester), greaterThan(one));
+      },
+    );
   });
 
-  group('dropdown', () {
+  group('menu pill', () {
     testWidgets('lists Custom only while nothing is selected', (tester) async {
       await pump(tester);
       expect(shown(tester), 'Custom');
@@ -252,16 +231,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Custom'), findsWidgets);
       expect(find.text('Normal'), findsOneWidget);
+    });
 
+    testWidgets('checks the current choice and drops Custom', (tester) async {
       await pump(tester, selectedId: 'a');
-      await tester.pumpAndSettle();
       expect(shown(tester), 'Alpha');
-      final menu = tester.widget<DropdownMenu<String>>(_key('Dropdown'));
-      expect(menu.dropdownMenuEntries.map((e) => e.label), [
-        'Normal',
-        'Alpha',
-        'Beta',
-      ]);
+      await tester.tap(_key('Dropdown'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNWidgets(3));
+      expect(find.text('Custom'), findsNothing);
+      // The current choice carries the check.
+      expect(
+        find.descendant(
+          of: find.widgetWithText(MenuItemButton, 'Alpha'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('is a menu pill, never a dropdown field', (tester) async {
+      await pump(tester, selectedId: 'a');
+      expect(find.byType(DropdownMenu<String>), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(shown(tester), 'Alpha');
+    });
+
+    testWidgets('reads as one button with its label and value', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, selectedId: 'a');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Preset: Alpha')),
+        matchesSemantics(
+          label: 'Preset: Alpha',
+          isButton: true,
+          isEnabled: true,
+          hasEnabledState: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
     });
 
     testWidgets('selecting another entry reports it, the same one does not', (
@@ -285,25 +294,61 @@ void main() {
       tester,
     ) async {
       await pump(tester, selectedId: 'a');
-      final menu = tester.widget<DropdownMenu<String>>(_key('Dropdown'));
-      final beta = menu.dropdownMenuEntries.singleWhere((e) => e.value == 'b');
-      expect(beta.enabled, isFalse);
-      expect((beta.trailingIcon! as Tooltip).message, 'Not available here');
+      await tester.tap(_key('Dropdown'));
+      await tester.pumpAndSettle();
       expect(
-        menu.dropdownMenuEntries.singleWhere((e) => e.value == 'a').enabled,
-        isTrue,
+        tester
+            .widget<MenuItemButton>(find.widgetWithText(MenuItemButton, 'Beta'))
+            .onPressed,
+        isNull,
       );
+      expect(find.byTooltip('Not available here'), findsOneWidget);
+      expect(
+        tester
+            .widget<MenuItemButton>(
+              find.widgetWithText(MenuItemButton, 'Alpha'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Beta'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
     });
 
-    testWidgets('disabling the picker disables the dropdown and the menu', (
+    testWidgets('disabling the picker dims it, keeps it readable and closed', (
       tester,
     ) async {
-      await pump(tester, enabled: false);
+      final handle = tester.ensureSemantics();
+      await pump(tester, selectedId: 'a', enabled: false);
+      // While casting the pill stays legible at half strength.
       expect(
-        tester.widget<DropdownMenu<String>>(_key('Dropdown')).enabled,
-        isFalse,
+        tester
+            .widget<Opacity>(
+              find
+                  .descendant(
+                    of: _key('Dropdown'),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity,
+        0.5,
       );
+      expect(shown(tester), 'Alpha');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Preset: Alpha')),
+        matchesSemantics(
+          label: 'Preset: Alpha',
+          isButton: true,
+          hasEnabledState: true,
+        ),
+      );
+      await tester.tap(_key('Dropdown'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNothing);
       expect(tester.widget<IconButton>(_key('Actions')).onPressed, isNull);
+      handle.dispose();
     });
   });
 

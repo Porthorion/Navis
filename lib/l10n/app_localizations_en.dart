@@ -2785,6 +2785,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sync more metadata or change filters to browse by year.';
 
   @override
+  String get sortPillLabel => 'Sort';
+
+  @override
   String get libraryAlbumsSortLabel => 'Sort Albums By';
 
   @override

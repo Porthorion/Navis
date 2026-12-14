@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
@@ -616,32 +617,22 @@ class EqBandInspector extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<EqFilterType>(
+                      child: NavisMenuPicker<EqFilterType>(
                         key: ValueKey('eq-type-$selected-${filter.type}'),
-                        initialValue: filter.type,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: l10n.eqType,
-                          isDense: true,
-                        ),
-                        items: [
+                        style: NavisMenuPickerStyle.field,
+                        label: l10n.eqType,
+                        value: filter.type,
+                        options: [
                           for (final type in EqFilterType.values)
-                            DropdownMenuItem(
+                            NavisMenuOption(
                               value: type,
-                              child: Text(
-                                eqFilterTypeLabel(l10n, type),
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              label: eqFilterTypeLabel(l10n, type),
                             ),
                         ],
-                        onChanged: (type) {
-                          if (type != null) {
-                            onUpdateBand(
-                              selected!,
-                              filter.copyWith(type: type),
-                            );
-                          }
-                        },
+                        onSelected: (type) => onUpdateBand(
+                          selected!,
+                          filter.copyWith(type: type),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),

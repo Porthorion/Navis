@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -91,20 +92,22 @@ void main() {
     failure: failure,
   );
 
-  DropdownMenu<String> picker(WidgetTester tester) =>
-      tester.widget<DropdownMenu<String>>(
+  NavisMenuPicker<String> picker(WidgetTester tester) =>
+      tester.widget<NavisMenuPicker<String>>(
         find.byKey(const ValueKey('eq-quick-preset')),
       );
 
+  /// The value the pill reads ("Preset: Flat" shows "Flat").
   String pickerText(WidgetTester tester) => tester
-      .widget<TextField>(
+      .widget<Text>(
         find.descendant(
           of: find.byKey(const ValueKey('eq-quick-preset')),
-          matching: find.byType(TextField),
+          matching: find.byType(Text),
         ),
       )
-      .controller!
-      .text;
+      .textSpan!
+      .toPlainText()
+      .replaceFirst('Preset: ', '');
 
   Future<void> choose(WidgetTester tester, String label) async {
     await tester.tap(find.byKey(const ValueKey('eq-quick-preset')));
@@ -139,6 +142,25 @@ void main() {
     );
   });
 
+  testWidgets('the preset picker is a full-width menu pill, not a dropdown', (
+    tester,
+  ) async {
+    await pump(tester, initial: state(selected: 'builtin:flat'));
+    expect(find.byType(DropdownMenu<String>), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    final pill = find.byKey(const ValueKey('eq-quick-preset'));
+    final card = find.ancestor(of: pill, matching: find.byType(Column)).first;
+    expect(tester.getSize(pill).width, tester.getSize(card).width);
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsWidgets);
+    final menuPanel = find.ancestor(
+      of: find.byType(MenuItemButton).first,
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(tester.getSize(menuPanel.first).height, lessThanOrEqualTo(320));
+  });
+
   testWidgets('re-choosing the selected preset only turns the EQ on', (
     tester,
   ) async {
@@ -162,7 +184,7 @@ void main() {
         },
       ),
     );
-    final entries = picker(tester).dropdownMenuEntries;
+    final entries = picker(tester).options;
     expect(entries.map((entry) => entry.value), [
       eqCustomWorkspace,
       'user:hd650',
@@ -171,7 +193,7 @@ void main() {
       'builtin:vocal',
     ]);
     expect(entries.first.label, 'Custom*');
-    expect(entries.map((entry) => (entry.leadingIcon! as Icon).icon), [
+    expect(entries.map((entry) => entry.icon), [
       Icons.edit_outlined,
       Icons.headphones_outlined,
       Icons.graphic_eq,
@@ -185,7 +207,7 @@ void main() {
   ) async {
     await pump(tester, initial: state(selected: 'builtin:flat'));
     expect(
-      picker(tester).dropdownMenuEntries.map((entry) => entry.value),
+      picker(tester).options.map((entry) => entry.value),
       isNot(contains(eqCustomWorkspace)),
     );
   });

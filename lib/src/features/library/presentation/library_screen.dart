@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_refresh_indicator.dart';
@@ -1558,27 +1559,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   /// The desktop toolbar's sort menu (touch has the same options in the funnel).
   Widget _albumSortMenu(AppLocalizations l10n) {
-    return SizedBox(
-      width: 168,
-      child: DropdownButton<_AlbumSort>(
-        key: const ValueKey<String>('libraryAlbumSortControl'),
-        value: _albumSort,
-        isExpanded: true,
-        isDense: true,
-        items: <DropdownMenuItem<_AlbumSort>>[
-          for (final (sort, label) in <(_AlbumSort, String)>[
-            (_AlbumSort.recentlyAdded, l10n.librarySortRecentlyAdded),
-            (_AlbumSort.newest, l10n.librarySortNewest),
-            (_AlbumSort.name, l10n.librarySortName),
-            (_AlbumSort.artist, l10n.librarySortArtist),
-            (_AlbumSort.byYear, l10n.librarySortByYear),
-          ])
-            DropdownMenuItem(value: sort, child: Text(label)),
-        ],
-        onChanged: (value) {
-          if (value != null) _setAlbumSort(value);
-        },
-      ),
+    return NavisMenuPicker<_AlbumSort>(
+      key: const ValueKey<String>('libraryAlbumSortControl'),
+      label: l10n.sortPillLabel,
+      value: _albumSort,
+      options: <NavisMenuOption<_AlbumSort>>[
+        for (final (sort, label) in <(_AlbumSort, String)>[
+          (_AlbumSort.recentlyAdded, l10n.librarySortRecentlyAdded),
+          (_AlbumSort.newest, l10n.librarySortNewest),
+          (_AlbumSort.name, l10n.librarySortName),
+          (_AlbumSort.artist, l10n.librarySortArtist),
+          (_AlbumSort.byYear, l10n.librarySortByYear),
+        ])
+          NavisMenuOption(value: sort, label: label),
+      ],
+      onSelected: _setAlbumSort,
     );
   }
 

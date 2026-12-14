@@ -1155,6 +1155,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Artist').last);
       await settleDb(tester);
+      expect(find.text('Sort: Artist'), findsOneWidget);
       // By artist, Abe's Blue Song now leads Zed's Alpha Song.
       expect(top(tester, blue), lessThan(top(tester, alpha)));
 

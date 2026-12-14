@@ -4,6 +4,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart'
 import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:navis/src/common_widgets/external_album_card.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 
 import 'dart:io';
 
@@ -614,7 +615,7 @@ class DiagnosticsPresentationController {
     await waitForFrame();
   }
 
-  /// Chooses a preset in the mounted mini-EQ dropdown (`eq-quick-preset`)
+  /// Chooses a preset in the mounted mini-EQ preset menu (`eq-quick-preset`)
   /// through its production selection callback.
   Future<void> selectQuickEqualizerPreset(String id) async {
     final root = _boundaryKey.currentContext;
@@ -623,14 +624,12 @@ class DiagnosticsPresentationController {
       root,
       (element) =>
           element.widget.key == const ValueKey<String>('eq-quick-preset') &&
-          element.widget is DropdownMenu<String>,
+          element.widget is NavisMenuPicker<String>,
     );
-    final menu = picker?.widget as DropdownMenu<String>?;
+    final menu = picker?.widget as NavisMenuPicker<String>?;
     final available =
         menu?.enabled == true &&
-        menu!.dropdownMenuEntries.any(
-          (entry) => entry.value == id && entry.enabled,
-        );
+        menu!.options.any((option) => option.value == id && option.enabled);
     final callback = menu?.onSelected;
     if (!available || callback == null) {
       throw const DiagnosticsPresentationUnavailable();

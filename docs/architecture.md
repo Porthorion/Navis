@@ -2550,7 +2550,7 @@ values) instead of hand-rolling `remove(keys.first)` eviction.
     (see "Haptics vocabulary")
   - `star_button.dart` - Star/unstar action
   - `context_menu.dart` - Bottom sheet context menu
-  - `preset_picker.dart` - `PresetPicker` (dropdown plus save, update, rename
+  - `preset_picker.dart` - `PresetPicker` (menu pill plus save, update, rename
     and delete menu over any named presets) and `TextEntryDialog`
 
 ### Haptics vocabulary
@@ -6946,7 +6946,7 @@ transport and the desktop bar, and is hidden when `eqCapabilitiesProvider` is un
 (`features/equalizer/presentation/eq_quick_panel.dart`): the on/off switch in the
 header, a read-only `EqGraphEditor` response (176 px in the panel, 136 px
 inline, fitted to at least ±12 dB so gentle curves stay visible, dimmed while
-off) that opens the full page, and a preset `DropdownMenu` ordered Custom (only
+off) that opens the full page, and a full-width "Preset: Flat ▾" `NavisMenuPicker` pill ordered Custom (only
 with a draft or while selected), your presets (imports marked with headphones),
 then built-ins; its menu scrolls, so any number of AutoEQ profiles stays
 compact. Choosing an entry selects it with
@@ -6979,7 +6979,7 @@ semitone; holding a − or + button repeats every 120 ms and persists once on
 release. Speed quick-pick chips (0.6×, 0.8×, 1×, 1.2× and 1.4×, filtered by the
 backend range) select values in one tap. The chips sit in equal-width slots, so
 1× stays centred. Large text falls back to a centred wrap. Presets use the shared, data-driven `PresetPicker`
-(`common_widgets/preset_picker.dart`): a `DropdownMenu` over `PresetPickerEntry`
+(`common_widgets/preset_picker.dart`): a full-width `NavisMenuPicker` pill ("Preset: Alpha ▾") over `PresetPickerEntry`
 values (Custom while `selectedId` is null and no `updateId` names an origin,
 else "{origin}*"; Normal, then saved presets; unsupported ones disabled with a
 tooltip) and a ⋮ menu to save as new, update, rename or delete (with
@@ -10695,3 +10695,15 @@ This does not eagerly create an engine, launch UI, request storage permissions,
 or probe writable access. Folder management, import and write operations remain
 on the activity-owned storage channel. Android native generated registration is
 produced by Flutter; it is not edited manually.
+
+### Menu pickers (DD1)
+
+A choice that changes the view in place (Library and genre sorts, the equalizer
+quick-panel preset, the Playback preset, an EQ band's filter type) opens an
+app-style menu from `NavisMenuPicker` (`common_widgets/navis_menu_picker.dart`):
+a tonal "Sort: Name ▾" pill (or, `NavisMenuPickerStyle.field`, a 56 dp filled
+field), a `MenuAnchor` panel that scrolls past 320 dp and checks the current
+option, half-strength when disabled, read out as one button "Label: Value". A
+choice that changes a *setting* opens the choice sheet instead
+(`showSettingsChoiceSheet`). Material `DropdownButton`/`DropdownMenu` are not
+used in `lib/` (`test/src/common_widgets/no_dropdown_pickers_test.dart`).

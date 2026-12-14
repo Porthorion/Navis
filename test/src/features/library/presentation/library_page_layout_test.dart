@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_menu_picker.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
@@ -42,9 +43,9 @@ Widget _row({
         sortKey: _sortKey,
         sortLabel: 'Sort',
         sortValue: 1,
-        sortItems: const <DropdownMenuItem<int>>[
-          DropdownMenuItem(value: 1, child: Text('One')),
-          DropdownMenuItem(value: 2, child: Text('Two')),
+        sortItems: const <NavisMenuOption<int>>[
+          NavisMenuOption(value: 1, label: 'One'),
+          NavisMenuOption(value: 2, label: 'Two'),
         ],
         onSortChanged: (_) {},
         downloadedOnly: false,
@@ -73,10 +74,13 @@ void main() {
       });
     }
 
-    testWidgets('a wide window gives the sort its full 280 px', (tester) async {
+    testWidgets('the sort pill hugs its label instead of filling 280 px', (
+      tester,
+    ) async {
       setAdaptiveTestViewport(tester, const Size(1920, 1080));
       await tester.pumpWidget(_row());
-      expect(tester.getSize(find.byKey(_sortKey)).width, 280);
+      expect(tester.getSize(find.byKey(_sortKey)).width, lessThan(280));
+      expect(find.byType(DropdownButton<int>), findsNothing);
     });
 
     testWidgets('above a list the edges sit on the 12 px list inset', (
@@ -133,8 +137,8 @@ void main() {
                     sortKey: _sortKey,
                     sortLabel: 'Sort',
                     sortValue: 1,
-                    sortItems: const <DropdownMenuItem<int>>[
-                      DropdownMenuItem(value: 1, child: Text('One')),
+                    sortItems: const <NavisMenuOption<int>>[
+                      NavisMenuOption(value: 1, label: 'One'),
                     ],
                     onSortChanged: (_) {},
                     downloadedOnly: false,
