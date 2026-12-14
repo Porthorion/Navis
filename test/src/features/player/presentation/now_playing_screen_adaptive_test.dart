@@ -5846,6 +5846,23 @@ void main() {
         }, skip: !sqliteAvailable);
       }
 
+      testWidgets('Classic mid-drag: the bar is dead only while the sheet '
+          'overlaps it', (tester) async {
+        await openFull(tester, 'classic');
+        expect(barLive(tester), isFalse, reason: 'full');
+        final g = await tester.startGesture(tester.getCenter(sheetPill));
+        await g.moveBy(const Offset(0, 8));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(barLive(tester), isFalse, reason: 'sheet top 8 dp down');
+        await g.moveBy(const Offset(0, 150));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(barLive(tester), isTrue, reason: 'sheet top clear of the bar');
+        await g.up();
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }, skip: !sqliteAvailable);
+
       for (final brightness in Brightness.values) {
         testWidgets('Classic ${brightness.name}: status icons follow the '
             'sheet surface', (tester) async {
@@ -5862,6 +5879,14 @@ void main() {
           final onLight =
               ThemeData.estimateBrightnessForColor(surface) == Brightness.light;
           expect(region.sized, isTrue);
+          // The region under the bottom edge also styles the navigation bar.
+          expect(
+            region.value.systemNavigationBarColor,
+            navisSystemBarStyle(
+              Theme.of(tester.element(find.byType(NowPlayingQueueSheet)))
+                  .brightness,
+            ).systemNavigationBarColor,
+          );
           expect(
             region.value.statusBarIconBrightness,
             onLight ? Brightness.dark : Brightness.light,
@@ -5872,7 +5897,22 @@ void main() {
       testWidgets('Classic casting: the cast pill goes with the top bar', (
         tester,
       ) async {
-        await openFull(tester, 'classic', casting: true);
+        final p = await pump(
+          tester,
+          const Size(390, 844),
+          layout: 'classic',
+          cast: true,
+          casting: true,
+        );
+        expect(
+          find.byType(CastPlayingPill).hitTestable(),
+          findsOneWidget,
+          reason: 'live at rest',
+        );
+        final stack = p.container.read(playerOverlayStackProvider.notifier);
+        stack.expand();
+        stack.showQueue();
+        await tester.pumpAndSettle();
         expect(find.byType(CastPlayingPill).hitTestable(), findsNothing);
       }, skip: !sqliteAvailable);
     });

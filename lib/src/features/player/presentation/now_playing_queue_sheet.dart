@@ -24,6 +24,7 @@ import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider, songByIdProvider;
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_theme.dart' show navisSystemBarStyle;
 import 'package:navis/src/theme/navis_tokens.dart';
 
 /// The Cover with What's Next sheet on the portrait phone body: the Up Next
@@ -1018,7 +1019,10 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   // screen's top (a sized region: it wins only there).
                   child: AnnotatedRegion<SystemUiOverlayStyle>(
                     sized: true,
-                    value: SystemUiOverlayStyle(
+                    // The app-wide style with only the status half swapped: the
+                    // region under the bottom edge also supplies the
+                    // navigation bar's style, so it must stay complete.
+                    value: navisSystemBarStyle(theme.brightness).copyWith(
                       statusBarIconBrightness: onLight
                           ? Brightness.dark
                           : Brightness.light,

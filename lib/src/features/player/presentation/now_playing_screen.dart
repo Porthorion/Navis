@@ -830,12 +830,18 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ? Stack(
                   children: <Widget>[
                     Positioned.fill(
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          bottom: resolvedBottomSafeInset,
-                        ),
-                        child: buildBody(
-                          topBarExtent: safeTop + classicBarHeight,
+                      // The side insets the old SafeArea took (the body's mode
+                      // follows the width inside them, as `phoneBody` does).
+                      child: SafeArea(
+                        top: false,
+                        bottom: false,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: resolvedBottomSafeInset,
+                          ),
+                          child: buildBody(
+                            topBarExtent: safeTop + classicBarHeight,
+                          ),
                         ),
                       ),
                     ),
