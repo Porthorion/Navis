@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
@@ -30,7 +31,11 @@ export 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart
 /// library in a sheet or popover; Edit opens the full-window editor
 /// (`EqEditorScreen`). One column, capped and centred on wide windows.
 class EqualizerScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.focus, this.focusOpt, super.key});
+
+  final SettingsSearchItem? focus;
+  final String? focusOpt;
+
   @override
   ConsumerState<EqualizerScreen> createState() => EqualizerScreenState();
 }
@@ -78,7 +83,11 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     // The Mini Player fallback pushes this page on the root navigator, outside
     // the shell's notices: carry its own, so the delete Undo and import
     // errors still show.
-    final page = Builder(key: _pageKey, builder: _page);
+    final page = SettingsFocusScope(
+      focus: widget.focus,
+      opt: widget.focusOpt,
+      child: Builder(key: _pageKey, builder: _page),
+    );
     return AppNoticeScope.maybeOf(context) == null
         ? EqNoticeFrame(child: page)
         : page;

@@ -100,7 +100,7 @@ class SettingsChoiceRow<T> extends StatelessWidget {
     this.subtitle,
     this.description,
     this.leading,
-    this.searchItem,
+    required this.searchItem,
     this.keyPrefix = 'settings-choice',
     this.enabled = true,
     this.contentPadding = const EdgeInsetsDirectional.symmetric(horizontal: 16),
@@ -118,6 +118,9 @@ class SettingsChoiceRow<T> extends StatelessWidget {
   final String? subtitle;
   final String? description;
   final Widget? leading;
+
+  /// The Settings search row this one is, or an explicit `null` for a row
+  /// that is deliberately not searchable.
   final SettingsSearchItem? searchItem;
   final String keyPrefix;
 

@@ -35,10 +35,11 @@ import 'package:navis/src/features/settings/presentation/settings_collapsible_gr
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 class ServerSettingsScreen extends ConsumerStatefulWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<ServerSettingsScreen> createState() =>
@@ -142,6 +143,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
 
           return SettingsFocusScope(
             focus: widget.focus,
+            opt: widget.focusOpt,
             child: SafeArea(
               bottom: false,
               child: SettingsPageWidth(

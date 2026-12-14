@@ -1210,6 +1210,7 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
             ),
             SettingsChoiceRow<String>(
+              searchItem: null,
               keyPrefix: 'onboarding-crossfade-type',
               contentPadding: EdgeInsets.zero,
               title: l10n.onboardingCrossfadeType,
@@ -1240,6 +1241,7 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget _qualityField(String label, int? value, ValueChanged<int?> onChanged) {
     final l10n = AppLocalizations.of(context)!;
     return SettingsChoiceRow<int>(
+      searchItem: null,
       keyPrefix: 'onboarding-quality',
       contentPadding: EdgeInsets.zero,
       title: label,
@@ -1259,6 +1261,7 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     String? value,
     ValueChanged<String?> onChanged,
   ) => SettingsChoiceRow<String>(
+    searchItem: null,
     keyPrefix: 'onboarding-format',
     contentPadding: EdgeInsets.zero,
     title: label,

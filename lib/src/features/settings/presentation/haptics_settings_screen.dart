@@ -29,10 +29,11 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 /// master is off the category tiles are disabled but keep their stored values,
 /// so turning it back on restores the exact previous mix.
 class HapticsSettingsScreen extends ConsumerWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -1,0 +1,314 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/routing/app_routes.dart';
+
+final _l10n = lookupAppLocalizations(const Locale('en'));
+
+SettingsSearchEntry _category(SettingsPage page) => SettingsSearchEntry(
+  title: settingsPageTitle(page, _l10n),
+  icon: Icons.circle,
+  page: page,
+);
+
+/// A page with one [SettingsSearchTarget] per [mounted] item, opened on
+/// [focus] (and [opt]); each target is keyed by its item (and its own opt).
+Widget _page({
+  required SettingsSearchItem? focus,
+  String? opt,
+  required List<(SettingsSearchItem, String?)> mounted,
+}) => MaterialApp(
+  localizationsDelegates: navisLocalizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  home: Scaffold(
+    body: SettingsFocusScope(
+      focus: focus,
+      opt: opt,
+      child: ListView(
+        children: [
+          for (final (item, itemOpt) in mounted)
+            SettingsSearchTarget(
+              key: ValueKey('${item.name}/$itemOpt'),
+              item: item,
+              opt: itemOpt,
+              child: ListTile(title: Text('${item.name}/$itemOpt')),
+            ),
+        ],
+      ),
+    ),
+  ),
+);
+
+bool _lit(WidgetTester tester, SettingsSearchItem item, [String? opt]) {
+  final target = find.byKey(ValueKey('${item.name}/$opt'));
+  final box = tester.widget<AnimatedContainer>(
+    find.descendant(of: target, matching: find.byType(AnimatedContainer)),
+  );
+  return (box.foregroundDecoration! as BoxDecoration).border != null &&
+      ((box.foregroundDecoration! as BoxDecoration).border!
+                  as BorderDirectional)
+              .start
+              .color !=
+          Colors.transparent;
+}
+
+void main() {
+  group('registry', () {
+    test(
+      'parent chains are acyclic and parents and gates share the category',
+      () {
+        for (final item in SettingsSearchItem.values) {
+          final seen = <SettingsSearchItem>{item};
+          for (var p = item.parent ?? item.gate; p != null; p = p.parent) {
+            expect(seen.add(p), isTrue, reason: '${item.name} has a cycle');
+          }
+          if (item.parent case final parent?) {
+            expect(
+              parent.category,
+              item.category,
+              reason: '${item.name} parent',
+            );
+          }
+          if (item.gate case final gate?) {
+            expect(gate.page, item.page, reason: '${item.name} gate');
+            expect(gate.appearancePage, item.appearancePage);
+          }
+        }
+      },
+    );
+
+    test('a gate never gates itself through its own chain', () {
+      for (final item in SettingsSearchItem.values) {
+        var gate = item.gate;
+        var steps = 0;
+        while (gate != null) {
+          expect(gate, isNot(item), reason: item.name);
+          gate = gate.gate;
+          expect(++steps, lessThan(10), reason: item.name);
+        }
+      }
+    });
+
+    test('titles reuse the row keys, the path the page titles', () {
+      expect(
+        SettingsSearchItem.likedQueue.strings(_l10n).title,
+        _l10n.playbackSettingsLikedQueueTitle,
+      );
+      expect(
+        SettingsSearchItem.crossfadeEnable.strings(_l10n).title,
+        _l10n.playbackSettingsCrossfadeEnableTitle,
+      );
+      expect(SettingsSearchItem.replayGain.path(_l10n), 'Playback › Volume');
+      expect(
+        SettingsSearchItem.themeMode.path(_l10n),
+        'Appearance › Colors › ${_l10n.appearanceSectionTheme}',
+      );
+      expect(
+        SettingsSearchItem.nowPlayingLayout.path(_l10n),
+        'Appearance › Layout',
+      );
+      // Children are listed under their parent.
+      expect(
+        SettingsSearchItem.likedQueue.path(_l10n),
+        'Playback › ${_l10n.playbackSettingsQueueSectionTitle}',
+      );
+      expect(
+        SettingsSearchItem.shortcutPlayPause.path(_l10n),
+        'Desktop › ${_l10n.settingsDesktopShortcutsTitle}',
+      );
+    });
+
+    test('settingsFocus round-trips opt and omits it when absent', () {
+      final withOpt = Uri.parse(
+        AppRoutes.settingsFocus(SettingsSearchItem.replayGain, opt: 'a b&c'),
+      );
+      expect(withOpt.path, SettingsSearchItem.replayGain.location);
+      expect(
+        withOpt.queryParameters[AppRoutes.settingsFocusParam],
+        'replayGain',
+      );
+      expect(withOpt.queryParameters[AppRoutes.settingsOptParam], 'a b&c');
+      final plain = Uri.parse(
+        AppRoutes.settingsFocus(SettingsSearchItem.replayGain),
+      );
+      expect(plain.queryParameters.keys, [AppRoutes.settingsFocusParam]);
+    });
+  });
+
+  group('index', () {
+    final playback = _category(SettingsPage.playback);
+    final desktopCategory = _category(SettingsPage.desktop);
+    final appearance = _category(SettingsPage.appearance);
+
+    test('is built once per locale, flags and categories', () {
+      final a = settingsSearchEntries([playback], _l10n);
+      expect(identical(a, settingsSearchEntries([playback], _l10n)), isTrue);
+      expect(
+        identical(a, settingsSearchEntries([playback], _l10n, desktop: true)),
+        isFalse,
+      );
+    });
+
+    test('lists only rows of a listed category (casting-blocked EQ)', () {
+      // A disabled category is not passed in, so none of its rows are listed.
+      final items = settingsSearchEntries([
+        playback,
+      ], _l10n).map((e) => e.item).whereType<SettingsSearchItem>();
+      expect(items, isNotEmpty);
+      expect(items.every((i) => i.category == SettingsPage.playback), isTrue);
+      expect(
+        settingsSearchEntries([
+          desktopCategory,
+        ], _l10n).any((e) => e.item?.page == SettingsPage.playback),
+        isFalse,
+      );
+    });
+
+    test('platform-hidden rows are never listed', () {
+      Set<SettingsSearchItem?> items({
+        required bool touchDock,
+        required bool desktop,
+      }) => settingsSearchEntries(
+        [appearance],
+        _l10n,
+        touchDock: touchDock,
+        desktop: desktop,
+      ).map((e) => e.item).toSet();
+      final phone = items(touchDock: true, desktop: false);
+      expect(phone, contains(SettingsSearchItem.miniPlayerStyle));
+      expect(phone, isNot(contains(SettingsSearchItem.lyricsModeStyle)));
+      final desktop = items(touchDock: false, desktop: true);
+      expect(desktop, isNot(contains(SettingsSearchItem.miniPlayerStyle)));
+      expect(desktop, isNot(contains(SettingsSearchItem.nowPlayingTitleAlign)));
+      expect(desktop, contains(SettingsSearchItem.lyricsModeStyle));
+    });
+
+    test('a gated child is its own entry under its parent section', () {
+      final entry = settingsSearchEntries([
+        playback,
+      ], _l10n).firstWhere((e) => e.item == SettingsSearchItem.likedQueue);
+      expect(entry.title, _l10n.playbackSettingsLikedQueueTitle);
+      expect(entry.helper, _l10n.playbackSettingsLikedQueueSubtitle);
+    });
+  });
+
+  group('landing', () {
+    testWidgets('a gated row lands on its gate and says why', (tester) async {
+      await tester.pumpWidget(
+        _page(
+          focus: SettingsSearchItem.crossfadeMode,
+          mounted: [
+            (SettingsSearchItem.transitions, null),
+            (SettingsSearchItem.crossfadeEnable, null),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_lit(tester, SettingsSearchItem.crossfadeEnable), isTrue);
+      expect(_lit(tester, SettingsSearchItem.transitions), isFalse);
+      expect(
+        find.text(
+          _l10n.settingsSearchGateHint(
+            _l10n.playbackSettingsCrossfadeEnableTitle,
+            _l10n.playbackSettingsCrossfadeTypeLabel,
+          ),
+        ),
+        findsOneWidget,
+      );
+      // The hint fades with the 2.5 s tint.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('Turn on'), findsNothing);
+      expect(_lit(tester, SettingsSearchItem.crossfadeEnable), isFalse);
+    });
+
+    testWidgets('nested gates walk the chain, then the parent section', (
+      tester,
+    ) async {
+      // Liked Queue -> Album Queue (gate) -> Queue (parent section).
+      await tester.pumpWidget(
+        _page(
+          focus: SettingsSearchItem.likedQueue,
+          mounted: [(SettingsSearchItem.queue, null)],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(_lit(tester, SettingsSearchItem.queue), isTrue);
+      // The section is not a gate: no "turn on" hint.
+      expect(find.textContaining('Turn on'), findsNothing);
+    });
+
+    testWidgets('a mounted row is lit directly, with no hint', (tester) async {
+      await tester.pumpWidget(
+        _page(
+          focus: SettingsSearchItem.likedQueue,
+          mounted: [
+            (SettingsSearchItem.albumQueue, null),
+            (SettingsSearchItem.likedQueue, null),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(_lit(tester, SettingsSearchItem.likedQueue), isTrue);
+      expect(_lit(tester, SettingsSearchItem.albumQueue), isFalse);
+      expect(find.textContaining('Turn on'), findsNothing);
+    });
+
+    testWidgets('an unknown row with no gate or parent opens quietly', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _page(
+          focus: SettingsSearchItem.replayGain,
+          mounted: [(SettingsSearchItem.speedPitch, null)],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(_lit(tester, SettingsSearchItem.speedPitch), isFalse);
+    });
+
+    testWidgets('opt picks one target of a family; a plain target takes any', (
+      tester,
+    ) async {
+      const host = SettingsSearchItem.keyboardShortcuts;
+      await tester.pumpWidget(
+        _page(
+          focus: host,
+          opt: 'b',
+          mounted: [(host, 'a'), (host, 'b'), (host, 'c')],
+        ),
+      );
+      await tester.pump();
+      expect(_lit(tester, host, 'b'), isTrue);
+      expect(_lit(tester, host, 'a'), isFalse);
+      expect(_lit(tester, host, 'c'), isFalse);
+
+      // The host row of a sheet option has no opt of its own.
+      await tester.pumpWidget(
+        _page(focus: host, opt: '320 kbps', mounted: [(host, null)]),
+      );
+      await tester.pump();
+      expect(_lit(tester, host), isTrue);
+    });
+
+    testWidgets('a new focus on an open page moves the tint', (tester) async {
+      const a = SettingsSearchItem.albumQueue;
+      const b = SettingsSearchItem.transitions;
+      await tester.pumpWidget(_page(focus: a, mounted: [(a, null), (b, null)]));
+      await tester.pump();
+      expect(_lit(tester, a), isTrue);
+      await tester.pumpWidget(_page(focus: b, mounted: [(a, null), (b, null)]));
+      await tester.pump();
+      expect(_lit(tester, b), isTrue);
+      expect(_lit(tester, a), isFalse);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+}

@@ -2019,27 +2019,61 @@ target-selection rules.
     segment that redirects to `/settings/appearance` (query dropped); library-page deep links
     (`focus=libraryPages`) target `/settings/interface`.
   - Settings search (`settings_search.dart`, field and results in
-    `settings_screen.dart`). `SettingsSearchItem` is one enum value per indexed
-    row (page `location`, `strings(l10n)` title, path and keywords reuse the
-    row's own ARB strings); categories come from the index screen's `groups`, so
-    platform gating is shared and a row is searchable only while its category
-    is listed. State-dependent sub-options are keywords of their always-visible
-    parent. `searchSettings` scores title, keywords and path with
-    `searchFieldScore` (`utils/search_text.dart`, shared with the library
-    search). A result pushes `AppRoutes.settingsFocus(item)`
-    (`?focus=<item name>`); `app_router.dart` hands it to the page by
-    constructor, the page wraps its body in `SettingsFocusScope` and each
-    indexed row in `SettingsSearchTarget`, which on first mount scrolls the row
-    in (Reduce Motion aware) and tints it for 2.5 s, once per scope. Phone
-    portrait pins the field at the bottom, everything else puts it on top.
-    `settings_search_guard_test.dart` pumps each page on each of its items and
-    checks that the item's target mounts and shows its own title, and that
-    every row title or heading outside a target is an entry's title or is on
-    the test's reasoned allowlist (Server and Integrations are covered in
-    their own screen tests); the audit's `search:` field ties each audited
-    control to an entry. The Desktop page's Keyboard shortcuts row carries
-    every configurable shortcut label as keywords. Shape rows have no targets
-    yet; casting device settings are not indexed.
+    `settings_screen.dart`). `SettingsSearchItem` is the one registry: one
+    enum value per indexed row, declared with its `page` (plus
+    `appearancePage` / `integrationsPage`), `parent` (the section or row it is
+    listed under), `gate` (the row that must be on for it to exist), `kind`
+    (`row | section | link`) and `availability` (touch dock, lyrics stage).
+    The breadcrumb is computed from the parent chain and the page titles
+    (`settingsPageTitle`; the separator is `‹` in RTL locales), never written
+    by hand. The exhaustive `strings(l10n)` switch returns
+    `(title, helper, intents, options, section)`; a record literal needs every
+    field, so a new value does not compile until its author writes the title
+    and helper keys or an explicit `null`. Titles reuse the row's own ARB
+    strings, so a renamed row renames its result; `intents` are the
+    `settingsSearchKeywords*` synonyms. Categories come from the index
+    screen's `groups`, so platform gating is shared and a row is searchable
+    only while its category is listed (a disabled category, such as the
+    casting-blocked Equalizer, drops its rows). `settingsSearchEntries`
+    builds the index once per locale, platform flags and categories and
+    returns it as is until one changes; `searchSettings` scores title,
+    keywords and path with `searchFieldScore` (`utils/search_text.dart`,
+    shared with the library search) over fields normalised once per entry.
+    A result pushes `AppRoutes.settingsFocus(item, opt:)`
+    (`?focus=<item name>[&opt=<key>]`; `focus` values are a deep-link contract
+    and are never renamed, `opt` names a generated entry or sheet option);
+    `app_router.dart` hands both to the page by constructor (`focus`,
+    `focusOpt`), the page wraps its body in `SettingsFocusScope` and each
+    indexed row in `SettingsSearchTarget` (or passes `searchItem:` to
+    `SettingsChoiceRow`, whose parameter is required-nullable so a caller
+    must decide). On first mount the target scrolls the row in (Reduce Motion
+    aware) and tints it for 2.5 s, once per scope; a target without `opt` also
+    answers a focus that has one. When no target takes the focus by the first
+    post-frame (a gated-off row is not built), the scope moves it to the
+    row's `gate`, then the gate's gate, then the `parent` section, and a gate
+    landing shows the one-line live-region hint `settingsSearchGateHint`
+    under the tinted row. Phone portrait pins the field at the bottom,
+    everything else puts it on top. `settings_search_guard_test.dart` mounts
+    every page (exhaustive switches over `SettingsPage`, `AppearancePage` and
+    `IntegrationsPage`) and finds interactive controls by their semantics
+    (tap, toggle, increase or decrease, checked state; app bar excluded): a
+    control must sit under a `SettingsSearchTarget` or be on the test's
+    reasoned allowlist keyed by page and label (no title-equality escape); an
+    allowlist line no control needs fails too. The audit's `search:` field
+    ties each audited control to an entry. Cast device settings stay
+    allowlisted until the casting lane registers them.
+
+    **Adding a setting.** (1) Add a `SettingsSearchItem` value with its
+    `page`, `parent` and `gate`. (2) Fill its `strings()` case, reusing the
+    row's own title and subtitle keys, and add a `settingsSearchKeywords<Item>`
+    ARB key for synonyms (or `null`). (3) Wrap the row in
+    `SettingsSearchTarget`, or pass `searchItem:` to `SettingsChoiceRow`.
+    (4) A new page goes into `SettingsPage`, `AppearancePage` or
+    `IntegrationsPage` and the guard's switch, which does not compile until it
+    is wired; its screen takes `focus` / `focusOpt` and a
+    `SettingsFocusScope`. (5) Data-driven families (shortcuts, home sections,
+    integrations, EQ presets) need no value. (6) Remove the row's allowlist
+    line in the guard, and add a golden query if the function wording matters.
   - Two-pane Settings (`settings_pane.dart`, `SettingsPaneShell` in
     `settings_screen.dart`). `app_router.dart` builds the shell with
     `StatefulShellRoute(navigatorContainerBuilder:)` (the same

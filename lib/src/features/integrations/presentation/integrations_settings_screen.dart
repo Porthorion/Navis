@@ -29,10 +29,11 @@ import 'package:navis/src/theme/navis_tokens.dart';
 /// save. The server Scrobbling switch lives here too, but it is not an online
 /// service: the master switch never dims or locks it.
 class IntegrationsSettingsScreen extends ConsumerWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -81,6 +82,7 @@ class IntegrationsSettingsScreen extends ConsumerWidget {
 
     return SettingsFocusScope(
       focus: focus,
+      opt: focusOpt,
       child: SettingsPageWidth(
         fill: settingsTwoColumns(context),
         child: DockInsetBuilder(

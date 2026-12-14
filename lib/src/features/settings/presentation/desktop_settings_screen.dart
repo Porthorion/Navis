@@ -21,10 +21,11 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 /// Desktop-only settings: Mini Player window, sidebar navigation and a link to
 /// the keyboard shortcuts page.
 class DesktopSettingsScreen extends ConsumerWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -137,6 +138,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 SettingsChoiceRow<String>(
+                  searchItem: null,
                   key: const ValueKey<String>('desktop-navbar-style'),
                   keyPrefix: 'desktop-navbar-style',
                   leading: const Icon(Icons.view_sidebar_outlined),
@@ -171,6 +173,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 SettingsChoiceRow<String>(
+                  searchItem: null,
                   key: const ValueKey<String>('desktop-side-panel-style'),
                   keyPrefix: 'desktop-side-panel-style',
                   leading: const Icon(Icons.vertical_split_outlined),

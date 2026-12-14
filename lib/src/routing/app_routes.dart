@@ -153,11 +153,17 @@ abstract final class AppRoutes {
   /// Query parameter naming the [SettingsSearchItem] a Settings page opens on.
   static const settingsFocusParam = 'focus';
 
-  /// The page of [item], opened scrolled to its row and highlighted.
-  static String settingsFocus(SettingsSearchItem item) => _withQuery(
-    item.location,
-    <String, String>{settingsFocusParam: item.name},
-  );
+  /// Query parameter naming the sub-key of a generated Settings entry (a
+  /// shortcut action, an EQ preset id, a sheet option label) on [settingsFocusParam]'s row.
+  static const settingsOptParam = 'opt';
+
+  /// The page of [item], opened scrolled to its row and highlighted. [opt]
+  /// names a generated entry on that row.
+  static String settingsFocus(SettingsSearchItem item, {String? opt}) =>
+      _withOptionalQuery(item.location, <String, String?>{
+        settingsFocusParam: item.name,
+        settingsOptParam: opt,
+      });
 
   /// Interface settings opened on the Library pages group.
   static String get interfaceLibraryPages =>

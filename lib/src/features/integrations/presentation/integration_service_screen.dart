@@ -74,12 +74,13 @@ Future<void> writeIntegrationSetting(
 /// Every switch writes at once through the targeted integration writers.
 /// The credential fields save only on their own button: nothing autosaves.
 class IntegrationServiceScreen extends ConsumerStatefulWidget {
-  const new({required this.page, this.focus, super.key});
+  const new({required this.page, this.focus, this.focusOpt, super.key});
 
   final IntegrationsPage page;
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<IntegrationServiceScreen> createState() =>
@@ -186,6 +187,7 @@ class _IntegrationServiceScreenState
     final service = _service;
     return SettingsFocusScope(
       focus: widget.focus,
+      opt: widget.focusOpt,
       child: SettingsPageWidth(
         child: DockInsetBuilder(
           builder: (context, dockInset) => ListView(
@@ -262,6 +264,7 @@ class _IntegrationServiceScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SettingsChoiceRow<UpdateSource>(
+          searchItem: null,
           key: const ValueKey<String>('integrations-update-source'),
           keyPrefix: 'integrations-update-source',
           title: l10n.integrationsUpdateSourceTitle,

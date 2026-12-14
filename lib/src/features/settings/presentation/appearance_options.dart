@@ -377,6 +377,7 @@ class AutoLooksOption extends StatelessWidget {
     ) {
       final shown = looks.any((look) => look.id == id) ? id : null;
       return SettingsChoiceRow<String>(
+        searchItem: null,
         key: ValueKey<String>(key),
         keyPrefix: key,
         contentPadding: EdgeInsetsDirectional.only(start: inset, end: gutter),

@@ -31,10 +31,11 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 
 class CacheSettingsScreen extends ConsumerStatefulWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<CacheSettingsScreen> createState() =>
@@ -388,6 +389,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                   : Theme.of(context),
               child: SettingsFocusScope(
                 focus: widget.focus,
+                opt: widget.focusOpt,
                 child: SettingsPageWidth(
                   fill: settingsTwoColumns(context),
                   child: DockInsetBuilder(

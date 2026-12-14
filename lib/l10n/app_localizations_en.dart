@@ -484,6 +484,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'integrations internet lastfm deezer lyrics lookup privacy';
 
   @override
+  String settingsSearchGateHint(String gate, String row) {
+    return 'Turn on $gate to change $row';
+  }
+
+  @override
   String get settingsSearchKeywordsTransitions => 'gapless crossfade fade gap';
 
   @override

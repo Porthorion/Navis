@@ -45,10 +45,11 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 
 /// Displays app version, open-source licenses, and repository links.
 class AboutScreen extends ConsumerStatefulWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<AboutScreen> createState() => _AboutScreenState();
@@ -94,6 +95,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
       ),
       body: SettingsFocusScope(
         focus: widget.focus,
+        opt: widget.focusOpt,
         child: SettingsPageWidth(
           fill: settingsTwoColumns(context),
           child: DockInsetBuilder(

@@ -16,10 +16,11 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 class DesktopShortcutsSettingsScreen extends ConsumerStatefulWidget {
-  const new({this.focus, super.key});
+  const new({this.focus, this.focusOpt, super.key});
 
   /// The row to scroll to and highlight, from a search result.
   final SettingsSearchItem? focus;
+  final String? focusOpt;
 
   @override
   ConsumerState<DesktopShortcutsSettingsScreen> createState() =>
@@ -239,6 +240,7 @@ class _DesktopShortcutsSettingsScreenState
         ),
         body: SettingsFocusScope(
           focus: widget.focus,
+          opt: widget.focusOpt,
           child: SettingsPageWidth(
             fill: settingsTwoColumns(context),
             child: DockInsetBuilder(
