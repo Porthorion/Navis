@@ -3012,7 +3012,7 @@ and height 0; no host yet) the sheet rests below the body inside an `Offstage`
 settles at the peek once more than one row is out. An upward fling from below
 the half stop (or the hidden sheet's peek) stops there only when it is
 moderate (300-1200 px/s, `strongFlingVelocityThreshold`) and released at or
-under it; a strong one, or one released past it, goes to full in one motion;
+just under it (1% tolerance); a strong one, or one released past it, goes to full in one motion;
 downward flings still rest at the peek (the same `_settle` serves the sheet's
 own detector and the player's claimed relay). A host without a finger on
 the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and

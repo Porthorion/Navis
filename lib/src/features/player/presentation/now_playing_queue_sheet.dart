@@ -42,7 +42,8 @@ import 'package:navis/src/theme/navis_tokens.dart';
 /// and a quiet transport, the controls above and the upcoming rows filling
 /// the sheet. Half is Now Playing's own state (never a route): the sheet
 /// remembers it while mounted, Back returns it to the peek ([collapseHalf]),
-/// and a drag settles to the nearest stop (a moderate fling stops at half, a strong one goes to full).
+/// and a drag settles to the nearest stop (a moderate fling stops at half, a
+/// strong one goes to full).
 ///
 /// While mounted it reports itself through [onHostedChanged], so the shell
 /// leaves the queue to this sheet (and skips its 95% overlay) only while Now
