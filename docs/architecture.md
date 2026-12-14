@@ -3014,7 +3014,11 @@ the half stop (or the hidden sheet's peek) stops there only when it is
 moderate (300-1200 px/s, `strongFlingVelocityThreshold`) and released at or
 just under it (1% tolerance); a strong one, or one released past it, goes to full in one motion;
 downward flings still rest at the peek (the same `_settle` serves the sheet's
-own detector and the player's claimed relay). A host without a finger on
+own detector and the player's claimed relay). A finger drag (the shared `_move` path) plays `NavisHaptics.tick` on
+entering and on leaving the band `_settle` snaps to the half stop (re-armed per
+crossing), only with a `halfBlock` (a hidden-rest sheet's peek has none) and
+never while the last frame's travel is at the strong-fling speed; animations
+play none. A host without a finger on
 the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and
 `dragCancel`.
 `withQueueSheet(body, claimRegions:, claimExclusions:)` in `now_playing_screen.dart`

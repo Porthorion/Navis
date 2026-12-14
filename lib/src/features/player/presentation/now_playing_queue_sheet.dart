@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
     show InnerDragClaim, PlayerSheetInnerDrag;
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -15,6 +17,7 @@ import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
+import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider, songByIdProvider;
@@ -205,6 +208,9 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   @visibleForTesting
   double get debugValue => _controller.value;
 
+  @visibleForTesting
+  double get debugHalfValue => _halfValue;
+
   /// Heading for, or resting at, the half stop.
   bool get _atHalf => _animTarget > 0 && _animTarget < 1;
 
@@ -248,6 +254,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
         _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
         _startStop = _animTarget;
         _leavingHalf = false;
+        _beginHalfTick(0.7);
       },
       onDragDelta: _move,
       onDragEnd: (v) => _settle(v, threshold: 0.7),
@@ -421,6 +428,50 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   void _move(double dy) {
     _controller.value = (_controller.value - dy / _range).clamp(0.0, 1.0);
+    _tickHalfZone(dy);
+  }
+
+  // HT1: a light tick when a finger moves the sheet into or out of the band
+  // [_settle] snaps to the half stop; none on a flick that is going to full.
+  double _zoneThreshold = 0.5;
+  bool _inZone = false;
+  double _travel = 0;
+  double _travelAtSample = 0;
+  double _speed = 0; // px/s over the last frame that had a move
+  Duration _sampleAt = Duration.zero;
+
+  /// The upward position from which a release is full (see [_settle]).
+  double _fullFrom(double threshold) =>
+      math.max(threshold, (_halfValue + 1) / 2);
+
+  bool _inHalfZone(double v) =>
+      v > _halfValue / 2 && v < _fullFrom(_zoneThreshold);
+
+  void _beginHalfTick(double threshold) {
+    _zoneThreshold = threshold;
+    _inZone = _inHalfZone(_controller.value);
+    _travel = _travelAtSample = _speed = 0;
+    _sampleAt = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+  }
+
+  void _tickHalfZone(double dy) {
+    _travel += dy;
+    final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    final dt = (now - _sampleAt).inMicroseconds;
+    if (dt > 0) {
+      _speed = (_travel - _travelAtSample).abs() * 1e6 / dt;
+      _sampleAt = now;
+      _travelAtSample = _travel;
+    }
+    final inZone = _inHalfZone(_controller.value);
+    if (inZone == _inZone) return;
+    _inZone = inZone;
+    // Hidden-rest layouts pass their peek as the half stop but no block.
+    if (widget.halfBlock != null &&
+        _halfOn &&
+        _speed < QueueSheetDragTracker.strongFlingVelocityThreshold) {
+      NavisHaptics.tick(HapticCategory.playerGestures);
+    }
   }
 
   void _animateTo(double target) {
@@ -482,9 +533,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     } else {
       // Past the full threshold (halfway to full from half) it is full;
       // under it the nearest of peek and half.
-      up =
-          value >=
-          (halfOn ? math.max(threshold, (_halfValue + 1) / 2) : threshold);
+      up = value >= (halfOn ? _fullFrom(threshold) : threshold);
       // A hidden sheet peeks once a bit more than one row is out; Up Next's
       // half needs half of the way.
       final peekFrom = widget.hiddenRest
@@ -554,6 +603,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
     _startStop = _animTarget;
     _leavingHalf = false;
+    _beginHalfTick(0.5);
     _controller.stop();
   }
 
