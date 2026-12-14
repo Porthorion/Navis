@@ -3002,6 +3002,16 @@ over the last quarter of the travel. A drag or the Queue button raises it; the
 route (`NavService.showQueue` / `_hideQueueWithAnimation`) is flipped at drag
 release, one haptic per open and close, and an external flip (Back, tab change)
 animates without a haptic. At full `QueueSheetDragTracker` owns the pull-down.
+While it rises, the panel holds as many rows as fill what shows
+(`nowPlayingQueueRevealRows`, capped at 10; exactly the half stop's rows at
+half), so a slow drag reveals the next songs 1:1. With `hiddenRest` (peek rows
+and height 0; no host yet) the sheet rests below the body inside an `Offstage`
+(nothing paints, hits, announces or ticks), its mid stop
+(`nowPlayingPeekStopFit`: 3, 2 or 1 rows within half the body, no half block,
+`midStopMinUpcoming` 0) is the peek and announces "Collapsed", and a release
+settles at the peek once more than one row is out. A host without a finger on
+the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and
+`dragCancel`.
 The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
 `npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
 phone player drag is off while the queue is open, and `showQueueOnly` with Now

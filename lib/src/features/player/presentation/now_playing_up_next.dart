@@ -125,6 +125,44 @@ const double nowPlayingUpNextRowGap = 14;
 /// bottom), [slack] the room the half header block shares between its gaps.
 typedef NowPlayingUpNextHalf = ({double top, int rows, double slack});
 
+/// The rows that fill [visibleHeight] of the sheet panel (its header and
+/// padding, then rows): the Up Next peek grows by this while a drag reveals
+/// more of the queue. At least [min]; at most [cap] rows.
+///
+/// ponytail: 10 rows cap, raise it if phones get taller (a 6" body fits ~9).
+int nowPlayingQueueRevealRows(
+  BuildContext context, {
+  required double visibleHeight,
+  int min = 0,
+  int cap = 10,
+}) {
+  final chrome = nowPlayingUpNextPeekHeight(context, 0, compact: true);
+  final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
+  // The epsilon keeps a stop that ends exactly on a row from adding another.
+  final fit = ((visibleHeight - chrome) / rowHeight - 1e-6).ceil();
+  return math.max(min, math.min(cap, fit));
+}
+
+/// The peek stop of a sheet that rests hidden: the largest of 3, 2 or 1 rows
+/// whose panel takes at most half of the body. `top` is the sheet's top
+/// there (pass it as `halfTop`, with `halfRows: rows`, and no half block).
+NowPlayingUpNextHalf nowPlayingPeekStopFit(
+  BuildContext context, {
+  required double bodyHeight,
+}) {
+  var rows = 3;
+  while (rows > 1 &&
+      nowPlayingUpNextPeekHeight(context, rows, compact: true) >
+          bodyHeight / 2) {
+    rows--;
+  }
+  return (
+    top: bodyHeight - nowPlayingUpNextPeekHeight(context, rows, compact: true),
+    rows: rows,
+    slack: 0,
+  );
+}
+
 /// The half header: a 120 dp cover with the title and a quiet transport
 /// beside it, then the seek bar and the action row (C-half).
 const double nowPlayingHalfArt = 120;

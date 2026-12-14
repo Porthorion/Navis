@@ -1,0 +1,388 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/providers/app_providers.dart';
+
+class _QueueSpy extends QueueController {
+  new(this.ids);
+  final List<String> ids;
+
+  @override
+  List<String> build() => ids;
+
+  @override
+  Future<void> playFromIndex(int index) async {}
+}
+
+/// QP1 P1: the NPW1 sheet on its own: progressive rows under a slow drag and
+/// the hidden-rest mode (no host mounts it yet).
+void main() {
+  Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+  final upNextHeader = find.text('Up Next');
+
+  Future<ProviderContainer> pumpSheet(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+    double text = 1,
+    int length = 12,
+    int current = 1,
+    bool hidden = false,
+    int? halfRows,
+    bool reduceMotion = false,
+    VoidCallback? onBelowTap,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ids = <String>[for (var i = 1; i <= length; i++) 'song-$i'];
+    final snapshot = PlaybackSnapshot(
+      queueSongIds: ids,
+      currentSongId: 'song-${current + 1}',
+      currentIndex: current,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: const Duration(minutes: 3),
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+    final container = ProviderContainer(
+      overrides: <Override>[
+        playerStateProvider.overrideWithValue(snapshot),
+        appSettingsProvider.overrideWithValue(
+          const AsyncData(AppSettingsModel.defaults()),
+        ),
+        queueProvider.overrideWith(() => _QueueSpy(ids)),
+        songByIdProvider.overrideWith(
+          (ref, id) => Stream<SongsTableData?>.value(
+            SongsTableData(
+              isProvisional: false,
+              isExternal: false,
+              id: id,
+              title: 'Track $id',
+              albumId: 'album',
+              artistName: 'Artist',
+              albumName: 'Album',
+              duration: 180,
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(playerOverlayStackProvider.notifier).expand();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(text),
+              disableAnimations: reduceMotion,
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                final body = size.height;
+                final stop = hidden
+                    ? nowPlayingPeekStopFit(context, bodyHeight: body)
+                    : halfRows == null
+                    ? null
+                    : (
+                        top:
+                            body -
+                            nowPlayingUpNextPeekHeight(
+                              context,
+                              halfRows,
+                              compact: true,
+                            ),
+                        rows: halfRows,
+                        slack: 0.0,
+                      );
+                final peekRows = hidden ? 0 : 2;
+                return Stack(
+                  children: <Widget>[
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: TextButton(
+                        key: const ValueKey<String>('below'),
+                        onPressed: onBelowTap ?? () {},
+                        child: const Text('Below'),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: NowPlayingQueueSheet(
+                        key: const ValueKey<String>('sheet'),
+                        hiddenRest: hidden,
+                        halfTop: stop?.top,
+                        halfRows: stop?.rows ?? 0,
+                        peekRows: peekRows,
+                        peekHeight: hidden
+                            ? 0
+                            : nowPlayingUpNextPeekHeight(
+                                context,
+                                peekRows,
+                                compact: true,
+                              ),
+                        bodyHeight: body,
+                        bottomInset: 0,
+                        onOpenQueue: () => container
+                            .read(playerOverlayStackProvider.notifier)
+                            .showQueue(),
+                        onCloseQueue: () => container
+                            .read(playerOverlayStackProvider.notifier)
+                            .hideQueue(),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    return container;
+  }
+
+  NowPlayingQueueSheetState sheet(WidgetTester tester) => tester
+      .state<NowPlayingQueueSheetState>(find.byType(NowPlayingQueueSheet));
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// The upcoming rows whose whole box is on screen.
+  int rowsOnScreen(WidgetTester tester, double bodyHeight) => find
+      .byWidgetPredicate((w) {
+        final k = w.key;
+        return k is ValueKey<String> &&
+            k.value.startsWith('nowPlayingUpNextRow-');
+      })
+      .evaluate()
+      .where(
+        (e) => tester.getRect(find.byWidget(e.widget)).bottom <= bodyHeight + 1,
+      )
+      .length;
+
+  /// A slow finger drag from the header: [dy] up in ten steps, held.
+  Future<TestGesture> holdDrag(WidgetTester tester, double dy) async {
+    final g = await tester.startGesture(tester.getCenter(upNextHeader.first));
+    for (var i = 0; i < 10; i++) {
+      await g.moveBy(Offset(0, -dy / 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    return g;
+  }
+
+  group('progressive rows', () {
+    for (final text in <double>[1, 1.5]) {
+      testWidgets('a slow drag to 60% shows more than the peek\'s two rows '
+          '(text $text, no half stop)', (tester) async {
+        await pumpSheet(tester, text: text);
+        expect(rowsOnScreen(tester, 844), 2, reason: 'the peek at rest');
+        final g = await holdDrag(tester, 0.6 * (844 - 180));
+        await tester.pump();
+        expect(rowsOnScreen(tester, 844), greaterThan(2));
+        await g.up();
+        await settle(tester);
+      });
+    }
+
+    testWidgets('with a half stop, half still shows exactly its rows', (
+      tester,
+    ) async {
+      await pumpSheet(tester, halfRows: 5);
+      final g = await holdDrag(tester, 120);
+      await g.up();
+      await settle(tester);
+      expect(rowsOnScreen(tester, 844), 5);
+      expect(sheet(tester).collapseHalf(), isTrue);
+    });
+  });
+
+  group('hidden rest', () {
+    testWidgets('at rest nothing paints, announces or blocks a tap', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      var taps = 0;
+      await pumpSheet(tester, hidden: true, onBelowTap: () => taps++);
+      expect(upNextHeader, findsNothing);
+      expect(find.byType(NowPlayingUpNextPeek), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Up Next')), findsNothing);
+      await tester.tap(byKey('below'), warnIfMissed: false);
+      expect(taps, 1, reason: 'the tap reaches the widget below');
+      semantics.dispose();
+    });
+
+    for (final (size, text, rows) in <(Size, double, int)>[
+      (const Size(390, 844), 1, 3),
+      (const Size(320, 568), 1, 3),
+      (const Size(390, 844), 2, 3),
+      (const Size(320, 568), 2, 2),
+    ]) {
+      testWidgets('a drag to the middle rests at the peek stop with '
+          '$rows rows ($size, text $text)', (tester) async {
+        await pumpSheet(tester, size: size, text: text, hidden: true);
+        final fit = nowPlayingPeekStopFit(
+          tester.element(find.byType(NowPlayingQueueSheet)),
+          bodyHeight: size.height,
+        );
+        expect(fit.rows, rows);
+        final s = sheet(tester)..dragStart();
+        for (var i = 0; i < 10; i++) {
+          s.dragUpdate(-(size.height - fit.top) / 10 - 2);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        s.dragEnd(0);
+        await settle(tester);
+        expect(rowsOnScreen(tester, size.height), rows);
+        expect(upNextHeader, findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('Up Next')).dy,
+          greaterThan(fit.top - 1),
+        );
+        expect(
+          tester.getRect(byKey('nowPlayingUpNextRow-2')).top,
+          lessThan(size.height),
+        );
+      });
+    }
+
+    testWidgets('a short body drops the peek stop to 2 then 1 rows', (
+      tester,
+    ) async {
+      await pumpSheet(tester, hidden: true);
+      final context = tester.element(find.byType(NowPlayingQueueSheet));
+      // Compact rows stay 56 dp at text 2.0, so the body shrinks instead.
+      for (final (body, rows) in <(double, int)>[
+        (472, 3),
+        (400, 2),
+        (300, 1),
+      ]) {
+        final fit = nowPlayingPeekStopFit(context, bodyHeight: body);
+        expect(fit.rows, rows, reason: 'body $body');
+        expect(
+          nowPlayingUpNextPeekHeight(context, fit.rows, compact: true),
+          lessThanOrEqualTo(body / 2),
+        );
+        expect(
+          fit.top,
+          body - nowPlayingUpNextPeekHeight(context, fit.rows, compact: true),
+        );
+      }
+    });
+
+    testWidgets('a slow release past one row settles at the peek, under it '
+        'at hidden', (tester) async {
+      await pumpSheet(tester, hidden: true);
+      var s = sheet(tester)..dragStart();
+      s.dragUpdate(-30);
+      s.dragEnd(0);
+      await settle(tester);
+      expect(upNextHeader, findsNothing, reason: '30 dp is under a row');
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(-70);
+      s.dragEnd(0);
+      await settle(tester);
+      expect(upNextHeader, findsOneWidget, reason: '70 dp is over a row');
+    });
+
+    testWidgets('a fling moves one stop; a fling down from full hides', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester, hidden: true);
+      var s = sheet(tester)..dragStart();
+      s.dragUpdate(-20);
+      s.dragEnd(-2000);
+      await settle(tester);
+      expect(find.byType(QueueSheet), findsNothing, reason: 'peek, not full');
+      expect(upNextHeader, findsOneWidget);
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(-20);
+      s.dragEnd(-2000);
+      await settle(tester);
+      expect(find.byType(QueueSheet), findsOneWidget, reason: 'then full');
+      expect(
+        container.read(queueOverlayVisibleProvider),
+        isTrue,
+        reason: 'the route opened',
+      );
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(30);
+      s.dragEnd(2000);
+      await settle(tester);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(upNextHeader, findsNothing, reason: 'hidden again');
+    });
+
+    testWidgets('the peek stop reads Collapsed, never Half', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpSheet(tester, hidden: true);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-300);
+      s.dragEnd(0);
+      await settle(tester);
+      final node = tester.getSemantics(
+        find.bySemanticsLabel(RegExp('^Up Next')).first,
+      );
+      expect(node.value, 'Collapsed');
+      expect(node.value, isNot('Half'));
+      semantics.dispose();
+    });
+
+    testWidgets('the route opening under a hidden sheet raises it to full', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester, hidden: true);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+    });
+
+    testWidgets('no upcoming songs: the peek says Nothing Up Next', (
+      tester,
+    ) async {
+      await pumpSheet(tester, hidden: true, length: 1, current: 0);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-300);
+      s.dragEnd(0);
+      await settle(tester);
+      expect(find.text('Nothing Up Next'), findsOneWidget);
+    });
+
+    testWidgets('reduced motion jumps to the stop', (tester) async {
+      await pumpSheet(tester, hidden: true, reduceMotion: true);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-300);
+      s.dragEnd(0);
+      await tester.pump();
+      expect(rowsOnScreen(tester, 844), 3, reason: 'no travel frames');
+    });
+  });
+}

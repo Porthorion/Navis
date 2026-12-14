@@ -385,6 +385,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Phones: dragging the Up Next panel in Now Playing up slowly now '
+        'reveals more of the next songs as you go, instead of only the two '
+        'rows at the bottom.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Tablets: the Up Next list in Now Playing fills the height it has '
         '(at least two rows, no longer capped at six). On the desktop, Just '
         'the Music puts Cast at the top right, before the side panel and Mini '
