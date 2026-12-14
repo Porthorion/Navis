@@ -141,6 +141,9 @@ enum SettingsSearchItem {
   new(
     this.page, {
     this.appearancePage,
+    // ponytail: no row sits on a service page yet; P5c's service and feature
+    // rows are the first users.
+    // ignore: unused_element_parameter
     this.integrationsPage,
     this.parent,
     this.gate,
