@@ -145,6 +145,27 @@ void main() {
     p.tracker.setItemSwiping(false);
   });
 
+  testWidgets('an item swipe that starts mid sheet-drag asks the host to '
+      'settle it', (tester) async {
+    final p = _Probe();
+    addTearDown(p.tracker.dispose);
+    await _pump(tester, p);
+    final g = await tester.startGesture(const Offset(200, 300));
+    await g.moveBy(const Offset(0, 24));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(p.tracker.draggingSheet, isTrue);
+    p.tracker.setItemSwiping(true);
+    expect(p.tracker.draggingSheet, isFalse);
+    expect(p.settles, 1, reason: 'the sheet is a few px off its stop');
+    await g.up();
+    expect(p.ends, isEmpty, reason: 'the swipe owns the release');
+    p.tracker.setItemSwiping(false);
+    // A swipe with no sheet drag has nothing to settle.
+    p.tracker.setItemSwiping(true);
+    expect(p.settles, 1);
+    p.tracker.setItemSwiping(false);
+  });
+
   testWidgets('setItemSwiping from build defers to a post-frame callback', (
     tester,
   ) async {

@@ -131,7 +131,7 @@ class NowPlayingTransport extends StatelessWidget {
       final playOuter = compact ? 48.0 : (spanColumn ? 96.0 : 88.0);
       final playIcon = compact ? 26.0 : (spanColumn ? 44.0 : 34.0);
       final skipIcon = compact ? 26.0 : (spanColumn ? 40.0 : 36.0);
-      final skipOuter = compact ? 44.0 : 64.0;
+      final skipOuter = compact ? 48.0 : 64.0;
       final play = MergeSemantics(
         child: Tooltip(
           message: isPlaying ? l10n.nowPlayingPause : l10n.nowPlayingPlay,

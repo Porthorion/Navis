@@ -7,6 +7,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/providers/app_providers.dart'
@@ -105,6 +106,65 @@ const double nowPlayingUpNextRowGap = 14;
       headerOnly: true,
     ),
   );
+}
+
+/// NPW1 P3a: where the What's Next sheet rests at its half stop: [top] is the
+/// sheet's top, [rows] the upcoming rows it shows (the last one touches the
+/// bottom), [slack] the room the half header block shares between its gaps.
+typedef NowPlayingUpNextHalf = ({double top, int rows, double slack});
+
+/// The half header: a 120 dp cover with the title and a quiet transport
+/// beside it, then the seek bar and the action row (C-half).
+const double nowPlayingHalfArt = 120;
+
+/// The quiet transport under the half header's title, and the room the title
+/// block has above it.
+const double nowPlayingHalfTransport = 48;
+const double nowPlayingHalfTitleRoom =
+    nowPlayingHalfArt - nowPlayingHalfTransport;
+
+/// The height the half header needs before any slack: top pad, cover, gap,
+/// seek bar, gap, action row, gap under it.
+double nowPlayingHalfBlockHeight(NowPlayingPhoneLayout layout) =>
+    16 +
+    nowPlayingHalfArt +
+    12 +
+    layout.seekBlock +
+    8 +
+    layout.actionBlock +
+    14;
+
+/// The half stop, or null when it is not offered: the body under 700 dp, a
+/// header that does not fit (the right column under three 48 dp buttons, or
+/// a title block taller than [nowPlayingHalfTitleRoom] at this text scale),
+/// or no room for more rows than the peek. Whether there are two upcoming
+/// songs is the sheet's to say (it watches the queue).
+NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
+  BuildContext context,
+  NowPlayingPhoneLayout layout, {
+  required double width,
+  required double bodyHeight,
+  required int peekRows,
+  bool externalSource = false,
+}) {
+  if (bodyHeight < 700 || layout.seekBlock == 0) return null;
+  const margin = NowPlayingPhoneLayout.contentMargin;
+  if (width - 2 * margin - nowPlayingHalfArt - 16 < 3 * 48) return null;
+  // The title block over the transport must fit the cover's height, or its
+  // last line would clip; a remote-source line never fits.
+  if (externalSource ||
+      NowPlayingTitleBlock.compactHeight(context) > nowPlayingHalfTitleRoom) {
+    return null;
+  }
+  final block = nowPlayingHalfBlockHeight(layout);
+  final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
+  const chrome = 12 + 48 + 8;
+  final rows =
+      ((bodyHeight - math.max(block, bodyHeight * 0.5) - chrome) / rowHeight)
+          .floor();
+  if (rows < 3 || rows <= peekRows) return null;
+  final top = bodyHeight - chrome - rows * rowHeight;
+  return (top: top, rows: rows, slack: math.max(0, top - block));
 }
 
 /// [layout]'s gaps and cover after taking [need] dp, in this order: the

@@ -15784,9 +15784,15 @@ void main() {
 
     // The sheet's own up-fling stops inside its bottom guard zone (120 + the
     // insets), where the peek sits, so the peek opens the queue itself.
-    testWidgets('a fling up from the Up Next header opens the queue', (
-      tester,
-    ) async {
+    // NPW1 P3a: a fling moves one stop, so from the peek it reaches half
+    // (where the header's title marquee keeps a ticker alive: bounded pumps),
+    // and a second one opens the queue.
+    final halfHeader = find.byKey(
+      const ValueKey<String>('nowPlayingHalfHeader'),
+    );
+
+    testWidgets('a fling up from the Up Next header stops at half, a second '
+        'opens the queue', (tester) async {
       final container = await open(tester);
       expect(queueOpen(container), isFalse);
       await tester.flingFrom(
@@ -15794,12 +15800,22 @@ void main() {
         const Offset(0, -300),
         1200,
       );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(queueOpen(container), isFalse);
+      expect(halfHeader, findsOneWidget);
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        1200,
+      );
       await tester.pumpAndSettle();
       expect(queueOpen(container), isTrue);
+      expect(halfHeader, findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a fling up from the last row opens the queue too', (
+    testWidgets('a fling up from the last row stops at half too', (
       tester,
     ) async {
       final container = await open(tester);
@@ -15809,8 +15825,10 @@ void main() {
         const Offset(0, -300),
         1200,
       );
-      await tester.pumpAndSettle();
-      expect(queueOpen(container), isTrue);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(queueOpen(container), isFalse);
+      expect(halfHeader, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -15880,6 +15898,26 @@ void main() {
     final queueButton = find.byKey(
       const ValueKey<String>('nowPlayingUpNextQueueButton'),
     );
+
+    final halfHeader = find.byKey(
+      const ValueKey<String>('nowPlayingHalfHeader'),
+    );
+
+    // NPW1 P3a: a fling moves one stop, so opening the queue by fling from
+    // the peek takes two. At half the header's title marquee keeps a ticker
+    // alive: bounded pumps there, never pumpAndSettle.
+    Future<void> flingToFull(WidgetTester tester) async {
+      for (var i = 0; i < 2; i++) {
+        await tester.flingFrom(
+          tester.getCenter(header),
+          const Offset(0, -300),
+          1200,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 2));
+      }
+      await tester.pumpAndSettle();
+    }
 
     Future<ProviderContainer> open(
       WidgetTester tester, {
@@ -15978,6 +16016,44 @@ void main() {
       expect(expanded(container), isFalse);
     });
 
+    testWidgets('Back at half returns to the peek, the next Back collapses '
+        'the player', (tester) async {
+      final container = await open(tester);
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        1200,
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(halfHeader, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(halfHeader, findsNothing, reason: 'Back at half is the peek');
+      expect(expanded(container), isTrue);
+      expect(queueOpen(container), isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a fling down from half goes to the peek, from full to the '
+        'peek too', (tester) async {
+      final container = await open(tester);
+      await flingToFull(tester);
+      await tester.flingFrom(
+        tester.getTopLeft(sheetRow) + const Offset(100, -16),
+        const Offset(0, 400),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(halfHeader, findsNothing, reason: 'full to the peek, not half');
+      expect(expanded(container), isTrue);
+    });
+
     testWidgets('one haptic per open and per close: button, drag, Back', (
       tester,
     ) async {
@@ -15989,12 +16065,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(await spy.take(tester), ['dragEnd'], reason: 'Back close');
-      await tester.flingFrom(
-        tester.getCenter(header),
-        const Offset(0, -300),
-        1200,
-      );
-      await tester.pumpAndSettle();
+      await flingToFull(tester);
       expect(queueOpen(container), isTrue);
       expect(await spy.take(tester), ['dragEnd'], reason: 'drag open');
       await tester.flingFrom(
@@ -16010,12 +16081,7 @@ void main() {
     testWidgets('drag up on the peek opens, a drag down on the header closes '
         'without collapsing the player', (tester) async {
       final container = await open(tester);
-      await tester.flingFrom(
-        tester.getCenter(header),
-        const Offset(0, -300),
-        1200,
-      );
-      await tester.pumpAndSettle();
+      await flingToFull(tester);
       expect(queueOpen(container), isTrue);
       expect(sheetRow, findsOneWidget);
       await tester.flingFrom(

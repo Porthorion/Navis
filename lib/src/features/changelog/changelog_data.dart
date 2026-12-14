@@ -484,7 +484,8 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'New Cover with What\'s Next layout: see the next songs under the '
-        'controls and tap one to play it.',
+        'controls and tap one to play it. Drag the list up for a half view '
+        'with more songs, or all the way to the full queue.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
