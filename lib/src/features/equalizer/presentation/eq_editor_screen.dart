@@ -207,33 +207,16 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       _CloseChoice.keepEditing;
 
   /// Back to how the workspace was at open. With no draft then, that is the
-  /// saved preset. In a Resume Editing session `discardChanges` also wipes the
-  /// older draft, so its curves are written back afterwards (UI level; the
-  /// controller is unchanged).
+  /// saved preset. In a Resume Editing session the opened workspace is restored in
+  /// one write (never via the saved preset, so the engine does not briefly play
+  /// it), and its Undo history is cleared so the discarded edits cannot return.
   Future<void> _discardSession() async {
     final opened = _opened;
     if (!_openedHadDraft || opened == null) {
       await controller.discardChanges();
       return;
     }
-    final current = ref.read(equalizerProvider).requireValue;
-    final enabled = current.configuration.enabled;
-    // `discardChanges` also clears this workspace's Undo and Redo history, so
-    // the discarded edits cannot return through Undo once the older draft is
-    // written back below. A Custom workspace has no saved preset to land on,
-    // so it keeps its history.
-    if (current.selected != null) await controller.discardChanges();
-    // The active mode goes last, so the workspace ends on its mode.
-    final modes = [
-      ...opened.curves.keys.where((mode) => mode != opened.mode),
-      opened.mode,
-    ];
-    for (final mode in modes) {
-      await controller.setConfiguration(
-        opened.curves[mode]!.copyWith(enabled: enabled),
-        recordUndo: false,
-      );
-    }
+    await controller.restoreWorkspace(opened);
   }
 
   int? _selected(EqState value) {
