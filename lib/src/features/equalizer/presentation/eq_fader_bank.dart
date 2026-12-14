@@ -64,6 +64,12 @@ class EqFaderBankState extends State<EqFaderBank> {
   double _dragHeight = 0;
   int? _focused;
 
+  // The finger that went down first owns every touch interaction until it
+  // lifts: other fingers neither select, nor move, nor cancel the drag.
+  int? _pointer;
+  int? _pointerColumn;
+  double _pointerDownY = 0;
+
   @override
   void initState() {
     super.initState();
@@ -84,6 +90,7 @@ class EqFaderBankState extends State<EqFaderBank> {
       node.dispose();
     }
     _focused = null;
+    _pointer = _pointerColumn = _dragIndex = null;
     _nodes = List.generate(
       widget.configuration.filters.length,
       (i) => FocusNode(debugLabel: 'eq-fader-$i'),
@@ -131,6 +138,11 @@ class EqFaderBankState extends State<EqFaderBank> {
     widget.onChanged(
       _with(index, _gainFor(_dragStartGain, y - _dragStartY, _dragHeight)),
     );
+  }
+
+  void _release(int column, {bool cancel = false}) {
+    _pointer = _pointerColumn = null;
+    _end(column, cancel: cancel);
   }
 
   void _end(int column, {bool cancel = false}) {
@@ -275,20 +287,32 @@ class EqFaderBankState extends State<EqFaderBank> {
           onKeyEvent: (_, event) => _key(index, event),
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) {
-              if (!widget.enabled) return;
+            onPointerDown: (e) {
+              if (!widget.enabled || _pointer != null) return;
+              _pointer = e.pointer;
+              _pointerColumn = index;
+              _pointerDownY = e.position.dy;
               _nodes[index].requestFocus();
               widget.onSelect(index);
             },
-            // A cancelled touch reverts the drag (before the recognizer would
-            // report it as an ordinary end).
-            onPointerCancel: (_) => _end(index, cancel: true),
+            onPointerMove: (e) {
+              if (e.pointer == _pointer) _move(index, e.position.dy);
+            },
+            onPointerUp: (e) {
+              if (e.pointer == _pointer) _release(index);
+            },
+            // A cancelled touch reverts the drag (the recognizer would report
+            // it as an ordinary end).
+            onPointerCancel: (e) {
+              if (e.pointer == _pointer) _release(index, cancel: true);
+            },
             child: GestureDetector(
               key: ValueKey('eq-fader-$index'),
               behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
-              onVerticalDragStart: (d) => _start(index, d.globalPosition.dy),
-              onVerticalDragUpdate: (d) => _move(index, d.globalPosition.dy),
+              onVerticalDragStart: (_) {
+                if (_pointerColumn == index) _start(index, _pointerDownY);
+              },
               onVerticalDragEnd: (_) => _end(index),
               onVerticalDragCancel: () => _end(index, cancel: true),
               child: DecoratedBox(

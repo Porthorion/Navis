@@ -901,7 +901,7 @@ class EqFaderPanel extends StatelessWidget {
                   child: Text(
                     l10n.eqBandLabel(
                       eqZoneLabel(l10n, eqZoneOf(filter.frequencyHz)),
-                      '${eqShortFrequency(filter.frequencyHz)} Hz',
+                      eqNumber(filter.frequencyHz, decimals: 0),
                     ),
                     style: theme.textTheme.titleSmall,
                   ),

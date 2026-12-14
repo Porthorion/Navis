@@ -9,7 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_fader_bank.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -124,7 +126,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_gain(container, 3), 0);
       expect(_controller(container).canUndo, isFalse);
-      expect(find.text('Treble · 4k Hz'), findsOneWidget);
+      expect(find.text('Treble · 4000 Hz'), findsOneWidget);
     },
     skip: !sqliteAvailable,
   );
@@ -303,7 +305,7 @@ void main() {
     expect(_gain(container, 1), 1.0);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
-    expect(find.text('Mids · 1k Hz'), findsOneWidget);
+    expect(find.text('Mids · 1000 Hz'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(_gain(container, 2), -.5);
@@ -462,12 +464,39 @@ void main() {
         error = e;
       }
       expect(error, isA<DiagnosticsPresentationUnavailable>());
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets(
+    'diagnostics cancelDrag previews the drag, then restores it with no undo entry',
+    (tester) async {
+      final root = Directory.systemTemp.createTempSync('navis_eq_fader_test_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final diagnostics = DiagnosticsPresentationController(
+        artifactRoot: root,
+        frameWaiter: () => tester.pumpAndSettle(),
+      );
+      final container = await mountView(tester, wrap: diagnostics.wrap);
+      await _controller(container).discardChanges();
+      await tester.pumpAndSettle();
+      await diagnostics.activateEqualizerControl(action: 'open');
+      final seen = <double>[];
+      container.listen(
+        equalizerProvider,
+        (_, next) =>
+            seen.add(next.requireValue.configuration.filters[1].gainDb),
+      );
       await diagnostics.activateEqualizerControl(
         action: 'cancelDrag',
         index: 1,
         dy: -80,
       );
-      expect(_gain(container, 1), closeTo(before, .001));
+      // The drag really moved the curve (a preview was applied) ...
+      expect(seen.any((gain) => gain > 1), isTrue);
+      // ... and the cancel put it back without recording an Undo entry.
+      expect(_gain(container, 1), 0);
+      expect(_controller(container).canUndo, isFalse);
     },
     skip: !sqliteAvailable,
   );
@@ -549,6 +578,375 @@ void main() {
     expect(data.hasAction(SemanticsAction.increase), isFalse);
     expect(data.increasedValue, '+24.0 dB');
     handle.dispose();
+  }, skip: !sqliteAvailable);
+
+  group('a second finger', () {
+    Future<TestGesture> hold(
+      WidgetTester tester,
+      int band, {
+      required int pointer,
+      double dy = -40,
+    }) async {
+      final g = await tester.startGesture(
+        tester.getCenter(find.byKey(ValueKey('eq-fader-track-$band'))),
+        pointer: pointer,
+      );
+      await g.moveBy(Offset(0, dy));
+      await tester.pump();
+      return g;
+    }
+
+    for (final (name, tap) in [
+      ('the Gain pencil', 'eq-fader-gain'),
+      ('the preamp row', 'eq-input-preamp'),
+    ]) {
+      testWidgets('on $name mid-drag never leaves stored != shown', (
+        tester,
+      ) async {
+        final container = await _mount(tester);
+        final a = await hold(tester, 2, pointer: 1);
+        await a.moveBy(const Offset(0, -30));
+        await tester.pump();
+        await tester.tap(find.byKey(ValueKey(tap)));
+        await tester.pump();
+        await a.moveBy(const Offset(0, -20));
+        await tester.pump();
+        await a.up();
+        await tester.pumpAndSettle();
+        // If a number editor opened, leave it the way a user would.
+        final cancel = find.byKey(const ValueKey('eq-number-cancel'));
+        if (cancel.evaluate().isNotEmpty) {
+          await tester.tap(cancel);
+          await tester.pumpAndSettle();
+        }
+        final shown = _gain(container, 2);
+        expect(shown, greaterThan(4));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('eq-close-keep-draft')));
+        await tester.pumpAndSettle();
+        final stored = (await container.read(eqRepositoryProvider).load())
+            .configuration
+            .filters[2]
+            .gainDb;
+        expect(stored, shown);
+        expect(
+          _controller(container).interactionDiagnostics['graphEditing'],
+          isFalse,
+        );
+        await _controller(container).undo();
+        await tester.pumpAndSettle();
+        expect(_gain(container, 2), 0);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets(
+      'on the Advanced Gain tile mid-drag never leaves stored != shown',
+      (tester) async {
+        const filter = EqFilter(frequencyHz: 1000);
+        final container = await mount(
+          tester,
+          size: const Size(1280, 900),
+          desktop: true,
+          configuration: EqConfiguration(
+            mode: EqMode.advanced,
+            filters: const [filter],
+          ),
+        );
+        final plot = tester.getRect(
+          find.byKey(const ValueKey('eq-graph-plot')),
+        );
+        final handle =
+            plot.topLeft + EqGraphGeometry.inside(plot.size).handle(filter);
+        final a = await tester.startGesture(handle, pointer: 1);
+        await a.moveBy(const Offset(0, -20));
+        await tester.pump();
+        await a.moveBy(const Offset(0, -20));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('eq-input-gain')));
+        await tester.pump();
+        await a.moveBy(const Offset(0, -20));
+        await tester.pump();
+        await a.up();
+        await tester.pumpAndSettle();
+        final cancel = find.byKey(const ValueKey('eq-number-cancel'));
+        if (cancel.evaluate().isNotEmpty) {
+          await tester.tap(cancel);
+          await tester.pumpAndSettle();
+        }
+        final shown = _gain(container, 0);
+        expect(shown, greaterThan(0));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('eq-close-keep-draft')));
+        await tester.pumpAndSettle();
+        final stored = (await container.read(eqRepositoryProvider).load())
+            .configuration
+            .filters[0]
+            .gainDb;
+        expect(stored, shown);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('on the same column does not make the fader jump', (
+      tester,
+    ) async {
+      final container = await _mount(tester);
+      final a = await hold(tester, 2, pointer: 1);
+      final first = _gain(container, 2);
+      expect(first, greaterThan(0));
+      // The second finger lands near the top of the same column and moves.
+      final top = tester.getTopLeft(
+        find.byKey(const ValueKey('eq-fader-track-2')),
+      );
+      final b = await tester.startGesture(
+        top + const Offset(10, 4),
+        pointer: 2,
+      );
+      await b.moveBy(const Offset(0, 6));
+      await tester.pump();
+      await b.moveBy(const Offset(0, 6));
+      await tester.pump();
+      expect(_gain(container, 2), first);
+      // The first finger still owns the drag and adds its own movement.
+      await a.moveBy(const Offset(0, -20));
+      await tester.pump();
+      expect(_gain(container, 2), greaterThan(first));
+      await b.up();
+      await a.up();
+      await tester.pumpAndSettle();
+      await _controller(container).undo();
+      await tester.pumpAndSettle();
+      expect(_gain(container, 2), 0);
+      expect(_controller(container).canUndo, isFalse);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('cancelled on the same column leaves the first drag alone', (
+      tester,
+    ) async {
+      final container = await _mount(tester);
+      final a = await hold(tester, 2, pointer: 1);
+      final first = _gain(container, 2);
+      final b = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('eq-fader-track-2'))),
+        pointer: 2,
+      );
+      await b.cancel();
+      await tester.pump();
+      expect(_gain(container, 2), first);
+      await a.moveBy(const Offset(0, -20));
+      await tester.pump();
+      expect(_gain(container, 2), greaterThan(first));
+      await a.up();
+      await tester.pumpAndSettle();
+      expect(_gain(container, 2), greaterThan(first));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('on another column leaves the selection alone mid-drag', (
+      tester,
+    ) async {
+      await _mount(tester);
+      await tester.tap(_fader(2));
+      await tester.pumpAndSettle();
+      final a = await hold(tester, 2, pointer: 1);
+      await tester.tap(_fader(3));
+      await tester.pump();
+      expect(find.text('Mids · 1000 Hz'), findsOneWidget);
+      expect(find.text('Treble · 4000 Hz'), findsNothing);
+      await a.up();
+      await tester.pumpAndSettle();
+      await tester.tap(_fader(3));
+      await tester.pumpAndSettle();
+      expect(find.text('Treble · 4000 Hz'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+  });
+
+  for (final liftedFirst in [true, false]) {
+    testWidgets(
+      'the − and + buttons work again after the bank unmounts mid-drag '
+      '(finger ${liftedFirst ? 'lifted' : 'still down'} when the bank returns)',
+      (tester) async {
+        final container = await _mount(tester);
+        await tester.tap(_fader(2));
+        await tester.pumpAndSettle();
+        final a = await tester.startGesture(
+          tester.getCenter(find.byKey(const ValueKey('eq-fader-track-2'))),
+          pointer: 1,
+        );
+        await a.moveBy(const Offset(0, -30));
+        await tester.pump();
+        await a.moveBy(const Offset(0, -30));
+        await tester.pump();
+        // A second finger switches to Advanced; the bank goes away without an
+        // up event ever reaching it.
+        await _controller(container).changeMode(EqMode.advanced);
+        await tester.pumpAndSettle();
+        if (liftedFirst) {
+          await a.up();
+          await tester.pumpAndSettle();
+        }
+        await _controller(container).changeMode(EqMode.simple);
+        await tester.pumpAndSettle();
+        if (!liftedFirst) {
+          await a.up();
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(_fader(2));
+        await tester.pumpAndSettle();
+        final before = _gain(container, 2);
+        await tester.tap(find.byKey(const ValueKey('eq-fader-plus')));
+        await tester.pumpAndSettle();
+        expect(_gain(container, 2), closeTo(before + .5, .001));
+        // A fresh drag still works too.
+        await _dragUp(tester, 2, .1);
+        expect(_gain(container, 2), greaterThan(before + .5));
+      },
+      skip: !sqliteAvailable,
+    );
+  }
+
+  testWidgets('nudge presses nothing while a drag or number entry is live', (
+    tester,
+  ) async {
+    final container = await _mount(tester);
+    final state = tester.state<EqEditorScreenState>(
+      find.byType(EqEditorScreen),
+    );
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('eq-fader-track-0'))),
+    );
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump();
+    final during = _gain(container, 0);
+    expect(during, greaterThan(0));
+    expect(await state.nudge(up: true), isFalse);
+    expect(_gain(container, 0), during);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    state.editNumber('preamp');
+    await tester.pumpAndSettle();
+    expect(await state.nudge(up: true), isFalse);
+    unawaited(state.cancelNumber());
+    await tester.pumpAndSettle();
+    expect(await state.nudge(up: true), isTrue);
+    await tester.pumpAndSettle();
+    expect(_gain(container, 0), closeTo(during + .5, .001));
+  }, skip: !sqliteAvailable);
+
+  testWidgets('diagnostics nudge is Unavailable while a drag is live', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('navis_eq_fader_test_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final diagnostics = DiagnosticsPresentationController(
+      artifactRoot: root,
+      frameWaiter: () => tester.pumpAndSettle(),
+    );
+    final container = await mountView(tester, wrap: diagnostics.wrap);
+    await _controller(container).discardChanges();
+    await tester.pumpAndSettle();
+    await diagnostics.activateEqualizerControl(action: 'open');
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('eq-fader-track-0'))),
+    );
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump();
+    Object? error;
+    try {
+      await diagnostics.activateEqualizerControl(action: 'nudge', value: 'up');
+    } on Object catch (e) {
+      error = e;
+    }
+    expect(error, isA<DiagnosticsPresentationUnavailable>());
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'profileGraph before the graph mounts is Unavailable, not a crash',
+    (tester) async {
+      await _mount(tester);
+      final state = tester.state<EqEditorScreenState>(
+        find.byType(EqEditorScreen),
+      );
+      expect(await state.profileGraph(0), isNull);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets('the curve strip stays visible while a number is typed', (
+    tester,
+  ) async {
+    await _mount(tester, size: const Size(1280, 900), desktop: true);
+    await tester.tap(find.byKey(const ValueKey('eq-fader-gain')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('eq-edit-gain')), findsOneWidget);
+    expect(find.byKey(const ValueKey('eq-fader-strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('eq-fader-bank')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('eq-number-cancel')));
+    await tester.pumpAndSettle();
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'Keep Draft then reopening shows the fader value; Discard in the resumed session restores it',
+    (tester) async {
+      final container = await mountView(
+        tester,
+        configuration: EqConfiguration.flat(),
+      );
+      await _controller(container).discardChanges();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('eq-edit')));
+      await tester.pumpAndSettle();
+      await _dragUp(tester, 0, .25);
+      final kept = _gain(container, 0);
+      expect(kept, greaterThan(4));
+      await tester.tap(find.byKey(const ValueKey('eq-editor-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('eq-close-keep-draft')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EqEditorScreen), findsNothing);
+      expect(find.text('Resume Editing'), findsOneWidget);
+      // Reopen: the fader shows the kept value.
+      await tester.tap(find.byKey(const ValueKey('eq-edit')));
+      await tester.pumpAndSettle();
+      expect(find.text(eqFaderGain(kept)), findsOneWidget);
+      // Edit more in this resumed session, then Discard: back to the kept draft.
+      await _dragUp(tester, 0, -.1);
+      expect(_gain(container, 0), isNot(kept));
+      expect(_gain(container, 0), greaterThan(0));
+      await tester.tap(find.byKey(const ValueKey('eq-editor-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('eq-close-discard')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EqEditorScreen), findsNothing);
+      expect(find.text('Resume Editing'), findsOneWidget);
+      expect(_gain(container, 0), kept);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets('Edit in Advanced asks first when an Advanced draft exists', (
+    tester,
+  ) async {
+    final container = await _mount(tester);
+    await _controller(container).changeMode(EqMode.advanced);
+    await _controller(container).changeMode(EqMode.simple);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('eq-edit-advanced')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(_state(container).configuration.mode, EqMode.simple);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(_state(container).configuration.mode, EqMode.simple);
+    await tester.tap(find.byKey(const ValueKey('eq-edit-advanced')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resume Advanced Draft'));
+    await tester.pumpAndSettle();
+    expect(_state(container).configuration.mode, EqMode.advanced);
+    expect(find.byKey(const ValueKey('eq-fader-bank')), findsNothing);
   }, skip: !sqliteAvailable);
 
   group('goldens', () {

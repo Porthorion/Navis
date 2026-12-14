@@ -3340,7 +3340,7 @@
   "eqZoneMids": "Mids",
   "eqZoneTreble": "Treble",
   "eqFaderHint": "Drag up to boost, down to cut",
-  "eqBandLabel": "{zone} · {frequency}",
+  "eqBandLabel": "{zone} · {frequency} Hz",
   "@eqBandLabel": {"placeholders": {"zone": {"type": "String"}, "frequency": {"type": "String"}}},
   "eqFaderSemantics": "{zone}, {frequency} hertz",
   "@eqFaderSemantics": {"placeholders": {"zone": {"type": "String"}, "frequency": {"type": "String"}}},

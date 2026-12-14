@@ -7226,7 +7226,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String eqBandLabel(String zone, String frequency) {
-    return '$zone · $frequency';
+    return '$zone · $frequency Hz';
   }
 
   @override

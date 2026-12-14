@@ -249,11 +249,18 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       ? _faderBank.currentState?.dragBy(index, dy, cancel: cancel)
       : _graph.currentState?.dragBand(index, dx, dy, cancel: cancel);
 
+  /// A pointer drag still owns the graph session. A token that another edit
+  /// (a mode switch, a Band On toggle) already ended is stale, not live.
+  bool get _dragLive {
+    final token = _graphToken;
+    return token != null && controller.graphEditIsCurrent(token);
+  }
+
   /// One ±[delta] dB step of the band as a single undo entry (the graph's
   /// `_step` pattern): the −/+ buttons, the keyboard and screen readers.
   void _stepGain(int index, double delta) {
     // Not while a pointer drag owns the session or a number is being typed.
-    if (_parameter != null || _graphToken != null) return;
+    if (_parameter != null || _dragLive) return;
     final config = ref.read(equalizerProvider).requireValue.configuration;
     if (index < 0 || index >= config.filters.length) return;
     final filter = config.filters[index];
@@ -268,27 +275,35 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     _endGraph();
   }
 
-  /// Diagnostics: presses the panel's − or + for the selected band.
-  Future<void> nudge({required bool up}) async {
+  /// Diagnostics: presses the panel's − or + for the selected band. False when
+  /// a drag or a number entry owns the editor, so nothing was pressed.
+  Future<bool> nudge({required bool up}) async {
     final value = ref.read(equalizerProvider).requireValue;
     final index = _selected(value);
     if (index == null || !usesFaders) {
       throw const FormatException('Nudge needs a fader mode and a band.');
     }
+    if (_parameter != null || _dragLive) return false;
     _stepGain(index, up ? .5 : -.5);
     await controller.flushEdits();
+    return true;
   }
 
   Future<void> flushGraphEdits() => controller.flushEdits();
 
-  Future<Map<String, Object>> profileGraph(int index) async {
-    final result = await _graph.currentState!.profileDrag(index);
+  /// Null while no graph canvas is mounted (loading, or the fader modes).
+  Future<Map<String, Object>?> profileGraph(int index) async {
+    final graph = _graph.currentState;
+    if (graph == null) return null;
+    final result = await graph.profileDrag(index);
     await controller.flushEdits();
     return result;
   }
 
   void editNumber(String parameter) {
-    if (_parameter != null) return;
+    // A second finger can reach a number field mid-drag: beginning a preview
+    // would end the drag's session and strand its edits unsaved.
+    if (_parameter != null || _dragLive) return;
     final value = ref.read(equalizerProvider).requireValue;
     final config = value.configuration;
     final index = _selected(value);
@@ -610,10 +625,10 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
             onEditAdvanced: () => unawaited(_advanced()),
           );
     final short = constraints.maxHeight < 320;
-    // The strip and hint give way to the bank while typing (the keyboard takes
-    // the height) and in short stacked panes.
-    final showStrip =
-        !editing && !(sideBySide ? short : constraints.maxHeight < 480);
+    // The strip and hint stay while typing (the editor only disables the bank)
+    // and give way to the bank in short panes, which includes a phone with the
+    // keyboard up.
+    final showStrip = !(sideBySide ? short : constraints.maxHeight < 480);
     if (sideBySide) {
       final panelWidth = math
           .min(360, math.max(300, constraints.maxWidth * .34))
