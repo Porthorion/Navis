@@ -442,7 +442,12 @@ class DiagnosticsPresentationController {
     if (!editor.mounted) throw const DiagnosticsPresentationUnavailable();
     switch (action) {
       case 'profileGraph':
+        // Frame profiling drives the graph canvas, which Simple and 10 Bands
+        // replace with faders.
+        if (screen.usesFaders) throw const DiagnosticsPresentationUnavailable();
         return screen.profileGraph(index);
+      case 'nudge':
+        await screen.nudge(up: value != 'down');
       case 'selectBand':
         screen.selectBand(index);
       case 'dragBand':
