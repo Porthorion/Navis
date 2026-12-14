@@ -332,7 +332,8 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Back at the Up Next half stop steps down to the peek again.',
+        'Back at the Up Next half stop steps down to the peek again, and Back '
+        'still closes lyrics before the player after a brief playback gap.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

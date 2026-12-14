@@ -16078,23 +16078,6 @@ void main() {
       },
     );
 
-    testWidgets('BH1: Back at half after a short playback gap (queue replaced) '
-        'is the peek', (tester) async {
-      final playing = ValueNotifier<PlaybackSnapshot>(playback);
-      addTearDown(playing.dispose);
-      final container = await open(tester, playing: playing, expand: false);
-      // Replacing the queue: empty for a moment, shorter than the mini
-      // player's slide-out, then the new queue.
-      playing.value = const PlaybackSnapshot.idle();
-      await tester.pump(const Duration(milliseconds: 50));
-      playing.value = playback;
-      await tester.pumpAndSettle();
-      container.read(playerOverlayStackProvider.notifier).expand();
-      await tester.pumpAndSettle();
-      await slowDragToHalf(tester);
-      await backAtHalfIsPeek(tester, container);
-    });
-
     Future<ProviderContainer> openAfterGap(WidgetTester tester) async {
       final playing = ValueNotifier<PlaybackSnapshot>(playback);
       addTearDown(playing.dispose);
@@ -16107,6 +16090,20 @@ void main() {
       await tester.pumpAndSettle();
       return container;
     }
+
+    testWidgets('BH1: Back at half after a short playback gap (queue replaced) '
+        'is the peek, then the next Back collapses', (tester) async {
+      final container = await openAfterGap(tester);
+      await slowDragToHalf(tester);
+      await backAtHalfIsPeek(tester, container);
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        expanded(container),
+        isFalse,
+        reason: 'Back at the peek collapses',
+      );
+    });
 
     testWidgets('BH1: Back closes inline lyrics, not the player, after a '
         'short playback gap', (tester) async {
