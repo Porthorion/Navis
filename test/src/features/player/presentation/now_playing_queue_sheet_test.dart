@@ -575,6 +575,22 @@ void main() {
       expect(relay.probe!(const Offset(200, 40)), InnerDragClaim.any);
     });
 
+    testWidgets('settling back to rest is at rest: only the controls claim', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      relay.begin!();
+      relay.update!(-50);
+      await tester.pump();
+      relay.end!(0);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(sheet(tester).debugValue, greaterThan(0));
+      expect(relay.probe!(const Offset(200, 40)), InnerDragClaim.none);
+      expect(relay.probe!(inControls(tester)), InnerDragClaim.upward);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a full queue (route open) is never claimed', (tester) async {
       final relay = PlayerSheetInnerDrag();
       final container = await pumpSheet(tester, relay: relay);
@@ -705,11 +721,11 @@ void main() {
         await tester.pump();
         relay.end!(0);
         await tester.pump();
-        expect(sheet(tester).debugValue, anyOf(0, 1));
+        expect(sheet(tester).debugValue, 0);
       },
     );
 
-    testWidgets('text 2.0 at 320x568: a short pull still reaches the stop', (
+    testWidgets('text 2.0 at 320x568: a short pull ends at the full queue', (
       tester,
     ) async {
       final relay = PlayerSheetInnerDrag();
@@ -725,7 +741,9 @@ void main() {
       await tester.pump();
       relay.end!(0);
       await tester.pumpAndSettle();
-      expect(sheet(tester).debugValue, greaterThan(0));
+      // No half stop fits here, so the pull's next stop is the full queue (the
+      // shell test drives the same screen with a real finger).
+      expect(sheet(tester).debugValue, 1);
     });
 
     testWidgets('the inset strip shift is part of the revealed rows', (

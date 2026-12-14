@@ -3853,8 +3853,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
             lyricsBand: lyricsBandLayer,
             // The sheet (below) draws the panel; the column keeps its height.
-            transportKey: upNextFit == null ? null : _transportKey,
-            actionsKey: upNextFit == null ? null : _actionsKey,
+            // Always keyed (lyrics toggling must not remount them).
+            transportKey: _transportKey,
+            actionsKey: _actionsKey,
             peek: upNextFit == null
                 ? null
                 : SizedBox(

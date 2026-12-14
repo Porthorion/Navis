@@ -303,20 +303,22 @@ void main() {
       expect(progress.value, 1);
     });
 
-    testWidgets('a claimed fling is one end call: no onSwipeUp, one haptic', (
-      tester,
-    ) async {
-      await pumpRig(tester);
-      final spy = HapticsSpy.install(tester);
-      await tester.flingFrom(mid, const Offset(0, -150), 2000);
-      await tester.pumpAndSettle();
-      expect(swipeUps, 0);
-      expect(sheet.log.where((l) => l.startsWith('end')).length, 1);
-      final endVelocity = int.parse(sheet.log.last.split(' ')[1]);
-      expect(endVelocity, lessThan(-300));
-      // The sheet plays the open haptic itself; the player adds none.
-      expect(await spy.take(tester), isEmpty);
-    });
+    testWidgets(
+      'a claimed fling is one end call: no onSwipeUp, no haptic from the player',
+      (tester) async {
+        await pumpRig(tester);
+        final spy = HapticsSpy.install(tester);
+        await tester.flingFrom(mid, const Offset(0, -150), 2000);
+        await tester.pumpAndSettle();
+        expect(swipeUps, 0);
+        expect(sheet.log.where((l) => l.startsWith('end')).length, 1);
+        final endVelocity = int.parse(sheet.log.last.split(' ')[1]);
+        expect(endVelocity, lessThan(-300));
+        // The rig's sheet plays none either (a real one settling at half plays
+        // none, like its own detector); the player adds none.
+        expect(await spy.take(tester), isEmpty);
+      },
+    );
 
     testWidgets('mode any claims a downward drag at once (half stop)', (
       tester,

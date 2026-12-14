@@ -15747,14 +15747,21 @@ void main() {
       Size size = const Size(390, 844),
       double textScale = 1,
       _RecordingLikePlaybackHandler? handler,
+      bool casting = false,
     }) async {
       setAdaptiveTestViewport(tester, size);
       tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      final fakeCast = FakeCastController();
+      addTearDown(fakeCast.dispose);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final container = _createContainerWithDatabase(
         overrides: <Override>[
           ..._authenticatedShellOverrides(playback: playback),
           if (handler != null) audioHandlerProvider.overrideWithValue(handler),
+          if (casting) ...<Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fakeCast),
+          ],
           appSettingsProvider.overrideWithValue(
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
@@ -15895,7 +15902,10 @@ void main() {
       Size size = const Size(390, 844),
       double textScale = 1,
       _RecordingLikePlaybackHandler? handler,
+      bool casting = false,
     }) async {
+      final fakeCast = FakeCastController();
+      addTearDown(fakeCast.dispose);
       setAdaptiveTestViewport(tester, size);
       tester.platformDispatcher.textScaleFactorTestValue = textScale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -15903,6 +15913,10 @@ void main() {
         overrides: <Override>[
           ..._authenticatedShellOverrides(playback: playback),
           if (handler != null) audioHandlerProvider.overrideWithValue(handler),
+          if (casting) ...<Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fakeCast),
+          ],
           appSettingsProvider.overrideWithValue(
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
@@ -15945,10 +15959,8 @@ void main() {
     bool expanded(ProviderContainer c) => c.read(playerSheetExpandedProvider);
 
     Offset onActions(WidgetTester tester) => tester.getCenter(actionRow.first);
-    Offset onCover(WidgetTester tester) => Offset(
-      195,
-      (tester.getTopLeft(find.byType(NowPlayingScreen)).dy + 230),
-    );
+    Offset onCover(WidgetTester tester) =>
+        Offset(195, tester.getTopLeft(find.byType(NowPlayingScreen)).dy + 230);
 
     /// A slow finger, [dy] up in steps, held (no fling).
     Future<TestGesture> hold(
@@ -16067,6 +16079,84 @@ void main() {
       expect(expanded(container), isFalse);
     });
 
+    testWidgets('a down fling on the cover just after a pull is released '
+        'collapses the player (the sheet is settling to rest)', (tester) async {
+      final container = await open(tester);
+      final g = await hold(tester, onActions(tester), -50);
+      await g.up();
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.flingFrom(onCover(tester), const Offset(0, 400), 1500);
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('A2: a second finger tapping Pause during a held pull '
+        'neither throws nor moves the player; the sheet ends at a stop', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final top0 = tester.getTopLeft(header).dy;
+      final g = await hold(tester, onActions(tester), -100);
+      final g2 = await tester.startGesture(tester.getCenter(pause.first));
+      await g2.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      await g.up();
+      await bounded(tester);
+      expect(tester.takeException(), isNull);
+      expect(expanded(container), isTrue);
+      expect(tester.getTopLeft(find.byType(NowPlayingScreen)).dy, 0);
+      expect(queueOpen(container), isFalse);
+      // At a stop: back at the peek, or at half (never mid-travel).
+      expect(
+        halfHeader.evaluate().isNotEmpty ||
+            (tester.getTopLeft(header).dy - top0).abs() < 1,
+        isTrue,
+      );
+    });
+
+    testWidgets('A2: the sheet unmounting mid-claim (rotate away and back) '
+        'drops the claim: the next down fling on the cover collapses', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final g = await hold(tester, onActions(tester), -120);
+      setAdaptiveTestViewport(tester, const Size(844, 390));
+      await tester.pump(const Duration(milliseconds: 100));
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pump(const Duration(milliseconds: 100));
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(expanded(container), isTrue);
+      await tester.flingFrom(onCover(tester), const Offset(0, 400), 1500);
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a plain tap on the action row cast button opens the picker '
+        'with the relay attached', (tester) async {
+      await open(tester, casting: true);
+      await tester.tap(find.byTooltip('Cast to Device'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.byKey(const ValueKey<String>('castDevicePicker')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a plain tap on the transport Pause toggles with the relay '
+        'attached', (tester) async {
+      final handler = _TransportRecordingHandler();
+      await open(tester, handler: handler);
+      await tester.tap(pause.first);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(handler.calls, <String>['pause']);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Back during a pull returns the sheet and the next pull '
         'starts clean', (tester) async {
       final container = await open(tester);
@@ -16145,8 +16235,9 @@ void main() {
       await g.moveBy(const Offset(0, -150));
       await g.up();
       await bounded(tester);
-      // The next stop: the half header where the screen offers one, else full.
-      expect(halfHeader.evaluate().isNotEmpty || queueOpen(container), isTrue);
+      // No half stop fits at this size: the next stop is the full queue.
+      expect(queueOpen(container), isTrue);
+      expect(halfHeader, findsNothing);
       expect(expanded(container), isTrue);
       expect(tester.takeException(), isNull);
     });

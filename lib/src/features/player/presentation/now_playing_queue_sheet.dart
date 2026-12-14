@@ -107,7 +107,7 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   final int? midStopMinUpcoming;
 
   /// The expanded player's relay: while mounted the sheet takes the drags the
-  /// player hands over (an upward drag that starts on [claimRegion], any drag
+  /// player hands over (an upward drag that starts on [claimRegions], any drag
   /// once the sheet is above its rest).
   final PlayerSheetInnerDrag? innerDrag;
 
@@ -306,13 +306,16 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   /// Whether the relay may hand this drag over (the start is global): never
   /// while the queue is open or a finger already moves the sheet; from any
-  /// start once the sheet is above its rest (a half stop, or settling); from
-  /// the rest only upward from the controls.
+  /// start once the sheet is above its rest or heading there (a half stop, or
+  /// settling toward one); at rest, or settling back to it, only upward from
+  /// the controls.
   InnerDragClaim _probeClaim(Offset globalStart) {
     if (!mounted || _gestureDragging || ref.read(queueOverlayVisibleProvider)) {
       return InnerDragClaim.none;
     }
-    if (_controller.value > 0 || _animTarget > 0) return InnerDragClaim.any;
+    // Heading above its rest: take any drag. Settling back to rest (target 0)
+    // is at rest for the player: only the controls claim, upward.
+    if (_animTarget > 0) return InnerDragClaim.any;
     Rect? region;
     for (final key in widget.claimRegions) {
       final box = key.currentContext?.findRenderObject();
