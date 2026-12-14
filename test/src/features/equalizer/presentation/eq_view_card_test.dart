@@ -115,13 +115,13 @@ void main() {
     expect(find.text('Off'), findsNothing);
   }, skip: !sqliteAvailable);
 
-  testWidgets('1280: a single centred column no wider than 720', (
+  testWidgets('a 960 window pane: a single centred column no wider than 720', (
     tester,
   ) async {
-    await _view(tester, size: const Size(1280, 800), desktop: true);
-    final rect = tester.getRect(_edit);
+    await _view(tester, size: const Size(632, 800), desktop: true);
+    final rect = tester.getRect(_picker);
     expect(rect.width, lessThanOrEqualTo(720));
-    expect(rect.center.dx, 640);
+    expect(rect.center.dx, 316);
     expect(find.byType(Scrollable), findsOneWidget);
   }, skip: !sqliteAvailable);
 
