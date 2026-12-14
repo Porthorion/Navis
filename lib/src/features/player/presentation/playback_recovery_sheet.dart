@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 
@@ -70,6 +71,22 @@ class _PlaybackRecoverySheetState
     }
   }
 
+  Future<void> _copyDetails() async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      await ref.read(playbackRecoveryServiceProvider).copyDetails();
+      if (!mounted) return;
+      showAppNotice(context, message: l10n.startupDetailsCopied);
+    } on Object {
+      if (!mounted) return;
+      showAppNotice(
+        context,
+        message: l10n.playbackRecoveryActionFailed,
+        level: AppNoticeLevel.error,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -103,6 +120,17 @@ class _PlaybackRecoverySheetState
                   Navigator.of(context).pop();
                 },
                 child: Text(l10n.playbackRecoveryRetry),
+              ),
+              if (Theme.of(context).platform == TargetPlatform.android) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () => _run(recovery.restartNavis),
+                  child: Text(l10n.playbackRecoveryRestart),
+                ),
+              ],
+              TextButton(
+                onPressed: _copyDetails,
+                child: Text(l10n.startupCopyDetails),
               ),
               const SizedBox(height: 8),
               OutlinedButton(

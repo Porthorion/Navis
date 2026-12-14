@@ -222,6 +222,15 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'The playback recovery sheet can restart Navis and copy details.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Tapping play or a radio station right as Navis starts now waits for '
+        'playback to be ready instead of failing.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Storage & Cache bar uses fixed colours with a small gap between parts, and even a tiny part stays visible.',
         type: ChangelogEntryType.improvement,
       ),

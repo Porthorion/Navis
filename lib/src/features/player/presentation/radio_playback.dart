@@ -19,7 +19,10 @@ void toggleRadioStation(
   required bool isPlaying,
 }) {
   final handler = ref.read(audioHandlerProvider);
-  if (handler == null) return;
+  if (handler == null) {
+    unawaited(_retryAfterStartup(context, ref, station, isPlaying: isPlaying));
+    return;
+  }
 
   ref.read(regularQueueReplacementEpochProvider.notifier).bump();
   if (isPlaying) {
@@ -67,6 +70,27 @@ void toggleRadioStation(
           );
         }),
   );
+}
+
+/// A tap during startup waits for the bootstrap attempt (at most its
+/// deadline), then runs again; no handler by then shows the radio error.
+Future<void> _retryAfterStartup(
+  BuildContext context,
+  WidgetRef ref,
+  InternetRadioStation station, {
+  required bool isPlaying,
+}) async {
+  await ref.read(audioBootstrapControllerProvider.notifier).settled();
+  if (!context.mounted) return;
+  if (ref.read(audioHandlerProvider) == null) {
+    showAppNotice(
+      context,
+      message: AppLocalizations.of(context)!.radioPlaybackError,
+      level: AppNoticeLevel.error,
+    );
+    return;
+  }
+  toggleRadioStation(context, ref, station, isPlaying: isPlaying);
 }
 
 String radioErrorMessage(AppLocalizations l10n, Object error) {

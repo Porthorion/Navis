@@ -1807,6 +1807,7 @@ class AudioBootstrapState {
 
 class AudioBootstrapController extends Notifier<AudioBootstrapState> {
   Future<void>? _inFlight;
+  Completer<void>? _presented;
   Timer? _retryTimer;
   bool _didAttempt = false;
   bool _retryAfterRetirement = false;
@@ -1828,6 +1829,18 @@ class AudioBootstrapController extends Notifier<AudioBootstrapState> {
       return;
     }
     unawaited(_initialize());
+  }
+
+  /// Completes when the startup attempt in progress is ready, failed or past
+  /// its presentation deadline, so a tap that needs the handler waits at most
+  /// the bootstrap deadline. Returns at once unless an attempt is initializing;
+  /// it never starts one (`main` does at launch). Never joins [_inFlight]: a
+  /// stuck native construction can outlive the deadline.
+  Future<void> settled() {
+    if (state.status != AudioBootstrapStatus.initializing) {
+      return Future<void>.value();
+    }
+    return _presented?.future ?? Future<void>.value();
   }
 
   /// Wait for any handler construction/queue restoration before clearing all
@@ -1870,6 +1883,8 @@ class AudioBootstrapController extends Notifier<AudioBootstrapState> {
       'Playback initialization was stopped.',
       attempt: _activeAttempt,
     );
+    // The superseded attempt's deadline no longer fires; release its waiters.
+    if (!(_presented?.isCompleted ?? true)) _presented!.complete();
   }
 
   Future<void> retry() {
@@ -1910,7 +1925,7 @@ class AudioBootstrapController extends Notifier<AudioBootstrapState> {
             state.status == AudioBootstrapStatus.failed)) {
       return Future<void>.value();
     }
-    final presented = Completer<void>();
+    final presented = _presented = Completer<void>();
     final finished = Completer<void>();
     final attemptId = ++_attemptEpoch;
     _activeAttempt = attemptId;
