@@ -6600,7 +6600,12 @@ void main() {
         for (final grp in groups) {
           expect(entr(grp), findsWidgets, reason: '$layout $grp key');
           for (final o in opacities(tester, grp)) {
-            expect(o.opacity, 0, reason: '$layout $grp below 0.6');
+            // AR1: the cover is already fully in; the text rows wait for 0.6.
+            expect(
+              o.opacity,
+              grp == 'cover' ? 1 : 0,
+              reason: '$layout $grp below 0.6',
+            );
           }
         }
         g = await dragSheetTo(
@@ -6611,11 +6616,6 @@ void main() {
           gesture: g,
         );
         expect(progress.value, inExclusiveRange(0.7, 0.85));
-        for (var i = 0; i < opacities(tester, 'cover').length; i++) {
-          final o = opacities(tester, 'cover')[i].opacity;
-          expect(o, inExclusiveRange(0, 1));
-          expect(matrix(tester, 'cover', i).storage[0], lessThan(1));
-        }
         for (var i = 0; i < opacities(tester, 'meta').length; i++) {
           expect(
             matrix(tester, 'meta', i).getTranslation().y,
@@ -6726,7 +6726,8 @@ void main() {
           0.8,
         );
         expect(entr('cover'), findsWidgets, reason: 'entrance key');
-        for (final o in opacities(tester, 'cover')) {
+        // The cover is fully in by 0.5 (AR1); the action row still fades.
+        for (final o in opacities(tester, 'actions')) {
           expect(o.opacity, inExclusiveRange(0, 1));
         }
         for (final grp in groups) {

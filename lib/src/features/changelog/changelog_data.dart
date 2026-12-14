@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The cover shows sooner while you drag the player open.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Equalizer page is a quiet overview with your presets and output '
         'settings right on the page. Edit opens the curve in a full-window '
         'editor with a compact top bar and a band panel docked under the graph, '
