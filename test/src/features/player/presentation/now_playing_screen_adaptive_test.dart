@@ -5576,6 +5576,37 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    // QP1 P1: a slow drag reveals more songs than the peek's two rows, held
+    // at 60% of the sheet's travel (the half stop is off with lyrics on).
+    for (final (name, scaler, lyrics) in <(String, TextScaler?, bool)>[
+      ('drag60', null, false),
+      ('drag60_text150', const TextScaler.linear(1.5), true),
+    ]) {
+      testWidgets('golden phone 390x844 $name', (tester) async {
+        await openPeek(tester, const Size(390, 844), textScaler: scaler);
+        if (lyrics) {
+          await tester.tap(byKey('nowPlayingLyricsAction'));
+          await settleSheet(tester);
+        }
+        expect(visibleRows(), 2);
+        final g = await tester.startGesture(tester.getCenter(header.first));
+        for (var i = 0; i < 10; i++) {
+          await g.moveBy(const Offset(0, -40));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pump();
+        expect(visibleRows(), greaterThan(2), reason: 'more songs revealed');
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile(
+            'goldens/now_playing_up_next_phone_390x844_$name.png',
+          ),
+        );
+        await g.up();
+        await settleSheet(tester);
+      }, skip: !sqliteAvailable);
+    }
+
     testWidgets('golden tablet 1280x800', (tester) async {
       await upNextGolden(
         tester,

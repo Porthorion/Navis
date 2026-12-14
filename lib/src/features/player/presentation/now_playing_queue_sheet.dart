@@ -59,6 +59,8 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
     this.halfRows = 0,
     this.halfBlock,
     this.halfFade,
+    this.hiddenRest = false,
+    this.midStopMinUpcoming,
   });
 
   final int peekRows;
@@ -78,7 +80,8 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   /// The sheet's top at the half stop; null when half is not offered.
   final double? halfTop;
 
-  /// The rows the sheet shows at half.
+  /// The rows the sheet shows at half. Unused: the rows follow the
+  /// geometry now (see `nowPlayingQueueRevealRows`); hosts may still pass it.
   final int halfRows;
 
   /// The half header, painted above the sheet (the cover, title, transport,
@@ -88,6 +91,16 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   /// 0 at the peek, 1 from half up: how far the rest block has given way to
   /// [halfBlock]. The host fades its rest block (and ignores it) by this.
   final ValueNotifier<double>? halfFade;
+
+  /// The sheet rests below the body, out of sight and out of reach (pass
+  /// `peekRows: 0` and `peekHeight: 0`): the mid stop ([halfTop], without a
+  /// [halfBlock]) is then its peek, and it announces itself as collapsed.
+  /// Drive it with [NowPlayingQueueSheetState.dragStart] and friends.
+  final bool hiddenRest;
+
+  /// The upcoming songs the mid stop needs: 2 by default (Up Next's half),
+  /// 0 when [hiddenRest] (an empty queue still peeks at "Nothing Up Next").
+  final int? midStopMinUpcoming;
 
   @override
   ConsumerState<NowPlayingQueueSheet> createState() =>
@@ -141,8 +154,11 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   double get _range => math.max(1, widget.bodyHeight - widget.peekHeight);
 
-  /// The queue's own offer: half needs two upcoming songs.
-  bool _upcomingTwo() {
+  /// The queue's own offer: the mid stop needs [midStopMinUpcoming] upcoming
+  /// songs (two for Up Next's half).
+  bool _upcomingEnough() {
+    final min = widget.midStopMinUpcoming ?? (widget.hiddenRest ? 0 : 2);
+    if (min == 0) return true;
     final queue = ref.read(queueProvider);
     final playback = ref.read(playerStateProvider);
     return nowPlayingUpNextIndexes(
@@ -151,12 +167,12 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
           repeatAll:
               playback.repeatMode == AudioServiceRepeatMode.all ||
               playback.repeatMode == AudioServiceRepeatMode.group,
-          count: 2,
+          count: min,
         ).length >=
-        2;
+        min;
   }
 
-  bool get _halfOn => widget.halfTop != null && _upcomingTwo();
+  bool get _halfOn => widget.halfTop != null && _upcomingEnough();
 
   /// The controller value of the half stop (only meaningful when [_halfOn]).
   double get _halfValue => 1 - (widget.halfTop ?? _keptTop ?? 0) / _range;
@@ -247,7 +263,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   void didUpdateWidget(NowPlayingQueueSheet old) {
     super.didUpdateWidget(old);
     if (!_atHalf || _gestureDragging) return;
-    if (widget.halfTop == null || !_upcomingTwo()) {
+    if (widget.halfTop == null || !_upcomingEnough()) {
       // Lyrics came on, the queue ran short, or the room went: the peek.
       _leavingHalf = true;
       _animateTo(0);
@@ -339,7 +355,12 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       up =
           value >=
           (halfOn ? math.max(threshold, (_halfValue + 1) / 2) : threshold);
-      if (!up && halfOn && value > _halfValue / 2) return _goHalf();
+      // A hidden sheet peeks once a bit more than one row is out; Up Next's
+      // half needs half of the way.
+      final peekFrom = widget.hiddenRest
+          ? nowPlayingUpNextRowHeight(context, compact: true) / _range
+          : _halfValue / 2;
+      if (!up && halfOn && value > peekFrom) return _goHalf();
     }
     up ? _goFull() : _goPeek();
   }
@@ -410,6 +431,31 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     setState(() {});
     _settle(0);
   }
+
+  /// A drag the sheet does not hear itself (a hidden sheet has nothing to
+  /// touch): the host relays the finger, `dragEnd` takes the release velocity
+  /// (negative is up) and settles like the sheet's own detector.
+  void dragStart() {
+    _detectorStart(DragStartDetails());
+    setState(() {});
+  }
+
+  void dragUpdate(double dy) => _detectorUpdate(
+    DragUpdateDetails(
+      globalPosition: Offset.zero,
+      delta: Offset(0, dy),
+      primaryDelta: dy,
+    ),
+  );
+
+  void dragEnd(double velocity) => _detectorEnd(
+    DragEndDetails(
+      velocity: Velocity(pixelsPerSecond: Offset(0, velocity)),
+      primaryVelocity: velocity,
+    ),
+  );
+
+  void dragCancel() => _detectorCancel();
 
   Widget _nowPlayingRow(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -568,9 +614,15 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               final isFull = progress >= 0.999;
               final isHalf =
                   halfOn && (progress - halfValue).abs() < 0.01 && !isFull;
-              // Rows beyond the peek's join once the sheet leaves it.
-              final rows = halfOn && progress > 0
-                  ? widget.halfRows
+              // Rows join as the sheet rises, as many as fill what shows
+              // (the half stop's rows exactly): a slow drag reveals them.
+              final rows = progress > 0
+                  ? nowPlayingQueueRevealRows(
+                      context,
+                      visibleHeight:
+                          widget.bodyHeight - (1 - progress) * _range,
+                      min: math.max(widget.peekRows, widget.hiddenRest ? 1 : 0),
+                    )
                   : widget.peekRows;
               final panelHeight = rows == widget.peekRows
                   ? widget.peekHeight
@@ -689,27 +741,56 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   child: surface,
                 ),
               );
-              return Transform.translate(
-                offset: Offset(0, (1 - progress) * _range),
-                child: Semantics(
-                  container: true,
-                  label: l10n.nowPlayingUpNextTitle,
-                  value: isFull
-                      ? l10n.nowPlayingUpNextExpanded
-                      : isHalf
-                      ? l10n.nowPlayingUpNextHalf
-                      : l10n.nowPlayingUpNextCollapsed,
-                  // Only the actions that work from this stop.
-                  customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
-                    if (isFull || isHalf)
-                      CustomSemanticsAction(
-                        label: l10n.nowPlayingQueueCollapse,
-                      ): _goPeek,
-                    if (!isFull)
-                      CustomSemanticsAction(label: l10n.nowPlayingQueueExpand):
-                          _goFull,
-                  },
-                  child: interactive,
+              // At exactly 0 the panel would sit in the inset strip, so it stays
+              // hidden through a drag's or an animation's first frame.
+              final hidden = widget.hiddenRest && progress == 0;
+              // Hidden mode rests with the surface's top at the body's bottom,
+              // so the inset strip below would show 1 dp of surface per dp of
+              // travel plus the strip. Push it off-screen and let it catch up
+              // to the stop, so the surface tracks the finger from the edge.
+              final stripShift = widget.hiddenRest
+                  ? (1 -
+                            (progress / math.max(0.01, _halfValue)).clamp(
+                              0.0,
+                              1.0,
+                            )) *
+                        widget.bottomInset
+                  : 0.0;
+              // Hidden: nothing paints, hits or announces, and no ticker runs.
+              // Wrapped here, not around the sheet: its controller ticks from
+              // the State, so a Queue tap still animates it up.
+              return Offstage(
+                offstage: hidden,
+                child: ExcludeFocus(
+                  excluding: hidden,
+                  child: TickerMode(
+                    enabled: !hidden,
+                    child: Transform.translate(
+                      offset: Offset(0, (1 - progress) * _range + stripShift),
+                      child: Semantics(
+                        container: true,
+                        label: l10n.nowPlayingUpNextTitle,
+                        value: isFull
+                            ? l10n.nowPlayingUpNextExpanded
+                            : isHalf && !widget.hiddenRest
+                            ? l10n.nowPlayingUpNextHalf
+                            : l10n.nowPlayingUpNextCollapsed,
+                        // Only the actions that work from this stop.
+                        customSemanticsActions:
+                            <CustomSemanticsAction, VoidCallback>{
+                              if (isFull || isHalf)
+                                CustomSemanticsAction(
+                                  label: l10n.nowPlayingQueueCollapse,
+                                ): _goPeek,
+                              if (!isFull)
+                                CustomSemanticsAction(
+                                  label: l10n.nowPlayingQueueExpand,
+                                ): _goFull,
+                            },
+                        child: interactive,
+                      ),
+                    ),
+                  ),
                 ),
               );
             },
