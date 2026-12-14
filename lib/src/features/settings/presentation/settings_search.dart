@@ -826,7 +826,8 @@ List<SettingsSearchHit> searchSettings(
 ///
 /// A target matches `(item, opt)`: a target without `opt` also answers a
 /// focus that has one (the host row of a sheet option), a target with `opt`
-/// answers only that key.
+/// answers only that key. The first target to mount takes the focus, so a page
+/// registers either one host target or opt-keyed ones for an item, not both.
 ///
 /// When no target takes the focus by the first post-frame (the row is gated
 /// off, so it is not built), the scope moves the focus to the row's `gate`,
@@ -874,9 +875,10 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
     super.didUpdateWidget(oldWidget);
     // The page stays open under a new `focus` (a search result shown in the
     // two-pane page): its targets are told, and the new one reveals.
-    if (widget.focus != null &&
-        (widget.focus != oldWidget.focus || widget.opt != oldWidget.opt)) {
-      _generation++;
+    if (widget.focus != oldWidget.focus || widget.opt != oldWidget.opt) {
+      // A cleared focus clears the scope too, so a row that mounts later is
+      // not lit by a stale one.
+      if (widget.focus != null) _generation++;
       _reset();
     }
   }
@@ -890,7 +892,7 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
     setState(() {
       _hint = item.gate == null
           ? null
-          : (gate: next, row: _hint?.row ?? widget.focus!);
+          : (gate: next, row: _hint?.row ?? widget.focus ?? item);
       _item = next;
       _opt = null;
       _generation++;

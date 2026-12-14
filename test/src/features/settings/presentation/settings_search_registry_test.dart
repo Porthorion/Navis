@@ -298,6 +298,16 @@ void main() {
       expect(_lit(tester, host), isTrue);
     });
 
+    testWidgets('a cleared focus does not light a row that mounts later', (
+      tester,
+    ) async {
+      const row = SettingsSearchItem.speedPitch;
+      await tester.pumpWidget(_page(focus: row, mounted: const []));
+      await tester.pumpWidget(_page(focus: null, mounted: [(row, null)]));
+      await tester.pump();
+      expect(_lit(tester, row), isFalse);
+    });
+
     testWidgets('a new focus on an open page moves the tint', (tester) async {
       const a = SettingsSearchItem.albumQueue;
       const b = SettingsSearchItem.transitions;

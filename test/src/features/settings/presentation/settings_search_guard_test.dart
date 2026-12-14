@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
+import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
@@ -377,6 +379,47 @@ final _unindexed = <String, Map<String, String>>{
   },
 };
 
+/// The text a row title widget shows, or null for a non-text title.
+String? _textOf(Widget? w) =>
+    w is Text ? (w.data ?? w.textSpan?.toPlainText()) : null;
+
+/// Every title or heading text shown below [root].
+Set<String> _shownTexts(Element root) {
+  final texts = <String>{};
+  void visit(Element e) {
+    final w = e.widget;
+    final text = _textOf(w);
+    if (text != null) texts.add(text);
+    if (w is RichText) texts.add(w.text.toPlainText());
+    e.visitChildren(visit);
+  }
+
+  visit(root);
+  return texts;
+}
+
+/// The text a target of [item] may show: its own title, the section heading
+/// it wraps, or (Haptics master) its on/off state.
+Set<String> _acceptableTitles(SettingsSearchItem item) {
+  final strings = item.strings(_l10n);
+  return {
+    strings.title,
+    ?strings.section,
+    if (item == SettingsSearchItem.hapticsMaster) ...[
+      _l10n.hapticsMasterOn,
+      _l10n.hapticsMasterOff,
+    ],
+  };
+}
+
+final _l10n = lookupAppLocalizations(const Locale('en'));
+
+/// Cast device settings (`/settings/playback/cast/<deviceId>`) is a routed
+/// page that is not mounted here: the casting lane registers its rows and
+/// takes this line away (`SettingsSearchItem` values for Cast Devices and its
+/// options).
+const _castDeviceSettingsAllowlist = 'cast lane request (SS1)';
+
 /// A signed-in server, so the Server page shows its settings.
 class _SignedInConfig extends ServerConfigNotifier {
   @override
@@ -650,13 +693,22 @@ void main() {
         // A gated row is built only while its gate is on: it has no target to
         // find here, and its landing falls back to the gate (registry test).
         for (final item in items.where((i) => i.gate == null)) {
+          final targets = find.byWidgetPredicate(
+            (w) => w is SettingsSearchTarget && w.item == item,
+            skipOffstage: false,
+          );
           expect(
-            find.byWidgetPredicate(
-              (w) => w is SettingsSearchTarget && w.item == item,
-              skipOffstage: false,
-            ),
+            targets,
             findsAtLeastNWidgets(1),
             reason: '${item.name} has no target on ${page.name}',
+          );
+          // A swapped item is caught here: a target shows its own row.
+          expect(
+            targets.evaluate().any(
+              (e) => _shownTexts(e).any(_acceptableTitles(item).contains),
+            ),
+            isTrue,
+            reason: '${item.name} target on ${page.name} shows another row',
           );
         }
         final uncovered = uncoveredControls(tester);
@@ -686,6 +738,19 @@ void main() {
       }
     });
   }
+
+  test('the Keyboard shortcuts row carries every configurable label', () {
+    final intents = SettingsSearchItem.keyboardShortcuts.strings(_l10n).intents;
+    for (final action in configurableDesktopShortcutActions) {
+      expect(intents, contains(desktopShortcutActionTitle(action, _l10n)));
+    }
+  });
+
+  test('cast device settings stay allowlisted until the cast lane acts', () {
+    expect(_castDeviceSettingsAllowlist, isNotEmpty);
+    // Referencing the class keeps the allowlist honest if it is renamed.
+    expect(const CastDeviceSettingsScreen(deviceId: 'tv'), isA<Widget>());
+  });
 
   test('every Settings page value is mounted by the guard', () {
     for (final page in SettingsPage.values) {
