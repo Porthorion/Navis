@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/render/pcm_wav.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/upnp/advance_reducer.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
@@ -279,6 +281,30 @@ class UpnpTransport implements RemoteTransport {
   /// Whether SetNext is still in use for this session.
   bool get setNextSupported => _canSetNext;
 
+  /// How long before the end the last readback confirmed the queued next
+  /// (zero: not confirmed).
+  Duration get confirmedRemaining => _confirmedRemaining;
+
+  var _readbackBroken = false;
+
+  /// False once GetMediaInfo answered NOT_IMPLEMENTED (or nothing) to a
+  /// readback: a crossfade lock must not wait for a confirmation it never gets.
+  bool get readbackWorks => !_readbackBroken;
+
+  /// A watchdog recovery began; [paced] = the entry has a crossfade tail slot.
+  void Function({required bool paced})? onStall;
+
+  /// A track whose entry carries a crossfade tail slot started playing (the
+  /// denominator of the stall rate, same definition of "paced" as [onStall]).
+  void Function()? onPacedStart;
+
+  /// SetNext was switched off for this session (the gapless gate is gone).
+  void Function()? onSetNextOff;
+
+  /// A baked boundary is being loaded by hand (the renderer ignored SetNext
+  /// or stalled at the end): a miss, whatever the deck sees next.
+  void Function()? onBakedManualAdvance;
+
   /// NOTIFYs the GENA subscription received (0 when polling only).
   int get notifies => _gena?.notifies ?? 0;
 
@@ -512,6 +538,7 @@ class UpnpTransport implements RemoteTransport {
     final token = _cur?.entry.token;
     if (token == null || token == _startedToken) return;
     _startedToken = token;
+    if (_cur?.entry.media.tail != null) onPacedStart?.call();
     _emit(RemoteStarted(token));
   }
 
@@ -929,7 +956,13 @@ class UpnpTransport implements RemoteTransport {
     if (next == null) return;
     // Only an end-ignore after a readback confirmed the next well before the
     // end proves the renderer cannot do SetNext; a late race says nothing.
-    if (_confirmedRemaining >= _confirmedEarly) {
+    // A baked boundary's SetNext(T) is confirmed lead + F early, so its
+    // ignore proves nothing about the renderer: it is a miss for the A2 rate
+    // and SetNext stays on (else the rate could never fill a block).
+    final baked = next.entry.media.headTrim != null;
+    if (baked) {
+      onBakedManualAdvance?.call();
+    } else if (_confirmedRemaining >= _confirmedEarly) {
       _disableSetNext(persist: true);
     }
     _playingSeen = false;
@@ -967,7 +1000,9 @@ class UpnpTransport implements RemoteTransport {
   // ---- SetNext ------------------------------------------------------------
 
   void _disableSetNext({required bool persist}) {
+    final was = _setNextOk;
     _setNextOk = false;
+    if (was) onSetNextOff?.call();
     if (!persist || _persisted) return;
     _persisted = true;
     final store = persistSupportsSetNext;
@@ -1031,9 +1066,18 @@ class UpnpTransport implements RemoteTransport {
 
   /// `GetMediaInfo` after a SetNext: did the renderer keep it?
   Future<void> _readback(int epoch) async {
-    final media = await _media();
-    final next = media?.nextUri?.trim() ?? 'NOT_IMPLEMENTED';
-    if (media == null || next == 'NOT_IMPLEMENTED') return;
+    final RendererMedia media;
+    try {
+      media = await _c(_client.mediaInfo());
+    } on RendererException catch (e) {
+      // Only "not implemented" proves the readback useless; a timeout or IO
+      // error says nothing (the gate keeps waiting for a confirmation).
+      if (e.kind == RendererErrorKind.notImplemented) _readbackBroken = true;
+      return;
+    }
+    final next = media.nextUri?.trim() ?? 'NOT_IMPLEMENTED';
+    _readbackBroken = next == 'NOT_IMPLEMENTED';
+    if (_readbackBroken) return;
     if (next.isNotEmpty && next == _nxt?.url.toString()) {
       final total = _lastDuration ?? _cur?.entry.media.duration;
       _confirmedRemaining = total == null ? Duration.zero : total - _lastPos;
@@ -1249,6 +1293,7 @@ class UpnpTransport implements RemoteTransport {
   Future<void> _recover(int queuedAt, {bool reload = false}) async {
     // A load queued before this ran owns the renderer now.
     var loads = queuedAt;
+    var counted = false; // one stall per episode, not per attempt
     while (_active && loads == _loads) {
       // A stall in the last seconds of a track is its end: replaying would
       // end the same way. Not an end-ignore, so SetNext stays enabled.
@@ -1267,6 +1312,10 @@ class UpnpTransport implements RemoteTransport {
           _onEvent(const RemoteEnded());
         }
         return;
+      }
+      if (!counted) {
+        counted = true;
+        onStall?.call(paced: cur?.entry.media.tail != null);
       }
       if (_recoveries >= _maxRecoveries) {
         // Never PLAYING for a rendered entry (the G9 shape): the deck retries.
@@ -1532,7 +1581,7 @@ UpnpPresenter proxyPresenter(
     // A rendered entry (the bridge holds its file) is served as a ranged WAV.
     final rendered = entry.media.renderedFile;
     final url = rendered != null
-        ? session.registerFile(rendered, format: 'wav')
+        ? await _registerRendered(session, entry.media, rendered)
         : switch (await session.registerQueueSource(source, tag: item)) {
             CastSourceRegistered(:final url) => url,
             CastSourceUnsupported(:final reason) => throw UnsupportedError(
@@ -1593,6 +1642,58 @@ UpnpPresenter proxyPresenter(
       rethrow;
     }
   };
+}
+
+/// A rendered WAV on the cast server: the whole file, or (a crossfade entry)
+/// a head-trimmed slice with its late-bound tail slot and pacing. Every call
+/// registers afresh, so a re-presented token gets a new, unlocked slot.
+Future<Uri> _registerRendered(
+  CastMediaSession session,
+  RemoteMedia media,
+  File file,
+) async {
+  final tail = media.tail;
+  final trim = media.headTrim;
+  if (tail == null && trim == null) {
+    return session.registerFile(file, format: 'wav');
+  }
+  final raf = await file.open();
+  final ByteData head;
+  final int size;
+  try {
+    head = ByteData.sublistView(await raf.read(44));
+    size = await raf.length();
+  } finally {
+    await raf.close();
+  }
+  final channels = head.getUint16(22, Endian.little);
+  final rate = head.getUint32(24, Endian.little);
+  final frame = channels * 2;
+  final skip = trim ?? 0;
+  final kept = (size - 44) ~/ frame - skip;
+  return session.registerSlices(
+    'wav',
+    length: 44 + kept * frame,
+    open: wavSliceOpener(
+      file,
+      pcmWavHeader(channels: channels, sampleRate: rate, dataLen: kept * frame),
+      skip: 44 + skip * frame,
+    ),
+    tail: tail == null
+        ? null
+        : CastTail(
+            start: 44 + tail.startFrame * frame,
+            lock: tail.lock,
+            lockTimeout: tail.lockTimeout,
+          ),
+    pacing: tail == null
+        ? null
+        : CastPacing(
+            allowedEnd: (byte) =>
+                44 + tail.allowedEndFrame(max(0, byte - 44) ~/ frame) * frame,
+            farFromTail: tail.farFromTail,
+          ),
+  );
 }
 
 /// A queue's tag never carries `artCacheFile`: the resolver finds the cover.

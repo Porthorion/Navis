@@ -592,6 +592,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
         '$error\n$stackTrace',
       );
     }
+    // The crossfade setting in its own try, so an earlier timeout (EQ, ...)
+    // cannot skip it: the first entry is presented with its tail slot only if
+    // the deck knows it.
+    if (_player.isRemote) {
+      try {
+        await _player.setCrossfade(_crossfadeSpec).timeout(_playerResetTimeout);
+      } on Object catch (error) {
+        AppLogger.warning('Failed to push the crossfade setting: $error');
+      }
+    }
 
     _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
     final inactiveDeck = _crossfadePlayer;
@@ -633,9 +643,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
     await _ready;
     if (remote == null && _outputFactory == null) return;
     final previous = _player;
+    // A remote deck mid-fade hands back index and position as a pair (past
+    // the fade midpoint the next track is what was heard); an explicit
+    // position keeps the deck's own index.
+    final point = position == null && previous is RemoteNavisPlayer
+        ? previous.handBackPoint
+        : null;
     final capture = (
-      index: previous.currentIndex,
-      position: position ?? previous.position,
+      index: point == null ? previous.currentIndex : point.index,
+      position: position ?? point?.position ?? previous.position,
       playing: play ?? _requestedPlaying,
     );
     _prebuiltDeck =
@@ -668,7 +684,20 @@ extension _NavisQueueLoading on NavisAudioHandler {
     token.checkCancelled();
     final station = _radioStation;
     if (station == null) {
-      await _reloadQueueAfterTimeout(capture, propagateFailure: true);
+      // A hand-back past a fade's midpoint resumes the next song: the
+      // published current one is still the song the fade began on.
+      final index = capture.index;
+      await _reloadQueueAfterTimeout(
+        capture,
+        propagateFailure: true,
+        playingSongId:
+            point != null &&
+                index != null &&
+                index != previous.currentIndex &&
+                index < _queueItems.length
+            ? _queueItems[index].id
+            : null,
+      );
     } else if (remote != null || capture.playing) {
       await _loadStationOnNewDeck(station, token, play: capture.playing);
     }
@@ -884,6 +913,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// longer be prepared are dropped.
   Future<void> _reloadQueueAfterTimeout(
     ({int? index, Duration position, bool playing}) capture, {
+    String? playingSongId,
     bool propagateFailure = false,
   }) async {
     if (_queueItems.isEmpty) return;
@@ -899,7 +929,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // not happened natively): follow the song that was playing instead.
     // During a navigation's inline swap the published current song is the
     // provisional target: the player is still on the old song.
-    final playingId = _sidecarSwapPlayingId ?? _currentMediaItem?.id;
+    final playingId =
+        playingSongId ?? _sidecarSwapPlayingId ?? _currentMediaItem?.id;
     if (playingId != null && _queueItems[current].id != playingId) {
       final moved = <int>[
         for (var i = 0; i < _queueItems.length; i++)

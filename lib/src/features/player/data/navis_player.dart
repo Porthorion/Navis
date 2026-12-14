@@ -94,6 +94,10 @@ abstract interface class NavisPlayer {
     EqualizerConfigurationMessage configuration,
   );
   Future<EqualizerStateMessage> getEqualizerState();
+
+  /// The crossfade setting for a cast deck (null = off); a local deck fades
+  /// through its own two players and ignores it.
+  Future<void> setCrossfade(CrossfadeSpec? spec);
   Future<void> setReplayGainLevels({
     required Map<IndexedAudioSource, double> bySource,
     bool live = false,
@@ -103,6 +107,16 @@ abstract interface class NavisPlayer {
     Map<IndexedAudioSource, double> bySource = const {},
     Map<IndexedAudioSource, int> durationMsBySource = const {},
   });
+}
+
+/// How a cast deck fades one track into the next: [duration] and the setting's
+/// [type] (`normal` or `smart`).
+@immutable
+class CrossfadeSpec {
+  const new({required this.duration, required this.type});
+
+  final Duration duration;
+  final String type;
 }
 
 /// The on-device player: the vendored just_audio [AudioPlayer] itself
@@ -124,4 +138,7 @@ class LocalNavisPlayer extends AudioPlayer implements NavisPlayer {
 
   @override
   bool get isRemote => false;
+
+  @override
+  Future<void> setCrossfade(CrossfadeSpec? spec) async {}
 }

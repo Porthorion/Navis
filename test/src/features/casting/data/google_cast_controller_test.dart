@@ -7,11 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:logger/logger.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_transport.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
     show CastSessionKey;
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
+import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/utils/app_logger.dart';
 
 import '../../../../features/casting/googlecast/cast_test_support.dart' as cs;
@@ -75,6 +79,7 @@ class H {
     bool rejected = false,
     String receiverApp = '',
     DateTime Function()? now,
+    Future<RenderCache> Function()? makeRender,
   }) {
     mdns = up.FakeCastMdns();
     cast = cs.Rig(async);
@@ -84,6 +89,7 @@ class H {
       isIOS: isIOS,
       keyCheck: rejected ? ApiKeyCheck.rejected : ApiKeyCheck.ok,
       castStore: store,
+      makeRender: makeRender,
       castReceiverAppId: receiverApp,
       now: now,
       castDiscovery: CastDiscovery(
@@ -254,6 +260,7 @@ void _t(
 );
 
 void main() {
+  _crossfadeGroup();
   _t('the controller hands the library track meta to the Cast LOAD', (h) {
     h.r.trackMeta = (item) => (
       albumArtist: 'AA${item.id}',
@@ -1865,6 +1872,269 @@ void main() {
       expect(seen, isNot(contains('cast_key_1')));
       h.r.controller.dispose();
       async.flushMicrotasks();
+    });
+  });
+}
+
+/// Cast crossfade on the controller (BE-31 E): real timers, a real (idle)
+/// render cache so the deck renders.
+void _crossfadeGroup() {
+  group('Cast crossfade (BE-31 E)', () {
+    late Directory dir;
+    late H h;
+
+    setUp(() {
+      final tmp = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
+      dir = Directory(tmp).createTempSync('cast_xf_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+    });
+
+    Future<void> until(bool Function() ready, [String what = '']) async {
+      for (var i = 0; i < 1500 && !ready(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(ready(), isTrue, reason: 'condition never held $what');
+    }
+
+    Future<void> connect({bool? supportsSetNext, bool second = false}) async {
+      h = H(
+        FakeAsync(),
+        preload: [_song('1'), if (second) _song('2')],
+        makeRender: () async => RenderCache.session(
+          dir,
+          render: ({
+            required String input,
+            required File out,
+            required RenderSpec spec,
+            required Duration sourceDuration,
+            required Future<void> cancel,
+          }) => throw UnimplementedError(),
+          freeBytes: (_) async => null,
+        ),
+      );
+      addTearDown(h.r.controller.dispose);
+      if (supportsSetNext != null) {
+        await h.r.store.write(
+          CastDeviceSettings(
+            deviceId: 'cast-1',
+            supportsSetNext: supportsSetNext,
+          ),
+        );
+      }
+      unawaited(h.r.controller.startDiscovery());
+      h.mdns.events.add(
+        const CastMdnsFound(
+          name: 'Kitchen-1',
+          host: '192.168.1.20',
+          port: 8009,
+          txt: _castTxt,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await h.r.controller.connect('cast-1');
+      await until(() => h.s.status == CastStatus.casting, 'casting');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+
+    RemoteNavisPlayer deck() => h.r.decks.last as RemoteNavisPlayer;
+    RemoteNavisPlayer deckOf() => deck();
+
+    test('the deck gets the queue gate: crossfade is a device cap on a '
+        'queueing receiver', () async {
+      await connect();
+      expect(h.s.capabilities.crossfade, isTrue);
+      expect(h.s.capabilities.gapless, isFalse, reason: 'plain gapless as is');
+    });
+
+    test(
+      'a per-track receiver (stored supportsSetNext=false): caps false',
+      () async {
+        await connect(supportsSetNext: false);
+        expect(h.s.capabilities.crossfade, isFalse);
+      },
+    );
+
+    test('the lock gate reads the transport: a queued, named next confirms, '
+        'no next does not (readbackConfirmed is wired)', () async {
+      await connect();
+      expect(deck().readbackConfirmedNow, isFalse, reason: 'single song');
+    });
+
+    test('with a next the receiver named, the gate is open', () async {
+      await connect(second: true);
+      expect(deck().readbackConfirmedNow, isTrue);
+    });
+
+    test('gap auto-off is session-only on Cast: 12 landings with a 2 s gap in '
+        '20 turn crossfade off and persist nothing', () async {
+      await connect();
+      final boundary = deck().onBakedBoundary!;
+      final gap = h.r.controller.onCastGap;
+      for (var i = 0; i < 20; i++) {
+        boundary(true);
+        gap(Duration(milliseconds: i < 12 ? 2000 : 200));
+      }
+      await until(() => !h.s.capabilities.crossfade, 'session off');
+      final stored = await h.r.store.read('cast-1');
+      expect((stored.noCrossfade, stored.crossfadeStall), (false, false));
+    });
+
+    test('11 slow landings in 20 stay on; a flip to the replaced full next '
+        'counts without a gap', () async {
+      await connect();
+      final boundary = deck().onBakedBoundary!;
+      final gap = h.r.controller.onCastGap;
+      for (var i = 0; i < 20; i++) {
+        boundary(true);
+        gap(Duration(milliseconds: i < 11 ? 2000 : 200));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.s.capabilities.crossfade, isTrue);
+      for (var i = 0; i < 20; i++) {
+        boundary(i >= 12); // a flip to the replaced next is boundary(false)
+        if (i >= 12) gap(const Duration(milliseconds: 200));
+      }
+      await until(() => !h.s.capabilities.crossfade, 'flips counted');
+    });
+
+    CastTransport wire() => h.r.controller.debugTransport! as CastTransport;
+
+    /// [slow] landings with a 2 s gap, then fast ones, [order] says how a
+    /// landing and its gap arrive: the real transport reports a one-status
+    /// landing's gap before the deck's boundary, a two-status one after it.
+    void landings(int total, int slow, {required bool gapFirst}) {
+      final boundary = deck().onBakedBoundary!;
+      final gap = h.r.controller.onCastGap;
+      for (var i = 0; i < total; i++) {
+        final d = Duration(milliseconds: i < slow ? 2000 : 200);
+        if (gapFirst) {
+          gap(d);
+          boundary(true);
+        } else {
+          boundary(true);
+          gap(d);
+        }
+      }
+    }
+
+    test('E review B1: a gap that arrives before its landing (one status '
+        'N to T) counts: 12 slow in 20 turn crossfade off', () async {
+      await connect();
+      landings(20, 12, gapFirst: true);
+      await until(() => !h.s.capabilities.crossfade, 'gap-first counted');
+      final stored = await h.r.store.read('cast-1');
+      expect((stored.noCrossfade, stored.crossfadeStall), (false, false));
+    });
+
+    test('E review B1: either order counts a landing exactly once (11 slow '
+        'in 20 stay on, in both orders)', () async {
+      await connect();
+      landings(20, 11, gapFirst: true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.s.capabilities.crossfade, isTrue);
+      landings(20, 11, gapFirst: false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.s.capabilities.crossfade, isTrue);
+    });
+
+    test('E review B1: a kept gap is judged by the landing that follows, '
+        'never a later one: boundary(false) clears it', () async {
+      await connect();
+      final boundary = deck().onBakedBoundary!;
+      final gap = h.r.controller.onCastGap;
+      // 11 misses that each leave a slow gap kept for a flip to the full next.
+      for (var i = 0; i < 11; i++) {
+        gap(const Duration(seconds: 9));
+        boundary(false);
+      }
+      // 9 fast landings: a stale 9 s gap judged by the first would be the
+      // 12th miss in 20.
+      for (var i = 0; i < 9; i++) {
+        boundary(true);
+        gap(const Duration(milliseconds: 200));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.s.capabilities.crossfade, isTrue);
+    });
+
+    test('E review B1: the newest kept gap wins', () async {
+      await connect();
+      final boundary = deck().onBakedBoundary!;
+      final gap = h.r.controller.onCastGap;
+      for (var i = 0; i < 20; i++) {
+        gap(const Duration(milliseconds: 200));
+        gap(const Duration(seconds: 2)); // the one the landing is judged by
+        boundary(true);
+      }
+      await until(() => !h.s.capabilities.crossfade, 'newest gap judged');
+    });
+
+    test('E review S2: onBakedGap is wired to the controller: the real '
+        'transport reports a landing', () async {
+      await connect();
+      final boundary = deck().onBakedBoundary!;
+      for (var i = 0; i < 20; i++) {
+        boundary(true);
+        wire().onBakedGap!(const Duration(seconds: 2));
+      }
+      await until(() => !h.s.capabilities.crossfade, 'wired gap counted');
+    });
+
+    test('E review N6: a manual advance onto T on a gap session is a miss '
+        'whatever the load silence', () async {
+      await connect();
+      final boundary = deck().onBakedBoundary!;
+      final gap = h.r.controller.onCastGap;
+      for (var i = 0; i < 20; i++) {
+        if (i < 12) wire().onBakedManualAdvance!();
+        boundary(true);
+        gap(const Duration(milliseconds: 200));
+      }
+      await until(() => !h.s.capabilities.crossfade, 'manual advances count');
+    });
+
+    test('E review S2: onPerTrack is wired: a refused QUEUE_INSERT '
+        'republishes the caps without crossfade', () async {
+      await connect();
+      expect(h.s.capabilities.crossfade, isTrue);
+      h.fake.refuse['QUEUE_INSERT'] = 2;
+      await deck().addAudioSources([_song('2')]);
+      await until(() => !h.s.capabilities.crossfade, 'per-track caps');
+    });
+
+    test('E review S4: a Cast session does not leak its gap mode into a '
+        'later UPnP session: its misses persist no_crossfade', () async {
+      await connect();
+      await h.r.controller.connect('uuid:tv');
+      await until(() => h.r.decks.length > 1, 'upnp deck');
+      final hit = deckOf().onBakedBoundary!;
+      for (var i = 0; i < 20; i++) {
+        hit(i >= 12);
+      }
+      await until(() => !h.s.capabilities.crossfade, 'upnp misses counted');
+      expect((await h.r.store.read('uuid:tv')).noCrossfade, isTrue);
+    });
+
+    test('a gap alone counts nothing (only the newest is kept, for the next '
+        'landing); one at the limit is a hit', () async {
+      await connect();
+      final gap = h.r.controller.onCastGap;
+      for (var i = 0; i < 40; i++) {
+        gap(
+          const Duration(seconds: 9),
+        ); // no landing resolves: kept, not counted
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.s.capabilities.crossfade, isTrue);
+      final boundary = deck().onBakedBoundary!;
+      for (var i = 0; i < 40; i++) {
+        boundary(true); // the first takes the kept 9 s gap: one miss
+        gap(const Duration(milliseconds: 1500)); // exactly the limit: hit
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.s.capabilities.crossfade, isTrue);
     });
   });
 }

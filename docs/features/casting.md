@@ -47,6 +47,50 @@ the reserved id `no_rendered` for that device (read-only
 `audioProcessing: off`) and the deck stops rendering for the session. A
 `neverStarted` stall or a lost link never counts.
 
+Crossfade while casting (BE-31, rendering decks only: UPnP and Google Cast):
+with crossfade on every cast track is rendered (even an identity spec), and
+the deck serves N as a composite: N's WAV up to its last fade-out, then a
+late-bound tail slot. The slot locks the first time a read of the current
+token needs a tail byte, either the mixed tail (N faded out plus N+1's head
+faded in, `crossfade_mix.dart`, resampled when the rates differ) or N's plain
+tail; a locked slot always serves its locked bytes. The deck then queues T, N+1
+trimmed by the fade (`RemoteMedia.headTrim`), as the next entry. The bridge
+(`proxyPresenter`) registers a composite or slice with
+`CastMediaSession.registerSlices` on **every** present, even for the same
+token, so a re-presented current gets a fresh, unlocked slot; reads are paced
+to the renderer's playhead plus a lead. The deck's `capabilities.crossfade`
+(SetNext supported now, readback confirmed or known unusable, setting on) feeds
+the session capability; the handler never starts its local two-deck fade on a
+remote deck and pushes the setting with `NavisPlayer.setCrossfade`. A
+hand-back takes the deck's `handBackPoint` (index and position as a pair).
+Auto-off (UPnP, counted on baked boundaries only): 12 misses in a block of 20
+(`CrossfadeAutoOff`) turns crossfade off for the session and stores the dated
+id `no_crossfade:<epochDay>` (30 days); repeated paced stalls store
+`xf_stall:<epochDay>` (14 days), a second trip inside it `no_crossfade`. Both
+are read-only (`CastDeviceSettings.noCrossfade`/`crossfadeStall`), expire on
+read, and `audioProcessing: off` clears them. An ignored SetNext on a baked
+boundary never stores `supportsSetNext = false`.
+
+Cast (Google Cast, same deck and bridge): the queue is the receiver's gapless
+path, so `gaplessNow` is `CastTransport.queuesGapless` (false once a
+QUEUE_LOAD, QUEUE_INSERT or QUEUE_REMOVE is refused: plain slots, capability
+off) and the lock's readback gate is `nextConfirmed` (the queued next has an
+itemId). The mixed lock inserts T and removes the old next (QUEUE_INSERT, then
+QUEUE_REMOVE) within the same 0.8 x lock-timeout budget as UPnP; a slow or
+failed insert gives a plain tail and the full next. Every queue item carries
+`preloadTime` (the deck's crossfade lead, `defaultCrossfadeLead`, 10 s). The
+receiver is not gapless between items, so a fade is followed by the receiver's
+own inter-item gap (unmeasured on real hardware; expect 0.2 to 1 s), which can
+sound worse than plain gapless without a fade. The transport measures it per
+baked boundary from the statuses (wall time minus the media time they report)
+and the controller judges it: a landing on T with a gap over 1.5 s, or a flip
+to the replaced full next, is a miss; 12 misses in a block of 20 turn
+crossfade off **for the session only**. Nothing is persisted on Cast (no dated
+id, no `cast_devices` flag) until real Shield numbers exist; UPnP persistence
+is unchanged. A landing whose gap never arrives (pause, seek or load in
+between) stays uncounted, as does a refused slice (the existing passthrough
+retry path).
+
 Render contract (shared, BE-owned): `CastCapabilities.rendered` (the current track is
 Navis-rendered, so EQ/speed/ReplayGain changes apply from the next track) and
 `applyNow` ("Apply now" is offered; only while `rendered`, never on Cast), both

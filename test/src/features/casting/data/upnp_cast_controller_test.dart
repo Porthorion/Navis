@@ -29,7 +29,7 @@ import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
-    show TrackMeta, UpnpPresenter;
+    show TrackMeta, UpnpPresenter, UpnpTransport;
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
@@ -251,6 +251,37 @@ class FakeTransport implements RemoteTransport {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The UPnP transport type the controller hooks into, without a renderer:
+/// the test pulls the hooks and sets what the deck's gates read.
+class XfadeTransport extends UpnpTransport {
+  XfadeTransport()
+    : super(
+        client: FakeRenderer(),
+        present: (_) async => throw UnimplementedError(),
+        unregister: (_) {},
+      );
+  final eventsC = StreamController<RemoteTransportEvent>.broadcast();
+  var gaplessOn = true;
+  var readback = true;
+  var confirmed = Duration.zero;
+  @override
+  Stream<RemoteTransportEvent> get events => eventsC.stream;
+  @override
+  bool get setNextSupported => gaplessOn;
+  @override
+  bool get readbackWorks => readback;
+  @override
+  Duration get confirmedRemaining => confirmed;
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+  @override
+  Future<void> resume() async {}
+  @override
+  Future<void> setVolume(double volume) async {}
+}
+
 /// A transport that accepts a load (so the deck counts as loaded).
 class _LoadingTransport extends FakeTransport {
   @override
@@ -318,6 +349,7 @@ class Rig {
     this.now,
     this.castReceiverAppId = '',
     FakeTransport? withTransport,
+    this.upnp,
   }) : transport = withTransport ?? FakeTransport(),
        noteClaimed = shown ?? {},
        store =
@@ -433,7 +465,7 @@ class Rig {
               persist: persistSupportsSetNext,
               gena: gena,
             );
-            return transport;
+            return upnp ?? transport;
           },
     );
     controller.notices.listen(notices.add);
@@ -498,6 +530,9 @@ class Rig {
   var session = FakeSession();
   final renderer = FakeRenderer();
   final FakeTransport transport;
+
+  /// A UPnP-typed transport (the controller wires the crossfade hooks to it).
+  final XfadeTransport? upnp;
   final Duration settleCap;
 
   /// Thrown by the renderer open (a UPnP leg that fails).
@@ -1572,12 +1607,14 @@ void main() {
       bool renderOs = true,
       Duration settleCap = const Duration(milliseconds: 100),
       FakeTransport? transport,
+      XfadeTransport? upnp,
     }) {
       rig = Rig(
         makeRender: cacheOf,
         renderOs: renderOs,
         settleCap: settleCap,
         withTransport: transport,
+        upnp: upnp,
       );
       addTearDown(rig.controller.dispose);
       return Future.value(rig);
@@ -1617,6 +1654,183 @@ void main() {
         expect(deckOf(r).capabilities.eq, isTrue);
       },
     );
+
+    test('crossfade: caps follow the deck, a stored no_crossfade starts off '
+        'and 12 misses in 20 baked boundaries turn it off (BE-31 C)', () async {
+      final r = await rendering();
+      await r.connect();
+      await pumpEventQueue();
+      expect(r.controller.session.capabilities.crossfade, isTrue);
+      final hit = deckOf(r).onBakedBoundary!;
+      for (var i = 0; i < 20; i++) {
+        hit(i >= 11);
+      }
+      await pumpEventQueue();
+      expect(r.controller.session.capabilities.crossfade, isTrue);
+      for (var i = 0; i < 20; i++) {
+        hit(i >= 12);
+      }
+      await until(() => !r.controller.session.capabilities.crossfade);
+      expect((await r.store.read('uuid:tv')).noCrossfade, isTrue);
+    });
+
+    test('a live no_crossfade id keeps crossfade off at connect', () async {
+      final r = await rendering();
+      await r.store.markNoCrossfade('uuid:tv');
+      await r.connect();
+      await deckOf(r).setCrossfade(
+        const CrossfadeSpec(duration: Duration(seconds: 5), type: 'normal'),
+      );
+      await pumpEventQueue();
+      expect(r.controller.session.capabilities.crossfade, isFalse);
+    });
+
+    group('crossfade device caps and auto-off (BE-31 C fix round)', () {
+      const spec = CrossfadeSpec(
+        duration: Duration(seconds: 5),
+        type: 'normal',
+      );
+      late XfadeTransport x;
+      Future<Rig> casting() async {
+        x = XfadeTransport();
+        final r = await rendering(upnp: x);
+        await r.connect();
+        await pumpEventQueue();
+        return r;
+      }
+
+      bool caps(Rig r) => r.controller.session.capabilities.crossfade;
+
+      test('fix 1: the switch stays enabled with the setting off, on and off '
+          'again mid-cast', () async {
+        final r = await casting();
+        expect(caps(r), isTrue, reason: 'setting off at connect');
+        await deckOf(r).setCrossfade(spec);
+        await deckOf(r).setCrossfade(null);
+        await pumpEventQueue();
+        expect(caps(r), isTrue, reason: 'toggled off mid-cast');
+        await deckOf(r).setCrossfade(spec);
+        await pumpEventQueue();
+        expect(caps(r), isTrue, reason: 'toggled on mid-cast');
+      });
+
+      test(
+        'readbackConfirmed reaches the deck: unconfirmed until the renderer '
+        'reports time left, or when its readback never works (BE-31 E)',
+        () async {
+          final r = await casting();
+          expect(deckOf(r).readbackConfirmedNow, isFalse);
+          x.confirmed = const Duration(seconds: 30);
+          expect(deckOf(r).readbackConfirmedNow, isTrue);
+          x
+            ..confirmed = Duration.zero
+            ..readback = false;
+          expect(deckOf(r).readbackConfirmedNow, isTrue);
+        },
+      );
+
+      test('fix 5/8: gaplessNow reaches the deck and a SetNext switch-off '
+          'republishes the caps at once', () async {
+        final r = await casting();
+        expect(caps(r), isTrue);
+        x.gaplessOn = false;
+        x.onSetNextOff!();
+        expect(caps(r), isFalse, reason: 'no deck event needed');
+      });
+
+      test('fix 3: stalls trip once per session; the first trip stores '
+          'xf_stall only, the session is off now', () async {
+        final r = await casting();
+        for (var i = 0; i < 8; i++) {
+          x.onStall!(paced: true);
+        }
+        await until(() => !caps(r));
+        await pumpEventQueue();
+        final s = await r.store.read('uuid:tv');
+        expect((s.crossfadeStall, s.noCrossfade), (true, false));
+      });
+
+      test('fix 3: a later session tripping within the stored xf_stall '
+          'stores no_crossfade', () async {
+        final r = await casting();
+        await r.store.markCrossfadeStall('uuid:tv');
+        await r.controller.disconnect();
+        await r.connect();
+        await pumpEventQueue();
+        for (var i = 0; i < 3; i++) {
+          x.onStall!(paced: true);
+        }
+        await until(() => !caps(r));
+        await pumpEventQueue();
+        expect((await r.store.read('uuid:tv')).noCrossfade, isTrue);
+      });
+
+      test('fix 3: paced starts are the stall rate denominator, unpaced '
+          'stalls never count', () async {
+        final r = await casting();
+        for (var i = 0; i < 100; i++) {
+          x.onPacedStart!();
+        }
+        for (var i = 0; i < 14; i++) {
+          x.onStall!(paced: true);
+          x.onStall!(paced: false);
+        }
+        await pumpEventQueue();
+        expect(caps(r), isTrue, reason: '14 < 3 x 0.05 x 100');
+        x.onStall!(paced: true);
+        x.onStall!(paced: true);
+        await until(() => !caps(r), '16 paced stalls >= 3 x 0.05 x 100');
+      });
+
+      test('fix 8: a manual advance onto T is a miss, whatever the deck '
+          'sees', () async {
+        final r = await casting();
+        final hit = deckOf(r).onBakedBoundary!;
+        for (var i = 0; i < 20; i++) {
+          if (i < 12) x.onBakedManualAdvance!();
+          hit(true);
+        }
+        await until(() => !caps(r));
+        expect((await r.store.read('uuid:tv')).noCrossfade, isTrue);
+      });
+
+      test('fix 7: a manual flag whose advance never landed does not taint '
+          'a later boundary', () async {
+        final r = await casting();
+        final hit = deckOf(r).onBakedBoundary!;
+        for (var i = 0; i < 12; i++) {
+          x.onBakedManualAdvance!(); // the deck never saw this advance
+          x.eventsC.add(RemoteStarted(i)); // the track after it started
+          await pumpEventQueue();
+          hit(true);
+        }
+        for (var i = 0; i < 8; i++) {
+          hit(true);
+        }
+        await pumpEventQueue();
+        expect(caps(r), isTrue);
+      });
+
+      test('fix 7/9: the flag is cleared at connect', () async {
+        final r = await casting();
+        x.onBakedManualAdvance!();
+        await r.controller.disconnect();
+        await r.connect();
+        await pumpEventQueue();
+        final hit = deckOf(r).onBakedBoundary!;
+        // 11 real misses are one short of the trip (12 in 20): a flag that
+        // survived the reconnect would make the first landing the 12th.
+        hit(true);
+        for (var i = 0; i < 11; i++) {
+          hit(false);
+        }
+        for (var i = 0; i < 8; i++) {
+          hit(true);
+        }
+        await pumpEventQueue();
+        expect(caps(r), isTrue);
+      });
+    });
 
     test('direct mode, off, no_rendered and a non-render OS: no cache, all '
         'flags false', () async {

@@ -9,6 +9,48 @@ class PcmNotFinal extends FormatException {
   const new(super.message);
 }
 
+/// The canonical 44-byte header of a 16-bit PCM WAV with [dataLen] data bytes
+/// (every renderer was tested with this form; slices write their own).
+Uint8List pcmWavHeader({
+  required int channels,
+  required int sampleRate,
+  required int dataLen,
+}) {
+  final blockAlign = channels * 2;
+  return (ByteData(44)
+        ..setUint32(0, 0x46464952, Endian.little) // RIFF
+        ..setUint32(4, 36 + dataLen, Endian.little)
+        ..setUint32(8, 0x45564157, Endian.little) // WAVE
+        ..setUint32(12, 0x20746d66, Endian.little) // fmt
+        ..setUint32(16, 16, Endian.little)
+        ..setUint16(20, 1, Endian.little)
+        ..setUint16(22, channels, Endian.little)
+        ..setUint32(24, sampleRate, Endian.little)
+        ..setUint32(28, sampleRate * blockAlign, Endian.little)
+        ..setUint16(32, blockAlign, Endian.little)
+        ..setUint16(34, 16, Endian.little)
+        ..setUint32(36, 0x61746164, Endian.little) // data
+        ..setUint32(40, dataLen, Endian.little))
+      .buffer
+      .asUint8List();
+}
+
+/// Bytes `[from, to)` of the virtual file `header ++ file[skip..]`: a
+/// head-trimmed slice of a canonical WAV with its own [header].
+Stream<List<int>> Function(int from, int to) wavSliceOpener(
+  File file,
+  Uint8List header, {
+  required int skip,
+}) => (from, to) async* {
+  if (from < header.length) {
+    yield header.sublist(from, math.min(to, header.length));
+  }
+  if (to > header.length) {
+    final f = math.max(from, header.length) - header.length;
+    yield* file.openRead(skip + f, skip + to - header.length);
+  }
+};
+
 /// Copies the 16-bit PCM data chunk of a libmpv `ao=pcm` file (it writes a
 /// 68-byte WAVE_FORMAT_EXTENSIBLE header) behind a canonical 44-byte header
 /// into [dst], the form every renderer was tested with. The source's header
@@ -70,23 +112,14 @@ Future<({int channels, int sampleRate, int frames})> canonicalizePcmWav(
     if (dataLen == 0 || dataLen % blockAlign != 0) {
       throw const FormatException('data size is not whole frames');
     }
-    final header = ByteData(44)
-      ..setUint32(0, 0x46464952, Endian.little) // RIFF
-      ..setUint32(4, 36 + dataLen, Endian.little)
-      ..setUint32(8, 0x45564157, Endian.little) // WAVE
-      ..setUint32(12, 0x20746d66, Endian.little) // fmt
-      ..setUint32(16, 16, Endian.little)
-      ..setUint16(20, 1, Endian.little)
-      ..setUint16(22, channels, Endian.little)
-      ..setUint32(24, rate, Endian.little)
-      ..setUint32(28, rate * blockAlign, Endian.little)
-      ..setUint16(32, blockAlign, Endian.little)
-      ..setUint16(34, 16, Endian.little)
-      ..setUint32(36, 0x61746164, Endian.little) // data
-      ..setUint32(40, dataLen, Endian.little);
+    final header = pcmWavHeader(
+      channels: channels,
+      sampleRate: rate,
+      dataLen: dataLen,
+    );
     final out = await dst.open(mode: FileMode.write);
     try {
-      await out.writeFrom(header.buffer.asUint8List());
+      await out.writeFrom(header);
       await input.setPosition(dataStart);
       var left = dataLen;
       while (left > 0) {

@@ -35,6 +35,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/auto/data/android_auto_browse_notifier.dart';
 import 'package:navis/src/features/auto/data/auto_media_tree_service.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
+import 'package:navis/src/features/player/data/crossfade_pair_rule.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
@@ -72,6 +73,9 @@ import 'package:navis/src/utils/genre_key.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/network_usage_meter.dart';
 import 'package:rxdart/rxdart.dart';
+
+export 'package:navis/src/features/player/data/crossfade_pair_rule.dart'
+    show crossfadePairAllowed;
 
 part 'navis_playback_handler_contract.dart';
 part 'navis_playback_rules.dart';
@@ -703,8 +707,18 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// A remote deck has no second deck to fade with, so the effective state is
   /// re-derived from whichever deck is active (a rebuild may swap it).
+  // A rendering remote deck reports `crossfade` too (its fade is baked into
+  // the files it serves), but the local two-deck fade must never run on it.
   bool get _crossfadeEnabled =>
-      _crossfadeSetting && _player.capabilities.crossfade;
+      _crossfadeSetting && !_remoteDeck && _player.capabilities.crossfade;
+
+  /// What a rendering remote deck is told about the setting (null = off).
+  CrossfadeSpec? get _crossfadeSpec => _crossfadeSetting
+      ? CrossfadeSpec(
+          duration: Duration(seconds: _crossfadeDurationSeconds),
+          type: _crossfadeType,
+        )
+      : null;
   bool _crossfadeLocalOnlyDeck = false;
   String? _crossfadeLastFailure;
   String? _crossfadeDisabledReason;
@@ -2841,6 +2855,7 @@ class NavisAudioHandler extends BaseAudioHandler
       _cancelCrossfade();
     }
 
+    if (_remoteDeck) await _player.setCrossfade(_crossfadeSpec);
     if (!_crossfadeEnabled) {
       _cancelCrossfade();
       if (wasCrossfadeEnabled || _crossfadePlayer != null) {

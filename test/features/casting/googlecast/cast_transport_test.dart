@@ -84,6 +84,10 @@ class FakeReceiver {
 
   /// SET_PLAYBACK_RATE is answered but not applied.
   var ignoreRate = false;
+
+  /// QUEUE_INSERT is applied but its reply never comes / comes this late.
+  var dropInsertReply = false;
+  Duration insertReplyDelay = Duration.zero;
   void Function()? beforeInsert;
   void Function(String type)? beforeRefusal;
 
@@ -210,7 +214,14 @@ class FakeReceiver {
         for (final it in (j['items'] as List).cast<Map<String, dynamic>>()) {
           queue.insert(at++, {...it, 'itemId': ++_item});
         }
-        reply(status(rid, items: true));
+        final answer = status(rid, items: true);
+        if (dropInsertReply) {
+          // applied, never answered
+        } else if (insertReplyDelay == Duration.zero) {
+          reply(answer);
+        } else {
+          Timer(insertReplyDelay, () => reply(answer));
+        }
       case 'QUEUE_REMOVE':
         final ids = (j['itemIds'] as List).cast<int>();
         queue.removeWhere((q) => ids.contains(q['itemId']));
@@ -307,7 +318,15 @@ class Op {
 }
 
 class T {
-  new(this.async, {bool? stored, bool navis = false}) : rig = Rig(async) {
+  new(
+    this.async, {
+    bool? stored,
+    bool navis = false,
+    void Function(Duration)? onBakedGap,
+    void Function()? onBakedManualAdvance,
+    void Function()? onPerTrack,
+    DateTime Function()? now,
+  }) : rig = Rig(async) {
     fake = FakeReceiver(rig);
     rig.media = fake.on;
     if (navis) rig.appNamespaces['NAVIS'] = [castNavisNs, castMediaNs];
@@ -345,6 +364,10 @@ class T {
       supportsSetNext: stored,
       persistSupportsSetNext: ({required supported}) =>
           persisted.add(supported),
+      onBakedGap: onBakedGap,
+      onBakedManualAdvance: onBakedManualAdvance,
+      onPerTrack: onPerTrack,
+      now: now ?? DateTime.now,
     );
     transport.events.listen(events.add);
   }
@@ -1638,13 +1661,15 @@ void main() {
       expect(t.marks, ['adv:2', 'adv:3']);
     });
 
-    _t('S3 an unknown old-next itemId sends no REMOVE', (t) {
+    _t('S3 an unknown old-next itemId: the INSERT reply names the surplus, '
+        'the playing item is never removed (E review S1)', (t) {
       t.fake.replyDelay = const Duration(seconds: 20); // no items reply
       t.load(entry(1), entry(2));
       t.run(t.transport.setNext(entry(3)));
       t.elapse(const Duration(seconds: 6)); // the lost reply times out first
       expect(t.fake.count('QUEUE_INSERT'), 1);
-      expect(t.fake.count('QUEUE_REMOVE'), 0);
+      expect(t.fake.of('QUEUE_REMOVE').single['itemIds'], [2]);
+      expect(t.fake.queue.map((q) => q['itemId']), [1, 3]);
     });
 
     _t('S4 live pause keeps takeover detection; play stands down', (t) {

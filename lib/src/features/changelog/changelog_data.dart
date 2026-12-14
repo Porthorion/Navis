@@ -237,6 +237,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Crossfade now works while casting to a TV or speaker on Linux and '
+        'Windows, including Google Cast devices: with crossfade on, tracks '
+        'are sent as 16-bit WAV so the fade is part of the audio the device '
+        'plays. A Cast device that pauses between songs turns it off for the '
+        'session.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Playback settings is one flat page: choices such as the queue end, '
         'ReplayGain mode, loudness and streaming quality are rows that open a '
         'short list, and an Equalizer row sits at the top.',

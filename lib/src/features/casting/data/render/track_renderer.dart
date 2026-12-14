@@ -107,6 +107,17 @@ final _tempoStage = RegExp('^@navis_tempo:scaletempo:scale=[^,]*,?');
 /// The render is cast at <= 48 kHz, 16-bit stereo.
 const renderMaxRate = 48000;
 
+/// The render's last `af` stage: swresample to s16 with TPDF dither. Above 48
+/// kHz it also converts the rate with the tuned filter (64 taps, cutoff 0.91:
+/// -112 dB alias at 18 kHz for a 30 kHz tone at 96 kHz, hires-eval §5.4); at
+/// or below, the rate is untouched. `audio-samplerate` is set to [outRate] as
+/// well, but the chain already outputs it, so mpv inserts no resampler of its
+/// own (render spike: the tuned cutoff, not swr's default, shapes the output).
+@visibleForTesting
+String renderTailFilter({required int inRate, required int outRate}) =>
+    'aresample=${inRate > outRate ? 'out_sample_rate=$outRate:filter_size=64:cutoff=0.91:' : ''}'
+    'osf=s16:dither_method=triangular';
+
 /// The converted frame count must match the source: metadata is whole seconds
 /// and the speed shortens it, so the tolerance is max(1 %, 1 s).
 void verifyFrames({
@@ -294,9 +305,7 @@ Future<RenderedTrack> renderTrack({
       );
       // The dither is the chain's last stage (swresample's TPDF, bit-exact with
       // ffmpeg, P0): no float tap, mpv inserts no undithered conversion after.
-      final tail =
-          'aresample=${inRate > outRate ? 'out_sample_rate=$outRate:' : ''}'
-          'osf=s16:dither_method=triangular';
+      final tail = renderTailFilter(inRate: inRate, outRate: outRate);
       final af = [
         if (chain.af.isNotEmpty) chain.af,
         '@navis_s16:lavfi=[$tail]',

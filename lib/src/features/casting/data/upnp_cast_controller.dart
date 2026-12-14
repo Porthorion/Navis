@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/crossfade_auto_off.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
@@ -248,7 +249,10 @@ class UpnpSourceBridge {
 
   /// A rendered entry whose file is still live and on disk; any other
   /// outcome (file gone, not held, the presenter throws) is the passthrough
-  /// entry, as without rendering. Never waits for a render.
+  /// entry, as without rendering, except a head-trimmed one (T): the full file
+  /// would play the head the previous tail already served twice, so that
+  /// failure reaches the deck, which keeps the full next. Never waits for a
+  /// render.
   Future<UpnpPresentation> _presentRendered(
     RemoteEntry entry,
     File file,
@@ -267,9 +271,13 @@ class UpnpSourceBridge {
       } on Object catch (e) {
         AppLogger.warning('Rendered presentation failed: $e');
         _release(file);
+        if (entry.media.headTrim != null) rethrow;
       }
     } else {
       AppLogger.warning('Rendered file unavailable, passthrough');
+      if (entry.media.headTrim != null) {
+        throw StateError('Trimmed rendered entry cannot be presented');
+      }
     }
     final media = map(entry.source);
     final p = await present(
@@ -767,6 +775,10 @@ class UpnpCastController implements CastController {
   @visibleForTesting
   CastDirectAccess? get debugDirect => _direct;
 
+  /// Test seam: the live session's transport.
+  @visibleForTesting
+  RemoteTransport? get debugTransport => _transport;
+
   /// Test seam: publishes [state] as the session without a renderer.
   @visibleForTesting
   void debugEmit(CastSessionState state) => _emit(state);
@@ -1181,6 +1193,12 @@ class UpnpCastController implements CastController {
         servedBytes: hostSession?.servedBytes,
       );
       _wire(transport, hostSession);
+      final upnp = transport is UpnpTransport ? transport : null;
+      upnp
+        ?..onStall = _onXfadeStall
+        ..onPacedStart = _onPacedStart
+        ..onSetNextOff = _syncCapabilities
+        ..onBakedManualAdvance = () => _xfadeManual = true;
       final sonos = _sonos = link?.client;
       if (sonos != null) {
         await _sonosSettling;
@@ -1220,6 +1238,12 @@ class UpnpCastController implements CastController {
         groups: link?.group != null,
         hasHost: hostSession != null,
         overtaken: overtaken,
+        gaplessNow: upnp == null ? null : () => upnp.setNextSupported,
+        readbackConfirmed: upnp == null
+            ? null
+            : () =>
+                  !upnp.readbackWorks ||
+                  upnp.confirmedRemaining > Duration.zero,
       );
       // A hand-back in the gap after the casting emit must not re-arm the poll.
       if (!live || overtaken()) return;
@@ -1466,7 +1490,11 @@ class UpnpCastController implements CastController {
       supportsSetNext: settings.supportsSetNext,
       persistSupportsSetNext: ({required supported}) =>
           _persistSetNext(device.id, supported),
+      onBakedGap: onCastGap,
+      onBakedManualAdvance: () => _xfadeManual = true,
+      onPerTrack: _syncCapabilities,
     );
+    _xfadeGap = true;
     _wire(transport, hostSession);
     if (cast.runsNavisReceiver) _watchNowPlaying(transport, hostSession);
     // ponytail: `stepInterval` is ignored: the store returns 5 when no row
@@ -1493,6 +1521,8 @@ class UpnpCastController implements CastController {
       groups: false,
       hasHost: hostSession != null,
       overtaken: overtaken,
+      gaplessNow: () => transport.queuesGapless,
+      readbackConfirmed: () => transport.nextConfirmed,
     );
     if (!live || overtaken()) return;
     // Only for a cast that is really up; exclusive by mode.
@@ -1700,6 +1730,8 @@ class UpnpCastController implements CastController {
     required bool groups,
     required bool hasHost,
     required bool Function() overtaken,
+    bool Function()? gaplessNow,
+    bool Function()? readbackConfirmed,
   }) async {
     final hasVolume = volume != null;
     _switchAttempted = true;
@@ -1714,7 +1746,12 @@ class UpnpCastController implements CastController {
         icyTitles: icyTitles,
         render: _renderStopped ? null : _render,
         onPassthroughRetry: _onPassthroughRetry,
+        onBakedBoundary: _onBakedBoundary,
+        gaplessNow: gaplessNow,
+        readbackConfirmed: readbackConfirmed,
       );
+      // A stored or tripped auto-off holds for every deck of the session.
+      if (_xfadeBlocked) built.stopCrossfade();
       if (!overtaken()) _adoptDeck(built);
       return built;
     });
@@ -1770,6 +1807,7 @@ class UpnpCastController implements CastController {
           rendered: caps?.rendered ?? false,
           applyNow: caps?.applyNow ?? false,
           renderable: caps?.renderable ?? false,
+          crossfade: caps?.crossfade ?? false,
           groups: groups,
           memberVolume: groups,
         ),
@@ -2203,11 +2241,12 @@ class UpnpCastController implements CastController {
     bool? rendered,
     bool? applyNow,
     bool? renderable,
+    bool? crossfade,
   }) => CastCapabilities(
     seek: seek ?? c.seek,
     gapless: c.gapless,
     volume: volume ?? c.volume,
-    crossfade: c.crossfade,
+    crossfade: crossfade ?? c.crossfade,
     replayGain: replayGain ?? c.replayGain,
     eq: eq ?? c.eq,
     speed: speed ?? c.speed,
@@ -2514,6 +2553,13 @@ class UpnpCastController implements CastController {
     String deviceId,
     bool Function() overtaken,
   ) async {
+    _xfadeBlocked = settings.noCrossfade;
+    _xfadeStallPrior = settings.crossfadeStall;
+    _xfadeManual = false;
+    _xfadeGap = false;
+    _gapPending = false;
+    _keptGap = null;
+    _xfadeAuto = CrossfadeAutoOff();
     final make = _makeRender;
     if (make == null ||
         host == null ||
@@ -2545,7 +2591,98 @@ class UpnpCastController implements CastController {
     if (kind == RefusalKind.refused) _retryTokens.add(retry);
   }
 
+  // ---- crossfade auto-off (BE-31 A2) ---------------------------------------
+
+  var _xfadeAuto = CrossfadeAutoOff();
+  var _xfadeBlocked = false;
+  var _xfadeStallPrior = false;
+  var _xfadeManual = false;
+
+  /// Cast: the receiver's own gap decides a landing (BE-31 A1), and the
+  /// auto-off is for the session only (no Shield numbers to persist yet).
+  var _xfadeGap = false;
+  var _gapPending = false;
+
+  /// A gap that came before its landing resolved: the transport reports a
+  /// one-status landing's gap before the deck sees the advance. One slot,
+  /// the newest wins; the next boundary takes it or clears it.
+  Duration? _keptGap;
+
+  /// Cast: a baked landing is judged by the silence it left.
+  static const _castGapMax = Duration(milliseconds: 1500);
+
+  /// The Cast transport measured the silence of a baked landing.
+  @visibleForTesting
+  void onCastGap(Duration gap) {
+    if (_xfadeBlocked) return;
+    if (!_gapPending) {
+      _keptGap = gap; // its landing is not resolved yet
+      return;
+    }
+    _gapPending = false;
+    _judgeGap(gap);
+  }
+
+  void _judgeGap(Duration gap) {
+    if (_xfadeAuto.boundary(landedOnT: gap <= _castGapMax)) {
+      _xfadeOff(stall: false);
+    }
+  }
+
+  /// A baked boundary resolved. A manual advance onto T reads as a landing to
+  /// the deck but is a miss here.
+  void _onBakedBoundary(bool landedOnT) {
+    final manual = _xfadeManual;
+    _xfadeManual = false;
+    final kept = _keptGap;
+    _gapPending = false;
+    _keptGap = null;
+    if (_xfadeBlocked) return;
+    if (_xfadeGap && landedOnT && !manual) {
+      if (kept == null) {
+        _gapPending = true; // judged when T's first status brings the gap
+      } else {
+        _judgeGap(kept);
+      }
+      return;
+    }
+    if (_xfadeAuto.boundary(landedOnT: landedOnT && !manual)) {
+      _xfadeOff(stall: false);
+    }
+  }
+
+  void _onPacedStart() => _xfadeAuto.start(paced: true);
+
+  void _onXfadeStall({required bool paced}) {
+    if (_xfadeBlocked) return; // trips at most once per session
+    if (_xfadeAuto.stall(paced: paced)) _xfadeOff(stall: true);
+  }
+
+  /// Crossfade off for the session (trips once). A stall trip stores `xf_stall`,
+  /// or `no_crossfade` when a stored `xf_stall` (read at connect, so an
+  /// earlier session's) is still live; a miss trip stores `no_crossfade`.
+  void _xfadeOff({required bool stall}) {
+    _xfadeBlocked = true;
+    _deck?.stopCrossfade();
+    final id = _xfadeGap ? null : _renderDevice;
+    if (id != null) {
+      final mark = stall && !_xfadeStallPrior
+          ? _store.markCrossfadeStall(id)
+          : _store.markNoCrossfade(id);
+      unawaited(
+        mark.catchError(
+          (Object e) =>
+              AppLogger.warning('crossfade auto-off write failed: $e'),
+        ),
+      );
+    }
+    _syncCapabilities();
+  }
+
   void _onStarted(int token) {
+    // The boundary before this track is over: a manual flag whose deck advance
+    // never landed must not taint the next baked boundary.
+    _xfadeManual = false;
     if (!_retryTokens.remove(token) || ++_confirmedRefusals != 3) return;
     final id = _renderDevice;
     if (id != null) {
@@ -2595,13 +2732,15 @@ class UpnpCastController implements CastController {
     final rendered = d?.rendered ?? c.rendered;
     final applyNow = d?.applyNow ?? c.applyNow;
     final renderable = d?.renderable ?? c.renderable;
+    final crossfade = d?.crossfade ?? c.crossfade;
     if (seek == c.seek &&
         speed == c.speed &&
         replayGain == c.replayGain &&
         eq == c.eq &&
         rendered == c.rendered &&
         applyNow == c.applyNow &&
-        renderable == c.renderable) {
+        renderable == c.renderable &&
+        crossfade == c.crossfade) {
       return;
     }
     _emit(
@@ -2616,6 +2755,7 @@ class UpnpCastController implements CastController {
           rendered: rendered,
           applyNow: applyNow,
           renderable: renderable,
+          crossfade: crossfade,
         ),
       ),
     );

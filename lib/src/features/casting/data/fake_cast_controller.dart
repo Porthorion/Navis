@@ -487,6 +487,8 @@ class FakeCastController
       supportsSetNext: s.supportsSetNext,
       audioProcessing: s.audioProcessing,
       noRendered: s.noRendered,
+      noCrossfade: s.noCrossfade,
+      crossfadeStall: s.crossfadeStall,
       availableFlags: s.availableFlags.isNotEmpty || kind == null
           ? s.availableFlags
           : compatibilityFlagsFor(known?.kind ?? kind),
@@ -495,31 +497,51 @@ class FakeCastController
 
   @override
   Future<void> write(CastDeviceSettings settings) async {
-    final kept =
-        settings.audioProcessing == CastAudioProcessing.auto &&
-        (_settings[settings.deviceId]?.noRendered ?? false);
-    // Like the real store: only the stored flag counts, never the caller's.
-    _settings[settings.deviceId] = _withNoRendered(settings, kept);
+    final old = _settings[settings.deviceId];
+    final auto = settings.audioProcessing == CastAudioProcessing.auto;
+    // Like the real store: only the stored flags count, never the caller's.
+    _settings[settings.deviceId] = _derive(
+      settings,
+      noRendered: auto && (old?.noRendered ?? false),
+      noCrossfade: auto && (old?.noCrossfade ?? false),
+      crossfadeStall: auto && (old?.crossfadeStall ?? false),
+    );
   }
+
+  CastDeviceSettings _stored(String id) =>
+      _settings[id] ?? CastDeviceSettings(deviceId: id);
 
   @override
-  Future<void> markNoRendered(String deviceId) async {
-    final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
-    _settings[deviceId] = _withNoRendered(s, true);
-  }
+  Future<void> markNoRendered(String deviceId) async =>
+      _settings[deviceId] = _derive(_stored(deviceId), noRendered: true);
 
-  CastDeviceSettings _withNoRendered(CastDeviceSettings s, bool flag) =>
-      CastDeviceSettings(
-        deviceId: s.deviceId,
-        gapless: s.gapless,
-        enabledFlagIds: s.enabledFlagIds,
-        volumeStep: s.volumeStep,
-        streamMode: s.streamMode,
-        supportsSetNext: s.supportsSetNext,
-        availableFlags: s.availableFlags,
-        audioProcessing: s.audioProcessing,
-        noRendered: flag,
-      );
+  @override
+  Future<void> markNoCrossfade(String deviceId) async =>
+      _settings[deviceId] = _derive(_stored(deviceId), noCrossfade: true);
+
+  @override
+  Future<void> markCrossfadeStall(String deviceId) async =>
+      _settings[deviceId] = _derive(_stored(deviceId), crossfadeStall: true);
+
+  /// [s] with the read-only flags set as given (kept from [s] when omitted).
+  CastDeviceSettings _derive(
+    CastDeviceSettings s, {
+    bool? noRendered,
+    bool? noCrossfade,
+    bool? crossfadeStall,
+  }) => CastDeviceSettings(
+    deviceId: s.deviceId,
+    gapless: s.gapless,
+    enabledFlagIds: s.enabledFlagIds,
+    volumeStep: s.volumeStep,
+    streamMode: s.streamMode,
+    supportsSetNext: s.supportsSetNext,
+    availableFlags: s.availableFlags,
+    audioProcessing: s.audioProcessing,
+    noRendered: noRendered ?? s.noRendered,
+    noCrossfade: noCrossfade ?? s.noCrossfade,
+    crossfadeStall: crossfadeStall ?? s.crossfadeStall,
+  );
 
   @override
   Stream<List<CastDevice>> watchKnownDevices() =>
