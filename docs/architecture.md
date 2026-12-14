@@ -3005,7 +3005,7 @@ animates without a haptic. At full `QueueSheetDragTracker` owns the pull-down.
 While it rises, the panel holds as many rows as fill what shows
 (`nowPlayingQueueRevealRows`, capped at 10; exactly the half stop's rows at
 half), so a slow drag reveals the next songs 1:1. With `hiddenRest` (peek rows
-and height 0; hosted by Classic since QP1 P2b-1) the sheet rests below the body inside an `Offstage`
+and height 0; hosted by Classic, Cover First and Just the Music on the portrait phone since QP1 P2b) the sheet rests below the body inside an `Offstage`
 (nothing paints, hits, announces or ticks), its mid stop
 (`nowPlayingPeekStopFit`: 3, 2 or 1 rows within half the body, no half block,
 `midStopMinUpcoming` 0) is the peek and announces "Collapsed", and a release
@@ -3017,6 +3017,20 @@ downward flings still rest at the peek (the same `_settle` serves the sheet's
 own detector and the player's claimed relay). A host without a finger on
 the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and
 `dragCancel`.
+`withQueueSheet(body, claimRegions:, claimExclusions:)` in `now_playing_screen.dart`
+is the one way a phone body hosts it. A pull raises the sheet only from the
+body's controls: Classic the transport and action row, Cover First its whole
+controls block, Just the Music the bottom column and action row. The seek bar
+is excluded (`claimExclusions`: a vertical drag taking the gesture off a
+pressed slider would seek on its cancel), as are the cover and band, where a
+slow up-drag does nothing and a fling still opens the queue (the title block
+sits inside Cover First's and Just the Music's controls region and pulls). The
+system-edge strip and the 120 dp queue guard above it both use the larger of
+the view padding and the system gesture inset, never their sum. While the sheet
+is hidden the track title node offers a "Show Up Next" semantics action
+(`NowPlayingTitleBlock.onShowUpNext` -> `NowPlayingQueueSheetState.showPeek`;
+absent mid-drag, on tablets, radio and Up Next); what the peek covers leaves
+semantics and focus.
 The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
 `npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
 phone player drag is off while the queue is open, and `showQueueOnly` with Now

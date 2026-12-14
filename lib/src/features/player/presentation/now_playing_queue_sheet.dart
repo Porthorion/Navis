@@ -66,6 +66,7 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
     this.midStopMinUpcoming,
     this.innerDrag,
     this.claimRegions = const <GlobalKey>[],
+    this.claimExclusions = const <GlobalKey>[],
   });
 
   final int peekRows;
@@ -114,6 +115,10 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
 
   /// The controls whose bounding box starts a pull-up (read at gesture time).
   final List<GlobalKey> claimRegions;
+
+  /// Parts of [claimRegions] that stay the player's: the seek bar, whose own
+  /// press would seek if a vertical drag took the gesture off it (A4).
+  final List<GlobalKey> claimExclusions;
 
   @override
   ConsumerState<NowPlayingQueueSheet> createState() =>
@@ -202,6 +207,14 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   /// Heading for, or resting at, the half stop.
   bool get _atHalf => _animTarget > 0 && _animTarget < 1;
+
+  /// "Show Up Next": a hidden sheet rises to its peek (the semantics action;
+  /// a pull is not available to assistive tech). False when it is not hidden.
+  bool showPeek() {
+    if (!widget.hiddenRest || _animTarget != 0 || !_halfOn) return false;
+    _goHalf();
+    return true;
+  }
 
   /// Back from half: to the peek. False when the sheet is not at half.
   /// Back during a pull from the player's controls drops that pull (the rest
@@ -324,9 +337,17 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       final rect = box.localToGlobal(Offset.zero) & box.size;
       region = region?.expandToInclude(rect) ?? rect;
     }
-    return region?.contains(globalStart) ?? false
-        ? InnerDragClaim.upward
-        : InnerDragClaim.none;
+    if (region == null || !region.contains(globalStart)) {
+      return InnerDragClaim.none;
+    }
+    for (final key in widget.claimExclusions) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      if ((box.localToGlobal(Offset.zero) & box.size).contains(globalStart)) {
+        return InnerDragClaim.none;
+      }
+    }
+    return InnerDragClaim.upward;
   }
 
   void _claimBegin() {

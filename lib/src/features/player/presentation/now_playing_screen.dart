@@ -1494,6 +1494,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
   final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
   final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
+  // The block a pull raises the Up Next sheet from (Cover First, Just the Music).
+  final _controlsKey = GlobalKey(debugLabel: 'nowPlayingControls');
+  final _titleKey = GlobalKey(debugLabel: 'nowPlayingTitle');
   final _halfFade = ValueNotifier<double>(0);
 
   bool _dismissInternalOverlaysIfVisible() {
@@ -2335,73 +2338,88 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       bool scriptAligned = false,
       bool phoneTitle = false,
       bool showAlbum = true,
-    }) => _TrackInfo(
-      key: key,
-      title: title,
-      artist: artist,
-      album: album,
-      compact: compact,
-      phone: phone,
-      startAligned: startAligned,
-      scriptAligned: scriptAligned,
-      plainTitle: phoneTitle,
-      showAlbum: showAlbum,
-      isExternalSource: !isRadio && (song?.isExternal ?? false),
-      onTitleTap: isRadio
-          ? (radioMeta?.nowPlayingTitle != null &&
-                    radioMeta!.nowPlayingTitle!.isNotEmpty
-                ? () {
-                    NavService.openSearch(
+      bool upNext = false,
+    }) {
+      Widget info(VoidCallback? showUpNext) => _TrackInfo(
+        key: key,
+        onShowUpNext: showUpNext,
+        title: title,
+        artist: artist,
+        album: album,
+        compact: compact,
+        phone: phone,
+        startAligned: startAligned,
+        scriptAligned: scriptAligned,
+        plainTitle: phoneTitle,
+        showAlbum: showAlbum,
+        isExternalSource: !isRadio && (song?.isExternal ?? false),
+        onTitleTap: isRadio
+            ? (radioMeta?.nowPlayingTitle != null &&
+                      radioMeta!.nowPlayingTitle!.isNotEmpty
+                  ? () {
+                      NavService.openSearch(
+                        context,
+                        ref,
+                        radioMeta.nowPlayingTitle!,
+                        filter: SearchResultType.songs,
+                      );
+                    }
+                  : null)
+            : normalTitleTap,
+        artistLinks: isRadio
+            ? (radioMeta?.nowPlayingArtist != null &&
+                      radioMeta!.nowPlayingArtist!.isNotEmpty
+                  ? splitArtistNames(radioMeta.nowPlayingArtist!)
+                        .map<NowPlayingArtistLink>(
+                          (name) => (
+                            name: name,
+                            onTap: () {
+                              NavService.openSearch(
+                                context,
+                                ref,
+                                name,
+                                filter: SearchResultType.artists,
+                              );
+                            },
+                          ),
+                        )
+                        .toList()
+                  : null)
+            : null,
+        onArtistTap: isRadio ? null : normalArtistTap,
+        onAlbumTap: isRadio ? null : normalAlbumTap,
+        // Just the Music and Cover First have no info chip: hold the title for
+        // Track Info.
+        onTitleLongPress:
+            holdForInfo && !isRadio && playback.currentSongId != null
+            ? () async {
+                NavisHaptics.tick(HapticCategory.playbackButtons);
+                unawaited(
+                  showMediaInfo(
+                    context,
+                    anchorContext: context,
+                    openFor: trackInfoOpenFor(
                       context,
                       ref,
-                      radioMeta.nowPlayingTitle!,
-                      filter: SearchResultType.songs,
-                    );
-                  }
-                : null)
-          : normalTitleTap,
-      artistLinks: isRadio
-          ? (radioMeta?.nowPlayingArtist != null &&
-                    radioMeta!.nowPlayingArtist!.isNotEmpty
-                ? splitArtistNames(radioMeta.nowPlayingArtist!)
-                      .map<NowPlayingArtistLink>(
-                        (name) => (
-                          name: name,
-                          onTap: () {
-                            NavService.openSearch(
-                              context,
-                              ref,
-                              name,
-                              filter: SearchResultType.artists,
-                            );
-                          },
-                        ),
-                      )
-                      .toList()
-                : null)
-          : null,
-      onArtistTap: isRadio ? null : normalArtistTap,
-      onAlbumTap: isRadio ? null : normalAlbumTap,
-      // Just the Music and Cover First have no info chip: hold the title for
-      // Track Info.
-      onTitleLongPress:
-          holdForInfo && !isRadio && playback.currentSongId != null
-          ? () async {
-              NavisHaptics.tick(HapticCategory.playbackButtons);
-              unawaited(
-                showMediaInfo(
-                  context,
-                  anchorContext: context,
-                  openFor: trackInfoOpenFor(
-                    context,
-                    ref,
-                    onOpenQueue: widget.onShowQueue,
+                      onOpenQueue: widget.onShowQueue,
+                    ),
                   ),
-                ),
-              );
-            }
-          : null,
-    );
+                );
+              }
+            : null,
+      );
+      // Assistive tech has no pull: while the sheet is hidden the title node
+      // offers "Show Up Next" (the sheet's own Expand takes over from the
+      // peek), a node announced with the track title.
+      return upNext
+          ? ValueListenableBuilder<double>(
+              valueListenable: _halfFade,
+              builder: (_, t, _) => info(
+                t == 0 ? () => _upNextSheetKey.currentState?.showPeek() : null,
+              ),
+            )
+          : info(null);
+    }
 
     ValueSetter<BuildContext>? settingsSheetAction({
       required bool splitPanelOverlay,
@@ -2883,6 +2901,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 showInfoChip: !hidesInfoChip || upNextCasting,
               )
             : null;
+        // QP1 P2b: a portrait phone body that hosts the Up Next sheet, hidden
+        // at rest (Classic; Cover First and Just the Music follow). Radio keeps
+        // the overlay: it has no upcoming list to show.
+        final hostsQueueSheet =
+            !isRadio &&
+            !widget.wideEmbeddedMode &&
+            !widget.compactWideLandscapeMode &&
+            !widget.desktopStage &&
+            !widget.miniPlayerWindow;
+
         // N2c: Cover with What's Next gives the phone cover's room to the peek
         // (radio and the embedded forms stay Classic).
         final upNextFit =
@@ -3151,6 +3179,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               startAligned: phoneLayout != null && titleStart,
               scriptAligned: true,
               holdForInfo: hidesInfoChip,
+              upNext: hostsQueueSheet && upNextFit == null && !classicWide,
             ),
           ),
         );
@@ -3343,16 +3372,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           });
         }
 
-        // QP1 P2b: a portrait phone body that hosts the Up Next sheet, hidden
-        // at rest (Classic; Cover First and Just the Music follow). Radio keeps
-        // the overlay: it has no upcoming list to show.
-        final hostsQueueSheet =
-            !isRadio &&
-            !widget.wideEmbeddedMode &&
-            !widget.compactWideLandscapeMode &&
-            !widget.desktopStage &&
-            !widget.miniPlayerWindow;
-
         // The peek stop: its panel covers whatever of the action row,
         // transport and seek bar sits under its top (by geometry: a short
         // phone peeks a single row and leaves the transport clear). What it
@@ -3394,6 +3413,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         Widget withQueueSheet(
           Widget body, {
           List<GlobalKey> claimRegions = const <GlobalKey>[],
+          List<GlobalKey> claimExclusions = const <GlobalKey>[],
         }) {
           final full =
               ref.watch(queueOverlayVisibleProvider) &&
@@ -3426,6 +3446,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   onHostedChanged: widget.onHostsQueueChanged,
                   innerDrag: widget.innerDrag,
                   claimRegions: claimRegions,
+                  claimExclusions: claimExclusions,
                 ),
               ),
             ],
@@ -3629,6 +3650,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     );
                     final p = phoneLayout!;
                     return FittedBox(
+                      key: _controlsKey,
                       fit: BoxFit.scaleDown,
                       child: SizedBox(
                         width: constraints.maxWidth,
@@ -3651,7 +3673,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                           alignment: Alignment.topCenter,
                                           minHeight: 0,
                                           maxHeight: double.infinity,
-                                          child: trackInfoSwitcher,
+                                          child: coveredAtPeek(
+                                            KeyedSubtree(
+                                              key: _titleKey,
+                                              child: trackInfoSwitcher,
+                                            ),
+                                            _titleKey,
+                                          )!,
                                         ),
                                       ),
                                     ),
@@ -3665,12 +3693,26 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                   SizedBox(height: p.afterInfo),
                                   ?entrance(
                                     NowPlayingEntranceGroup.meta,
-                                    seekBar,
+                                    coveredAtPeek(
+                                      seekBar == null
+                                          ? null
+                                          : KeyedSubtree(
+                                              key: _seekKey,
+                                              child: seekBar,
+                                            ),
+                                      _seekKey,
+                                    ),
                                   ),
                                   SizedBox(height: p.afterSeek),
                                   ?entrance(
                                     NowPlayingEntranceGroup.transport,
-                                    transportControls,
+                                    coveredAtPeek(
+                                      KeyedSubtree(
+                                        key: _transportKey,
+                                        child: transportControls,
+                                      ),
+                                      _transportKey,
+                                    ),
                                   ),
                                   SizedBox(height: p.afterTransport),
                                 ],
@@ -3679,7 +3721,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                             // Full width, like the transport's outer buttons.
                             ?entrance(
                               NowPlayingEntranceGroup.actions,
-                              actionRow,
+                              coveredAtPeek(
+                                actionRow == null
+                                    ? null
+                                    : KeyedSubtree(
+                                        key: _actionsKey,
+                                        child: actionRow,
+                                      ),
+                                _actionsKey,
+                              ),
                             ),
                             SizedBox(height: p.bottom),
                           ],
@@ -3705,7 +3755,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             );
           }
           if (!widget.wideEmbeddedMode) {
-            return cfLayout;
+            return hostsQueueSheet && !tablet
+                ? withQueueSheet(
+                    cfLayout,
+                    claimRegions: <GlobalKey>[_controlsKey],
+                    claimExclusions: <GlobalKey>[_seekKey],
+                  )
+                : cfLayout;
           }
           final onSwipeUp = tablet ? showQueue : null;
           final cfSwipe = GestureDetector(
@@ -3748,6 +3804,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 startAligned: phoneStart,
                 scriptAligned: true,
                 phoneTitle: !tablet && !widget.desktopStage,
+                upNext: hostsQueueSheet && !tablet,
               ),
             ),
           );
@@ -3890,23 +3947,50 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   ),
                 ),
                 Padding(
+                  key: _controlsKey,
                   padding: inset,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      ?entrance(NowPlayingEntranceGroup.meta, quietTitle),
+                      ?entrance(
+                        NowPlayingEntranceGroup.meta,
+                        coveredAtPeek(
+                          KeyedSubtree(key: _titleKey, child: quietTitle),
+                          _titleKey,
+                        ),
+                      ),
                       const SizedBox(height: 20),
-                      ?entrance(NowPlayingEntranceGroup.meta, seekBar),
+                      ?entrance(
+                        NowPlayingEntranceGroup.meta,
+                        coveredAtPeek(
+                          seekBar == null
+                              ? null
+                              : KeyedSubtree(key: _seekKey, child: seekBar),
+                          _seekKey,
+                        ),
+                      ),
                       SizedBox(height: isRadio ? 24 : 28),
                       ?entrance(
                         NowPlayingEntranceGroup.transport,
-                        quietTransport,
+                        coveredAtPeek(
+                          KeyedSubtree(
+                            key: _transportKey,
+                            child: quietTransport,
+                          ),
+                          _transportKey,
+                        ),
                       ),
                       const SizedBox(height: 10),
                     ],
                   ),
                 ),
-                ?entrance(NowPlayingEntranceGroup.actions, quietRow),
+                ?entrance(
+                  NowPlayingEntranceGroup.actions,
+                  coveredAtPeek(
+                    KeyedSubtree(key: _actionsKey, child: quietRow),
+                    _actionsKey,
+                  ),
+                ),
               ],
             );
           } else {
@@ -3939,7 +4023,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             );
           }
           if (widget.desktopStage) return stageOut(quiet);
-          if (!widget.wideEmbeddedMode) return quiet;
+          if (!widget.wideEmbeddedMode) {
+            return hostsQueueSheet && !tablet
+                ? withQueueSheet(
+                    quiet,
+                    claimRegions: <GlobalKey>[_controlsKey, _actionsKey],
+                    claimExclusions: <GlobalKey>[_seekKey],
+                  )
+                : quiet;
+          }
           final onSwipeUp = tablet ? showQueue : null;
           final jtmSwipe = GestureDetector(
             behavior: HitTestBehavior.opaque,

@@ -400,7 +400,9 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Phones: dragging the Up Next panel in Now Playing up slowly now '
         'reveals more of the next songs as you go, instead of only the two '
-        'rows at the bottom.',
+        'rows at the bottom. Swiping up from the controls on Classic, Cover '
+        'First and Just the Music raises the same panel, and screen readers '
+        'get a Show Up Next action.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

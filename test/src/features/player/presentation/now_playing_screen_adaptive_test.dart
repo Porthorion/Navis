@@ -5660,6 +5660,31 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    // QP1 P2b-2: Cover First and Just the Music host it the same way.
+    for (final (layout, file) in const <(String, String)>[
+      ('coverFirst', 'now_playing_cover_first_phone_390x844_peek'),
+      ('justTheMusic', 'now_playing_just_the_music_phone_390x844_peek'),
+    ]) {
+      testWidgets('golden $file', (tester) async {
+        await pump(tester, const Size(390, 844), layout: layout);
+        expect(header, findsNothing, reason: 'hidden at rest');
+        final sheet = tester.state<NowPlayingQueueSheetState>(
+          find.byType(NowPlayingQueueSheet),
+        );
+        sheet
+          ..dragStart()
+          ..dragUpdate(-300)
+          ..dragEnd(0);
+        await settleSheet(tester);
+        expect(header, findsOneWidget);
+        expect(visibleRows(), 3);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$file.png'),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
     testWidgets('golden Classic phone 390x844 queue sheet full casting', (
       tester,
     ) async {

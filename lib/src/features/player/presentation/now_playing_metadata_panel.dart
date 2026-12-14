@@ -13,6 +13,7 @@ class _TrackInfo extends NowPlayingTitleBlock {
     super.onTitleLongPress,
     super.onArtistTap,
     super.onAlbumTap,
+    super.onShowUpNext,
     super.artistLinks,
     super.isExternalSource,
     super.phone,
