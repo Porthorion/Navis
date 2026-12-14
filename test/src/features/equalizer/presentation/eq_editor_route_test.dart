@@ -131,10 +131,7 @@ void main() {
   testWidgets('Back while a handle is held keeps the gain it asked about', (
     tester,
   ) async {
-    final container = await mountView(
-      tester,
-      size: const Size(1280, 900),
-    );
+    final container = await mountView(tester, size: const Size(1280, 900));
     // Advanced keeps the graph canvas; Simple would show faders.
     final saved = _state(container).configuration;
     await tester.pumpAndSettle();
