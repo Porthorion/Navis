@@ -185,7 +185,10 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     // A draft over a saved preset shows that preset as a ghost curve; Custom
     // has nothing saved to compare against.
     final reference = hasDraft ? value.selected?.configuration : null;
-    final added = config.filters.length - (reference?.filters.length ?? 0);
+    // Simple and Ten-band summaries show no filter count, so nothing is "added".
+    final added = config.mode == EqMode.simple || config.mode == EqMode.tenBand
+        ? 0
+        : config.filters.length - (reference?.filters.length ?? 0);
     final summary = [
       [
         eqPresetSummary(l10n, config),

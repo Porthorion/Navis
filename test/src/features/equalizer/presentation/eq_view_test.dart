@@ -409,6 +409,19 @@ void main() {
       expect(find.textContaining('added'), findsNothing);
     }, skip: !sqliteAvailable);
 
+    testWidgets('no "(N added)" in Ten-band, whose summary shows no count', (
+      tester,
+    ) async {
+      final container = await mountView(tester);
+      await container
+          .read(equalizerProvider.notifier)
+          .changeMode(EqMode.tenBand);
+      await tester.pumpAndSettle();
+      expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+      expect(_painter(tester).reference, isNotNull);
+      expect(find.textContaining('added'), findsNothing);
+    }, skip: !sqliteAvailable);
+
     testWidgets('a saved preset without a draft has no ghost', (tester) async {
       final container = await mountView(tester, configuration: _goldenCurve);
       await container.read(equalizerProvider.notifier).saveAs('Mine');
