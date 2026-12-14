@@ -3005,7 +3005,7 @@ animates without a haptic. At full `QueueSheetDragTracker` owns the pull-down.
 While it rises, the panel holds as many rows as fill what shows
 (`nowPlayingQueueRevealRows`, capped at 10; exactly the half stop's rows at
 half), so a slow drag reveals the next songs 1:1. With `hiddenRest` (peek rows
-and height 0; no host yet) the sheet rests below the body inside an `Offstage`
+and height 0; hosted by Classic since QP1 P2b-1) the sheet rests below the body inside an `Offstage`
 (nothing paints, hits, announces or ticks), its mid stop
 (`nowPlayingPeekStopFit`: 3, 2 or 1 rows within half the body, no half block,
 `midStopMinUpcoming` 0) is the peek and announces "Collapsed", and a release

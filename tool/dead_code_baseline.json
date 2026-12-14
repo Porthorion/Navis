@@ -119,12 +119,6 @@
       "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
       "name": "CastReceiverSession.sendMedia",
       "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/player/presentation/now_playing_up_next.dart",
-      "name": "nowPlayingPeekStopFit",
-      "reason": "deliberate: QP1 P1 sheet API for the P2a/P2b host (no host mounts it yet), covered by now_playing_queue_sheet_test.dart"
     }
   ],
   "dependencyUses": [
