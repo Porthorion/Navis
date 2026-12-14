@@ -33,7 +33,7 @@ holds every user's players; rows are matched on `userName`, case-insensitively, 
 another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
 recorded. It never touches the stored `Navis cast <installId>` key.
 
-Rendered casting (BE-15 R1, Linux and Windows; macOS, Android and iOS stay
+Rendered casting (BE-15 R1 Linux and Windows, BE-32 Android; macOS and iOS stay
 passthrough): a proxy session with a host session, `audioProcessing == auto` and
 a device without `no_rendered` builds one `RenderCache` per session (dir
 `<app cache>/render`, swept at open, cancelled, awaited and emptied by the

@@ -11,7 +11,8 @@ import 'package:navis/src/features/downloads/data/download_storage_capacity.dart
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
 import 'package:path/path.dart' as p;
 
-/// The engine: [renderTrack] in the app, a fake in tests.
+/// The engine: [renderTrack] (desktop) or `androidRenderTrack` in the app, a
+/// fake in tests.
 typedef RenderFn = Future<RenderedTrack> Function({
   required String input,
   required File out,
@@ -349,8 +350,8 @@ class RenderCache {
   }
 
   /// The input the local player would play, without re-resolving the source
-  /// (permanent download -> rolling cache -> stream): a file path, an http(s)
-  /// URL, or null (live, `timeOffset` streams, HLS/DASH, clips, other
+  /// (permanent download -> rolling cache -> stream): a file path, a `content:`
+  /// or http(s) URL, or null (live, `timeOffset` streams, HLS/DASH, clips, other
   /// sources: never rendered). A rolling-cache song counts as complete only
   /// once its final file exists (the `.part` is renamed on completion); a
   /// follower uses its leader's.
@@ -366,6 +367,8 @@ class RenderCache {
         return null;
       case UriAudioSource(:final uri):
         if (uri.scheme == 'file') return File.fromUri(uri).path;
+        // Android SAF downloads; only the Android engine opens them.
+        if (uri.scheme == 'content') return uri.toString();
         final web = uri.scheme == 'http' || uri.scheme == 'https';
         return web && !uri.path.toLowerCase().endsWith('.m3u8')
             ? uri.toString()
