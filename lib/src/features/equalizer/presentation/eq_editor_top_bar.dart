@@ -55,7 +55,6 @@ class EqEditorTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
-    final twoRows = scale > 1.3;
     final close = IconButton(
       key: const ValueKey('eq-editor-close'),
       tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
@@ -77,7 +76,8 @@ class EqEditorTopBar extends StatelessWidget {
         : Text(
             eyebrow!,
             key: const ValueKey('eq-editor-eyebrow'),
-            maxLines: 1,
+            // Wraps for a long name; large text has no height to spare.
+            maxLines: scale > 1.3 ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.primary,
@@ -92,12 +92,76 @@ class EqEditorTopBar extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(start: 4, end: 8),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Room for the Save label next to the title; the overflow menu
-          // takes another button's width.
+          final width = constraints.maxWidth;
+          // The mode label wraps to two lines but never shrinks: a slot fits
+          // it when no word breaks and no third line is needed.
+          final modeLabel = eqModeLabel(AppLocalizations.of(context)!, mode);
+          // Text merges bold into its style under Android/iOS Bold Text.
+          final labelStyle = MediaQuery.boldTextOf(context)
+              ? theme.textTheme.labelLarge?.merge(
+                  const TextStyle(fontWeight: FontWeight.bold),
+                )
+              : theme.textTheme.labelLarge;
+          final scaler = MediaQuery.textScalerOf(context);
+          T measure<T>(
+            String text,
+            T Function(TextPainter) read, {
+            int? maxLines,
+            double maxWidth = double.infinity,
+          }) {
+            final painter = TextPainter(
+              text: TextSpan(text: text, style: labelStyle),
+              textDirection: Directionality.of(context),
+              textScaler: scaler,
+              maxLines: maxLines,
+            )..layout(maxWidth: maxWidth);
+            try {
+              return read(painter);
+            } finally {
+              painter.dispose();
+            }
+          }
+
+          double textWidth(String text) => measure(text, (p) => p.width);
+          final widest = modeLabel
+              .split(' ')
+              .map(textWidth)
+              .reduce((a, b) => a > b ? a : b);
+          bool pickerFits(double slot) {
+            final room = slot - EqModeSelector.chromeWidth;
+            return room >= widest &&
+                !measure(
+                  modeLabel,
+                  (p) => p.didExceedMaxLines,
+                  maxLines: 2,
+                  maxWidth: room,
+                );
+          }
+
+          final oneLine = textWidth(modeLabel) + EqModeSelector.chromeWidth;
+          final menuWidth = onDiscardDraft == null ? 0 : 48;
+          final saveWidth = saveLabel == null ? 0 : 48;
+          // Undo, Redo, Save and the menu, or Cancel and Done.
+          final iconActions = editingNumber ? 168 : 96 + saveWidth + menuWidth;
+          // The labelled Save adds its text, icon and padding to a button.
+          final labelledActions = saveLabel == null
+              ? iconActions
+              : iconActions - 48 + textWidth(saveLabel!) + 78;
+          // Large text, a phone narrower than the one-row bar needs, or a
+          // picker slot too narrow for its widest word.
+          final twoRows =
+              scale > 1.3 ||
+              width < 360 ||
+              !pickerFits(width - 48 - iconActions);
+          // The picker's own row when the actions leave it too little room.
+          final threeRows =
+              twoRows && !editingNumber && !pickerFits(width - 8 - iconActions);
+          // Room for the Save label next to the title, and for the picker to
+          // stay on one line; the overflow menu takes another button's width.
           final labelled =
               !twoRows &&
-              constraints.maxWidth - (onDiscardDraft == null ? 0 : 48) >=
-                  380 * scale;
+              width - menuWidth >= 380 * scale &&
+              width - 48 - labelledActions >= oneLine;
           final actions = _actions(context, labelled: labelled);
           if (twoRows) {
             return Column(
@@ -114,28 +178,49 @@ class EqEditorTopBar extends StatelessWidget {
                     ),
                   ],
                 ),
-                Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    // The mode is locked while a number is typed: its room
-                    // goes to Cancel and Done.
-                    if (editingNumber)
-                      // Cancel and Done shrink to fit instead of overflowing
-                      // at the narrowest width and largest text.
+                if (threeRows) ...[
+                  Row(
+                    children: [
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: Row(children: actions),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: modeButton,
                         ),
-                      )
-                    else ...[
-                      Flexible(child: modeButton),
-                      const Spacer(),
-                      ...actions,
+                      ),
                     ],
-                  ],
-                ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: actions,
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      const SizedBox(width: 8),
+                      // The mode is locked while a number is typed: its room
+                      // goes to Cancel and Done.
+                      if (editingNumber)
+                        // Cancel and Done shrink to fit instead of overflowing
+                        // at the narrowest width and largest text.
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Row(children: actions),
+                          ),
+                        )
+                      else ...[
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: modeButton,
+                          ),
+                        ),
+                        ...actions,
+                      ],
+                    ],
+                  ),
               ],
             );
           }

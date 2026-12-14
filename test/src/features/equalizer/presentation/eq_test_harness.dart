@@ -43,6 +43,7 @@ Future<ProviderContainer> mount(
   ThemeData? theme,
   Widget? home,
   Widget Function(Widget child)? wrap,
+  Future<void> Function(ProviderContainer container)? setup,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final db = createTestDatabase();
@@ -63,6 +64,7 @@ Future<ProviderContainer> mount(
   await container
       .read(equalizerProvider.notifier)
       .setConfiguration(configuration ?? eqPrecisionFixture);
+  await setup?.call(container);
   Widget scope(Widget child) => wrap == null ? child : wrap(child);
   await tester.pumpWidget(
     scope(

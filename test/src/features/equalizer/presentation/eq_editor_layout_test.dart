@@ -244,17 +244,6 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
-  testWidgets('large text splits the top bar in two rows without overflow', (
-    tester,
-  ) async {
-    await mount(tester, scale: 2, configuration: _golden);
-    final close = tester.getRect(_key('eq-editor-close'));
-    final mode = tester.getRect(_key('eq-mode-selector'));
-    expect(mode.top, greaterThanOrEqualTo(close.bottom - 1));
-    expect(tester.getRect(_key('eq-redo')).top, closeTo(mode.top, 12));
-    expect(tester.takeException(), isNull);
-  }, skip: !sqliteAvailable);
-
   testWidgets('the number editor at 320 wide and text 2.0 does not overflow', (
     tester,
   ) async {

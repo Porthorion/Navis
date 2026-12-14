@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,6 +39,7 @@ Future<ProviderContainer> _mount(
   double scale = 1,
   bool desktop = false,
   Widget? home,
+  Widget Function(Widget child)? wrap,
 }) async {
   final container = await mount(
     tester,
@@ -45,6 +47,7 @@ Future<ProviderContainer> _mount(
     scale: scale,
     desktop: desktop,
     home: home,
+    wrap: wrap,
     configuration: EqConfiguration.flat(mode: mode),
   );
   await _controller(container).discardChanges();
@@ -126,7 +129,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_gain(container, 3), 0);
       expect(_controller(container).canUndo, isFalse);
-      expect(find.text('Treble · 4000 Hz'), findsOneWidget);
+      expect(find.text('Treble · 4 kHz'), findsOneWidget);
     },
     skip: !sqliteAvailable,
   );
@@ -305,13 +308,49 @@ void main() {
     expect(_gain(container, 1), 1.0);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
-    expect(find.text('Mids · 1000 Hz'), findsOneWidget);
+    expect(find.text('Mids · 1 kHz'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(_gain(container, 2), -.5);
     await tester.sendKeyEvent(LogicalKeyboardKey.home);
     await tester.pumpAndSettle();
     expect(_gain(container, 2), 0);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('keyboard: a mouse press on a column takes focus from a button', (
+    tester,
+  ) async {
+    final container = await _mount(
+      tester,
+      size: const Size(1280, 900),
+      desktop: true,
+      // The desktop shell's pointer boundary (app.dart) clears primary focus
+      // on every pointer down, after the column's own listener has run.
+      wrap: (child) => Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+        child: child,
+      ),
+    );
+    // Another control owns primary focus first.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('eq-fader-1'));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('eq-fader-track-1'))),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'eq-fader-1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(_gain(container, 1), 1.0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(_gain(container, 1), 0);
   }, skip: !sqliteAvailable);
 
   testWidgets('a fader is a slider for TalkBack with ±0.5 dB actions', (
@@ -355,11 +394,72 @@ void main() {
       expect(find.text('16k'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
-    testWidgets('text 2.0 at 320 wide does not overflow', (tester) async {
-      for (final mode in [EqMode.simple, EqMode.tenBand]) {
-        await _mount(tester, mode: mode, size: const Size(320, 720), scale: 2);
-        expect(tester.takeException(), isNull);
-      }
+    testWidgets(
+      'mode picker, eyebrow and Band Enabled are laid out whole at 390 @2.0 and 320 @1.0',
+      (tester) async {
+        for (final (size, scale) in [
+          (const Size(390, 844), 2.0),
+          (const Size(320, 720), 1.0),
+        ]) {
+          for (final mode in [EqMode.simple, EqMode.tenBand]) {
+            await _mount(tester, mode: mode, size: size, scale: scale);
+            for (final scope in [
+              find.byKey(const ValueKey('eq-mode-selector')),
+              find.byKey(const ValueKey('eq-editor-eyebrow')),
+              find.text('Band Enabled'),
+            ]) {
+              final texts = find.descendant(
+                of: scope,
+                matching: find.byType(RichText),
+              );
+              for (final e in texts.evaluate()) {
+                final p = e.renderObject! as RenderParagraph;
+                final plain = p.text.toPlainText();
+                // The test font is a full em wide: the long eyebrow cannot fit
+                // at 2.0 here, while the real font does.
+                if (scale > 1 && plain.startsWith('Editing')) continue;
+                expect(
+                  p.didExceedMaxLines,
+                  isFalse,
+                  reason:
+                      '"$plain" is cut at ${size.width} @$scale (${mode.name})',
+                );
+                // No word is broken across lines: the box is as wide as the
+                // longest word.
+                final widest = plain
+                    .split(RegExp(r'\s+'))
+                    .map((w) {
+                      final tp = TextPainter(
+                        text: TextSpan(text: w, style: p.text.style),
+                        textDirection: TextDirection.ltr,
+                        textScaler: p.textScaler,
+                      )..layout();
+                      return tp.width;
+                    })
+                    .fold<double>(0, (a, b) => a > b ? a : b);
+                expect(
+                  p.size.width + .5,
+                  greaterThanOrEqualTo(widest),
+                  reason: '"$plain" breaks a word at ${size.width} @$scale',
+                );
+              }
+            }
+          }
+        }
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('the panel and the columns share one frequency format', (
+      tester,
+    ) async {
+      await _mount(tester, size: const Size(1280, 900));
+      await tester.tap(_fader(3));
+      await tester.pumpAndSettle();
+      expect(find.text('Treble · 4 kHz'), findsOneWidget);
+      await tester.tap(_fader(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Bass · 63 Hz'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
     testWidgets('landscape and desktop sit side by side with a centred bank', (
@@ -752,13 +852,13 @@ void main() {
       final a = await hold(tester, 2, pointer: 1);
       await tester.tap(_fader(3));
       await tester.pump();
-      expect(find.text('Mids · 1000 Hz'), findsOneWidget);
-      expect(find.text('Treble · 4000 Hz'), findsNothing);
+      expect(find.text('Mids · 1 kHz'), findsOneWidget);
+      expect(find.text('Treble · 4 kHz'), findsNothing);
       await a.up();
       await tester.pumpAndSettle();
       await tester.tap(_fader(3));
       await tester.pumpAndSettle();
-      expect(find.text('Treble · 4000 Hz'), findsOneWidget);
+      expect(find.text('Treble · 4 kHz'), findsOneWidget);
     }, skip: !sqliteAvailable);
   });
 

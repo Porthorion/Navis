@@ -11478,7 +11478,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqBandLabel.
   ///
   /// In en, this message translates to:
-  /// **'{zone} · {frequency} Hz'**
+  /// **'{zone} · {frequency}'**
   String eqBandLabel(String zone, String frequency);
 
   /// No description provided for @eqFaderSemantics.
