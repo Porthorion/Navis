@@ -256,7 +256,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
         _leavingHalf = false;
         _beginHalfTick(0.7);
       },
-      onDragDelta: _move,
+      onDragDelta: _dragMove,
       onDragEnd: (v) => _settle(v, threshold: 0.7),
       onDragCancel: (wasDragging) {
         if (wasDragging) _settle(0, threshold: 0.85);
@@ -428,6 +428,11 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   void _move(double dy) {
     _controller.value = (_controller.value - dy / _range).clamp(0.0, 1.0);
+  }
+
+  /// A finger's step (the wheel pull moves the sheet through [_move] alone).
+  void _dragMove(double dy) {
+    _move(dy);
     _tickHalfZone(dy);
   }
 
@@ -437,8 +442,11 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   bool _inZone = false;
   double _travel = 0;
   double _travelAtSample = 0;
-  double _speed = 0; // px/s over the last frame that had a move
-  Duration _sampleAt = Duration.zero;
+  // px/s over the last frame that had a move; unknown (so no tick) until two
+  // frames have moved, which a flick to full has not given time for.
+  double _speed = double.infinity;
+  Duration? _sampleAt;
+  int _stamps = 0;
 
   /// The upward position from which a release is full (see [_settle]).
   double _fullFrom(double threshold) =>
@@ -450,16 +458,24 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   void _beginHalfTick(double threshold) {
     _zoneThreshold = threshold;
     _inZone = _inHalfZone(_controller.value);
-    _travel = _travelAtSample = _speed = 0;
-    _sampleAt = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    _travel = _travelAtSample = 0;
+    _speed = double.infinity;
+    _sampleAt = null;
+    _stamps = 0;
   }
 
   void _tickHalfZone(double dy) {
     _travel += dy;
     final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
-    final dt = (now - _sampleAt).inMicroseconds;
-    if (dt > 0) {
-      _speed = (_travel - _travelAtSample).abs() * 1e6 / dt;
+    final at = _sampleAt;
+    if (at == null || now > at) {
+      // The stamp seen at the first move may be long stale, so the speed is
+      // measured from the second stamp on: two frames of moves, then known.
+      if (at != null && _stamps > 1) {
+        _speed =
+            (_travel - _travelAtSample).abs() * 1e6 / (now - at).inMicroseconds;
+      }
+      _stamps++;
       _sampleAt = now;
       _travelAtSample = _travel;
     }
@@ -608,7 +624,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   }
 
   void _detectorUpdate(DragUpdateDetails d) {
-    if (_detectorDragging) _move(d.delta.dy);
+    if (_detectorDragging) _dragMove(d.delta.dy);
   }
 
   void _detectorEnd(DragEndDetails d) {

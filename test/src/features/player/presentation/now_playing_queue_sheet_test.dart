@@ -979,10 +979,50 @@ void main() {
     hapticTest('a finger drag on the header ticks too', (tester) async {
       await pumpSheet(tester, withHalf: true, withBlock: true);
       final spy = HapticsSpy.install(tester);
-      final g = await holdDrag(tester, 300);
+      final g = await tester.startGesture(tester.getCenter(upNextHeader.first));
+      for (var i = 0; i < 40; i++) {
+        await g.moveBy(const Offset(0, -6));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       await g.up();
       await settle(tester);
       expect(await spy.take(tester), contains('tick'));
+    });
+
+    hapticTest('a flick after an idle UI is silent too', (tester) async {
+      await pumpSheet(tester, withHalf: true, withBlock: true);
+      final spy = HapticsSpy.install(tester);
+      await tester.pump(const Duration(seconds: 2));
+      final s = sheet(tester)..dragStart();
+      // Two events land in the first frame, then 33 px (about 2000 px/s) a
+      // frame.
+      s.dragUpdate(-16);
+      s.dragUpdate(-17);
+      await drive(tester, 0.98, px: 33);
+      expect(await spy.take(tester), isEmpty);
+    });
+
+    hapticTest('a slow pull down from full (the raw-pointer tracker) ticks', (
+      tester,
+    ) async {
+      final container = await pumpSheet(
+        tester,
+        withHalf: true,
+        withBlock: true,
+      );
+      final spy = HapticsSpy.install(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await settle(tester);
+      await spy.take(tester);
+      final g = await tester.startGesture(const Offset(195, 80));
+      for (var i = 0; i < 200 && sheet(tester).debugValue > 0.05; i++) {
+        await g.moveBy(const Offset(0, 6));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(sheet(tester).debugValue, lessThan(0.1));
+      expect(await spy.take(tester), ['tick', 'tick']);
+      await g.up();
+      await settle(tester);
     });
 
     hapticTest('the Haptics setting off silences it', (tester) async {
