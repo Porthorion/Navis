@@ -80,7 +80,8 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   /// The sheet's top at the half stop; null when half is not offered.
   final double? halfTop;
 
-  /// The rows the sheet shows at half.
+  /// The rows the sheet shows at half. Unused: the rows follow the
+  /// geometry now (see `nowPlayingQueueRevealRows`); hosts may still pass it.
   final int halfRows;
 
   /// The half header, painted above the sheet (the cover, title, transport,
@@ -740,11 +741,9 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   child: surface,
                 ),
               );
-              final hidden =
-                  widget.hiddenRest &&
-                  progress == 0 &&
-                  _animTarget == 0 &&
-                  !_gestureDragging;
+              // At exactly 0 the panel would sit in the inset strip, so it stays
+              // hidden through a drag's or an animation's first frame.
+              final hidden = widget.hiddenRest && progress == 0;
               // Hidden: nothing paints, hits or announces, and no ticker runs.
               // Wrapped here, not around the sheet: its controller ticks from
               // the State, so a Queue tap still animates it up.

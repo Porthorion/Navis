@@ -43,8 +43,9 @@ void main() {
     int? halfRows,
     bool reduceMotion = false,
     VoidCallback? onBelowTap,
+    double inset = 0,
   }) async {
-    tester.view.physicalSize = size;
+    tester.view.physicalSize = Size(size.width, size.height + inset);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final ids = <String>[for (var i = 1; i <= length; i++) 'song-$i'];
@@ -145,7 +146,7 @@ void main() {
                                 compact: true,
                               ),
                         bodyHeight: body,
-                        bottomInset: 0,
+                        bottomInset: inset,
                         onOpenQueue: () => container
                             .read(playerOverlayStackProvider.notifier)
                             .showQueue(),
@@ -273,6 +274,21 @@ void main() {
         );
       });
     }
+
+    testWidgets('a drag or a route open paints nothing in the inset until '
+        'the sheet has moved', (tester) async {
+      final container = await pumpSheet(tester, hidden: true, inset: 34);
+      final s = sheet(tester)..dragStart();
+      await tester.pump();
+      expect(upNextHeader, findsNothing, reason: 'finger down, not moved');
+      s.dragCancel();
+      await tester.pump();
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pump();
+      expect(upNextHeader, findsNothing, reason: 'the first animation frame');
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+    });
 
     testWidgets('a short body drops the peek stop to 2 then 1 rows', (
       tester,
