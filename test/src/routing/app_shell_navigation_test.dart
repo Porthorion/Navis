@@ -24,7 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/semantics.dart'
-    show CustomSemanticsAction, SemanticsAction;
+    show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
@@ -110,6 +110,7 @@ import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart'
     show NowPlayingActionRow;
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
@@ -370,6 +371,22 @@ class _ScriptedInstantMix extends InstantMixNotifier {
   InstantMixState build() => const InstantMixState.inactive();
 
   void emit(InstantMixState next) => state = next;
+}
+
+/// How many semantics nodes carry [text] in their label, tooltip or hint.
+int _semanticsNodesWith(WidgetTester tester, String text) {
+  var n = 0;
+  void visit(SemanticsNode node) {
+    final d = node.getSemanticsData();
+    if ('${d.label}|${d.tooltip}|${d.hint}'.contains(text)) n++;
+    node.visitChildren((c) {
+      visit(c);
+      return true;
+    });
+  }
+
+  visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+  return n;
 }
 
 Future<void> pumpBounded(WidgetTester tester) async {
@@ -6833,9 +6850,9 @@ void main() {
         style: 'docked',
         size: const Size(400, 860),
       );
-      container.read(playerOverlayStackProvider.notifier).expand();
-      await tester.pumpAndSettle();
-      container.read(playerOverlayStackProvider.notifier).showQueue();
+      // QP1 P2b-1: with Now Playing open the queue is its sheet; the overlay
+      // (this test) is the collapsed queue-only form.
+      container.read(playerOverlayStackProvider.notifier).showQueueOnly();
       await tester.pumpAndSettle();
 
       final translation = find.byKey(
@@ -6875,11 +6892,24 @@ void main() {
       expect(releaseSpeed, greaterThan(dragSpeed * 0.5));
     });
 
-    for (final (fromBottom, opens) in [(60.0, false), (300.0, true)]) {
+    for (final (fromBottom, opens) in [(20.0, false), (300.0, true)]) {
       testWidgets('docked: a swipe up from ${fromBottom.toInt()} px above the '
           'bottom ${opens ? 'opens' : 'does not open'} the queue', (
         tester,
       ) async {
+        // QP1 P2b-1: Classic claims a pull from the action row, so the start
+        // that must not open is inside the gesture-navigation edge (the larger
+        // of the view padding and the inset), where the 120 dp guard begins.
+        if (!opens) {
+          const inset = FakeViewPadding(bottom: 34);
+          tester.view
+            ..padding = inset
+            ..viewPadding = inset
+            ..systemGestureInsets = inset;
+          addTearDown(tester.view.resetPadding);
+          addTearDown(tester.view.resetViewPadding);
+          addTearDown(tester.view.resetSystemGestureInsets);
+        }
         final (container, _) = await pumpDock(tester, style: 'docked');
         container.read(playerOverlayStackProvider.notifier).expand();
         await tester.pumpAndSettle();
@@ -16280,6 +16310,566 @@ void main() {
     });
   });
 
+  group('QP1 P2b-1 the Up Next sheet on Classic', () {
+    const playback = PlaybackSnapshot(
+      queueSongIds: <String>['song-1', 'song-2', 'song-3', 'song-4', 'song-5'],
+      currentSongId: 'song-2',
+      currentIndex: 1,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration(seconds: 42),
+      duration: Duration(minutes: 3, seconds: 30),
+      bufferedPosition: Duration(minutes: 1),
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+    const radio = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+      radioStation: RadioStationMetadata(
+        stationId: 'r1',
+        stationName: 'Test Radio',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    final header = find.text('Up Next');
+    final overlay = find.byKey(
+      const ValueKey<String>('queueOverlayTranslation'),
+    );
+    final sheetRow = find.byKey(
+      const ValueKey<String>('nowPlayingQueueSheetRow'),
+    );
+    final peekRows = find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> &&
+          k.value.startsWith('nowPlayingUpNextRow-');
+    });
+    final seek = find.byKey(const ValueKey('nowPlayingSeekSlider'));
+    final actionRow = find.byType(NowPlayingActionRow);
+    final pause = find.byTooltip('Pause');
+    final queueAction = find.byKey(
+      const ValueKey<String>('nowPlayingQueueAction'),
+    );
+    final castStatus = find.byKey(
+      const ValueKey<String>('nowPlayingPeekCastStatus'),
+    );
+
+    Future<ProviderContainer> open(
+      WidgetTester tester, {
+      PlaybackSnapshot snapshot = playback,
+      Size size = const Size(390, 844),
+      double textScale = 1,
+      NavisPlaybackHandler? handler,
+      bool casting = false,
+      String castDeviceName = 'Living Room TV',
+      bool expand = true,
+    }) async {
+      final fakeCast = FakeCastController();
+      addTearDown(fakeCast.dispose);
+      if (casting) {
+        fakeCast.forceSession(
+          CastSessionState(
+            status: CastStatus.casting,
+            device: CastDevice(
+              id: 'tv',
+              name: castDeviceName,
+              kind: CastDeviceKind.upnp,
+              lastSeen: DateTime(2026),
+            ),
+            capabilities: const CastCapabilities(seek: true, volume: true),
+            volume: 0.4,
+            volumeStep: 5,
+            streamMode: CastStreamMode.proxy,
+            queueOnReceiver: false,
+          ),
+        );
+      }
+      setAdaptiveTestViewport(tester, size);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(playback: snapshot),
+          if (handler != null) audioHandlerProvider.overrideWithValue(handler),
+          if (casting) ...<Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fakeCast),
+          ],
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                nowPlayingLayout: 'classic',
+              ),
+            ),
+          ),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream.value(
+              SongsTableData(
+                id: id,
+                title: 'Track $id',
+                artistName: 'Row Artist',
+                albumName: 'Row Album',
+                duration: 180,
+                isProvisional: false,
+                isExternal: false,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      Future<void> settle() => textScale == 1
+          ? tester.pumpAndSettle()
+          : tester.pump(const Duration(seconds: 2));
+      await settle();
+      if (expand) {
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await settle();
+        await settle();
+      }
+      return container;
+    }
+
+    bool queueOpen(ProviderContainer c) =>
+        c.read(playerOverlayStackProvider).contains(PlayerOverlayRoute.queue);
+    bool expanded(ProviderContainer c) => c.read(playerSheetExpandedProvider);
+
+    Offset onActions(WidgetTester tester) => tester.getCenter(actionRow.first);
+    Offset onCover(WidgetTester tester) =>
+        tester.getCenter(find.byType(NowPlayingCover).first);
+
+    Future<TestGesture> hold(
+      WidgetTester tester,
+      Offset from,
+      double dy, {
+      int steps = 10,
+    }) async {
+      final g = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 150));
+      for (var i = 0; i < steps; i++) {
+        await g.moveBy(Offset(0, dy / steps));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return g;
+    }
+
+    Future<void> bounded(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+    }
+
+    /// A slow pull from [from], released: the sheet rests at its peek.
+    Future<void> peekFrom(WidgetTester tester, Offset from) async {
+      final g = await hold(tester, from, -150);
+      await g.up();
+      await bounded(tester);
+    }
+
+    // Whether the Pause button / seek slider are in the semantics tree.
+    bool pauseInTree(WidgetTester tester) =>
+        _semanticsNodesWith(tester, 'Pause') > 0;
+    bool seekInTree() =>
+        find.semantics.byAction(SemanticsAction.increase).evaluate().isNotEmpty;
+
+    testWidgets('at rest the sheet is mounted but shows no header or rows', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(header, findsNothing);
+      expect(peekRows, findsNothing);
+      expect(find.byType(NowPlayingQueueSheet), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (name, where) in <(String, Finder Function())>[
+      ('action row', () => actionRow),
+      ('transport', () => pause),
+    ]) {
+      testWidgets('a slow drag up from the $name rests at the peek: three '
+          'rows, the player stays open, the seek position is untouched', (
+        tester,
+      ) async {
+        final handler = _RecordingLikePlaybackHandler();
+        final container = await open(tester, handler: handler);
+        final g = await hold(tester, tester.getCenter(where().first), -120);
+        expect(header, findsOneWidget, reason: 'the sheet tracks the finger');
+        await g.up();
+        await bounded(tester);
+        expect(header, findsOneWidget);
+        expect(peekRows, findsNWidgets(3));
+        expect(queueOpen(container), isFalse);
+        expect(expanded(container), isTrue);
+        expect(tester.getTopLeft(find.byType(NowPlayingScreen)).dy, 0);
+        expect(handler.seekCalls, 0);
+        expect(handler.previews, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a slow drag that starts on the seek bar never pulls the sheet '
+        '(A4)', (tester) async {
+      final container = await open(tester);
+      final g = await hold(tester, tester.getCenter(seek), -150);
+      expect(header, findsNothing);
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(header, findsNothing);
+      expect(expanded(container), isTrue);
+    });
+
+    testWidgets('a horizontal drag on the seek bar seeks and the sheet stays '
+        'hidden', (tester) async {
+      final handler = _RecordingLikePlaybackHandler();
+      await open(tester, handler: handler);
+      final g = await tester.startGesture(tester.getCenter(seek));
+      await tester.pump(const Duration(milliseconds: 150));
+      for (var i = 0; i < 6; i++) {
+        await g.moveBy(const Offset(15, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(handler.seekCalls, greaterThan(0));
+      expect(header, findsNothing);
+    });
+
+    testWidgets('a horizontal swipe on the cover skips and the sheet stays '
+        'hidden', (tester) async {
+      final handler = _TransportRecordingHandler();
+      await open(tester, handler: handler);
+      await tester.flingFrom(onCover(tester), const Offset(-250, 0), 1800);
+      await tester.pumpAndSettle();
+      expect(handler.calls, contains('next'));
+      expect(header, findsNothing);
+    });
+
+    testWidgets('a slow drag on the cover does nothing', (tester) async {
+      final container = await open(tester);
+      final g = await hold(tester, onCover(tester), -150);
+      expect(header, findsNothing);
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(header, findsNothing);
+      expect(expanded(container), isTrue);
+    });
+
+    testWidgets('lyrics on: a drag on the lyrics band never pulls the sheet, '
+        'one on the controls does', (tester) async {
+      await open(tester);
+      await tester.tap(find.byTooltip('Lyrics'));
+      await tester.pumpAndSettle();
+      final g = await hold(tester, const Offset(195, 250), -150);
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(header, findsNothing, reason: 'the band keeps its drag');
+      await peekFrom(tester, onActions(tester));
+      expect(header, findsOneWidget);
+      expect(peekRows, findsNWidgets(3));
+    });
+
+    testWidgets('a strong fling up from the controls goes straight to the '
+        'full queue (FL1), a moderate one stops at the peek', (tester) async {
+      final container = await open(tester);
+      await tester.flingFrom(onActions(tester), const Offset(0, -150), 800);
+      await bounded(tester);
+      expect(queueOpen(container), isFalse);
+      expect(peekRows, findsNWidgets(3));
+      container.read(playerOverlayStackProvider.notifier).hideQueue();
+      await tester.binding.handlePopRoute();
+      await bounded(tester);
+      expect(header, findsNothing);
+      await tester.flingFrom(onActions(tester), const Offset(0, -300), 2400);
+      await bounded(tester);
+      expect(queueOpen(container), isTrue);
+      expect(sheetRow, findsOneWidget);
+      expect(overlay, findsNothing);
+    });
+
+    testWidgets('the Queue button raises the sheet to full, with no overlay', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueAction);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(sheetRow, findsOneWidget);
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(overlay, findsNothing, reason: 'the sheet hosts the queue');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('showQueue on the open phone player lands in the '
+        'sheet, not the overlay', (tester) async {
+      final container = await open(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(overlay, findsNothing);
+      expect(sheetRow, findsOneWidget);
+      container.read(playerOverlayStackProvider.notifier).hideQueue();
+      await tester.pumpAndSettle();
+      expect(sheetRow, findsNothing);
+    });
+
+    testWidgets('queue-only with Now Playing collapsed keeps the overlay, '
+        'expanding hands the queue to the sheet', (tester) async {
+      final container = await open(tester, expand: false);
+      container.read(playerOverlayStackProvider.notifier).showQueueOnly();
+      await tester.pumpAndSettle();
+      expect(overlay, findsOneWidget);
+      expect(sheetRow, findsNothing);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      expect(overlay, findsNothing);
+      expect(sheetRow, findsOneWidget);
+    });
+
+    testWidgets('a radio has no sheet: the overlay opens as before', (
+      tester,
+    ) async {
+      final container = await open(tester, snapshot: radio);
+      expect(find.byType(NowPlayingQueueSheet), findsNothing);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(overlay, findsOneWidget);
+      expect(sheetRow, findsNothing);
+    });
+
+    testWidgets('Back: peek, hidden, then the player collapses', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await peekFrom(tester, onActions(tester));
+      expect(header, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await bounded(tester);
+      expect(header, findsNothing);
+      expect(expanded(container), isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+    });
+
+    testWidgets('one haptic per open and per close: pull, button, Back', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final spy = HapticsSpy.install(tester);
+      await tester.flingFrom(onActions(tester), const Offset(0, -300), 2400);
+      await bounded(tester);
+      expect(queueOpen(container), isTrue);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'pull open');
+      await tester.binding.handlePopRoute();
+      await bounded(tester);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'Back close');
+      await tester.tap(queueAction);
+      await tester.pumpAndSettle();
+      expect(await spy.take(tester), ['dragEnd'], reason: 'button open');
+    });
+
+    testWidgets('an up-drag on the action row just above the system strip '
+        'is claimed', (tester) async {
+      const inset = 34.0;
+      tester.view
+        ..padding = const FakeViewPadding(bottom: inset)
+        ..viewPadding = const FakeViewPadding(bottom: inset)
+        ..systemGestureInsets = const FakeViewPadding(bottom: inset);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetSystemGestureInsets);
+      await open(tester);
+      final rect = tester.getRect(actionRow.first);
+      // Both insets describe one edge: the strip is the larger, not the sum.
+      final stripTop = 844 - inset;
+      final y = math.min(rect.bottom - 2, stripTop - 2);
+      expect(y, greaterThan(844 - 2 * inset), reason: 'the old double count');
+      expect(y, greaterThan(rect.top), reason: 'the row reaches the strip');
+      final g = await hold(tester, Offset(rect.center.dx, y), -120);
+      expect(header, findsOneWidget, reason: 'claimed: the sheet tracks it');
+      await g.up();
+      await bounded(tester);
+      expect(peekRows, findsNWidgets(3));
+    });
+
+    testWidgets('text 2.0 at 320x568: the thresholds still reach a two-row '
+        'peek', (tester) async {
+      await open(tester, size: const Size(320, 568), textScale: 2);
+      final g = await hold(tester, onActions(tester), -100);
+      await g.up();
+      await bounded(tester);
+      expect(header, findsOneWidget);
+      expect(peekRows, findsNWidgets(2));
+    });
+
+    testWidgets('casting: the peek shows the cast status and the covered '
+        'action row is out of semantics; full keeps the cast header', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final container = await open(tester, casting: true);
+      bool excluded(Finder f) => tester
+          .widgetList<ExcludeSemantics>(
+            find.ancestor(of: f.first, matching: find.byType(ExcludeSemantics)),
+          )
+          .any((w) => w.excluding);
+      bool actionRowExcluded() => excluded(actionRow);
+      expect(actionRowExcluded(), isFalse);
+      expect(excluded(pause), isFalse);
+      expect(seekInTree(), isTrue, reason: 'at rest');
+      await peekFrom(tester, onActions(tester));
+      expect(castStatus, findsOneWidget);
+      expect(tester.widget<Text>(castStatus).data, 'Playing on Living Room TV');
+      expect(actionRowExcluded(), isTrue);
+      expect(excluded(pause), isTrue, reason: 'the 3-row peek covers it');
+      expect(seekInTree(), isFalse, reason: 'the 3-row peek covers the seek');
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(sheetRow, findsOneWidget);
+      expect(find.byKey(const ValueKey('castStatusLine')), findsOneWidget);
+      expect(overlay, findsNothing);
+      handle.dispose();
+    });
+
+    for (final (size, scale, rows, seekClear) in <(Size, double, int, bool)>[
+      (const Size(390, 844), 1.0, 3, false),
+      (const Size(390, 480), 1.0, 2, false),
+      (const Size(390, 380), 1.0, 1, true),
+      (const Size(390, 480), 2.0, 1, false),
+    ]) {
+      testWidgets('peek at ${size.width.toInt()}x${size.height.toInt()} text '
+          '$scale ($rows row${rows == 1 ? '' : 's'}): what sits under the sheet '
+          'leaves the semantics tree, what is clear stays', (tester) async {
+        final handle = tester.ensureSemantics();
+        await open(tester, size: size, textScale: scale);
+        expect(pauseInTree(tester), isTrue, reason: 'at rest');
+        expect(seekInTree(), isTrue, reason: 'at rest');
+        await peekFrom(tester, onActions(tester));
+        expect(peekRows, findsNWidgets(rows));
+        expect(
+          pauseInTree(tester),
+          isFalse,
+          reason: 'the transport is covered',
+        );
+        expect(
+          seekInTree(),
+          seekClear,
+          reason: seekClear
+              ? 'the seek bar is clear'
+              : 'the seek bar is covered',
+        );
+        handle.dispose();
+      });
+    }
+
+    for (final (vp, gi) in <(double, double)>[
+      (24, 24),
+      (24, 32),
+      (34, 34),
+      (48, 48),
+      (0, 0),
+    ]) {
+      testWidgets('system edge $vp/$gi: the action row centre claims, a start '
+          'inside the real strip does not', (tester) async {
+        tester.view
+          ..padding = FakeViewPadding(bottom: vp)
+          ..viewPadding = FakeViewPadding(bottom: vp)
+          ..systemGestureInsets = FakeViewPadding(bottom: gi);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+        addTearDown(tester.view.resetSystemGestureInsets);
+        await open(tester);
+        final strip = math.max(vp, gi);
+        final centre = onActions(tester);
+        expect(
+          centre.dy,
+          lessThan(844 - strip),
+          reason: 'above the real strip',
+        );
+        var g = await hold(tester, centre, -120);
+        expect(header, findsOneWidget, reason: 'claimed: the sheet tracks it');
+        await g.up();
+        await bounded(tester);
+        expect(peekRows, findsNWidgets(3));
+        if (strip == 0) return;
+        // A fresh start inside the strip (gesture navigation's home swipe).
+        await tester.binding.handlePopRoute();
+        await bounded(tester);
+        expect(header, findsNothing);
+        g = await hold(tester, Offset(195, 844 - strip / 2), -120);
+        expect(header, findsNothing, reason: 'the strip belongs to the OS');
+        await g.up();
+        await bounded(tester);
+        expect(header, findsNothing);
+      });
+    }
+
+    testWidgets('Escape at full closes the sheet, not the player', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueAction);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await bounded(tester);
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue, reason: 'one Escape, one step');
+    });
+
+    testWidgets('a slow pull down from the peek that takes away more than '
+        'half of it closes the sheet', (tester) async {
+      await open(tester);
+      await peekFrom(tester, onActions(tester));
+      final g = await hold(tester, tester.getCenter(header), 150, steps: 30);
+      await g.up();
+      await bounded(tester);
+      expect(header, findsNothing);
+      expect(peekRows, findsNothing);
+    });
+
+    testWidgets('a small wobble on the peek leaves it open', (tester) async {
+      await open(tester);
+      await peekFrom(tester, onActions(tester));
+      final g = await hold(tester, tester.getCenter(header), 10, steps: 5);
+      await g.up();
+      await bounded(tester);
+      expect(header, findsOneWidget);
+      expect(peekRows, findsNWidgets(3));
+    });
+
+    testWidgets('the peek header keeps "Up Next" whole: the cast status gives '
+        'way, not the title', (tester) async {
+      await open(tester, casting: true);
+      await peekFrom(tester, onActions(tester));
+      expect(
+        tester.renderObject<RenderParagraph>(header).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.getRect(header).right,
+        lessThan(tester.getRect(castStatus).left),
+      );
+    });
+
+    testWidgets('without casting the peek shows no cast status', (
+      tester,
+    ) async {
+      await open(tester);
+      await peekFrom(tester, onActions(tester));
+      expect(header, findsOneWidget);
+      expect(castStatus, findsNothing);
+    });
+  });
+
   group('NPW1 P2b What\'s Next queue sheet', () {
     const playback = PlaybackSnapshot(
       queueSongIds: <String>['song-1', 'song-2', 'song-3', 'song-4', 'song-5'],
@@ -16432,6 +17022,20 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(expanded(container), isFalse);
+    });
+
+    testWidgets('Escape at full closes the sheet, not the player', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue, reason: 'one Escape, one step');
+      expect(header, findsOneWidget);
     });
 
     testWidgets('Back at half returns to the peek, the next Back collapses '

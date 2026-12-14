@@ -286,9 +286,11 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
   /// The OS edge: gesture navigation's home swipe lives here.
   bool _didDragStartInSystemStrip(DragStartDetails details) {
     final view = View.of(context);
-    final strip =
-        view.viewPadding.bottom / view.devicePixelRatio +
-        MediaQuery.systemGestureInsetsOf(context).bottom;
+    // Both insets describe the same edge, so the strip is their max, not sum.
+    final strip = math.max(
+      view.viewPadding.bottom / view.devicePixelRatio,
+      MediaQuery.systemGestureInsetsOf(context).bottom,
+    );
     return details.globalPosition.dy >=
         MediaQuery.sizeOf(context).height - strip;
   }

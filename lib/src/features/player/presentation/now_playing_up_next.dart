@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
@@ -341,9 +343,14 @@ class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
     this.swipeOpens = true,
     this.reserveRows,
     this.compactRows = false,
+    this.castStatus = false,
   });
 
   final int rows;
+
+  /// A sheet that covers the controls (Classic's hidden-rest peek) keeps the
+  /// cast status visible: "Playing on {device}" beside the title while casting.
+  final bool castStatus;
 
   /// The phone's compact rows (see [nowPlayingUpNextRowHeight]).
   final bool compactRows;
@@ -383,6 +390,9 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
     // queue replacement loads, and the rows must stay (tiles disable taps).
     final playingIndex = queuePlayingIndex(playback, queueIds);
     final actionsDisabled = queueActionsDisabled(playback);
+    final castDevice = widget.castStatus
+        ? ref.watch(castActiveDeviceNameProvider)
+        : null;
     final indexes = nowPlayingUpNextIndexes(
       length: queueIds.length,
       current: playingIndex,
@@ -453,13 +463,42 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
                     child: Semantics(
                       header: true,
                       container: true,
-                      child: Text(
-                        l10n.nowPlayingUpNextTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      // The title keeps its natural width (at most 60% of
+                      // the row while casting); the cast status takes the rest.
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final title = Text(
+                            l10n.nowPlayingUpNextTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          );
+                          return Row(
+                            children: <Widget>[
+                              if (castDevice == null)
+                                Flexible(child: title)
+                              else ...<Widget>[
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: box.maxWidth * 0.6,
+                                  ),
+                                  child: title,
+                                ),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: CastStatusLine(
+                                    device: castDevice,
+                                    textKey: const ValueKey<String>(
+                                      'nowPlayingPeekCastStatus',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),

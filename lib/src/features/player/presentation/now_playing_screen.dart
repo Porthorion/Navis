@@ -489,6 +489,22 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _shellDrawsBackdrop = false;
 
+  /// The body's Back handler, kept so Escape follows the Back order (lyrics,
+  /// the Up Next peek, then collapse) before it closes the player.
+  bool Function()? _bodyBackInterceptor;
+
+  void _trackBackInterceptor(
+    bool Function()? interceptor, {
+    bool Function()? release,
+  }) {
+    if (interceptor != null ||
+        release == null ||
+        _bodyBackInterceptor == release) {
+      _bodyBackInterceptor = interceptor;
+    }
+    widget.onBackInterceptorChanged?.call(interceptor, release: release);
+  }
+
   /// The stage is in lyrics mode (reported by the body after the frame).
   bool _stageLyricsOn = false;
 
@@ -653,7 +669,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 miniPlayerWindow: widget.miniPlayerWindow,
                 onCollapse: widget.onCollapse,
                 onShowQueue: widget.onShowQueue,
-                onBackInterceptorChanged: widget.onBackInterceptorChanged,
+                onBackInterceptorChanged: _trackBackInterceptor,
                 onCompactWideOverlayActiveChanged:
                     widget.onCompactWideOverlayActiveChanged,
                 onCompactWideQueueRequestChanged:
@@ -813,6 +829,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               AppLogger.debug(
                 '[ACP_INPUT] nowPlaying escape dismissed via local shortcut',
               );
+              // Back's order: the queue, then lyrics / the peek, then collapse.
+              if (ref.read(queueOverlayVisibleProvider)) {
+                (widget.onHideQueue ??
+                    ref.read(playerOverlayStackProvider.notifier).hideQueue)();
+                return null;
+              }
+              if (_bodyBackInterceptor?.call() ?? false) return null;
               widget.onCollapse!.call();
               return null;
             },
@@ -1470,6 +1493,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   /// starts the Up Next sheet.
   final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
   final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
+  final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
   final _halfFade = ValueNotifier<double>(0);
 
   bool _dismissInternalOverlaysIfVisible() {
@@ -3301,6 +3325,113 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? null
             : NowPlayingEntrance(group: group, child: child);
 
+        // The queue sheet's two exits, shared by every body that hosts it.
+        void openQueueFromSheet() {
+          // Without a shell the close below restores focus itself.
+          _fallbackQueueReturnFocus = FocusManager.instance.primaryFocus;
+          showQueue();
+        }
+
+        void closeQueueFromSheet() {
+          NavisHaptics.dragEnd(HapticCategory.playerGestures);
+          ref.read(playerOverlayStackProvider.notifier).hideQueue();
+          final node = _fallbackQueueReturnFocus;
+          _fallbackQueueReturnFocus = null;
+          if (node == null) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && node.canRequestFocus) node.requestFocus();
+          });
+        }
+
+        // QP1 P2b: a portrait phone body that hosts the Up Next sheet, hidden
+        // at rest (Classic; Cover First and Just the Music follow). Radio keeps
+        // the overlay: it has no upcoming list to show.
+        final hostsQueueSheet =
+            !isRadio &&
+            !widget.wideEmbeddedMode &&
+            !widget.compactWideLandscapeMode &&
+            !widget.desktopStage &&
+            !widget.miniPlayerWindow;
+
+        // The peek stop: its panel covers whatever of the action row,
+        // transport and seek bar sits under its top (by geometry: a short
+        // phone peeks a single row and leaves the transport clear). What it
+        // covers leaves semantics and focus from then on.
+        final peekStop = nowPlayingPeekStopFit(
+          context,
+          bodyHeight: constraints.maxHeight,
+        );
+        bool underPeek(GlobalKey key) {
+          final box = key.currentContext?.findRenderObject();
+          final sheet = _upNextSheetKey.currentContext?.findRenderObject();
+          if (box is! RenderBox || sheet is! RenderBox) return false;
+          if (!box.attached || !box.hasSize) return false;
+          final centre = box.localToGlobal(
+            box.size.center(Offset.zero),
+            ancestor: sheet,
+          );
+          return centre.dy >= peekStop.top;
+        }
+
+        Widget? coveredAtPeek(Widget? child, GlobalKey key) =>
+            child == null || !hostsQueueSheet
+            ? child
+            : ValueListenableBuilder<double>(
+                valueListenable: _halfFade,
+                child: child,
+                builder: (_, t, child) {
+                  final covered = t >= 0.5 && underPeek(key);
+                  return ExcludeFocus(
+                    excluding: covered,
+                    child: ExcludeSemantics(excluding: covered, child: child),
+                  );
+                },
+              );
+
+        // The one way a phone body hosts the sheet: [body] under it, a pull
+        // from [claimRegions] raising it to the peek (3, 2 or 1 rows) and on
+        // to full. Full is the queue route: the body then rests like Up Next's.
+        Widget withQueueSheet(
+          Widget body, {
+          List<GlobalKey> claimRegions = const <GlobalKey>[],
+        }) {
+          final full =
+              ref.watch(queueOverlayVisibleProvider) &&
+              ref.watch(playerSheetExpandedProvider);
+          return Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              Positioned.fill(
+                child: ExcludeFocus(
+                  excluding: full,
+                  child: ExcludeSemantics(
+                    excluding: full,
+                    child: TickerMode(enabled: !full, child: body),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: NowPlayingQueueSheet(
+                  key: _upNextSheetKey,
+                  hiddenRest: true,
+                  peekRows: 0,
+                  peekHeight: 0,
+                  halfTop: peekStop.top,
+                  halfRows: peekStop.rows,
+                  halfFade: _halfFade,
+                  bodyHeight: constraints.maxHeight,
+                  bottomInset: widget.bottomInset,
+                  onOpenQueue: openQueueFromSheet,
+                  onCloseQueue: widget.onHideQueue ?? closeQueueFromSheet,
+                  onHostedChanged: widget.onHostsQueueChanged,
+                  innerDrag: widget.innerDrag,
+                  claimRegions: claimRegions,
+                ),
+              ),
+            ],
+          );
+        }
+
         // The wide controls column (Classic and Cover First). It only ever
         // shrinks, at extreme text scale on a short window. Never a scroll
         // view: that would take the swipe-down drag.
@@ -3845,12 +3976,29 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               NowPlayingEntranceGroup.meta,
               phoneLayout.showInfo ? infoPanel : null,
             ),
-            seek: entrance(NowPlayingEntranceGroup.meta, seekBar),
+            seek: entrance(
+              NowPlayingEntranceGroup.meta,
+              upNextFit == null
+                  ? coveredAtPeek(
+                      seekBar == null
+                          ? null
+                          : KeyedSubtree(key: _seekKey, child: seekBar),
+                      _seekKey,
+                    )
+                  : seekBar,
+            ),
             transport: entrance(
               NowPlayingEntranceGroup.transport,
-              transportControls,
+              upNextFit == null
+                  ? coveredAtPeek(transportControls, _transportKey)!
+                  : transportControls,
             )!,
-            actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
+            actions: entrance(
+              NowPlayingEntranceGroup.actions,
+              upNextFit == null
+                  ? coveredAtPeek(actionRow, _actionsKey)
+                  : actionRow,
+            ),
             lyricsBand: lyricsBandLayer,
             // The sheet (below) draws the panel; the column keeps its height.
             // Always keyed (lyrics toggling must not remount them).
@@ -3866,7 +4014,14 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ),
                   ),
           );
-          if (upNextFit == null) return column;
+          if (upNextFit == null) {
+            return hostsQueueSheet
+                ? withQueueSheet(
+                    column,
+                    claimRegions: <GlobalKey>[_transportKey, _actionsKey],
+                  )
+                : column;
+          }
           // Full ⇔ the queue route; the column's tickers (the title marquee)
           // pause under it, the sheet's own controller keeps running.
           final full =
@@ -4001,28 +4156,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ),
                     bodyHeight: constraints.maxHeight,
                     bottomInset: widget.bottomInset,
-                    onOpenQueue: () {
-                      // Without a shell the close below restores focus itself.
-                      _fallbackQueueReturnFocus =
-                          FocusManager.instance.primaryFocus;
-                      showQueue();
-                    },
-                    onCloseQueue:
-                        widget.onHideQueue ??
-                        () {
-                          NavisHaptics.dragEnd(HapticCategory.playerGestures);
-                          ref
-                              .read(playerOverlayStackProvider.notifier)
-                              .hideQueue();
-                          final node = _fallbackQueueReturnFocus;
-                          _fallbackQueueReturnFocus = null;
-                          if (node == null) return;
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted && node.canRequestFocus) {
-                              node.requestFocus();
-                            }
-                          });
-                        },
+                    onOpenQueue: openQueueFromSheet,
+                    onCloseQueue: widget.onHideQueue ?? closeQueueFromSheet,
                     onHostedChanged: widget.onHostsQueueChanged,
                     innerDrag: widget.innerDrag,
                     claimRegions: <GlobalKey>[_transportKey, _actionsKey],
