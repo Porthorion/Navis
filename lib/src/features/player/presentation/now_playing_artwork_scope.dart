@@ -16,6 +16,7 @@ class NowPlayingArtworkLayerScope extends InheritedWidget {
     required this.active,
     required super.child,
     this.accent,
+    this.backdrop,
     super.key,
   });
 
@@ -25,6 +26,11 @@ class NowPlayingArtworkLayerScope extends InheritedWidget {
   /// The accent-coloured title's colour over the veiled cover (see
   /// `nowPlayingArtworkAccent`), or null to keep the theme's primary.
   final Color? accent;
+
+  /// The opaque colour the veiled cover averages to (see
+  /// `nowPlayingArtworkBackdrop`), or null while it is unknown. Text drawn
+  /// straight on the Artwork layer checks its contrast against it.
+  final Color? backdrop;
 
   static bool of(BuildContext context) {
     return context
@@ -42,9 +48,18 @@ class NowPlayingArtworkLayerScope extends InheritedWidget {
         Theme.of(context).colorScheme.primary;
   }
 
+  /// The veiled cover's colour behind this subtree, or null.
+  static Color? backdropOf(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<NowPlayingArtworkLayerScope>();
+    return scope != null && scope.active ? scope.backdrop : null;
+  }
+
   @override
   bool updateShouldNotify(NowPlayingArtworkLayerScope oldWidget) =>
-      active != oldWidget.active || accent != oldWidget.accent;
+      active != oldWidget.active ||
+      accent != oldWidget.accent ||
+      backdrop != oldWidget.backdrop;
 }
 
 /// The translucent fill for a Now Playing panel while the Artwork layer is

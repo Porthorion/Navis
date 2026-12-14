@@ -154,6 +154,40 @@ void main() {
     expect(decoration(tester).gradient, isNull);
   });
 
+  testWidgets(
+    'Artwork scope carries the colour the layer really paints (LY2)',
+    (tester) async {
+      Color? scoped;
+      await pump(
+        tester,
+        background: NowPlayingBackground.artwork,
+        body: Builder(
+          builder: (context) {
+            scoped = NowPlayingArtworkLayerScope.backdropOf(context);
+            return const SizedBox.shrink();
+          },
+        ),
+      );
+      // The veil the built layer paints, blended over the cover average (the
+      // seeded colour field is uniform), not a re-derivation with the test's
+      // own arguments.
+      final veil =
+          (tester
+                      .widget<AnimatedContainer>(
+                        find.descendant(
+                          of: find.byKey(_artworkKey),
+                          matching: find.byType(AnimatedContainer),
+                        ),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+      final painted = Color.alphaBlend(veil, const Color(0xFF3F7F6F));
+      expect(scoped, isNotNull);
+      expect(scoped!.toARGB32(), painted.toARGB32());
+    },
+  );
+
   testWidgets('Artwork under Flat falls back to the solid tint', (
     tester,
   ) async {

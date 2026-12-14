@@ -104,3 +104,32 @@ CaptionTint captionTintFor(
   }
   return CaptionTint(fill: fill, text: text, subtext: subtext);
 }
+
+/// [ink] moved toward [toward] (an opaque, readable colour such as the
+/// theme's on-surface) until it reaches [minContrast] over the opaque
+/// [background]; a translucent [ink] gains alpha on the way, so a faded line
+/// keeps its tint for as long as it can. If [toward] itself falls short, the
+/// last stretch runs to white or near-black, whichever contrasts more.
+Color inkWithContrast(
+  Color ink,
+  Color toward,
+  Color background,
+  double minContrast,
+) {
+  var from = ink;
+  bool ok(Color c) => captionContrast(c, background) >= minContrast;
+  if (ok(from)) return from;
+  final extreme =
+      captionContrast(Colors.white, background) >=
+          captionContrast(_ink, background)
+      ? Colors.white
+      : _ink;
+  for (final target in <Color>[toward, extreme]) {
+    for (var t = 0.05; t <= 1.0001; t += 0.05) {
+      final c = Color.lerp(from, target, t)!;
+      if (ok(c)) return c;
+    }
+    from = target;
+  }
+  return from;
+}
