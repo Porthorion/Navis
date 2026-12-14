@@ -41,12 +41,14 @@ Future<ProviderContainer> _page(
   Size size = const Size(952, 900),
   EqConfiguration? config,
   double scale = 1,
+  DeviceGestureSettings? gestureSettings,
   ThemeData? theme,
   Widget? home,
   Widget Function(Widget child)? wrap,
 }) async {
   final container = await mount(
     tester,
+    gestureSettings: gestureSettings,
     size: size,
     desktop: true,
     scale: scale,
@@ -521,6 +523,55 @@ void main() {
       skip: !sqliteAvailable,
     );
   }
+
+  testWidgets('a small touch drag moves the node at the device touch slop', (
+    tester,
+  ) async {
+    final container = await _page(
+      tester,
+      config: eqPrecisionFixture,
+      gestureSettings: const DeviceGestureSettings(touchSlop: 4),
+    );
+    await _open(tester);
+    await tester.ensureVisible(_key('eq-graph-plot'));
+    await tester.pumpAndSettle();
+    final saved = _gain(container, 0);
+    final plot = tester.getRect(_key('eq-graph-plot'));
+    final from =
+        plot.topLeft +
+        EqGraphGeometry.inside(plot.size)
+            .handle(_state(container).configuration.filters.first);
+    final g = await tester.startGesture(from);
+    await g.moveBy(const Offset(0, -4));
+    await tester.pump();
+    await g.moveBy(const Offset(0, -6));
+    await tester.pump();
+    // The move that wins the arena only starts the drag; this one updates it.
+    await g.moveBy(const Offset(0, -6));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(_gain(container, 0), isNot(saved));
+  }, skip: !sqliteAvailable);
+
+  testWidgets('an outside switch during the Save as New prompt saves nothing', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    final oldId = _state(container).workspaceId;
+    await tester.tap(_key('eq-save'));
+    await tester.pumpAndSettle();
+    await _ctl(container).selectPreset(EqPreset.builtIns[2]);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, 'Mine');
+    await tester.tap(find.text(_en.eqSave));
+    await tester.pumpAndSettle();
+    expect(_editor, findsNothing);
+    expect(_state(container).presets.any((p) => p.name == 'Mine'), isFalse);
+    expect(_state(container).hasDraft(oldId), isTrue);
+  }, skip: !sqliteAvailable);
 
   testWidgets('text 2.0 and narrow panes do not overflow', (tester) async {
     for (final size in [const Size(632, 900), const Size(952, 900)]) {

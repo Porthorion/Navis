@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -169,6 +170,37 @@ void main() {
         .first
         .gainDb;
     expect(stored, dragged);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a small touch drag moves the handle at the device touch slop', (
+    tester,
+  ) async {
+    // RawGestureDetector skips MediaQuery gesture settings unless set by hand.
+    final container = await mountView(
+      tester,
+      size: const Size(1280, 900),
+      gestureSettings: const DeviceGestureSettings(touchSlop: 4),
+    );
+    final saved = _state(container).configuration;
+    await _open(tester);
+    final plot = tester.getRect(find.byKey(const ValueKey('eq-graph-plot')));
+    final handle =
+        plot.topLeft +
+        EqGraphGeometry.inside(plot.size).handle(saved.filters.first);
+    final gesture = await tester.startGesture(handle);
+    await gesture.moveBy(const Offset(0, -4));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -6));
+    await tester.pump();
+    // The move that wins the arena only starts the drag; this one updates it.
+    await gesture.moveBy(const Offset(0, -6));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      _state(container).configuration.filters.first.gainDb,
+      isNot(saved.filters.first.gainDb),
+    );
   }, skip: !sqliteAvailable);
 
   testWidgets('Back during exact entry cancels the entry, then closes', (

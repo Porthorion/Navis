@@ -249,9 +249,20 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     await _settleForFooter();
     if (!mounted) return;
     final before = ref.read(equalizerProvider).asData?.value.workspaceId;
+    final name = await eqPromptName(
+      context,
+      controller.suggestedName(
+        ref.read(equalizerProvider).requireValue.selected?.name ??
+            l10n.eqCustom,
+      ),
+    );
+    if (name == null || !mounted) return;
+    // An external switch during the prompt already ended the session (inline);
+    // the curve now is another preset's, so nothing may be saved under the name.
+    if (ref.read(equalizerProvider).asData?.value.workspaceId != before) return;
     _selfSwitch = true;
     try {
-      await eqSaveAs(context, ref);
+      await controller.saveAs(name);
     } finally {
       _selfSwitch = false;
     }

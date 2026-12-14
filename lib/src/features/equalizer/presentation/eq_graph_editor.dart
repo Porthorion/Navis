@@ -664,6 +664,11 @@ class EqGraphEditorState extends State<EqGraphEditor> {
                         GestureRecognizerFactoryWithHandlers<
                           TapGestureRecognizer
                         >(TapGestureRecognizer.new, (r) {
+                          // RawGestureDetector, unlike GestureDetector, does not
+                          // read the device touch slop from MediaQuery itself.
+                          r.gestureSettings = MediaQuery.maybeGestureSettingsOf(
+                            context,
+                          );
                           r.onTapUp = interactive
                               ? (details) => unawaited(
                                   _choose(
@@ -680,6 +685,8 @@ class EqGraphEditorState extends State<EqGraphEditor> {
                           _EqPanRecognizer
                         >(_EqPanRecognizer.new, (r) {
                           r
+                            ..gestureSettings =
+                                MediaQuery.maybeGestureSettingsOf(context)
                             ..eager = widget.eagerPan
                             ..onDown = interactive
                                 ? (details) => _down = details.localPosition
