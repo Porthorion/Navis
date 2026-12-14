@@ -36,6 +36,7 @@ import 'package:navis/src/features/player/presentation/now_playing_actions.dart'
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
@@ -4063,6 +4064,7 @@ void main() {
       bool casting = false,
       TextScaler? textScaler,
       VoidCallback? onShowQueue,
+      bool reduceMotion = false,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
       // dispose timer fire before the test ends.
@@ -4121,6 +4123,7 @@ void main() {
         platform: desktop ? TargetPlatform.linux : TargetPlatform.android,
         textScaler: textScaler,
         onShowQueue: onShowQueue,
+        reduceMotion: reduceMotion,
       );
       expect(tester.takeException(), isNull);
       return (container: container, spy: spy);
@@ -4922,6 +4925,310 @@ void main() {
           find.byType(NowPlayingScreen),
           matchesGoldenFile(
             'goldens/now_playing_up_next_phone_390x844_full'
+            '${casting ? '_casting' : ''}.png',
+          ),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    // NPW1 P3a: the half stop between the peek and the full queue.
+    final halfHeader = byKey('nowPlayingHalfHeader');
+    final sheetFinder = find.byType(NowPlayingQueueSheet);
+    // The half header's title marquee keeps a ticker alive (as it does in
+    // production), so these tests never pumpAndSettle at half.
+    Future<void> settleSheet(WidgetTester tester) async {
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<({ProviderContainer container, _UpNextQueueSpy spy})> openPeek(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot? playback,
+      bool casting = false,
+      bool reduceMotion = false,
+      TextScaler? textScaler,
+    }) async {
+      final p = await pump(
+        tester,
+        size,
+        playback: playback ?? playbackAt(1, length: 12),
+        cast: casting,
+        casting: casting,
+        textScaler: textScaler,
+        reduceMotion: reduceMotion,
+      );
+      p.container.read(playerOverlayStackProvider.notifier).expand();
+      await settleSheet(tester);
+      return p;
+    }
+
+    Future<void> dragSheet(
+      WidgetTester tester,
+      double dy, {
+      bool settle = true,
+    }) async {
+      final g = await tester.startGesture(tester.getCenter(header.first));
+      for (var i = 0; i < 10; i++) {
+        await g.moveBy(Offset(0, dy / 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      if (settle) await settleSheet(tester);
+    }
+
+    // The middle of the sheet's travel: far enough for half, short of full.
+    Future<void> raiseHalf(WidgetTester tester) => dragSheet(tester, -120);
+
+    NowPlayingQueueSheetState sheetState(WidgetTester tester) =>
+        tester.state<NowPlayingQueueSheetState>(sheetFinder);
+
+    testWidgets('half: a drag to the middle snaps to the half stop with more '
+        'rows, the last one on the sheet bottom', (tester) async {
+      await openPeek(tester, const Size(390, 844));
+      expect(halfHeader, findsNothing);
+      expect(visibleRows(), 2);
+      await raiseHalf(tester);
+      expect(halfHeader, findsOneWidget);
+      expect(visibleRows(), greaterThanOrEqualTo(5));
+      // The playing song is index 1: the rows are 2.. and the last touches the
+      // sheet's bottom padding.
+      final last = 1 + visibleRows();
+      expect(
+        tester.getRect(row(last)).bottom,
+        tester.getRect(sheetFinder).bottom - 8,
+      );
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: a row tap plays it and the sheet stays at half', (
+      tester,
+    ) async {
+      final p = await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      await tester.tap(row(3));
+      await settleSheet(tester);
+      expect(p.spy.played, isNotEmpty, reason: 'the row plays');
+      expect(halfHeader, findsOneWidget, reason: 'and half stays');
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half is off when the room is not there: 320 wide, 2x text, '
+        'one upcoming row', (tester) async {
+      for (final (size, scaler, playback)
+          in <(Size, TextScaler?, PlaybackSnapshot?)>[
+            (const Size(300, 844), null, null),
+            (const Size(390, 844), const TextScaler.linear(2), null),
+            (const Size(390, 844), null, playbackAt(3, length: 5)),
+          ]) {
+        await openPeek(tester, size, textScaler: scaler, playback: playback);
+        await raiseHalf(tester);
+        expect(halfHeader, findsNothing, reason: '$size $scaler');
+        expect(tester.takeException(), isNull);
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half is off with lyrics on: a drag scrolls lyrics, the Queue '
+        'button still opens full', (tester) async {
+      await openPeek(tester, const Size(390, 844));
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await settleSheet(tester);
+      await raiseHalf(tester);
+      expect(halfHeader, findsNothing);
+      await tester.tap(queueButton);
+      await settleSheet(tester);
+      expect(find.byType(QueueSheet), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: Back (collapseHalf) returns to the peek; a track '
+        'change keeps half', (tester) async {
+      final container = (await openPeek(
+        tester,
+        const Size(390, 844),
+      )).container;
+      await raiseHalf(tester);
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          playbackAt(2, length: 12);
+      await settleSheet(tester);
+      expect(halfHeader, findsOneWidget, reason: 'a track change keeps half');
+      expect(sheetState(tester).collapseHalf(), isTrue);
+      await settleSheet(tester);
+      expect(halfHeader, findsNothing);
+      expect(visibleRows(), 2);
+      expect(sheetState(tester).collapseHalf(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: reduced motion goes straight to the stop', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844), reduceMotion: true);
+      await dragSheet(tester, -120, settle: false);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(halfHeader, findsOneWidget);
+      expect(visibleRows(), greaterThanOrEqualTo(5), reason: 'no tween');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: the sheet reads Half, with Collapse and Expand', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openPeek(tester, const Size(390, 844));
+      Semantics sheetSemantics() => tester
+          .widgetList<Semantics>(find.byType(Semantics))
+          .firstWhere((w) => w.properties.label == 'Up Next');
+      expect(sheetSemantics().properties.value, 'Collapsed');
+      await raiseHalf(tester);
+      final s = sheetSemantics().properties;
+      expect(s.value, 'Half');
+      expect(
+        s.customSemanticsActions!.keys.map((a) => a.label),
+        containsAll(<String>['Collapse Queue', 'Expand Queue']),
+      );
+      handle.dispose();
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: the settings sheet lists Mix, repeat, EQ and speed', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      await tester.tap(
+        find.descendant(
+          of: halfHeader,
+          matching: byKey('nowPlayingSettingsAction'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      for (final t in const <String>['eq', 'mix', 'repeat', 'speed']) {
+        expect(byKey('nowPlayingQuickToggle-$t'), findsOneWidget, reason: t);
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: every transport target is at least 48 dp', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      final targets = find.descendant(
+        of: halfHeader,
+        matching: find.byWidgetPredicate(
+          (w) => w is IconButton || w is FilledButton,
+        ),
+      );
+      expect(targets, findsWidgets);
+      for (final e in targets.evaluate()) {
+        final size = tester.getSize(find.byElementPredicate((x) => x == e));
+        expect(size.width, greaterThanOrEqualTo(48), reason: '$e');
+        expect(size.height, greaterThanOrEqualTo(48), reason: '$e');
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: the cast glow stays tappable at peek and half, the '
+        'chip stays', (tester) async {
+      await openPeek(tester, const Size(390, 844), casting: true);
+      final glow = find.byType(CastButton).hitTestable();
+      expect(glow, findsOneWidget);
+      expect(find.byType(NowPlayingInfoChip), findsOneWidget);
+      await raiseHalf(tester);
+      expect(halfHeader, findsOneWidget);
+      expect(glow, findsOneWidget, reason: 'one live glow at half');
+      expect(
+        find.descendant(of: halfHeader, matching: glow),
+        findsOneWidget,
+        reason: 'the half action row owns it, not the faded set',
+      );
+      // The chip is part of the info block, still there while casting.
+      expect(find.byType(NowPlayingInfoChip), findsWidgets);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: a fling moves one stop (peek to half to full, down to '
+        'the peek)', (tester) async {
+      await openPeek(tester, const Size(390, 844));
+      await tester.flingFrom(
+        tester.getCenter(header.first),
+        const Offset(0, -300),
+        1500,
+      );
+      await settleSheet(tester);
+      expect(halfHeader, findsOneWidget, reason: 'peek fling up stops at half');
+      await tester.flingFrom(
+        tester.getCenter(header.first),
+        const Offset(0, -300),
+        1500,
+      );
+      await settleSheet(tester);
+      expect(find.byType(QueueSheet), findsOneWidget, reason: 'half to full');
+      expect(halfHeader, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: a fling down from half goes to the peek', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      await tester.flingFrom(
+        tester.getCenter(header.first),
+        const Offset(0, 300),
+        1500,
+      );
+      await settleSheet(tester);
+      expect(halfHeader, findsNothing);
+      expect(visibleRows(), 2);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: a partial drag from the peek does not take focus until '
+        'the sheet is full', (tester) async {
+      await openPeek(tester, const Size(390, 844));
+      final before = FocusManager.instance.primaryFocus;
+      final g = await tester.startGesture(tester.getCenter(header.first));
+      for (var i = 0; i < 6; i++) {
+        await g.moveBy(const Offset(0, -20));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(FocusManager.instance.primaryFocus, before);
+      await g.up();
+      await settleSheet(tester);
+      expect(FocusManager.instance.primaryFocus, before, reason: 'at half');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a held and reversed drag on the handle of a short queue at '
+        'full never throws', (tester) async {
+      final container = (await openPeek(
+        tester,
+        const Size(390, 844),
+        playback: playbackAt(1, length: 3),
+      )).container;
+      final stack = container.read(playerOverlayStackProvider.notifier);
+      stack.showQueue();
+      await settleSheet(tester);
+      final handle = find.byIcon(Icons.drag_indicator_rounded);
+      expect(handle, findsWidgets);
+      final g = await tester.startGesture(tester.getCenter(handle.first));
+      for (var i = 0; i < 12; i++) {
+        await g.moveBy(const Offset(0, 4));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (var i = 0; i < 12; i++) {
+        await g.moveBy(const Offset(0, -4));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      await settleSheet(tester);
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    for (final casting in const <bool>[false, true]) {
+      testWidgets('golden phone 390x844 half${casting ? ' casting' : ''}', (
+        tester,
+      ) async {
+        await openPeek(tester, const Size(390, 844), casting: casting);
+        await raiseHalf(tester);
+        expect(halfHeader, findsOneWidget);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile(
+            'goldens/now_playing_up_next_phone_390x844_half'
             '${casting ? '_casting' : ''}.png',
           ),
         );

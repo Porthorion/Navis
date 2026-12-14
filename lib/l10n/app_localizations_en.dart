@@ -3380,6 +3380,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingUpNextExpanded => 'Expanded';
 
   @override
+  String get nowPlayingUpNextHalf => 'Half';
+
+  @override
   String nowPlayingQueuePosition(int current, int total) {
     return 'Playing $current of $total';
   }

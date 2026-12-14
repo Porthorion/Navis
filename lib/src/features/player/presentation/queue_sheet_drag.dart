@@ -144,6 +144,7 @@ class QueueSheetDragTracker {
       return;
     }
     // If an item swipe starts while the sheet was tracking a drag, reset it.
+    final wasDragging = _draggingSheet;
     if (value) {
       _activePointer = null;
       _velocityTracker = null;
@@ -155,6 +156,8 @@ class QueueSheetDragTracker {
     }
     _itemSwiping = value;
     onChanged();
+    // The sheet was captured a few px off its stop: let the host settle it.
+    if (value && wasDragging) onSettle();
   }
 
   void resetPull({bool animateBack = false}) {

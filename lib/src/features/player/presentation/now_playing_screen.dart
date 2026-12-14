@@ -1452,6 +1452,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   late final AnimationController _trackNavigationFeedbackController;
   _TrackNavigationFeedback? _trackNavigationFeedback;
 
+  /// NPW1 P3a: the What's Next sheet (Back from its half stop asks it) and
+  /// how far the rest block has given way to the half header (0..1).
+  final _upNextSheetKey = GlobalKey<NowPlayingQueueSheetState>();
+  final _halfFade = ValueNotifier<double>(0);
+
   bool _dismissInternalOverlaysIfVisible() {
     if (_widePanel != _WideNowPlayingPanel.none) {
       _dismissCompactWidePanel();
@@ -1465,6 +1470,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       setState(() => _showLyrics = false);
       return true;
     }
+    // Back from the half stop returns to the peek before the player closes.
+    if (_upNextSheetKey.currentState?.collapseHalf() ?? false) return true;
     return false;
   }
 
@@ -1577,6 +1584,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     widget.onCompactWideOverlayActiveChanged?.call(false);
     widget.onCompactWideQueueRequestChanged?.call(null);
     _embeddedQueueScrollController.dispose();
+    _halfFade.dispose();
     _transportQuickActionsShown.dispose();
     _transportOuterHalfSpan.dispose();
     super.dispose();
@@ -2356,6 +2364,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
     ValueSetter<BuildContext>? settingsSheetAction({
       required bool splitPanelOverlay,
+      bool halfStop = false,
     }) => splitPanelOverlay
         ? null
         : (buttonContext) => _showNowPlayingSettingsSheet(
@@ -2365,7 +2374,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             anchorContext: buttonContext,
             transportQuickActionsShown: _transportQuickActionsShown,
             // Immersive's strip has no EQ, Mix, repeat or speed buttons.
+            // The half stop's quiet transport has no Mix, repeat or speed
+            // buttons either.
             quickToggles:
+                halfStop ||
                 widget.layout == _NpLayout.justTheMusic ||
                 (stageLyrics && stageImmersive),
             fullscreenLyricsSongId: playback.currentSongId,
@@ -3167,7 +3179,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   _showLyrics = !_showLyrics;
                 });
               };
-        final actionRow = isRadio
+        Widget? actionRowFor({bool halfStop = false}) => isRadio
             ? null
             : _ActionRow(
                 vm: vm,
@@ -3187,6 +3199,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     : null,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
+                  halfStop: halfStop,
                 ),
                 onLyricsToggle: onLyricsToggle,
                 wideEmbeddedMode: supportsSplitPanelOverlay,
@@ -3199,6 +3212,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ? openWidePanelAction(_WideNowPlayingPanel.settings)
                     : null,
               );
+        final actionRow = actionRowFor();
 
         final metadataBottom = Column(
           mainAxisSize: MainAxisSize.min,
@@ -3838,22 +3852,126 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final full =
               ref.watch(queueOverlayVisibleProvider) &&
               ref.watch(playerSheetExpandedProvider);
+          // NPW1 P3a: the half stop, offered with lyrics off and room for
+          // its header and more rows than the peek (the sheet adds "two
+          // upcoming songs").
+          final half = !showInlineLyrics && fullPhoneLayout != null
+              ? nowPlayingUpNextHalfFit(
+                  context,
+                  fullPhoneLayout,
+                  width: constraints.maxWidth,
+                  bodyHeight: constraints.maxHeight,
+                  peekRows: upNextFit.rows,
+                )
+              : null;
+          Widget? halfBlock;
+          if (half != null) {
+            const m = NowPlayingPhoneLayout.contentMargin;
+            final extra = half.slack / 3;
+            halfBlock = Column(
+              key: const ValueKey<String>('nowPlayingHalfHeader'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                SizedBox(height: 16 + extra),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: m),
+                  child: SizedBox(
+                    height: nowPlayingHalfArt,
+                    child: Row(
+                      children: <Widget>[
+                        SizedBox.square(
+                          dimension: nowPlayingHalfArt,
+                          child: buildCurrentArt(nowPlayingHalfArt),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(
+                                child: ClipRect(
+                                  child: OverflowBox(
+                                    alignment: AlignmentDirectional.topStart,
+                                    minHeight: 0,
+                                    maxHeight: double.infinity,
+                                    child: SizedBox(
+                                      width: double.infinity,
+                                      child: buildTrackInfo(
+                                        compact: true,
+                                        holdForInfo: true,
+                                        startAligned: true,
+                                        scriptAligned: true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              SizedBox(
+                                height: 48,
+                                child: _TransportControls(
+                                  vm: vm,
+                                  compact: true,
+                                  quiet: true,
+                                  onSkipPrevious: _handleManualPreviousButton,
+                                  onSkipNext: _handleManualNextButton,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: 12 + extra),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: m),
+                  child: _SeekBar(
+                    vm: vm,
+                    remaining: !widget.desktopStage && !widget.miniPlayerWindow,
+                  ),
+                ),
+                SizedBox(height: 8 + extra),
+                ?actionRowFor(halfStop: true),
+              ],
+            );
+          }
           return Stack(
             clipBehavior: Clip.none,
             children: <Widget>[
               Positioned.fill(
-                child: ExcludeFocus(
-                  excluding: full,
-                  child: ExcludeSemantics(
-                    excluding: full,
-                    child: TickerMode(enabled: !full, child: column),
-                  ),
+                // The rest block gives way to the half header over the first
+                // half of the sheet's rise to the half stop.
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _halfFade,
+                  builder: (context, t, _) {
+                    final hidden = full || t >= 0.5;
+                    return IgnorePointer(
+                      ignoring: t >= 0.5,
+                      child: Opacity(
+                        opacity: 1 - (t * 2).clamp(0.0, 1.0),
+                        child: ExcludeFocus(
+                          excluding: hidden,
+                          child: ExcludeSemantics(
+                            excluding: hidden,
+                            child: TickerMode(enabled: !full, child: column),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
               Positioned.fill(
                 child: entrance(
                   NowPlayingEntranceGroup.actions,
                   NowPlayingQueueSheet(
+                    key: _upNextSheetKey,
+                    halfTop: half?.top,
+                    halfRows: half?.rows ?? 0,
+                    halfBlock: halfBlock,
+                    halfFade: _halfFade,
                     peekRows: upNextFit.rows,
                     peekHeight: nowPlayingUpNextPeekHeight(
                       context,

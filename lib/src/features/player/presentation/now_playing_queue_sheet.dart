@@ -10,7 +10,10 @@ import 'package:navis/src/features/player/presentation/now_playing_up_next.dart'
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_surface_presentation.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
+import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider, songByIdProvider;
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -32,6 +35,13 @@ import 'package:navis/src/theme/navis_tokens.dart';
 /// * closing goes through [onCloseQueue], the shell's own close, so Back and
 ///   the sheet's own gestures play the one haptic and restore focus alike.
 ///
+/// A half stop sits between peek and full when the screen offers one
+/// ([halfTop]): Now Playing's cover moves to a 120 dp header with the title
+/// and a quiet transport, the controls above and the upcoming rows filling
+/// the sheet. Half is Now Playing's own state (never a route): the sheet
+/// remembers it while mounted, Back returns it to the peek ([collapseHalf]),
+/// and a drag settles to the nearest stop (a fling goes to the end).
+///
 /// While mounted it reports itself through [onHostedChanged], so the shell
 /// leaves the queue to this sheet (and skips its 95% overlay) only while Now
 /// Playing is open on a body that builds it.
@@ -45,6 +55,10 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
     required this.onOpenQueue,
     required this.onCloseQueue,
     this.onHostedChanged,
+    this.halfTop,
+    this.halfRows = 0,
+    this.halfBlock,
+    this.halfFade,
   });
 
   final int peekRows;
@@ -61,18 +75,36 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   final VoidCallback onCloseQueue;
   final ValueChanged<bool>? onHostedChanged;
 
+  /// The sheet's top at the half stop; null when half is not offered.
+  final double? halfTop;
+
+  /// The rows the sheet shows at half.
+  final int halfRows;
+
+  /// The half header, painted above the sheet (the cover, title, transport,
+  /// seek bar and action row); mounted only while the sheet leaves the peek.
+  final Widget? halfBlock;
+
+  /// 0 at the peek, 1 from half up: how far the rest block has given way to
+  /// [halfBlock]. The host fades its rest block (and ignores it) by this.
+  final ValueNotifier<double>? halfFade;
+
   @override
   ConsumerState<NowPlayingQueueSheet> createState() =>
-      _NowPlayingQueueSheetState();
+      NowPlayingQueueSheetState();
 }
 
-class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
+class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     with SingleTickerProviderStateMixin {
   /// The crossfade between the peek rows and the queue runs over the last
   /// quarter of the travel.
   static const double _fadeStart = 0.75;
 
   late final AnimationController _controller;
+  final FocusScopeNode _fullScope = FocusScopeNode();
+  bool _wasFull = false;
+  // The stop the current drag began from (0, half or 1).
+  double _startStop = 0;
   final ScrollController _scroll = ScrollController();
   late final QueueSheetDragTracker _drag;
 
@@ -102,6 +134,36 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   double get _range => math.max(1, widget.bodyHeight - widget.peekHeight);
 
+  /// The queue's own offer: half needs two upcoming songs.
+  bool _upcomingTwo() {
+    final queue = ref.read(queueProvider);
+    final playback = ref.read(playerStateProvider);
+    return nowPlayingUpNextIndexes(
+          length: queue.length,
+          current: queuePlayingIndex(playback, queue),
+          repeatAll:
+              playback.repeatMode == AudioServiceRepeatMode.all ||
+              playback.repeatMode == AudioServiceRepeatMode.group,
+          count: 2,
+        ).length >=
+        2;
+  }
+
+  bool get _halfOn => widget.halfTop != null && _upcomingTwo();
+
+  /// The controller value of the half stop (only meaningful when [_halfOn]).
+  double get _halfValue => 1 - (widget.halfTop ?? 0) / _range;
+
+  /// Heading for, or resting at, the half stop.
+  bool get _atHalf => _animTarget > 0 && _animTarget < 1;
+
+  /// Back from half: to the peek. False when the sheet is not at half.
+  bool collapseHalf() {
+    if (!_atHalf) return false;
+    _animateTo(0);
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -111,12 +173,15 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       duration: const Duration(milliseconds: 230),
     );
     _animTarget = _controller.value;
+    _controller.addListener(_onTick);
     _drag = QueueSheetDragTracker(
       isListAtTop: _listAtTopAt,
       isDismissing: () =>
-          _detectorDragging || (_animTarget == 0 && _controller.value < 1),
-      onDragStart: () =>
-          _routeAtDragStart = ref.read(queueOverlayVisibleProvider),
+          _detectorDragging || (_animTarget != 1 && _controller.value < 1),
+      onDragStart: () {
+        _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
+        _startStop = _animTarget;
+      },
       onDragDelta: _move,
       onDragEnd: (v) => _settle(v, threshold: 0.7),
       onDragCancel: (wasDragging) {
@@ -142,12 +207,50 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     // The shell defers its own state change, but never learn of the sheet
     // during the build that mounts it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onHostedChanged?.call(true);
+      if (!mounted) return;
+      widget.onHostedChanged?.call(true);
+      // A stale fade from an earlier sheet (a rotation at half).
+      _onTick();
     });
+  }
+
+  void _onTick() {
+    final value = _controller.value;
+    final fade = widget.halfTop == null
+        ? 0.0
+        : (value / math.max(0.01, _halfValue)).clamp(0.0, 1.0);
+    final notifier = widget.halfFade;
+    if (notifier != null && notifier.value != fade) notifier.value = fade;
+    // The queue takes focus once the sheet is at full, not on the first
+    // frame of a drag that has not got there.
+    final full = value >= 0.999;
+    if (full && !_wasFull && !_gestureDragging) {
+      _wasFull = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller.value >= 0.999) _fullScope.requestFocus();
+      });
+    } else if (!full) {
+      _wasFull = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(NowPlayingQueueSheet old) {
+    super.didUpdateWidget(old);
+    if (!_atHalf || _gestureDragging) return;
+    if (widget.halfTop == null || !_upcomingTwo()) {
+      // Lyrics came on, the queue ran short, or the room went: the peek.
+      _animateTo(0);
+    } else if (widget.halfTop != old.halfTop && !_controller.isAnimating) {
+      _animTarget = _halfValue;
+      _controller.value = _halfValue;
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_onTick);
+    _fullScope.dispose();
     widget.onHostedChanged?.call(false);
     _drag.dispose();
     _controller.dispose();
@@ -194,6 +297,12 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     if (ref.read(queueOverlayVisibleProvider)) widget.onCloseQueue();
   }
 
+  /// Half from the peek, or down from full (which closes the route).
+  void _goHalf() {
+    _animateTo(_halfValue);
+    if (ref.read(queueOverlayVisibleProvider)) widget.onCloseQueue();
+  }
+
   void _settle(double velocity, {double threshold = 0.5}) {
     final routeAtStart = _routeAtDragStart;
     _routeAtDragStart = null;
@@ -204,9 +313,24 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       _followRoute();
       return;
     }
-    final up = velocity.abs() > QueueSheetDragTracker.flingVelocityThreshold
-        ? velocity < 0
-        : _controller.value >= threshold;
+    final halfOn = _halfOn;
+    final value = _controller.value;
+    final bool up;
+    if (velocity.abs() > QueueSheetDragTracker.flingVelocityThreshold) {
+      // A fling moves one stop: peek -> half -> full, and any way down is
+      // the peek (from full that is the P2b behaviour).
+      if (velocity < 0 && halfOn && _startStop < _halfValue - 0.01) {
+        return _goHalf();
+      }
+      up = velocity < 0;
+    } else {
+      // Past the full threshold (halfway to full from half) it is full;
+      // under it the nearest of peek and half.
+      up =
+          value >=
+          (halfOn ? math.max(threshold, (_halfValue + 1) / 2) : threshold);
+      if (!up && halfOn && value > _halfValue / 2) return _goHalf();
+    }
     up ? _goFull() : _goPeek();
   }
 
@@ -248,6 +372,7 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     if (_drag.draggingSheet) return;
     _detectorDragging = true;
     _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
+    _startStop = _animTarget;
     _controller.stop();
   }
 
@@ -348,9 +473,51 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final fullHeight = widget.bodyHeight + widget.bottomInset;
+    // Watched so the half offer follows the queue (two upcoming songs).
+    ref.watch(queueProvider);
+    ref.watch(playerStateProvider.select((s) => s.currentIndex));
+    final halfOn = _halfOn;
+    final halfValue = halfOn ? _halfValue : 0.0;
+    final halfBlock = widget.halfBlock;
     return Stack(
       clipBehavior: Clip.none,
       children: <Widget>[
+        // The half header sits above the sheet and leaves under it as the
+        // sheet rises past half (it ignores touches then).
+        if (halfOn && halfBlock != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: widget.halfTop,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                final p = _controller.value;
+                // Never mounted above half: the rising sheet covers it, and
+                // its tickers would run under a held drag.
+                if (p <= 0 || p > halfValue + 0.001) {
+                  return const SizedBox.shrink();
+                }
+                final t = (p / halfValue).clamp(0.0, 1.0);
+                final live = t >= 0.5;
+                return IgnorePointer(
+                  ignoring: !live,
+                  child: ExcludeSemantics(
+                    excluding: !live,
+                    child: ExcludeFocus(
+                      excluding: !live,
+                      child: Opacity(
+                        opacity: ((t - 0.5) / 0.5).clamp(0.0, 1.0),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: halfBlock,
+            ),
+          ),
         Positioned(
           left: 0,
           right: 0,
@@ -360,11 +527,23 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
             animation: _controller,
             builder: (context, _) {
               final progress = _controller.value;
-              final fade = ((progress - _fadeStart) / (1 - _fadeStart)).clamp(
+              // The queue fades in over the last quarter of the travel above
+              // the half stop (of the whole travel without one).
+              final fadeFrom = halfValue + (1 - halfValue) * _fadeStart;
+              final fade = ((progress - fadeFrom) / (1 - fadeFrom)).clamp(
                 0.0,
                 1.0,
               );
               final isFull = progress >= 0.999;
+              final isHalf =
+                  halfOn && (progress - halfValue).abs() < 0.01 && !isFull;
+              // Rows beyond the peek's join once the sheet leaves it.
+              final rows = halfOn && progress > 0
+                  ? widget.halfRows
+                  : widget.peekRows;
+              final panelHeight = rows == widget.peekRows
+                  ? widget.peekHeight
+                  : nowPlayingUpNextPeekHeight(context, rows, compact: true);
               // At rest the peek paints the panel itself (rounded top, bleeding
               // under the inset); the surface only joins once the sheet moves.
               final surface = DecoratedBox(
@@ -386,7 +565,7 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                         left: 0,
                         right: 0,
                         top: 0,
-                        height: widget.peekHeight,
+                        height: panelHeight,
                         child: IgnorePointer(
                           ignoring: fade > 0.5,
                           child: ExcludeSemantics(
@@ -394,7 +573,7 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                             child: Opacity(
                               opacity: 1 - fade,
                               child: NowPlayingUpNextPeek(
-                                rows: widget.peekRows,
+                                rows: rows,
                                 compactRows: true,
                                 swipeOpens: false,
                                 bottomBleed: widget.bottomInset,
@@ -408,7 +587,7 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                       Positioned.fill(
                         key: const ValueKey<String>('nowPlayingQueueSheetFull'),
                         child: FocusScope(
-                          autofocus: true,
+                          node: _fullScope,
                           child: IgnorePointer(
                             ignoring: fade < 0.5,
                             child: ExcludeSemantics(
@@ -486,14 +665,16 @@ class _NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   label: l10n.nowPlayingUpNextTitle,
                   value: isFull
                       ? l10n.nowPlayingUpNextExpanded
+                      : isHalf
+                      ? l10n.nowPlayingUpNextHalf
                       : l10n.nowPlayingUpNextCollapsed,
-                  // Only the action that works from this stop.
+                  // Only the actions that work from this stop.
                   customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
-                    if (isFull)
+                    if (isFull || isHalf)
                       CustomSemanticsAction(
                         label: l10n.nowPlayingQueueCollapse,
-                      ): _goPeek
-                    else
+                      ): _goPeek,
+                    if (!isFull)
                       CustomSemanticsAction(label: l10n.nowPlayingQueueExpand):
                           _goFull,
                   },

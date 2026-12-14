@@ -1454,6 +1454,7 @@
   "nowPlayingQueueExpand": "Expand Queue",
   "nowPlayingUpNextCollapsed": "Collapsed",
   "nowPlayingUpNextExpanded": "Expanded",
+  "nowPlayingUpNextHalf": "Half",
   "nowPlayingQueuePosition": "Playing {current} of {total}",
   "@nowPlayingQueuePosition": {
     "placeholders": {
