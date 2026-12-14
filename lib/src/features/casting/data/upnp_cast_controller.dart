@@ -1146,6 +1146,9 @@ class UpnpCastController implements CastController {
         hostSession,
         deviceId,
         overtaken,
+        // An empty sink is a failed probe, which `matchFormat` reads as "no
+        // WAV"; only a sink that was read and lacks WAV blocks the render.
+        takesWav: sink.isEmpty || !matchFormat(sink, 'wav').transcode,
       );
       if (overtaken()) return;
       // Sonos is polled and takes plain protocolInfo whatever the user set.
@@ -2545,14 +2548,16 @@ class UpnpCastController implements CastController {
   }
 
   /// The session's cache (D10): proxy mode with a host session, processing
-  /// `auto`, the device not `no_rendered`, an OS that may render. Adopted into
+  /// `auto`, the device not `no_rendered`, an OS that may render, a sink that
+  /// takes WAV ([takesWav]: a render is always WAV, BE-35). Adopted into
   /// [_render] unless overtaken meanwhile (then closed here).
   Future<RenderCache?> _openRender(
     CastDeviceSettings settings,
     CastMediaSession? host,
     String deviceId,
-    bool Function() overtaken,
-  ) async {
+    bool Function() overtaken, {
+    bool takesWav = true,
+  }) async {
     _xfadeBlocked = settings.noCrossfade;
     _xfadeStallPrior = settings.crossfadeStall;
     _xfadeManual = false;
@@ -2565,7 +2570,8 @@ class UpnpCastController implements CastController {
         host == null ||
         !_renderOs() ||
         settings.audioProcessing != CastAudioProcessing.auto ||
-        settings.noRendered) {
+        settings.noRendered ||
+        !takesWav) {
       return null;
     }
     RenderCache? cache;

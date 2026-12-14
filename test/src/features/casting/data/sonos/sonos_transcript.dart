@@ -77,6 +77,10 @@ class SonosTranscript {
   /// reaches the speaker late).
   final holds = <String, Duration>{};
 
+  /// The ConnectionManager sink (comma-separated protocolInfo); null answers
+  /// 401, as a speaker whose probe fails.
+  String? sink;
+
   var _inflight = 0;
   var requests = 0;
 
@@ -384,6 +388,10 @@ class SonosTranscript {
           'RecordMedium': 'NOT_IMPLEMENTED',
           'WriteStatus': 'NOT_IMPLEMENTED',
         };
+      case 'GetProtocolInfo':
+        final sink = this.sink;
+        if (sink == null) throw _Fault(401);
+        return {'Source': '', 'Sink': sink};
       case 'Browse':
         final start = int.parse(args['StartingIndex']!);
         final count = int.parse(args['RequestedCount']!);

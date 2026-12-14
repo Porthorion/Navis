@@ -10,6 +10,8 @@ import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
+import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart'
@@ -21,6 +23,8 @@ import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
@@ -154,6 +158,7 @@ class SonosRig {
     Duration poll = const Duration(hours: 1),
     Duration groupSettle = const Duration(milliseconds: 20),
     Duration handOverCap = const Duration(seconds: 4),
+    this.makeRender,
   }) {
     speakers = [living, kitchen, bath];
     io = HouseIo(speakers, seedKitchen ? kitchen : living)
@@ -180,8 +185,12 @@ class SonosRig {
       store: store,
       host: host,
       openRenderer: (_) async => throw StateError('Sonos opens its own client'),
-      switchOutput: (remote, {position, play}) async =>
-          switches.add((remote: remote != null, play: play)),
+      makeRender: makeRender,
+      renderOs: () => true,
+      switchOutput: (remote, {position, play}) async {
+        switches.add((remote: remote != null, play: play));
+        if (remote != null) decks.add(remote());
+      },
       mp3Url: (item) => Uri.parse(
         'https://srv/stream?id=${item.id}&format=mp3&t=TOKEN123&s=SALT456',
       ),
@@ -239,6 +248,8 @@ class SonosRig {
   }
 
   final bool isIOS;
+  final Future<RenderCache> Function()? makeRender;
+  final decks = <NavisPlayer>[];
   final living = Speaker('RINCON_LIVING01400', 'Living', '127.0.0.11');
   final kitchen = Speaker('RINCON_KITCHEN01400', 'Kitchen', '127.0.0.12');
   final bath = Speaker('RINCON_BATH01400', 'Bath', '127.0.0.13');
@@ -325,6 +336,7 @@ void main() {
     int rooms = 3,
     Duration poll = const Duration(hours: 1),
     Duration handOverCap = const Duration(seconds: 4),
+    Future<RenderCache> Function()? makeRender,
   }) async {
     final r = SonosRig(
       isIOS: isIOS,
@@ -333,6 +345,7 @@ void main() {
       seedKitchen: seedKitchen,
       poll: poll,
       handOverCap: handOverCap,
+      makeRender: makeRender,
     );
     await r.start();
     expect(r.controller.discovery.devices, hasLength(rooms));
@@ -537,6 +550,78 @@ void main() {
     ].join('\n');
     expect(wire, contains('/s/tok/'));
     expect(wire, isNot(matches(RegExp('nds_key|apiKey|TOKEN123|SALT456'))));
+  });
+
+  group('render path needs a WAV-accepting sink (BE-35)', () {
+    late Directory dir;
+    setUp(() {
+      final tmp = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
+      dir = Directory(tmp).createTempSync('sonos_render_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+    });
+
+    // Never finishes a render until cancelled: only the caps matter here.
+    Future<RenderedTrack> hang({
+      required String input,
+      required File out,
+      required RenderSpec spec,
+      required Duration sourceDuration,
+      required Future<void> cancel,
+    }) {
+      final done = Completer<RenderedTrack>();
+      unawaited(
+        cancel.then((_) {
+          if (!done.isCompleted) done.completeError(RenderCancelled());
+        }),
+      );
+      return done.future;
+    }
+
+    Future<SonosRig> rig(String sink) async {
+      final r = await make(
+        makeRender: () async => RenderCache.session(
+          dir,
+          render: hang,
+          freeBytes: (_) async => null,
+        ),
+      );
+      r.living.t.sink = sink;
+      return r;
+    }
+
+    test('a sink without WAV: not renderable, no crossfade, no .wav', () async {
+      final r = await rig(
+        'http-get:*:audio/mpeg:*,http-get:*:audio/flac:*,'
+        'http-get:*:audio/mp4:*',
+      );
+      await r.controller.connect(r.kitchen.id);
+      await pumpEventQueue();
+      final c = r.controller.session.capabilities;
+      expect((c.renderable, c.crossfade), (false, false));
+      final deck = r.decks.last as RemoteNavisPlayer;
+      await deck.setAudioSources([
+        AudioSource.uri(
+          Uri.file('/m/a.mp3'),
+          tag: const MediaItem(id: 'a', title: 'a'),
+        ),
+      ]);
+      await until(
+        () => r.living.t.log.any((c) => c.startsWith('AddURIToQueue')),
+      );
+      expect(r.living.t.log.where((c) => c.contains('.wav')), isEmpty);
+      await r.controller.disconnect();
+    });
+
+    test('a sink listing audio/x-wav stays renderable', () async {
+      final r = await rig('http-get:*:audio/mpeg:*,http-get:*:audio/x-wav:*');
+      await r.controller.connect(r.kitchen.id);
+      await pumpEventQueue();
+      final c = r.controller.session.capabilities;
+      expect((c.renderable, c.crossfade), (true, true));
+      await r.controller.disconnect();
+    });
   });
 
   test('i: play mode and crossfade are set first and given back', () async {
