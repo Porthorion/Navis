@@ -105,6 +105,13 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   bool _wasFull = false;
   // The stop the current drag began from (0, half or 1).
   double _startStop = 0;
+
+  /// The half header and top the sheet last had. When half is lost at rest
+  /// (lyrics on, a short queue) the header stays mounted, fading, while the
+  /// sheet settles to the peek, so the band above it is never empty.
+  Widget? _keptBlock;
+  double? _keptTop;
+  bool _leavingHalf = false;
   final ScrollController _scroll = ScrollController();
   late final QueueSheetDragTracker _drag;
 
@@ -152,7 +159,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   bool get _halfOn => widget.halfTop != null && _upcomingTwo();
 
   /// The controller value of the half stop (only meaningful when [_halfOn]).
-  double get _halfValue => 1 - (widget.halfTop ?? 0) / _range;
+  double get _halfValue => 1 - (widget.halfTop ?? _keptTop ?? 0) / _range;
 
   /// Heading for, or resting at, the half stop.
   bool get _atHalf => _animTarget > 0 && _animTarget < 1;
@@ -181,6 +188,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       onDragStart: () {
         _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
         _startStop = _animTarget;
+        _leavingHalf = false;
       },
       onDragDelta: _move,
       onDragEnd: (v) => _settle(v, threshold: 0.7),
@@ -216,7 +224,8 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   void _onTick() {
     final value = _controller.value;
-    final fade = widget.halfTop == null
+    if (_leavingHalf && value <= 0) _leavingHalf = false;
+    final fade = widget.halfTop == null && !_leavingHalf
         ? 0.0
         : (value / math.max(0.01, _halfValue)).clamp(0.0, 1.0);
     final notifier = widget.halfFade;
@@ -240,6 +249,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     if (!_atHalf || _gestureDragging) return;
     if (widget.halfTop == null || !_upcomingTwo()) {
       // Lyrics came on, the queue ran short, or the room went: the peek.
+      _leavingHalf = true;
       _animateTo(0);
     } else if (widget.halfTop != old.halfTop && !_controller.isAnimating) {
       _animTarget = _halfValue;
@@ -359,7 +369,13 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   }
 
   void _followRoute() {
-    final target = _want ? 1.0 : 0.0;
+    // Closing the route from full is also how a drag settles at half
+    // ([_goHalf] sets the target first): the route follower keeps it.
+    final target = _want
+        ? 1.0
+        : _atHalf && _halfOn
+        ? _halfValue
+        : 0.0;
     if (_animTarget == target &&
         (_controller.isAnimating || _controller.value == target)) {
       return;
@@ -373,6 +389,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     _detectorDragging = true;
     _routeAtDragStart = ref.read(queueOverlayVisibleProvider);
     _startStop = _animTarget;
+    _leavingHalf = false;
     _controller.stop();
   }
 
@@ -477,39 +494,53 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     ref.watch(queueProvider);
     ref.watch(playerStateProvider.select((s) => s.currentIndex));
     final halfOn = _halfOn;
-    final halfValue = halfOn ? _halfValue : 0.0;
-    final halfBlock = widget.halfBlock;
+    if (widget.halfBlock != null) {
+      _keptBlock = widget.halfBlock;
+      _keptTop = widget.halfTop;
+    }
+    // Half off while the sheet still settles from it: the last header fades.
+    final headerShown = halfOn || _leavingHalf;
+    final halfBlock = widget.halfBlock ?? _keptBlock;
+    final halfValue = headerShown ? _halfValue : 0.0;
     return Stack(
       clipBehavior: Clip.none,
       children: <Widget>[
-        // The half header sits above the sheet and leaves under it as the
-        // sheet rises past half (it ignores touches then).
-        if (halfOn && halfBlock != null)
+        // The half header sits above the sheet from the peek up to full: it
+        // fades in to half and stays (the sheet covers it from below) so the
+        // band above a rising sheet is never empty. It only takes touches at
+        // half and below.
+        if (headerShown && halfBlock != null)
           Positioned(
             left: 0,
             right: 0,
             top: 0,
-            height: widget.halfTop,
+            height: widget.halfTop ?? _keptTop,
             child: AnimatedBuilder(
               animation: _controller,
               builder: (context, child) {
                 final p = _controller.value;
-                // Never mounted above half: the rising sheet covers it, and
-                // its tickers would run under a held drag.
-                if (p <= 0 || p > halfValue + 0.001) {
-                  return const SizedBox.shrink();
-                }
+                // Nothing at the peek; at full the queue covers it all (and
+                // its tickers need not run).
+                if (p <= 0 || p >= 0.999) return const SizedBox.shrink();
                 final t = (p / halfValue).clamp(0.0, 1.0);
-                final live = t >= 0.5;
+                final above = p > halfValue + 0.001;
+                final live = t >= 0.5 && !above;
                 return IgnorePointer(
                   ignoring: !live,
                   child: ExcludeSemantics(
                     excluding: !live,
                     child: ExcludeFocus(
                       excluding: !live,
-                      child: Opacity(
-                        opacity: ((t - 0.5) / 0.5).clamp(0.0, 1.0),
-                        child: child,
+                      // Held still above half: nothing keeps animating
+                      // under a finger that has not settled.
+                      child: TickerMode(
+                        enabled: !above,
+                        child: Opacity(
+                          opacity: above
+                              ? 1
+                              : ((t - 0.5) / 0.5).clamp(0.0, 1.0),
+                          child: child,
+                        ),
                       ),
                     ),
                   ),

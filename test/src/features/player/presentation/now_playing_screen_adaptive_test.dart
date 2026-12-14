@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
@@ -38,6 +39,7 @@ import 'package:navis/src/features/player/presentation/now_playing_cover_first_l
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
@@ -63,6 +65,7 @@ import 'package:navis/src/features/player/presentation/replay_gain_untagged_prov
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -5216,6 +5219,208 @@ void main() {
       await g.up();
       await settleSheet(tester);
       expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    // NPW1 P3a fix 1.
+    double opacityOf(Finder f) {
+      if (f.evaluate().isEmpty) return 0;
+      var o = 1.0;
+      f.evaluate().first.visitAncestorElements((e) {
+        final w = e.widget;
+        if (w is Opacity) o *= w.opacity;
+        return true;
+      });
+      return o;
+    }
+
+    final titleBlocks = find.byWidgetPredicate(
+      (w) => w is NowPlayingTitleBlock,
+    );
+    // The top of the moving sheet surface, and where half puts it.
+    double sheetTop(WidgetTester tester) => tester
+        .getRect(
+          find
+              .descendant(
+                of: sheetFinder,
+                matching: find.byWidgetPredicate(
+                  (w) =>
+                      w is DecoratedBox &&
+                      w.decoration is BoxDecoration &&
+                      (w.decoration as BoxDecoration).borderRadius ==
+                          const BorderRadius.vertical(
+                            top: Radius.circular(NavisRadius.xl),
+                          ),
+                ),
+              )
+              .first,
+        )
+        .top;
+    double halfTopOf(WidgetTester tester) =>
+        tester.widget<NowPlayingQueueSheet>(sheetFinder).halfTop!;
+    // What paints above the sheet: the half header, or the rest block's
+    // title (first in tree order, before the sheet).
+    double bandOpacity(WidgetTester tester) =>
+        math.max(opacityOf(halfHeader), opacityOf(titleBlocks.first));
+
+    testWidgets('half: a slow drag from full lands at half, not the peek', (
+      tester,
+    ) async {
+      final p = await openPeek(tester, const Size(390, 844));
+      p.container.read(playerOverlayStackProvider.notifier).showQueue();
+      await settleSheet(tester);
+      expect(find.byType(QueueSheet), findsOneWidget);
+      final g = await tester.startGesture(
+        tester.getCenter(byKey('queueHeaderTitleBlock')),
+      );
+      for (var i = 0; i < 20; i++) {
+        await g.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      await g.up();
+      await settleSheet(tester);
+      expect(halfHeader, findsOneWidget, reason: 'half, not the peek');
+      expect(visibleRows(), greaterThanOrEqualTo(5));
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: the band above the sheet is never empty between half '
+        'and full (held drag, Queue from the peek)', (tester) async {
+      await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      // Held above half.
+      final g = await tester.startGesture(tester.getCenter(header.first));
+      for (var i = 0; i < 6; i++) {
+        await g.moveBy(const Offset(0, -30));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(sheetTop(tester), lessThan(halfTopOf(tester) - 8));
+      expect(sheetTop(tester), greaterThan(40));
+      expect(bandOpacity(tester), greaterThan(0), reason: 'half to full');
+      await g.up();
+      await settleSheet(tester);
+
+      // The Queue button from the peek crosses the same range.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+      await openPeek(tester, const Size(390, 844));
+      await tester.tap(queueButton);
+      var between = 0;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final top = sheetTop(tester);
+        if (top < halfTopOf(tester) - 8 && top > 40) {
+          between++;
+          expect(bandOpacity(tester), greaterThan(0), reason: 'frame $i');
+        }
+      }
+      expect(between, greaterThan(0), reason: 'a frame between half and full');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: lyrics on at half settle to the peek with the rest '
+        'block fading back in, not a pop', (tester) async {
+      await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      await tester.tap(
+        find.descendant(
+          of: halfHeader,
+          matching: byKey('nowPlayingLyricsAction'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(
+        opacityOf(titleBlocks.first),
+        lessThan(0.5),
+        reason: 'the rest block does not pop in over the half sheet',
+      );
+      expect(
+        opacityOf(halfHeader),
+        greaterThan(0),
+        reason: 'the half header holds the band until it fades',
+      );
+      await settleSheet(tester);
+      expect(halfHeader, findsNothing);
+      expect(opacityOf(titleBlocks.first), 1);
+      expect(visibleRows(), 2, reason: 'at the peek');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half is on only when the title block fits its column', (
+      tester,
+    ) async {
+      for (final scale in const <double>[1.0, 1.15, 1.3]) {
+        await openPeek(
+          tester,
+          const Size(390, 844),
+          textScaler: TextScaler.linear(scale),
+        );
+        await raiseHalf(tester);
+        final on = halfHeader.evaluate().isNotEmpty;
+        if (on) {
+          final block = find.descendant(of: halfHeader, matching: titleBlocks);
+          final room = find
+              .ancestor(of: block, matching: find.byType(ClipRect))
+              .first;
+          expect(
+            tester.getSize(block).height,
+            lessThanOrEqualTo(tester.getSize(room).height),
+            reason: 'nothing clips at $scale',
+          );
+        }
+        expect(on, scale == 1.0, reason: 'half at $scale');
+        expect(tester.takeException(), isNull);
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('half: the faded rest set cannot be tapped above the sheet', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844));
+      // At the peek the rest title is live.
+      final restTitle = titleBlocks.first;
+      expect(restTitle.hitTestable(), findsOneWidget);
+      await raiseHalf(tester);
+      expect(
+        tester.getRect(restTitle).bottom,
+        lessThan(sheetTop(tester)),
+        reason: 'the rest title sits above the sheet at half',
+      );
+      expect(restTitle.hitTestable(), findsNothing, reason: 'ignored at half');
+      await tester.tapAt(tester.getCenter(restTitle));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(halfHeader, findsOneWidget, reason: 'the tap did nothing');
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the compact quiet skip buttons are 48 dp themselves', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844));
+      await raiseHalf(tester);
+      for (final tooltip in const <String>['Previous', 'Next']) {
+        final button = find.descendant(
+          of: halfHeader,
+          matching: find.widgetWithIcon(
+            IconButton,
+            tooltip == 'Next' ? Icons.skip_next : Icons.skip_previous,
+          ),
+        );
+        expect(button, findsOneWidget, reason: tooltip);
+        expect(
+          tester
+              .widget<IconButton>(button)
+              .style
+              ?.fixedSize
+              ?.resolve(<WidgetState>{}),
+          const Size.square(48),
+          reason: '$tooltip: its own size, not the padded tap target',
+        );
+        expect(
+          tester.getSize(
+            find.descendant(of: button, matching: find.byType(InkWell)).first,
+          ),
+          const Size.square(48),
+          reason: tooltip,
+        );
+      }
     }, skip: !sqliteAvailable);
 
     for (final casting in const <bool>[false, true]) {

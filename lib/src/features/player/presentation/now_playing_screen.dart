@@ -3862,6 +3862,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   width: constraints.maxWidth,
                   bodyHeight: constraints.maxHeight,
                   peekRows: upNextFit.rows,
+                  externalSource: !isRadio && (song?.isExternal ?? false),
                 )
               : null;
           Widget? halfBlock;
@@ -3906,9 +3907,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 4),
                               SizedBox(
-                                height: 48,
+                                height: nowPlayingHalfTransport,
                                 child: _TransportControls(
                                   vm: vm,
                                   compact: true,

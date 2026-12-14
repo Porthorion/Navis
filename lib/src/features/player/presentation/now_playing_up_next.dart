@@ -7,6 +7,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/providers/app_providers.dart'
@@ -116,6 +117,12 @@ typedef NowPlayingUpNextHalf = ({double top, int rows, double slack});
 /// beside it, then the seek bar and the action row (C-half).
 const double nowPlayingHalfArt = 120;
 
+/// The quiet transport under the half header's title, and the room the title
+/// block has above it.
+const double nowPlayingHalfTransport = 48;
+const double nowPlayingHalfTitleRoom =
+    nowPlayingHalfArt - nowPlayingHalfTransport;
+
 /// The height the half header needs before any slack: top pad, cover, gap,
 /// seek bar, gap, action row, gap under it.
 double nowPlayingHalfBlockHeight(NowPlayingPhoneLayout layout) =>
@@ -129,7 +136,7 @@ double nowPlayingHalfBlockHeight(NowPlayingPhoneLayout layout) =>
 
 /// The half stop, or null when it is not offered: the body under 700 dp, a
 /// header that does not fit (the right column under three 48 dp buttons, or
-/// text scaled past 1.15, where the title block outgrows the cover's height),
+/// a title block taller than [nowPlayingHalfTitleRoom] at this text scale),
 /// or no room for more rows than the peek. Whether there are two upcoming
 /// songs is the sheet's to say (it watches the queue).
 NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
@@ -138,13 +145,17 @@ NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
   required double width,
   required double bodyHeight,
   required int peekRows,
+  bool externalSource = false,
 }) {
   if (bodyHeight < 700 || layout.seekBlock == 0) return null;
   const margin = NowPlayingPhoneLayout.contentMargin;
   if (width - 2 * margin - nowPlayingHalfArt - 16 < 3 * 48) return null;
-  // ponytail: a scale cut-off, not a measured title block; measure if a
-  // language needs more room at 1.0.
-  if (MediaQuery.textScalerOf(context).scale(10) > 11.5) return null;
+  // The title block over the transport must fit the cover's height, or its
+  // last line would clip; a remote-source line never fits.
+  if (externalSource ||
+      NowPlayingTitleBlock.compactHeight(context) > nowPlayingHalfTitleRoom) {
+    return null;
+  }
   final block = nowPlayingHalfBlockHeight(layout);
   final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
   const chrome = 12 + 48 + 8;
