@@ -92,14 +92,54 @@ class EqEditorTopBar extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(start: 4, end: 8),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Large text, or a phone narrower than the one-row bar needs.
-          final twoRows = scale > 1.3 || constraints.maxWidth < 360;
-          // Room for the Save label next to the title; the overflow menu
-          // takes another button's width.
+          final width = constraints.maxWidth;
+          // The mode label wraps to two lines but never shrinks: a slot fits
+          // it when no word breaks and no third line is needed.
+          final modeLabel = eqModeLabel(AppLocalizations.of(context)!, mode);
+          final labelStyle = theme.textTheme.labelLarge;
+          final scaler = MediaQuery.textScalerOf(context);
+          TextPainter painter(String text, {int? maxLines}) => TextPainter(
+            text: TextSpan(text: text, style: labelStyle),
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+            maxLines: maxLines,
+          );
+          double textWidth(String text) => (painter(text)..layout()).width;
+          final widest = modeLabel
+              .split(' ')
+              .map(textWidth)
+              .reduce((a, b) => a > b ? a : b);
+          bool pickerFits(double slot) {
+            final room = slot - EqModeSelector.chromeWidth;
+            if (room < widest) return false;
+            final p = painter(modeLabel, maxLines: 2)..layout(maxWidth: room);
+            return !p.didExceedMaxLines;
+          }
+
+          final oneLine = textWidth(modeLabel) + EqModeSelector.chromeWidth;
+          final menuWidth = onDiscardDraft == null ? 0 : 48;
+          final saveWidth = saveLabel == null ? 0 : 48;
+          // Undo, Redo, Save and the menu, or Cancel and Done.
+          final iconActions = editingNumber ? 168 : 96 + saveWidth + menuWidth;
+          // The labelled Save adds its text, icon and padding to a button.
+          final labelledActions = saveLabel == null
+              ? iconActions
+              : iconActions - 48 + textWidth(saveLabel!) + 78;
+          // Large text, a phone narrower than the one-row bar needs, or a
+          // picker slot too narrow for its widest word.
+          final twoRows =
+              scale > 1.3 ||
+              width < 360 ||
+              !pickerFits(width - 48 - iconActions);
+          // The picker's own row when the actions leave it too little room.
+          final threeRows =
+              twoRows && !editingNumber && !pickerFits(width - 8 - iconActions);
+          // Room for the Save label next to the title, and for the picker to
+          // stay on one line; the overflow menu takes another button's width.
           final labelled =
               !twoRows &&
-              constraints.maxWidth - (onDiscardDraft == null ? 0 : 48) >=
-                  380 * scale;
+              width - menuWidth >= 380 * scale &&
+              width - 48 - labelledActions >= oneLine;
           final actions = _actions(context, labelled: labelled);
           if (twoRows) {
             return Column(
@@ -116,32 +156,49 @@ class EqEditorTopBar extends StatelessWidget {
                     ),
                   ],
                 ),
-                Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    // The mode is locked while a number is typed: its room
-                    // goes to Cancel and Done.
-                    if (editingNumber)
-                      // Cancel and Done shrink to fit instead of overflowing
-                      // at the narrowest width and largest text.
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: Row(children: actions),
-                        ),
-                      )
-                    else ...[
+                if (threeRows) ...[
+                  Row(
+                    children: [
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: modeButton,
                         ),
                       ),
-                      ...actions,
                     ],
-                  ],
-                ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: actions,
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      const SizedBox(width: 8),
+                      // The mode is locked while a number is typed: its room
+                      // goes to Cancel and Done.
+                      if (editingNumber)
+                        // Cancel and Done shrink to fit instead of overflowing
+                        // at the narrowest width and largest text.
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Row(children: actions),
+                          ),
+                        )
+                      else ...[
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: modeButton,
+                          ),
+                        ),
+                        ...actions,
+                      ],
+                    ],
+                  ),
               ],
             );
           }

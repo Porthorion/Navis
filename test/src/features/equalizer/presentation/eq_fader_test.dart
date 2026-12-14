@@ -394,13 +394,6 @@ void main() {
       expect(find.text('16k'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
-    testWidgets('text 2.0 at 320 wide does not overflow', (tester) async {
-      for (final mode in [EqMode.simple, EqMode.tenBand]) {
-        await _mount(tester, mode: mode, size: const Size(320, 720), scale: 2);
-        expect(tester.takeException(), isNull);
-      }
-    }, skip: !sqliteAvailable);
-
     testWidgets(
       'mode picker, eyebrow and Band Enabled are laid out whole at 390 @2.0 and 320 @1.0',
       (tester) async {

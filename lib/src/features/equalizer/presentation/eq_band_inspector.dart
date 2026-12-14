@@ -1182,7 +1182,9 @@ class _CancelNumberIntent extends Intent {
 }
 
 /// The editing mode as a compact "Advanced ▾" button for the top bar. Opens
-/// the shared choice sheet; [onChanged] gets a different pick.
+/// the shared choice sheet; [onChanged] gets a different pick. Its label wraps
+/// to two lines, so the slot it is given must fit its widest word plus
+/// [chromeWidth] (padding and the arrow).
 class EqModeSelector extends StatelessWidget {
   const new({
     required this.mode,
@@ -1190,6 +1192,9 @@ class EqModeSelector extends StatelessWidget {
     required this.onChanged,
     super.key,
   });
+
+  /// Horizontal padding (8 + 8) and the 20 dp arrow around the label.
+  static const double chromeWidth = 36;
 
   final EqMode mode;
   final List<EqMode> modes;
@@ -1229,13 +1234,9 @@ class EqModeSelector extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Shrinks instead of cutting ("Simple · 5 Bands" at text 2.0).
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(eqModeLabel(l10n, mode), maxLines: 1),
-              ),
-            ),
+            // Wraps to a second line rather than shrinking: a scaled-down
+            // label is unreadable ("Imported Fixed Bands" fell to 0.48x).
+            Flexible(child: Text(eqModeLabel(l10n, mode), maxLines: 2)),
             const Icon(Icons.arrow_drop_down, size: 20),
           ],
         ),
