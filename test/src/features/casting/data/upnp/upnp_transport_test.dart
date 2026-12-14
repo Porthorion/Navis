@@ -14,6 +14,7 @@ import 'package:navis/src/features/casting/data/upnp/last_change.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:upnp_client/upnp_client.dart'
     show ProtocolInfo, TransportInfo, TransportState;
 import 'package:xml/xml.dart';
@@ -2173,6 +2174,45 @@ void main() {
       rig.pump();
       expect(error, isA<UnsupportedError>());
       expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest('BE-37: a next that cannot be held loads the current alone', (rig) {
+      final lines = <String>[];
+      AppLogger.debugWarningSink = lines.add;
+      addTearDown(() => AppLogger.debugWarningSink = null);
+      rig.failTokens.add(2);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), rig.entry(2)).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect(error, isNull);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.count('setUri'), 1);
+      expect(rig.presented[1], isNotEmpty);
+      expect(rig.presented[2], isNull);
+      rig.seconds(4);
+      expect(rig.cmds.where((c) => c.startsWith('setNext:http')), isEmpty);
+      expect(
+        lines.where((l) => l.contains('next not presentable')),
+        hasLength(1),
+      );
+    });
+
+    rigTest('BE-37: a current that cannot be held still fails the load', (rig) {
+      rig.failTokens.add(1);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), rig.entry(2)).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect(error, isA<UnsupportedError>());
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.count('setUri'), 0);
     });
 
     rigTest('T3: a next that cannot be held clears the queued next', (rig) {

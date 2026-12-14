@@ -615,8 +615,19 @@ class UpnpTransport implements RemoteTransport {
     final startedAt = _now();
     try {
       final cur = await _hold(current);
-      final nxt = next == null || cur == null ? null : await _hold(next);
-      if (cur == null || (next != null && nxt == null)) return;
+      _Held? nxt;
+      var nextFailed = false;
+      if (next != null && cur != null) {
+        try {
+          nxt = await _hold(next);
+        } on Object catch (e) {
+          // Like setNext: an unpresentable next costs that track, not the
+          // session; the current still loads, with no next.
+          nextFailed = true;
+          AppLogger.warning('UPnP load: next not presentable: ${_why(e)}');
+        }
+      }
+      if (cur == null || (next != null && nxt == null && !nextFailed)) return;
       _cur = cur;
       _nxt = nxt;
       _prune();

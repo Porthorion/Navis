@@ -1435,8 +1435,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
               tag: item,
               positionOffset: source.positionOffset,
             ) ??
-            _runningLockCacheSource(source) ??
-            source.asAudioSource(tag: item),
+            // A cast deck reads format and duration from the tag, which the
+            // bare writer lacks (BE-37); it plays the stream URI, not the
+            // writer. A complete rolling cache is a file, tagged already.
+            (_player.isRemote &&
+                    source.kind == PlaybackSourceKind.lockCachedStream
+                ? source.asClonedAudioSource(tag: item)
+                : _runningLockCacheSource(source) ??
+                      source.asAudioSource(tag: item)),
         item,
       ),
     );
