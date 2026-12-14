@@ -15924,11 +15924,12 @@ void main() {
       PlaybackSnapshot snapshot = playback,
       Size size = const Size(390, 844),
       bool expand = true,
+      ValueNotifier<PlaybackSnapshot>? playing,
     }) async {
       setAdaptiveTestViewport(tester, size);
       final container = _createContainerWithDatabase(
         overrides: <Override>[
-          ..._authenticatedShellOverrides(playback: snapshot),
+          ..._authenticatedShellOverrides(playback: snapshot, playing: playing),
           appSettingsProvider.overrideWithValue(
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
@@ -16036,6 +16037,92 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(expanded(container), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    Future<void> slowDragToHalf(WidgetTester tester) async {
+      final g = await tester.startGesture(tester.getCenter(header));
+      for (var i = 0; i < 12; i++) {
+        await g.moveBy(const Offset(0, -10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      await g.up();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+    }
+
+    Future<void> backAtHalfIsPeek(
+      WidgetTester tester,
+      ProviderContainer container,
+    ) async {
+      expect(halfHeader, findsOneWidget, reason: 'reached half');
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        expanded(container),
+        isTrue,
+        reason: 'Back at half keeps Now Playing',
+      );
+      expect(halfHeader, findsNothing, reason: 'Back at half is the peek');
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets(
+      'BH1 control: Back after a slow finger drag to half is the peek',
+      (tester) async {
+        final container = await open(tester);
+        await slowDragToHalf(tester);
+        await backAtHalfIsPeek(tester, container);
+      },
+    );
+
+    testWidgets('BH1: Back at half after a short playback gap (queue replaced) '
+        'is the peek', (tester) async {
+      final playing = ValueNotifier<PlaybackSnapshot>(playback);
+      addTearDown(playing.dispose);
+      final container = await open(tester, playing: playing, expand: false);
+      // Replacing the queue: empty for a moment, shorter than the mini
+      // player's slide-out, then the new queue.
+      playing.value = const PlaybackSnapshot.idle();
+      await tester.pump(const Duration(milliseconds: 50));
+      playing.value = playback;
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      await slowDragToHalf(tester);
+      await backAtHalfIsPeek(tester, container);
+    });
+
+    Future<ProviderContainer> openAfterGap(WidgetTester tester) async {
+      final playing = ValueNotifier<PlaybackSnapshot>(playback);
+      addTearDown(playing.dispose);
+      final container = await open(tester, playing: playing, expand: false);
+      playing.value = const PlaybackSnapshot.idle();
+      await tester.pump(const Duration(milliseconds: 50));
+      playing.value = playback;
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('BH1: Back closes inline lyrics, not the player, after a '
+        'short playback gap', (tester) async {
+      final container = await openAfterGap(tester);
+      final lyricsOff = find.byIcon(Icons.lyrics).evaluate().length;
+      await tester.tap(find.byKey(const ValueKey('nowPlayingLyricsAction')));
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        find.byIcon(Icons.lyrics).evaluate().length,
+        isNot(lyricsOff),
+        reason: 'lyrics are on',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 2));
+      expect(expanded(container), isTrue, reason: 'Back closes the lyrics');
+      expect(find.byIcon(Icons.lyrics).evaluate().length, lyricsOff);
       expect(tester.takeException(), isNull);
     });
 
