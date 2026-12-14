@@ -10566,7 +10566,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Shape your sound and save headphone profiles'**
+  /// **'Shape your sound and save headphone presets'**
   String get eqSubtitle;
 
   /// No description provided for @eqUnavailable.
@@ -10616,12 +10616,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Editing Mode'**
   String get eqMode;
-
-  /// No description provided for @eqPresets.
-  ///
-  /// In en, this message translates to:
-  /// **'Presets'**
-  String get eqPresets;
 
   /// No description provided for @eqBuiltIn.
   ///
@@ -10740,7 +10734,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqAutoHeadroomDescription.
   ///
   /// In en, this message translates to:
-  /// **'Reduce gain when the combined curve would exceed 0 dB. The authored preamp stays unchanged.'**
+  /// **'Lowers the volume slightly when your EQ boosts sound enough to distort it.'**
   String get eqAutoHeadroomDescription;
 
   /// No description provided for @eqClippingRisk.
@@ -10764,7 +10758,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqBypassed.
   ///
   /// In en, this message translates to:
-  /// **'Bypassed'**
+  /// **'Not applied'**
   String get eqBypassed;
 
   /// No description provided for @eqPending.
@@ -10782,7 +10776,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqLegacyReset.
   ///
   /// In en, this message translates to:
-  /// **'The experimental equalizer and loudness booster have been replaced. Equalizer starts disabled with a flat curve; please create or import your new profiles.'**
+  /// **'The experimental equalizer and loudness booster have been replaced. Equalizer starts disabled with a flat curve; please create or import your new presets.'**
   String get eqLegacyReset;
 
   /// No description provided for @eqDismiss.
@@ -10860,7 +10854,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqFixedImport.
   ///
   /// In en, this message translates to:
-  /// **'This is a FixedBandEQ profile'**
+  /// **'This is a FixedBandEQ preset'**
   String get eqFixedImport;
 
   /// No description provided for @eqImportPreview.
@@ -10914,7 +10908,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqCatalogueOffline.
   ///
   /// In en, this message translates to:
-  /// **'Search is available offline. Downloading a new profile requires a connection. Saved presets always work offline.'**
+  /// **'Search is available offline. Downloading a new preset requires a connection. Saved presets always work offline.'**
   String get eqCatalogueOffline;
 
   /// No description provided for @eqAttribution.
@@ -10926,13 +10920,13 @@ abstract class AppLocalizations {
   /// No description provided for @eqNoResults.
   ///
   /// In en, this message translates to:
-  /// **'No matching headphones. Try the full index or import a profile.'**
+  /// **'No matching headphones. Try the full index or import a preset.'**
   String get eqNoResults;
 
   /// No description provided for @eqDownloadError.
   ///
   /// In en, this message translates to:
-  /// **'Could not download this profile. Check your connection and try again.'**
+  /// **'Could not download this preset. Check your connection and try again.'**
   String get eqDownloadError;
 
   /// Shown in the AutoEQ dialog when the AutoEQ integration or the online services switch is off.
@@ -10950,7 +10944,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqImportDefaultName.
   ///
   /// In en, this message translates to:
-  /// **'Imported profile'**
+  /// **'Imported preset'**
   String get eqImportDefaultName;
 
   /// No description provided for @eqImportErrorTooLarge.
@@ -11004,7 +10998,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqImportErrorTooMany.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{EQ profiles can have at most 1 filter.} other{EQ profiles can have at most {count} filters.}}'**
+  /// **'{count, plural, =1{EQ presets can have at most 1 filter.} other{EQ presets can have at most {count} filters.}}'**
   String eqImportErrorTooMany(int count);
 
   /// No description provided for @eqImportErrorNoFilters.
@@ -11022,7 +11016,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqImportErrorFixedBand.
   ///
   /// In en, this message translates to:
-  /// **'Fixed-band profiles can only contain peaking filters.'**
+  /// **'Fixed-band presets can only contain peaking filters.'**
   String get eqImportErrorFixedBand;
 
   /// No description provided for @eqImportErrorGraphic.
@@ -11130,7 +11124,7 @@ abstract class AppLocalizations {
   /// No description provided for @eqDraftSaved.
   ///
   /// In en, this message translates to:
-  /// **'Draft saved on this device'**
+  /// **'Unsaved Changes'**
   String get eqDraftSaved;
 
   /// No description provided for @eqDraftSaving.
@@ -11403,12 +11397,6 @@ abstract class AppLocalizations {
   /// **'Unsaved Work'**
   String get eqUnsavedWork;
 
-  /// No description provided for @eqEdit.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit'**
-  String get eqEdit;
-
   /// No description provided for @eqEditHint.
   ///
   /// In en, this message translates to:
@@ -11432,6 +11420,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Output'**
   String get eqOutput;
+
+  /// No description provided for @eqPresetLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Preset'**
+  String get eqPresetLabel;
+
+  /// No description provided for @eqChoosePreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a Preset'**
+  String get eqChoosePreset;
+
+  /// No description provided for @eqChoosePresetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a preset to switch to it. The switch at the top turns the equalizer on or off.'**
+  String get eqChoosePresetHint;
+
+  /// No description provided for @eqStatusOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On · {status}'**
+  String eqStatusOn(String status);
+
+  /// No description provided for @eqStatusOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off · The equalizer is not being applied'**
+  String get eqStatusOff;
+
+  /// No description provided for @eqOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get eqOn;
+
+  /// No description provided for @eqOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get eqOff;
+
+  /// No description provided for @eqZoneBass.
+  ///
+  /// In en, this message translates to:
+  /// **'Bass'**
+  String get eqZoneBass;
+
+  /// No description provided for @eqZoneMids.
+  ///
+  /// In en, this message translates to:
+  /// **'Mids'**
+  String get eqZoneMids;
+
+  /// No description provided for @eqZoneTreble.
+  ///
+  /// In en, this message translates to:
+  /// **'Treble'**
+  String get eqZoneTreble;
+
+  /// No description provided for @eqEditPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Preset'**
+  String get eqEditPreset;
+
+  /// No description provided for @eqEditCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit a Copy'**
+  String get eqEditCopy;
+
+  /// No description provided for @eqBuiltInNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in presets can\'t be changed. Edit makes your own copy; Save as New keeps it.'**
+  String get eqBuiltInNote;
+
+  /// No description provided for @eqFindInAutoEq.
+  ///
+  /// In en, this message translates to:
+  /// **'Find in AutoEQ'**
+  String get eqFindInAutoEq;
+
+  /// No description provided for @eqPresetActions.
+  ///
+  /// In en, this message translates to:
+  /// **'More options for {name}'**
+  String eqPresetActions(String name);
+
+  /// No description provided for @eqEditingPreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Editing preset'**
+  String get eqEditingPreset;
+
+  /// No description provided for @eqEditingCopyOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Editing a copy of {name}'**
+  String eqEditingCopyOf(String name);
 
   /// No description provided for @eqDiscardSessionTitle.
   ///

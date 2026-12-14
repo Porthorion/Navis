@@ -709,6 +709,9 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     final userPreset = value.selected?.builtIn == false;
     return EqEditorTopBar(
       name: value.displayName(l10n.eqCustom),
+      eyebrow: value.selected?.builtIn == true
+          ? l10n.eqEditingCopyOf(value.displayName(l10n.eqCustom))
+          : l10n.eqEditingPreset,
       mode: value.configuration.mode,
       modes: _modes(value),
       onMode: (mode) => unawaited(controller.changeMode(mode)),
