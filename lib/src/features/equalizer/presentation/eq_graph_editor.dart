@@ -34,6 +34,7 @@ class EqGraphEditor extends StatefulWidget {
     this.enabled = true,
     this.readOnly = false,
     this.readOnlyMinimumLimit = 24,
+    this.reference,
     super.key,
   });
   final EqConfiguration configuration;
@@ -49,6 +50,9 @@ class EqGraphEditor extends StatefulWidget {
   final double readOnlyMinimumLimit;
   final double sampleRate;
 
+  /// Saved curve drawn as a dashed ghost under [configuration] (read-only views).
+  final EqConfiguration? reference;
+
   /// A compact preview omits the toolbar; the page then offers preamp elsewhere.
   final bool compact;
   final bool enabled;
@@ -62,6 +66,7 @@ class EqGraphEditorState extends State<EqGraphEditor> {
   double _limit = 24;
   bool _output = false;
   late EqGraphSamples _samples;
+  EqGraphSamples? _reference;
   final _focus = FocusNode(debugLabel: 'eq-graph');
   bool _focused = false;
   EqConfiguration? _dragStart;
@@ -91,6 +96,7 @@ class EqGraphEditorState extends State<EqGraphEditor> {
   void didUpdateWidget(EqGraphEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.configuration != widget.configuration ||
+        oldWidget.reference != widget.reference ||
         oldWidget.sampleRate != widget.sampleRate ||
         oldWidget.selectedBand != widget.selectedBand) {
       _sample();
@@ -103,9 +109,17 @@ class EqGraphEditorState extends State<EqGraphEditor> {
       widget.sampleRate,
       widget.selectedBand,
     );
+    final reference = widget.reference;
+    _reference = reference == null
+        ? null
+        : EqGraphSamples(reference, widget.sampleRate, null);
     _responseRevision++;
     if (widget.readOnly) {
-      _limit = _samples.fittedLimitAtLeast(widget.readOnlyMinimumLimit);
+      final minimum = widget.readOnlyMinimumLimit;
+      _limit = math.max(
+        _samples.fittedLimitAtLeast(minimum),
+        _reference?.fittedLimitAtLeast(minimum) ?? minimum,
+      );
     }
     if (_output) _scheduleHeadroom();
   }
@@ -716,6 +730,7 @@ class EqGraphEditorState extends State<EqGraphEditor> {
                   child: CustomPaint(
                     painter: EqGraphPainter(
                       samples: _samples,
+                      reference: _reference,
                       configuration: current,
                       geometry: geometry,
                       colors: Theme.of(context).colorScheme,

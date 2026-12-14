@@ -17,7 +17,10 @@ independent of the current server account. The page is a graph-first
 **view** (hero, read-only curve, summary, **Edit** / **Resume Editing**, the
 preset library and the Output settings, all inline on one scrollable page) that
 opens a full-window **editor** for the curve; see
-[Editing workspace](#editing-workspace).
+[Editing workspace](#editing-workspace). While a saved preset has a draft, the
+view draws that preset as a dashed ghost curve under the draft, and its summary
+adds "(N added)" when the draft has more filters. The Custom workspace has no
+saved curve, so it shows no ghost.
 
 ## Platform support
 

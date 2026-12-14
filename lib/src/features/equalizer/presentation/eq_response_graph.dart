@@ -12,6 +12,7 @@ class EqResponseGraph extends StatelessWidget {
     this.selectedBand,
     this.height,
     this.showCaption = true,
+    this.reference,
     super.key,
   });
   final EqConfiguration configuration;
@@ -24,6 +25,9 @@ class EqResponseGraph extends StatelessWidget {
 
   /// Title above and description below the chart.
   final bool showCaption;
+
+  /// Saved curve drawn as a dashed ghost under [configuration].
+  final EqConfiguration? reference;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +50,7 @@ class EqResponseGraph extends StatelessWidget {
             height: height ?? (compact ? 84 : 180),
             child: EqGraphEditor(
               configuration: configuration,
+              reference: reference,
               selectedBand: selectedBand,
               sampleRate: sampleRate,
               enabled: false,

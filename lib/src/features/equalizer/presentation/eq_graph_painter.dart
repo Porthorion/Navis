@@ -71,6 +71,7 @@ class EqGraphPainter extends CustomPainter {
     this.readOnly = false,
     this.filterLabel = '',
     this.outputLabel = '',
+    this.reference,
   });
 
   final EqGraphSamples samples;
@@ -87,6 +88,9 @@ class EqGraphPainter extends CustomPainter {
   final bool readOnly;
   final String filterLabel;
   final String outputLabel;
+
+  /// A saved curve drawn dashed under [samples] (a draft's ghost); off by default.
+  final EqGraphSamples? reference;
 
   static const _majorFrequencies = [
     20.0,
@@ -128,6 +132,22 @@ class EqGraphPainter extends CustomPainter {
       );
     }
     if (samples.individual.isNotEmpty) _selectedResponse(canvas, plot);
+    if (reference != null) {
+      _dashedLine(
+        canvas,
+        [
+          for (final point in reference!.combined)
+            Offset(
+              geometry.x(point.dx),
+              geometry.y(point.dy).clamp(plot.top, plot.bottom),
+            ),
+        ],
+        Paint()
+          ..color = colors.onSurfaceVariant.withValues(alpha: .7)
+          ..strokeWidth = 1.5
+          ..style = PaintingStyle.stroke,
+      );
+    }
     _trace(
       canvas,
       samples.combined,
@@ -524,6 +544,7 @@ class EqGraphPainter extends CustomPainter {
   @override
   bool shouldRepaint(EqGraphPainter oldDelegate) =>
       oldDelegate.samples != samples ||
+      oldDelegate.reference != reference ||
       oldDelegate.configuration != configuration ||
       oldDelegate.geometry.plot != geometry.plot ||
       oldDelegate.geometry.limit != geometry.limit ||
