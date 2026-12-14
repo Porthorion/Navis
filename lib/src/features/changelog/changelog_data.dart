@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Storage & Cache bar uses fixed colours with a small gap between parts, and even a tiny part stays visible.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The cover shows sooner while you drag the player open.',
         type: ChangelogEntryType.improvement,
       ),
