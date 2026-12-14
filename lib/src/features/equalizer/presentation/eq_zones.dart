@@ -6,14 +6,7 @@ import 'package:navis/src/features/equalizer/domain/eq_response.dart';
 /// The three listening zones the Equalizer page names.
 enum EqZone { bass, mids, treble }
 
-/// The one boundary rule: 250 Hz is Bass, 4 kHz is Treble.
-EqZone eqZoneOf(double hz) => hz <= 250
-    ? EqZone.bass
-    : hz < 4000
-    ? EqZone.mids
-    : EqZone.treble;
-
-/// Each zone's frequency span, Hz.
+/// Each zone's frequency span, Hz: 250 Hz ends Bass, 4 kHz starts Treble.
 const eqZoneSpans = <EqZone, (double, double)>{
   EqZone.bass: (20, 250),
   EqZone.mids: (250, 4000),

@@ -3,14 +3,10 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_zones.dart';
 
 void main() {
-  test('250 Hz is Bass, 4 kHz is Treble, 1 kHz is Mids', () {
-    expect(eqZoneOf(250), EqZone.bass);
-    expect(eqZoneOf(63), EqZone.bass);
-    expect(eqZoneOf(251), EqZone.mids);
-    expect(eqZoneOf(1000), EqZone.mids);
-    expect(eqZoneOf(3999), EqZone.mids);
-    expect(eqZoneOf(4000), EqZone.treble);
-    expect(eqZoneOf(16000), EqZone.treble);
+  test('250 Hz ends Bass, 4 kHz starts Treble, and the spans tile 20-20k', () {
+    expect(eqZoneSpans[EqZone.bass], (20, 250));
+    expect(eqZoneSpans[EqZone.mids], (250, 4000));
+    expect(eqZoneSpans[EqZone.treble], (4000, 20000));
   });
 
   test('a +6 dB low shelf at 100 Hz lifts Bass and leaves Treble flat', () {
