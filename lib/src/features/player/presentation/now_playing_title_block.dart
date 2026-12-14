@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -45,6 +46,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.onTitleLongPress,
     this.onArtistTap,
     this.onAlbumTap,
+    this.onShowUpNext,
     this.artistLinks,
     this.isExternalSource = false,
     this.phone,
@@ -67,6 +69,10 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// Used when the artist is a single entity (regular tracks, non-split radio).
   final VoidCallback? onArtistTap;
   final VoidCallback? onAlbumTap;
+
+  /// Offered to screen readers as a "Show Up Next" action on the title node
+  /// (the phone Up Next sheet has no pull for them); null changes nothing.
+  final VoidCallback? onShowUpNext;
 
   /// When non-null, the artist row renders each entry as an individual
   /// tappable link separated by commas. Takes precedence over [onArtistTap].
@@ -184,17 +190,25 @@ class NowPlayingTitleBlock extends StatelessWidget {
               action: AppLocalizations.of(context)!.mediaInfoTrackInfoRow,
             ),
             onTitleLongPress,
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTitleTap,
-              onLongPress: onTitleLongPress,
-              child: MarqueeText(
-                title,
-                style: titleStyle!,
-                strutStyle: titleStrut,
-                // Repeats for as long as Now Playing is shown (#569); the artist
-                // and album lines below rest after a few passes.
-                textAlign: textAlign,
+            Semantics(
+              customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+                if (onShowUpNext != null)
+                  CustomSemanticsAction(
+                    label: AppLocalizations.of(context)!.nowPlayingQueuePeek,
+                  ): onShowUpNext!,
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTitleTap,
+                onLongPress: onTitleLongPress,
+                child: MarqueeText(
+                  title,
+                  style: titleStyle!,
+                  strutStyle: titleStrut,
+                  // Repeats for as long as Now Playing is shown (#569); the
+                  // artist and album lines below rest after a few passes.
+                  textAlign: textAlign,
+                ),
               ),
             ),
           ),

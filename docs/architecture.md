@@ -3027,9 +3027,10 @@ slow up-drag does nothing and a fling still opens the queue (the title block
 sits inside Cover First's and Just the Music's controls region and pulls). The
 system-edge strip and the 120 dp queue guard above it both use the larger of
 the view padding and the system gesture inset, never their sum. While the sheet
-is hidden the body offers a "Show Up Next" semantics action
-(`NowPlayingQueueSheetState.showPeek`); what the peek covers leaves semantics
-and focus.
+is hidden the track title node offers a "Show Up Next" semantics action
+(`NowPlayingTitleBlock.onShowUpNext` -> `NowPlayingQueueSheetState.showPeek`;
+absent mid-drag, on tablets, radio and Up Next); what the peek covers leaves
+semantics and focus.
 The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
 `npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
 phone player drag is off while the queue is open, and `showQueueOnly` with Now

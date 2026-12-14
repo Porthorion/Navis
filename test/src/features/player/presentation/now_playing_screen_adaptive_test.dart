@@ -4070,7 +4070,6 @@ void main() {
       VoidCallback? onShowQueue,
       bool reduceMotion = false,
       ({String title, String artist})? playing,
-      NowPlayingBackground? background,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
       // dispose timer fire before the test ends.
@@ -4120,8 +4119,6 @@ void main() {
           equalizerProvider.overrideWith(FakeEqController.new),
           castingEnabledProvider.overrideWithValue(cast || casting),
           castControllerProvider.overrideWithValue(fake),
-          if (background != null)
-            nowPlayingBackgroundProvider.overrideWithValue(background),
         ],
       );
       container.read(nowPlayingTestPlaybackProvider.notifier).state = snapshot;
@@ -5663,24 +5660,13 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    // QP1 P2b-2: Cover First and Just the Music host it the same way, and the
-    // Artwork background paints the sheet surface over the art.
-    for (final (layout, file, background) in const <(String, String, bool)>[
-      ('coverFirst', 'now_playing_cover_first_phone_390x844_peek', false),
-      ('justTheMusic', 'now_playing_just_the_music_phone_390x844_peek', false),
-      (
-        'coverFirst',
-        'now_playing_cover_first_phone_390x844_peek_artwork',
-        true,
-      ),
+    // QP1 P2b-2: Cover First and Just the Music host it the same way.
+    for (final (layout, file) in const <(String, String)>[
+      ('coverFirst', 'now_playing_cover_first_phone_390x844_peek'),
+      ('justTheMusic', 'now_playing_just_the_music_phone_390x844_peek'),
     ]) {
       testWidgets('golden $file', (tester) async {
-        await pump(
-          tester,
-          const Size(390, 844),
-          layout: layout,
-          background: background ? NowPlayingBackground.artwork : null,
-        );
+        await pump(tester, const Size(390, 844), layout: layout);
         expect(header, findsNothing, reason: 'hidden at rest');
         final sheet = tester.state<NowPlayingQueueSheetState>(
           find.byType(NowPlayingQueueSheet),

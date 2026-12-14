@@ -49,7 +49,6 @@ import 'package:navis/src/features/player/presentation/playback_surface_presenta
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:navis/l10n/app_localizations.dart';
@@ -2339,73 +2338,88 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       bool scriptAligned = false,
       bool phoneTitle = false,
       bool showAlbum = true,
-    }) => _TrackInfo(
-      key: key,
-      title: title,
-      artist: artist,
-      album: album,
-      compact: compact,
-      phone: phone,
-      startAligned: startAligned,
-      scriptAligned: scriptAligned,
-      plainTitle: phoneTitle,
-      showAlbum: showAlbum,
-      isExternalSource: !isRadio && (song?.isExternal ?? false),
-      onTitleTap: isRadio
-          ? (radioMeta?.nowPlayingTitle != null &&
-                    radioMeta!.nowPlayingTitle!.isNotEmpty
-                ? () {
-                    NavService.openSearch(
+      bool upNext = false,
+    }) {
+      Widget info(VoidCallback? showUpNext) => _TrackInfo(
+        key: key,
+        onShowUpNext: showUpNext,
+        title: title,
+        artist: artist,
+        album: album,
+        compact: compact,
+        phone: phone,
+        startAligned: startAligned,
+        scriptAligned: scriptAligned,
+        plainTitle: phoneTitle,
+        showAlbum: showAlbum,
+        isExternalSource: !isRadio && (song?.isExternal ?? false),
+        onTitleTap: isRadio
+            ? (radioMeta?.nowPlayingTitle != null &&
+                      radioMeta!.nowPlayingTitle!.isNotEmpty
+                  ? () {
+                      NavService.openSearch(
+                        context,
+                        ref,
+                        radioMeta.nowPlayingTitle!,
+                        filter: SearchResultType.songs,
+                      );
+                    }
+                  : null)
+            : normalTitleTap,
+        artistLinks: isRadio
+            ? (radioMeta?.nowPlayingArtist != null &&
+                      radioMeta!.nowPlayingArtist!.isNotEmpty
+                  ? splitArtistNames(radioMeta.nowPlayingArtist!)
+                        .map<NowPlayingArtistLink>(
+                          (name) => (
+                            name: name,
+                            onTap: () {
+                              NavService.openSearch(
+                                context,
+                                ref,
+                                name,
+                                filter: SearchResultType.artists,
+                              );
+                            },
+                          ),
+                        )
+                        .toList()
+                  : null)
+            : null,
+        onArtistTap: isRadio ? null : normalArtistTap,
+        onAlbumTap: isRadio ? null : normalAlbumTap,
+        // Just the Music and Cover First have no info chip: hold the title for
+        // Track Info.
+        onTitleLongPress:
+            holdForInfo && !isRadio && playback.currentSongId != null
+            ? () async {
+                NavisHaptics.tick(HapticCategory.playbackButtons);
+                unawaited(
+                  showMediaInfo(
+                    context,
+                    anchorContext: context,
+                    openFor: trackInfoOpenFor(
                       context,
                       ref,
-                      radioMeta.nowPlayingTitle!,
-                      filter: SearchResultType.songs,
-                    );
-                  }
-                : null)
-          : normalTitleTap,
-      artistLinks: isRadio
-          ? (radioMeta?.nowPlayingArtist != null &&
-                    radioMeta!.nowPlayingArtist!.isNotEmpty
-                ? splitArtistNames(radioMeta.nowPlayingArtist!)
-                      .map<NowPlayingArtistLink>(
-                        (name) => (
-                          name: name,
-                          onTap: () {
-                            NavService.openSearch(
-                              context,
-                              ref,
-                              name,
-                              filter: SearchResultType.artists,
-                            );
-                          },
-                        ),
-                      )
-                      .toList()
-                : null)
-          : null,
-      onArtistTap: isRadio ? null : normalArtistTap,
-      onAlbumTap: isRadio ? null : normalAlbumTap,
-      // Just the Music and Cover First have no info chip: hold the title for
-      // Track Info.
-      onTitleLongPress:
-          holdForInfo && !isRadio && playback.currentSongId != null
-          ? () async {
-              NavisHaptics.tick(HapticCategory.playbackButtons);
-              unawaited(
-                showMediaInfo(
-                  context,
-                  anchorContext: context,
-                  openFor: trackInfoOpenFor(
-                    context,
-                    ref,
-                    onOpenQueue: widget.onShowQueue,
+                      onOpenQueue: widget.onShowQueue,
+                    ),
                   ),
-                ),
-              );
-            }
-          : null,
-    );
+                );
+              }
+            : null,
+      );
+      // Assistive tech has no pull: while the sheet is hidden the title node
+      // offers "Show Up Next" (the sheet's own Expand takes over from the
+      // peek), a node announced with the track title.
+      return upNext
+          ? ValueListenableBuilder<double>(
+              valueListenable: _halfFade,
+              builder: (_, t, _) => info(
+                t == 0 ? () => _upNextSheetKey.currentState?.showPeek() : null,
+              ),
+            )
+          : info(null);
+    }
 
     ValueSetter<BuildContext>? settingsSheetAction({
       required bool splitPanelOverlay,
@@ -2887,6 +2901,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 showInfoChip: !hidesInfoChip || upNextCasting,
               )
             : null;
+        // QP1 P2b: a portrait phone body that hosts the Up Next sheet, hidden
+        // at rest (Classic; Cover First and Just the Music follow). Radio keeps
+        // the overlay: it has no upcoming list to show.
+        final hostsQueueSheet =
+            !isRadio &&
+            !widget.wideEmbeddedMode &&
+            !widget.compactWideLandscapeMode &&
+            !widget.desktopStage &&
+            !widget.miniPlayerWindow;
+
         // N2c: Cover with What's Next gives the phone cover's room to the peek
         // (radio and the embedded forms stay Classic).
         final upNextFit =
@@ -3155,6 +3179,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               startAligned: phoneLayout != null && titleStart,
               scriptAligned: true,
               holdForInfo: hidesInfoChip,
+              upNext: hostsQueueSheet && upNextFit == null && !classicWide,
             ),
           ),
         );
@@ -3347,16 +3372,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           });
         }
 
-        // QP1 P2b: a portrait phone body that hosts the Up Next sheet, hidden
-        // at rest (Classic; Cover First and Just the Music follow). Radio keeps
-        // the overlay: it has no upcoming list to show.
-        final hostsQueueSheet =
-            !isRadio &&
-            !widget.wideEmbeddedMode &&
-            !widget.compactWideLandscapeMode &&
-            !widget.desktopStage &&
-            !widget.miniPlayerWindow;
-
         // The peek stop: its panel covers whatever of the action row,
         // transport and seek bar sits under its top (by geometry: a short
         // phone peeks a single row and leaves the transport clear). What it
@@ -3411,25 +3426,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   excluding: full,
                   child: ExcludeSemantics(
                     excluding: full,
-                    // Assistive tech has no pull: while the sheet is hidden the
-                    // body offers "Show Up Next" (the sheet's own Expand takes
-                    // over from the peek).
-                    child: ValueListenableBuilder<double>(
-                      valueListenable: _halfFade,
-                      child: TickerMode(enabled: !full, child: body),
-                      builder: (context, t, child) => Semantics(
-                        customSemanticsActions:
-                            <CustomSemanticsAction, VoidCallback>{
-                              if (t == 0)
-                                CustomSemanticsAction(
-                                  label: AppLocalizations.of(context)!
-                                      .nowPlayingQueuePeek,
-                                ): () =>
-                                    _upNextSheetKey.currentState?.showPeek(),
-                            },
-                        child: child,
-                      ),
-                    ),
+                    child: TickerMode(enabled: !full, child: body),
                   ),
                 ),
               ),
@@ -3807,6 +3804,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 startAligned: phoneStart,
                 scriptAligned: true,
                 phoneTitle: !tablet && !widget.desktopStage,
+                upNext: hostsQueueSheet && !tablet,
               ),
             ),
           );
