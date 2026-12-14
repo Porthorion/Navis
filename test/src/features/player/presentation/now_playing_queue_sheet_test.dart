@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -131,7 +132,12 @@ void main() {
                         child: const Text('Below'),
                       ),
                     ),
-                    Positioned.fill(
+                    // The host's body: the screen less the inset strip.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: body,
                       child: NowPlayingQueueSheet(
                         key: const ValueKey<String>('sheet'),
                         hiddenRest: hidden,
@@ -399,6 +405,68 @@ void main() {
       s.dragEnd(0);
       await tester.pump();
       expect(rowsOnScreen(tester, 844), 3, reason: 'no travel frames');
+    });
+
+    testWidgets('the inset strip stays clear until the sheet has really '
+        'risen: drag, settle back, route open', (tester) async {
+      const inset = 34.0;
+      final container = await pumpSheet(tester, hidden: true, inset: inset);
+      const screenBottom = 844.0 + inset;
+      final peek = byKey('nowPlayingQueueSheetPeek');
+      void expectTracks(double dy, String reason) {
+        // From the screen bottom: the surface catches up with the stop, so it
+        // may lead the finger by a few percent, never by the 34 dp strip.
+        final top = tester.getRect(peek).top;
+        expect(
+          top,
+          greaterThanOrEqualTo(screenBottom - dy * 1.15),
+          reason: reason,
+        );
+      }
+
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-4);
+      await tester.pump();
+      expectTracks(4, 'p = 4 dp');
+      s.dragUpdate(-10);
+      await tester.pump();
+      expectTracks(14, 'p = 14 dp');
+      s.dragCancel();
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (upNextHeader.evaluate().isNotEmpty) {
+          expect(
+            tester.getRect(peek).top,
+            greaterThanOrEqualTo(screenBottom - 14 * 1.15),
+            reason: 'settling back to 0 does not pop out',
+          );
+        }
+      }
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pump(const Duration(milliseconds: 16));
+      if (upNextHeader.evaluate().isNotEmpty) {
+        expect(
+          tester.getRect(peek).top,
+          greaterThanOrEqualTo(screenBottom - 80),
+          reason: 'the first animation frame of a Queue open',
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(upNextHeader, findsNothing, reason: 'full queue, no peek');
+    });
+
+    testWidgets('the hidden sheet is out of the focus order', (tester) async {
+      await pumpSheet(tester, hidden: true);
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<NowPlayingQueueSheet>(),
+          isNull,
+          reason: 'Tab $i never lands inside the hidden sheet',
+        );
+      }
     });
   });
 }

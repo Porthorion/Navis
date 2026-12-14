@@ -744,36 +744,51 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               // At exactly 0 the panel would sit in the inset strip, so it stays
               // hidden through a drag's or an animation's first frame.
               final hidden = widget.hiddenRest && progress == 0;
+              // Hidden mode rests with the surface's top at the body's bottom,
+              // so the inset strip below would show 1 dp of surface per dp of
+              // travel plus the strip. Push it off-screen and let it catch up
+              // to the stop, so the surface tracks the finger from the edge.
+              final stripShift = widget.hiddenRest
+                  ? (1 -
+                            (progress / math.max(0.01, _halfValue)).clamp(
+                              0.0,
+                              1.0,
+                            )) *
+                        widget.bottomInset
+                  : 0.0;
               // Hidden: nothing paints, hits or announces, and no ticker runs.
               // Wrapped here, not around the sheet: its controller ticks from
               // the State, so a Queue tap still animates it up.
               return Offstage(
                 offstage: hidden,
-                child: TickerMode(
-                  enabled: !hidden,
-                  child: Transform.translate(
-                    offset: Offset(0, (1 - progress) * _range),
-                    child: Semantics(
-                      container: true,
-                      label: l10n.nowPlayingUpNextTitle,
-                      value: isFull
-                          ? l10n.nowPlayingUpNextExpanded
-                          : isHalf && !widget.hiddenRest
-                          ? l10n.nowPlayingUpNextHalf
-                          : l10n.nowPlayingUpNextCollapsed,
-                      // Only the actions that work from this stop.
-                      customSemanticsActions:
-                          <CustomSemanticsAction, VoidCallback>{
-                            if (isFull || isHalf)
-                              CustomSemanticsAction(
-                                label: l10n.nowPlayingQueueCollapse,
-                              ): _goPeek,
-                            if (!isFull)
-                              CustomSemanticsAction(
-                                label: l10n.nowPlayingQueueExpand,
-                              ): _goFull,
-                          },
-                      child: interactive,
+                child: ExcludeFocus(
+                  excluding: hidden,
+                  child: TickerMode(
+                    enabled: !hidden,
+                    child: Transform.translate(
+                      offset: Offset(0, (1 - progress) * _range + stripShift),
+                      child: Semantics(
+                        container: true,
+                        label: l10n.nowPlayingUpNextTitle,
+                        value: isFull
+                            ? l10n.nowPlayingUpNextExpanded
+                            : isHalf && !widget.hiddenRest
+                            ? l10n.nowPlayingUpNextHalf
+                            : l10n.nowPlayingUpNextCollapsed,
+                        // Only the actions that work from this stop.
+                        customSemanticsActions:
+                            <CustomSemanticsAction, VoidCallback>{
+                              if (isFull || isHalf)
+                                CustomSemanticsAction(
+                                  label: l10n.nowPlayingQueueCollapse,
+                                ): _goPeek,
+                              if (!isFull)
+                                CustomSemanticsAction(
+                                  label: l10n.nowPlayingQueueExpand,
+                                ): _goFull,
+                            },
+                        child: interactive,
+                      ),
                     ),
                   ),
                 ),
