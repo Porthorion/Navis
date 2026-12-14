@@ -843,7 +843,7 @@ void main() {
       expect(sheet(tester).debugValue, inExclusiveRange(0.1, 0.95));
     });
 
-    testWidgets('the sheet\'s own detector follows the same rule', (
+    testWidgets("the sheet's own detector follows the same rule", (
       tester,
     ) async {
       await pumpSheet(tester, withHalf: true);
