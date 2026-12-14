@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/player/data/lyrics_resolver.dart';
+import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:navis/src/theme/caption_tint.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -42,6 +44,11 @@ Duration lyricsActiveLinePosition(LyricsList? lyrics, Duration position) {
   if (active == null) return beforeFirstLine;
   return Duration(milliseconds: lines[active].start ?? 0);
 }
+
+/// Contrast the active line and the other lines keep over the Artwork
+/// background (LY2): AA for text, and AA for large text for the faded rest.
+const double lyricsActiveMinContrast = kCaptionMinContrast;
+const double lyricsInactiveMinContrast = 3.0;
 
 /// The share of the lyrics pane that fades out at each end (LY1: one rule on
 /// every surface).
@@ -423,12 +430,21 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
                       }
                       // Same size and weight on every line, so the active line
                       // changes ink only and nothing reflows.
-                      final ink = index == _currentLineIndex
-                          ? colors.primary
-                          : colors.onSurface.withValues(
-                              alpha: index < (_currentLineIndex ?? -1)
-                                  ? 0.5
-                                  : 0.62,
+                      final isCurrent = index == _currentLineIndex;
+                      final ink = isCurrent
+                          ? _readable(
+                              context,
+                              NowPlayingArtworkLayerScope.accentOf(context),
+                              lyricsActiveMinContrast,
+                            )
+                          : _readable(
+                              context,
+                              colors.onSurface.withValues(
+                                alpha: index < (_currentLineIndex ?? -1)
+                                    ? 0.5
+                                    : 0.62,
+                              ),
+                              lyricsInactiveMinContrast,
                             );
 
                       return InkWell(
@@ -518,8 +534,12 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                     fontSize: stage.lineSize,
                     height: stage.lineHeight / stage.lineSize,
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.72),
+                    color: _readable(
+                      context,
+                      Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.72),
+                      lyricsActiveMinContrast,
+                    ),
                   ),
                 ),
                 if (hasFooter) ...<Widget>[
@@ -608,7 +628,13 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
               duration: MotionPolicy.of(context).lyricLine,
               curve: Easing.standard,
               style: Theme.of(context).textTheme.titleMedium!.copyWith(
-                color: colors.onSurface.withValues(alpha: alpha),
+                color: _readable(
+                  context,
+                  colors.onSurface.withValues(alpha: alpha),
+                  isCurrent
+                      ? lyricsActiveMinContrast
+                      : lyricsInactiveMinContrast,
+                ),
                 fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
                 fontSize: size,
                 height: height / size,
@@ -634,6 +660,20 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
         maxFadePx: widget.stageStyle == null ? null : lyricsStageFadeMaxPx,
       ).createShader(rect),
       child: list,
+    );
+  }
+
+  /// [wanted] ink, moved toward the theme's on-surface (or white/black) just
+  /// far enough to reach [minContrast] over the veiled Artwork cover behind
+  /// the lyrics (LY2). Off the Artwork background it is [wanted] unchanged.
+  Color _readable(BuildContext context, Color wanted, double minContrast) {
+    final backdrop = NowPlayingArtworkLayerScope.backdropOf(context);
+    if (backdrop == null) return wanted;
+    return inkWithContrast(
+      wanted,
+      Theme.of(context).colorScheme.onSurface,
+      backdrop,
+      minContrast,
     );
   }
 

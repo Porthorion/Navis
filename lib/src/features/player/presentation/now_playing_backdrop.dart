@@ -265,6 +265,16 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
                   accent: colors.primary,
                   average: average,
                 ),
+          backdrop: average == null
+              ? null
+              : nowPlayingArtworkBackdrop(
+                  colorStyle: colorStyle,
+                  surface: colors.surface,
+                  onSurface: colors.onSurface,
+                  accent: colors.primary,
+                  onSurfaceVariant: colors.onSurfaceVariant,
+                  average: average,
+                ),
           child: child,
         ),
       ],

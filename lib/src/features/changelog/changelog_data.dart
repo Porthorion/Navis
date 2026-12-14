@@ -336,6 +336,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Lyrics stay readable over a light cover on the Artwork background: '
+        'the active line and the faded lines keep their contrast, with or '
+        'without dynamic colours.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Back at the Up Next half stop steps down to the peek again, and Back '
         'still closes lyrics before the player after a brief playback gap.',
         type: ChangelogEntryType.fix,

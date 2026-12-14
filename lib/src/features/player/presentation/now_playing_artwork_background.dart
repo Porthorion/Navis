@@ -59,6 +59,28 @@ Color nowPlayingAdaptiveVeil({
   return base.withValues(alpha: max);
 }
 
+/// The opaque colour the veiled Artwork background averages to behind the
+/// text: [average] under [nowPlayingAdaptiveVeil]. Surfaces that draw text
+/// on the Artwork layer (the lyrics) judge their contrast against it.
+Color nowPlayingArtworkBackdrop({
+  required NavisColorStyleData colorStyle,
+  required Color surface,
+  required Color onSurface,
+  required Color average,
+  Color? accent,
+  Color? onSurfaceVariant,
+}) => Color.alphaBlend(
+  nowPlayingAdaptiveVeil(
+    colorStyle: colorStyle,
+    surface: surface,
+    onSurface: onSurface,
+    accent: accent,
+    onSurfaceVariant: onSurfaceVariant,
+    average: average,
+  ),
+  average,
+);
+
 /// Contrast the accent title falls back to when the veil cap is reached:
 /// WCAG AA for large text.
 const double kNowPlayingArtworkTitleMinContrast = 3.0;
