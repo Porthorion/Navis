@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
@@ -56,6 +57,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   void dispose() {
     unawaited(_owner.flushEdits());
     _importing.dispose();
+    _editFocus.dispose();
     super.dispose();
   }
 
@@ -66,9 +68,29 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
 
   bool _opening = false;
 
+  /// Desktop edits inside the preset card (no route); the session's state
+  /// lives in [_editorKey] so a resize reparent keeps it.
+  bool _editing = false;
+  final _editorKey = GlobalKey<EqEditorScreenState>();
+  final _editFocus = FocusNode();
+
+  void _endEdit({required bool refocus}) {
+    if (!mounted) return;
+    setState(() => _editing = false);
+    if (refocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _editFocus.requestFocus();
+      });
+    }
+  }
+
   /// One editor at a time: a second tap in the same frame (or while the
   /// route is up) does nothing.
   Future<void> _edit() async {
+    if (resolveAdaptiveContextFor(context).useDesktopShell) {
+      if (!_editing) setState(() => _editing = true);
+      return;
+    }
     if (_opening) return;
     _opening = true;
     try {
@@ -98,6 +120,9 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final capabilities = ref.watch(eqCapabilitiesProvider);
     final async = capabilities.supported ? ref.watch(equalizerProvider) : null;
     final value = async?.asData?.value;
+    // An error, loading or unsupported body ends an inline session; the editor
+    // disposal keeps the draft.
+    if (value == null || async!.isLoading || async.hasError) _editing = false;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.eqTitle),
@@ -160,6 +185,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   /// fills the row.
   Widget _editButton(EqState value, {bool inline = false}) => FilledButton.icon(
     key: const ValueKey('eq-edit'),
+    focusNode: _editFocus,
     style: FilledButton.styleFrom(
       minimumSize: inline ? const Size(0, 52) : const Size.fromHeight(52),
     ),
@@ -477,7 +503,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
               ),
             ),
           ),
-          const EqOutputSection(),
+          EqOutputSection(editing: _editing),
         ],
       ),
     ),
@@ -568,68 +594,74 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _selector(value),
-            const SizedBox(height: 12),
-            MergeSemantics(
-              child: Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: applied ? colors.primary : null,
-                      border: Border.all(
-                        color: applied ? colors.primary : colors.outline,
-                        width: 1.5,
+            if (_editing)
+              EqEditorScreen(key: _editorKey, onExit: _endEdit)
+            else ...[
+              _selector(value),
+              const SizedBox(height: 12),
+              MergeSemantics(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: applied ? colors.primary : null,
+                        border: Border.all(
+                          color: applied ? colors.primary : colors.outline,
+                          width: 1.5,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      status,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: unsaved ? colors.error : colors.onSurfaceVariant,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        status,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: unsaved
+                              ? colors.error
+                              : colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            EqNotices(value),
-            const CastNextTrackHint(),
-            curve,
-            _zoneLabels(),
-            const SizedBox(height: 12),
-            _chips(value),
-            const SizedBox(height: 12),
-            if (wide && !stackEdit)
-              Row(
-                children: [
-                  Expanded(child: summaryText),
-                  const SizedBox(width: 16),
-                  _editButton(value, inline: true),
-                ],
-              )
-            else
-              summaryText,
-            if (builtIn) ...[
-              const SizedBox(height: 8),
-              Text(
-                l10n.eqBuiltInNote,
-                textAlign: wide ? TextAlign.start : TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+                  ],
                 ),
               ),
-            ],
-            if (!wide || stackEdit) ...[
-              const SizedBox(height: 16),
-              _editButton(value),
+              const SizedBox(height: 8),
+              EqNotices(value),
+              const CastNextTrackHint(),
+              curve,
+              _zoneLabels(),
+              const SizedBox(height: 12),
+              _chips(value),
+              const SizedBox(height: 12),
+              if (wide && !stackEdit)
+                Row(
+                  children: [
+                    Expanded(child: summaryText),
+                    const SizedBox(width: 16),
+                    _editButton(value, inline: true),
+                  ],
+                )
+              else
+                summaryText,
+              if (builtIn) ...[
+                const SizedBox(height: 8),
+                Text(
+                  l10n.eqBuiltInNote,
+                  textAlign: wide ? TextAlign.start : TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (!wide || stackEdit) ...[
+                const SizedBox(height: 16),
+                _editButton(value),
+              ],
             ],
           ],
         ),

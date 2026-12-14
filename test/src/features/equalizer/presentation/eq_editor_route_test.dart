@@ -41,7 +41,8 @@ Finder get _dialog => find.text('Discard Changes?');
 
 void main() {
   testWidgets('Edit opens the editor over the whole window', (tester) async {
-    await mountView(tester, size: const Size(1280, 900), desktop: true);
+    // Not desktop: the desktop shell edits inside the page (EQ3-D D2).
+    await mountView(tester, size: const Size(1280, 900));
     await _open(tester);
     expect(find.byType(EqEditorScreen), findsOneWidget);
     expect(tester.getSize(find.byType(EqEditorScreen)), const Size(1280, 900));
@@ -133,7 +134,6 @@ void main() {
     final container = await mountView(
       tester,
       size: const Size(1280, 900),
-      desktop: true,
     );
     // Advanced keeps the graph canvas; Simple would show faders.
     final saved = _state(container).configuration;

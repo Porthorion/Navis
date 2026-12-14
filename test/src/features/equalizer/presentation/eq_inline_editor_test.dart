@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,6 +59,8 @@ Future<ProviderContainer> _page(
 }
 
 Future<void> _open(WidgetTester tester) async {
+  await tester.ensureVisible(_edit);
+  await tester.pump();
   await tester.tap(_edit);
   await tester.pumpAndSettle();
 }
@@ -132,7 +136,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_editor, findsNothing);
     expect(_state(container).hasDraft(_state(container).workspaceId), isFalse);
-    expect(_state(container).selected!.configuration.filters[1].gainDb, 6);
+    expect(_state(container).selected!.configuration.filters[1].gainDb, 6.7);
     expect(tester.widget<FilledButton>(_edit).focusNode!.hasPrimaryFocus, true);
   }, skip: !sqliteAvailable);
 
@@ -154,7 +158,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
       expect(_state(container).selected?.name, 'Copy one');
-      expect(_gain(container, 1), 6);
+      expect(_gain(container, 1), 6.7);
     },
     skip: !sqliteAvailable,
   );
@@ -224,7 +228,7 @@ void main() {
     expect(_editor, findsNothing);
     expect(find.text(_en.eqResumeEditing), findsOneWidget);
     await _open(tester);
-    expect(_gain(container, 1), 6);
+    expect(_gain(container, 1), 6.7);
     expect(_editor, findsOneWidget);
   }, skip: !sqliteAvailable);
 
@@ -274,7 +278,8 @@ void main() {
     await _open(tester);
     _screen(tester).editNumber(EqParameter.preamp);
     await tester.pumpAndSettle();
-    await _screen(tester).typeNumber('4.5');
+    await tester.enterText(_key('eq-edit-preamp'), '4.5');
+    await tester.pump();
     final oldId = _state(container).workspaceId;
     final other = EqPreset.builtIns[2];
     await _ctl(container).selectPreset(other);
@@ -362,6 +367,8 @@ void main() {
     _screen(tester).editNumber(EqParameter.preamp);
     await tester.pumpAndSettle();
     expect(reset().onPressed, isNull);
+    unawaited(_screen(tester).cancelNumber());
+    await tester.pumpAndSettle();
   }, skip: !sqliteAvailable);
 
   testWidgets('toggling the master switch mid number entry closes the entry', (
@@ -422,12 +429,18 @@ void main() {
       await _open(tester);
       final height = tester.getSize(find.byType(EqGraphEditor)).height;
       expect(height, inInclusiveRange(240, 340));
-      expect(find.byType(Scrollable), findsOneWidget);
+      // Only the page scrolls: the embedded inspector list never does.
+      final scrollables = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.physics is! NeverScrollableScrollPhysics,
+      );
+      expect(scrollables, findsOneWidget);
       expect(_key('eq-add-band'), findsOneWidget);
+      await tester.ensureVisible(_key('eq-add-band'));
+      await tester.pump();
       await tester.tap(_key('eq-add-band'));
       await tester.pumpAndSettle();
       expect(find.byType(EqEditorScreen), findsOneWidget);
-      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      final scroll = tester.state<ScrollableState>(scrollables);
       expect(scroll.position.maxScrollExtent, greaterThan(0));
     },
     skip: !sqliteAvailable,
@@ -439,7 +452,6 @@ void main() {
     ) async {
       final container = await _page(
         tester,
-        size: const Size(952, 520),
         home: Builder(
           builder: (context) => ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(
@@ -450,6 +462,8 @@ void main() {
         ),
       );
       await _open(tester);
+      setAdaptiveTestViewport(tester, const Size(952, 520));
+      await tester.pumpAndSettle();
       final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
       expect(scroll.position.maxScrollExtent, greaterThan(0));
       await tester.drag(_key('eq-fader-1'), const Offset(0, -60), kind: kind);
@@ -474,16 +488,18 @@ void main() {
       final container = await _page(tester);
       await _open(tester);
       await _drag(tester, 1, -60);
-      await _screen(tester).requestClose(interactive: false);
+      unawaited(_screen(tester).requestClose(interactive: false));
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
       expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
       await _open(tester);
       _screen(tester).editNumber(EqParameter.preamp);
-      await _screen(tester).requestClose(interactive: false);
+      unawaited(_screen(tester).requestClose(interactive: false));
       await tester.pumpAndSettle();
       expect(_editor, findsOneWidget); // first close only cancels the number
-      await _screen(tester).requestClose(answer: 'discard', interactive: false);
+      unawaited(
+        _screen(tester).requestClose(answer: 'discard', interactive: false),
+      );
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
       expect(
@@ -501,6 +517,7 @@ void main() {
       await _open(tester);
       await _drag(tester, 1, -60);
       container.invalidate(equalizerProvider);
+      await tester.pump(); // the loading frame ends the session
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
       expect(find.text(_en.eqResumeEditing), findsOneWidget);
