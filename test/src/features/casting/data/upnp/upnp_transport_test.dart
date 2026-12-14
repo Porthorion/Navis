@@ -80,6 +80,15 @@ class ScriptedRenderer implements RendererClient {
   /// GetPositionInfo answers NOT_IMPLEMENTED RelTime: no position.
   var nullPosition = false;
 
+  /// The next this-many GetPositionInfo reads after a SetURI still report the
+  /// previous track's position and URI (a renderer mid-switch).
+  var staleReadsAfterSetUri = 0;
+  var _staleReads = 0;
+  RendererPosition? _stale;
+
+  /// GetPositionInfo reports no TrackURI (renderers that omit it).
+  var omitTrackUri = false;
+
   /// A vendor state string the client library maps to null.
   String? rawState;
 
@@ -120,6 +129,10 @@ class ScriptedRenderer implements RendererClient {
     setUriDidls.add(didl);
     await _act('setUri', uri);
     _checkDidl('SetAVTransportURI', didl);
+    if (staleReadsAfterSetUri > 0) {
+      _staleReads = staleReadsAfterSetUri;
+      _stale = (position: position, duration: duration, trackUri: trackUri);
+    }
     currentUri = uri;
     if (!trackUriOnPlay) trackUri = uri;
     if (!keepNextOnSetUri) nextUri = '';
@@ -178,10 +191,14 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<RendererPosition> positionInfo() async {
     await _act('positionInfo');
+    if (_staleReads > 0) {
+      _staleReads--;
+      return _stale!;
+    }
     return (
       position: nullPosition ? null : (zeroPosition ? Duration.zero : position),
       duration: duration,
-      trackUri: trackUri,
+      trackUri: omitTrackUri ? null : trackUri,
     );
   }
 
@@ -1699,6 +1716,31 @@ void main() {
       expect(rig.count('seek'), 2);
       expect(rig.cmds.last, 'pause');
       expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('Apply now restart: a dropped start Seek is not verified by a '
+        'readback of the old track', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(30);
+      final at = rig.r.position;
+      rig.r.staleReadsAfterSetUri = 1;
+      rig.r.dropSeeks = 1;
+      rig.load(2, next: null, position: at);
+      rig.seconds(3);
+      expect(
+        rig.r.calls.where((c) => c.startsWith('seek:')).length,
+        greaterThanOrEqualTo(2),
+        reason: 'the readback named the old track: the Seek must be resent',
+      );
+      expect(rig.r.position.inSeconds, greaterThanOrEqualTo(at.inSeconds));
+    });
+
+    rigTest('a readback with no trackUri still verifies', (rig) {
+      rig.r.omitTrackUri = true;
+      rig.load(1, next: null, position: const Duration(seconds: 30));
+      rig.seconds(3);
+      expect(rig.count('seek'), 1);
+      expect(rig.r.position, greaterThanOrEqualTo(const Duration(seconds: 30)));
     });
 
     rigTest('a renderer that always reads 0:00:00: two Seeks, then Pause', (

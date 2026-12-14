@@ -1414,26 +1414,35 @@ class UpnpTransport implements RemoteTransport {
   /// while the position is short of [target], a few tries within
   /// [_seekVerifyWindow]. No retries without a readback (Seek refused, no
   /// position) or when the position did not change since the previous try (a
-  /// renderer stuck at 0:00:00 would only rebuffer).
+  /// renderer stuck at 0:00:00 would only rebuffer). A readback naming
+  /// another URI than the one just set counts as not landed.
   Future<void> _seekVerified(Duration target) async {
     final end = _now() + _seekVerifyWindow;
     Duration? previous;
     for (var tries = 1; ; tries++) {
       if (!await _seek(target) || _disposed) return;
-      final Duration? landed;
+      final RendererPosition info;
       try {
-        landed = (await _c(_client.positionInfo())).position;
+        info = await _c(_client.positionInfo());
       } on RendererException {
         return;
       }
+      final landed = info.position;
+      // A readback naming another track (the old pipeline right after a
+      // SetURI) proves nothing: not landed, retry; no unchanged-readback stop.
+      final named = _namesCurrent(info.trackUri);
+      if (!named && (tries >= _seekTries || _now() >= end)) {
+        // No URI in the log: stream URLs carry auth parameters.
+        AppLogger.warning('UPnP seek unverified: readbacks name another track');
+      }
       if (landed == null ||
-          landed >= target - _seekTolerance ||
-          landed == previous ||
+          (named && landed >= target - _seekTolerance) ||
+          (named && landed == previous) ||
           tries >= _seekTries ||
           _now() >= end) {
         return;
       }
-      previous = landed;
+      previous = named ? landed : null;
       await Future<void>.delayed(_seekRetryGap);
       if (_disposed) return;
     }
