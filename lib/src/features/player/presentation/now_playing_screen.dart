@@ -1497,6 +1497,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
   // The block a pull raises the Up Next sheet from (Cover First, Just the Music).
   final _controlsKey = GlobalKey(debugLabel: 'nowPlayingControls');
+  final _titleKey = GlobalKey(debugLabel: 'nowPlayingTitle');
   final _halfFade = ValueNotifier<double>(0);
 
   bool _dismissInternalOverlaysIfVisible() {
@@ -3675,7 +3676,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                           alignment: Alignment.topCenter,
                                           minHeight: 0,
                                           maxHeight: double.infinity,
-                                          child: trackInfoSwitcher,
+                                          child: coveredAtPeek(
+                                            KeyedSubtree(
+                                              key: _titleKey,
+                                              child: trackInfoSwitcher,
+                                            ),
+                                            _titleKey,
+                                          )!,
                                         ),
                                       ),
                                     ),
@@ -3947,7 +3954,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      ?entrance(NowPlayingEntranceGroup.meta, quietTitle),
+                      ?entrance(
+                        NowPlayingEntranceGroup.meta,
+                        coveredAtPeek(
+                          KeyedSubtree(key: _titleKey, child: quietTitle),
+                          _titleKey,
+                        ),
+                      ),
                       const SizedBox(height: 20),
                       ?entrance(
                         NowPlayingEntranceGroup.meta,

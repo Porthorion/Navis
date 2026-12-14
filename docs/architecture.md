@@ -3022,8 +3022,9 @@ is the one way a phone body hosts it. A pull raises the sheet only from the
 body's controls: Classic the transport and action row, Cover First its whole
 controls block, Just the Music the bottom column and action row. The seek bar
 is excluded (`claimExclusions`: a vertical drag taking the gesture off a
-pressed slider would seek on its cancel), as are the cover, band and title,
-where a slow up-drag does nothing and a fling still opens the queue. The
+pressed slider would seek on its cancel), as are the cover and band, where a
+slow up-drag does nothing and a fling still opens the queue (the title block
+sits inside Cover First's and Just the Music's controls region and pulls). The
 system-edge strip and the 120 dp queue guard above it both use the larger of
 the view padding and the system gesture inset, never their sum. While the sheet
 is hidden the body offers a "Show Up Next" semantics action
