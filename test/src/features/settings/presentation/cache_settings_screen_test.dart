@@ -336,7 +336,7 @@ void main() {
 
   group('storageSegmentWidths', () {
     double sum(List<double> w, int kept) =>
-        w.fold(0.0, (a, b) => a + b) + 2 * (kept - 1);
+        w.fold<double>(0, (a, b) => a + b) + 2 * (kept - 1);
 
     test('three parts at 100 dp share the room after the gaps', () {
       final w = storageSegmentWidths(100, [50, 25, 25]);

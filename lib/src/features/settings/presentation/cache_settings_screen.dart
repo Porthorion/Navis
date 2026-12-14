@@ -826,9 +826,15 @@ List<double> storageSegmentWidths(
   final room = width - gap * (kept - 1);
   if (room <= min * kept) {
     // Too narrow for the minimum: share what there is evenly.
-    return [for (final b in bytes) b > 0 ? room / kept : 0];
+    return [
+      for (final b in bytes)
+        if (b > 0) room / kept else 0.0,
+    ];
   }
-  final widths = [for (final b in bytes) b > 0 ? room * b / total : 0.0];
+  final widths = [
+    for (final b in bytes)
+      if (b > 0) room * b / total else 0.0,
+  ];
   var shortfall = 0.0;
   var largest = 0;
   for (var i = 0; i < widths.length; i++) {
