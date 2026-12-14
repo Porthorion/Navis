@@ -51,6 +51,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.startAligned = false,
     this.scriptAligned = false,
     this.plainTitle = false,
+    this.showAlbum = true,
   });
 
   final String title;
@@ -91,35 +92,30 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// has no phone layout, so it sets this; tablet and desktop keep the accent.
   final bool plainTitle;
 
-  /// The height of a compact block (the half stop's header, no phone layout)
-  /// at the current text scale: three lines and their two gaps. A remote-source
+  /// False drops the album line (the half stop's header: title and artist).
+  /// Without a [phone] layout the two lines then have a fixed height (a forced
+  /// strut), so a script with taller fallback metrics (Arabic, CJK) cannot
+  /// grow the block past what [halfHeight] measured.
+  final bool showAlbum;
+
+  /// A fixed-line strut for [style]: its font at its theme line height.
+  static StrutStyle _fixedStrut(TextStyle style) => StrutStyle.fromTextStyle(
+    style,
+    height: style.height ?? 1.2,
+    forceStrutHeight: true,
+  );
+
+  /// The height of the half stop's header block (compact, no phone layout,
+  /// [showAlbum] false) at the current text scale: the title and artist lines
+  /// ([_fixedStrut] heights) and the gap between them. A remote-source
   /// indicator line would add to it.
-  static double compactHeight(BuildContext context) {
+  static double halfHeight(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scaler = MediaQuery.textScalerOf(context);
-    double line(TextStyle? base, double size) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: 'Ag',
-          style: base?.copyWith(fontSize: size),
-        ),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-      )..layout();
-      final height = painter.height;
-      painter.dispose();
-      return height;
-    }
-
-    // The sizes and gaps [build] uses when compact.
-    return line(
-          textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-          20,
-        ) +
-        2 +
-        line(textTheme.bodyLarge, 15) +
-        1 +
-        line(textTheme.bodyMedium, 13);
+    double line(TextStyle? base, double size) =>
+        scaler.scale(size) * (base?.height ?? 1.2);
+    // The sizes and gap [build] uses when compact.
+    return line(textTheme.titleLarge, 20) + 2 + line(textTheme.bodyLarge, 15);
   }
 
   @override
@@ -151,8 +147,13 @@ class NowPlayingTitleBlock extends StatelessWidget {
     );
     // Phone: fixed-height lines, so Arabic or CJK fallback fonts cannot make
     // the block taller than the layout budgeted.
-    final titleStrut = phone?.titleStrut(titleStyle!);
-    final artistStrut = phone?.artistStrut(artistStyle!);
+    final fixedLines = phone == null && compact && !showAlbum;
+    final titleStrut = fixedLines
+        ? _fixedStrut(titleStyle!)
+        : phone?.titleStrut(titleStyle!);
+    final artistStrut = fixedLines
+        ? _fixedStrut(artistStyle!)
+        : phone?.artistStrut(artistStyle!);
     final albumStrut = phone?.albumStrut(albumStyle!);
     final textAlign = startAligned ? TextAlign.start : TextAlign.center;
     final perLine = startAligned && scriptAligned;
@@ -313,7 +314,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
               ),
             ),
           ),
-        if (!foldAlbum) ...<Widget>[
+        if (!foldAlbum && showAlbum) ...<Widget>[
           SizedBox(height: albumGap),
           lineOf(
             album,

@@ -2295,6 +2295,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       bool startAligned = false,
       bool scriptAligned = false,
       bool phoneTitle = false,
+      bool showAlbum = true,
     }) => _TrackInfo(
       key: key,
       title: title,
@@ -2305,6 +2306,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       startAligned: startAligned,
       scriptAligned: scriptAligned,
       plainTitle: phoneTitle,
+      showAlbum: showAlbum,
       isExternalSource: !isRadio && (song?.isExternal ?? false),
       onTitleTap: isRadio
           ? (radioMeta?.nowPlayingTitle != null &&
@@ -3902,6 +3904,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                         holdForInfo: true,
                                         startAligned: true,
                                         scriptAligned: true,
+                                        showAlbum: false,
                                       ),
                                     ),
                                   ),

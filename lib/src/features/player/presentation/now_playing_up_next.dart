@@ -136,7 +136,8 @@ double nowPlayingHalfBlockHeight(NowPlayingPhoneLayout layout) =>
 
 /// The half stop, or null when it is not offered: the body under 700 dp, a
 /// header that does not fit (the right column under three 48 dp buttons, or
-/// a title block taller than [nowPlayingHalfTitleRoom] at this text scale),
+/// the two-line title block, title and artist, taller than
+/// [nowPlayingHalfTitleRoom] at this text scale),
 /// or no room for more rows than the peek. Whether there are two upcoming
 /// songs is the sheet's to say (it watches the queue).
 NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
@@ -153,7 +154,7 @@ NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
   // The title block over the transport must fit the cover's height, or its
   // last line would clip; a remote-source line never fits.
   if (externalSource ||
-      NowPlayingTitleBlock.compactHeight(context) > nowPlayingHalfTitleRoom) {
+      NowPlayingTitleBlock.halfHeight(context) > nowPlayingHalfTitleRoom) {
     return null;
   }
   final block = nowPlayingHalfBlockHeight(layout);

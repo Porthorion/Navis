@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -4068,6 +4069,7 @@ void main() {
       TextScaler? textScaler,
       VoidCallback? onShowQueue,
       bool reduceMotion = false,
+      ({String title, String artist})? playing,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
       // dispose timer fire before the test ends.
@@ -4100,7 +4102,14 @@ void main() {
         overrides: <Override>[
           currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
           songByIdProvider.overrideWith(
-            (ref, id) => Stream<SongsTableData?>.value(songFor(id)),
+            (ref, id) => Stream<SongsTableData?>.value(
+              playing != null && id == 'song-2'
+                  ? songFor(id).copyWith(
+                      title: playing.title,
+                      artistName: Value(playing.artist),
+                    )
+                  : songFor(id),
+            ),
           ),
           queueProvider.overrideWith(() => spy),
           playbackPositionProvider.overrideWith(
@@ -4952,10 +4961,12 @@ void main() {
       bool casting = false,
       bool reduceMotion = false,
       TextScaler? textScaler,
+      ({String title, String artist})? playing,
     }) async {
       final p = await pump(
         tester,
         size,
+        playing: playing,
         playback: playback ?? playbackAt(1, length: 12),
         cast: casting,
         casting: casting,
@@ -5347,7 +5358,7 @@ void main() {
     testWidgets('half is on only when the title block fits its column', (
       tester,
     ) async {
-      for (final scale in const <double>[1.0, 1.15, 1.3]) {
+      for (final scale in const <double>[1.0, 1.15, 1.3, 1.5]) {
         await openPeek(
           tester,
           const Size(390, 844),
@@ -5366,7 +5377,7 @@ void main() {
             reason: 'nothing clips at $scale',
           );
         }
-        expect(on, scale == 1.0, reason: 'half at $scale');
+        expect(on, scale <= 1.3, reason: 'half at $scale');
         expect(tester.takeException(), isNull);
       }
     }, skip: !sqliteAvailable);
@@ -5422,6 +5433,93 @@ void main() {
         );
       }
     }, skip: !sqliteAvailable);
+
+    // NPW1-F1: the half title is two lines (title, artist), so the half stop
+    // stays offered up to ~1.3x text instead of only at 1.0x.
+    for (final scale in const <double>[1.0, 1.3]) {
+      testWidgets('half at ${scale}x text: offered, title + artist only, the '
+          'queue list sits under the header and ends on the bottom', (
+        tester,
+      ) async {
+        await openPeek(
+          tester,
+          const Size(390, 844),
+          textScaler: TextScaler.linear(scale),
+        );
+        await raiseHalf(tester);
+        expect(halfHeader, findsOneWidget, reason: '${scale}x');
+        Finder inHeader(String text) =>
+            find.descendant(of: halfHeader, matching: find.text(text));
+        expect(inHeader('Midnight Drive'), findsOneWidget);
+        expect(inHeader('The Night Owls'), findsOneWidget);
+        expect(inHeader('City Lights'), findsNothing, reason: 'no album line');
+        expect(visibleRows(), greaterThanOrEqualTo(3));
+        expect(
+          tester.getRect(row(2)).top,
+          greaterThanOrEqualTo(tester.getRect(halfHeader).bottom - 0.5),
+          reason: 'rows start below the half header',
+        );
+        expect(
+          tester.getRect(row(1 + visibleRows())).bottom,
+          tester.getRect(sheetFinder).bottom - 8,
+        );
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('half stays off where the two-line title cannot fit: 2x text, '
+        '300 wide', (tester) async {
+      for (final (size, scaler) in <(Size, TextScaler)>[
+        (const Size(390, 844), const TextScaler.linear(2)),
+        (const Size(300, 844), const TextScaler.linear(1.3)),
+      ]) {
+        await openPeek(tester, size, textScaler: scaler);
+        await raiseHalf(tester);
+        expect(halfHeader, findsNothing, reason: '$size $scaler');
+      }
+    }, skip: !sqliteAvailable);
+
+    // The test font has no fallback metrics, so this pins the model: the
+    // title block's lines are fixed-height (a forced strut), never taller
+    // than the room above the transport, and nothing is cut by the clip.
+    for (final scale in const <double>[1.0, 1.3]) {
+      for (final (name, title, artist) in const <(String, String, String)>[
+        ('Arabic', 'ليلة هادئة في المدينة القديمة', 'فرقة النجوم'),
+        ('CJK', '静かな夜のドライブ', '夜の梟たち'),
+      ]) {
+        testWidgets('half title does not clip vertically: $name at ${scale}x', (
+          tester,
+        ) async {
+          await openPeek(
+            tester,
+            const Size(390, 844),
+            textScaler: TextScaler.linear(scale),
+            playing: (title: title, artist: artist),
+          );
+          await raiseHalf(tester);
+          expect(halfHeader, findsOneWidget);
+          final block = find.descendant(of: halfHeader, matching: titleBlocks);
+          final blockRect = tester.getRect(block);
+          expect(blockRect.height, lessThanOrEqualTo(nowPlayingHalfTitleRoom));
+          expect(
+            blockRect.height,
+            closeTo(NowPlayingTitleBlock.halfHeight(tester.element(block)), 1),
+            reason: 'the fit measures what is rendered',
+          );
+          final clip = tester.getRect(
+            find.ancestor(of: block, matching: find.byType(ClipRect)).first,
+          );
+          for (final t in <String>[title, artist]) {
+            final r = tester.getRect(
+              find.descendant(of: block, matching: find.text(t)),
+            );
+            expect(r.top, greaterThanOrEqualTo(clip.top - 0.5), reason: t);
+            expect(r.bottom, lessThanOrEqualTo(clip.bottom + 0.5), reason: t);
+          }
+          expect(tester.takeException(), isNull);
+        }, skip: !sqliteAvailable);
+      }
+    }
 
     for (final casting in const <bool>[false, true]) {
       testWidgets('golden phone 390x844 half${casting ? ' casting' : ''}', (
