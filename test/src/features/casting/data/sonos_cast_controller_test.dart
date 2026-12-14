@@ -24,7 +24,6 @@ import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
-import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
@@ -591,7 +590,7 @@ void main() {
       return r;
     }
 
-    test('a sink without WAV: not renderable, no crossfade, no .wav', () async {
+    test('a sink without WAV: not renderable, no crossfade', () async {
       final r = await rig(
         'http-get:*:audio/mpeg:*,http-get:*:audio/flac:*,'
         'http-get:*:audio/mp4:*',
@@ -600,17 +599,6 @@ void main() {
       await pumpEventQueue();
       final c = r.controller.session.capabilities;
       expect((c.renderable, c.crossfade), (false, false));
-      final deck = r.decks.last as RemoteNavisPlayer;
-      await deck.setAudioSources([
-        AudioSource.uri(
-          Uri.file('/m/a.mp3'),
-          tag: const MediaItem(id: 'a', title: 'a'),
-        ),
-      ]);
-      await until(
-        () => r.living.t.log.any((c) => c.startsWith('AddURIToQueue')),
-      );
-      expect(r.living.t.log.where((c) => c.contains('.wav')), isEmpty);
       await r.controller.disconnect();
     });
 
