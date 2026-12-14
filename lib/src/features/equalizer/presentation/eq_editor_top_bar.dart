@@ -96,24 +96,46 @@ class EqEditorTopBar extends StatelessWidget {
           // The mode label wraps to two lines but never shrinks: a slot fits
           // it when no word breaks and no third line is needed.
           final modeLabel = eqModeLabel(AppLocalizations.of(context)!, mode);
-          final labelStyle = theme.textTheme.labelLarge;
+          // Text merges bold into its style under Android/iOS Bold Text.
+          final labelStyle = MediaQuery.boldTextOf(context)
+              ? theme.textTheme.labelLarge?.merge(
+                  const TextStyle(fontWeight: FontWeight.bold),
+                )
+              : theme.textTheme.labelLarge;
           final scaler = MediaQuery.textScalerOf(context);
-          TextPainter painter(String text, {int? maxLines}) => TextPainter(
-            text: TextSpan(text: text, style: labelStyle),
-            textDirection: Directionality.of(context),
-            textScaler: scaler,
-            maxLines: maxLines,
-          );
-          double textWidth(String text) => (painter(text)..layout()).width;
+          T measure<T>(
+            String text,
+            T Function(TextPainter) read, {
+            int? maxLines,
+            double maxWidth = double.infinity,
+          }) {
+            final painter = TextPainter(
+              text: TextSpan(text: text, style: labelStyle),
+              textDirection: Directionality.of(context),
+              textScaler: scaler,
+              maxLines: maxLines,
+            )..layout(maxWidth: maxWidth);
+            try {
+              return read(painter);
+            } finally {
+              painter.dispose();
+            }
+          }
+
+          double textWidth(String text) => measure(text, (p) => p.width);
           final widest = modeLabel
               .split(' ')
               .map(textWidth)
               .reduce((a, b) => a > b ? a : b);
           bool pickerFits(double slot) {
             final room = slot - EqModeSelector.chromeWidth;
-            if (room < widest) return false;
-            final p = painter(modeLabel, maxLines: 2)..layout(maxWidth: room);
-            return !p.didExceedMaxLines;
+            return room >= widest &&
+                !measure(
+                  modeLabel,
+                  (p) => p.didExceedMaxLines,
+                  maxLines: 2,
+                  maxWidth: room,
+                );
           }
 
           final oneLine = textWidth(modeLabel) + EqModeSelector.chromeWidth;
