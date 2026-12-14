@@ -4,6 +4,8 @@ library;
 export 'now_playing_artwork_background.dart'
     show nowPlayingShowsArtworkLayer, nowPlayingSurfaceDecoration;
 
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
+    show PlayerSheetInnerDrag;
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -422,6 +424,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.onCompactWideQueueRequestChanged,
     this.onHostsQueueChanged,
     this.onHideQueue,
+    this.innerDrag,
     this.desktopStage = false,
     this.initialShowLyrics = false,
     this.topBarTrailing = const <Widget>[],
@@ -474,6 +477,10 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   /// Closes the queue the way the shell's Back does (haptic, focus restore),
   /// for the sheet's own gestures. Null falls back to hiding the route.
   final VoidCallback? onHideQueue;
+
+  /// The expanded player's drag relay: the What's Next sheet takes an upward
+  /// drag that starts on the controls (null: only the sheet's own peek drags).
+  final PlayerSheetInnerDrag? innerDrag;
 
   @override
   ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
@@ -652,6 +659,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onCompactWideQueueRequestChanged:
                     widget.onCompactWideQueueRequestChanged,
                 onHostsQueueChanged: widget.onHostsQueueChanged,
+                innerDrag: widget.innerDrag,
                 onHideQueue: widget.onHideQueue,
                 desktopStage: widget.desktopStage,
                 touchLyricsMode: touchLyricsMode,
@@ -1369,6 +1377,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.onCompactWideQueueRequestChanged,
     this.onHostsQueueChanged,
     this.onHideQueue,
+    this.innerDrag,
     this.desktopStage = false,
     this.touchLyricsMode = false,
     this.initialShowLyrics = false,
@@ -1415,6 +1424,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
   final ValueChanged<VoidCallback?>? onCompactWideQueueRequestChanged;
   final ValueChanged<bool>? onHostsQueueChanged;
+  final PlayerSheetInnerDrag? innerDrag;
   final VoidCallback? onHideQueue;
 
   @override
@@ -1455,6 +1465,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   /// NPW1 P3a: the What's Next sheet (Back from its half stop asks it) and
   /// how far the rest block has given way to the half header (0..1).
   final _upNextSheetKey = GlobalKey<NowPlayingQueueSheetState>();
+
+  /// The transport and the action row: their bounding box is where a pull-up
+  /// starts the Up Next sheet.
+  final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
+  final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
   final _halfFade = ValueNotifier<double>(0);
 
   bool _dismissInternalOverlaysIfVisible() {
@@ -3838,6 +3853,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
             lyricsBand: lyricsBandLayer,
             // The sheet (below) draws the panel; the column keeps its height.
+            transportKey: upNextFit == null ? null : _transportKey,
+            actionsKey: upNextFit == null ? null : _actionsKey,
             peek: upNextFit == null
                 ? null
                 : SizedBox(
@@ -4006,6 +4023,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           });
                         },
                     onHostedChanged: widget.onHostsQueueChanged,
+                    innerDrag: widget.innerDrag,
+                    claimRegions: <GlobalKey>[_transportKey, _actionsKey],
                   ),
                 )!,
               ),

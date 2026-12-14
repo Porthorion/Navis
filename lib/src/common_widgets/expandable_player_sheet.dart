@@ -7,6 +7,48 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 
+/// How the Now Playing sheet takes a drag that starts on the expanded player.
+enum InnerDragClaim {
+  /// The sheet does not want this drag: the player's own rules apply.
+  none,
+
+  /// The sheet rests and the finger is on its controls: it takes the drag
+  /// once the finger has travelled up [ExpandablePlayerSheet.claimSlop].
+  upward,
+
+  /// The sheet is above its rest (a half stop, or settling): every drag is its.
+  any,
+}
+
+/// The relay between the expanded player's one vertical drag and the Now
+/// Playing sheet it hosts. The shell owns one instance and gives it to both;
+/// the sheet attaches its handlers while mounted and clears them on dispose.
+/// A claimed gesture belongs to the sheet from its start to its end: the
+/// player never moves in it.
+class PlayerSheetInnerDrag {
+  /// Whether (and how) the sheet takes a drag whose finger landed at the
+  /// global point.
+  InnerDragClaim Function(Offset globalStart)? probe;
+
+  /// The sheet takes the gesture.
+  VoidCallback? begin;
+
+  /// A finger delta (negative is up), the claim's accumulated travel first.
+  ValueChanged<double>? update;
+
+  /// The release; the velocity is negative upward.
+  ValueChanged<double>? end;
+
+  /// The gesture is gone without a release.
+  VoidCallback? cancel;
+
+  /// Clears every handler (the sheet detaching).
+  void detach() {
+    probe = begin = cancel = null;
+    update = end = null;
+  }
+}
+
 /// A Symfonium-style bottom-sheet player transition.
 ///
 /// The [fullPlayer] is always pre-built at full sheet size and stays hidden
@@ -34,6 +76,7 @@ class ExpandablePlayerSheet extends StatefulWidget {
     this.onProgressChanged,
     this.onSwipeUp,
     this.onDragStart,
+    this.innerDrag,
     this.dragEnabled = true,
     this.bottomInset = 0,
     this.collapsedInsets = EdgeInsets.zero,
@@ -53,6 +96,11 @@ class ExpandablePlayerSheet extends StatefulWidget {
 
   /// Called when the user starts dragging the sheet, before it moves.
   final VoidCallback? onDragStart;
+
+  /// Lets the Now Playing sheet inside [fullPlayer] take an upward drag that
+  /// starts on the expanded player; null (or nothing attached) keeps the
+  /// player's own drag only.
+  final PlayerSheetInnerDrag? innerDrag;
   final bool dragEnabled;
 
   /// Space kept free below the mini player, such as a bottom navigation bar
@@ -70,6 +118,11 @@ class ExpandablePlayerSheet extends StatefulWidget {
   /// Share of the travel over which the mini player rides the panel edge and
   /// fades. The shell eases the bottom navigation bar over the same range.
   static const double edgeFade = 0.15;
+
+  /// Accumulated travel (dp) that decides who owns a drag that starts on the
+  /// expanded player: up this far is the Now Playing sheet's, down this far
+  /// is the player's.
+  static const double claimSlop = 8;
 
   /// The sheet's own progress (0 collapsed, 1 expanded) for widgets inside
   /// [fullPlayer]; null outside a sheet and under [miniPlayer].
@@ -91,6 +144,13 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
   late AnimationController _controller;
   final _geometry = _SheetGeometry();
   bool _dragStartedInQueueGuardZone = false;
+
+  // The gesture in flight, for the Now Playing sheet's relay: the relay's own
+  // answer for where it started, the travel so far while undecided, and
+  // whether the sheet took it ([_claimed]; the player then never moves).
+  InnerDragClaim _innerMode = InnerDragClaim.none;
+  double _innerTravel = 0;
+  bool _claimed = false;
 
   /// Last state reported through [ExpandablePlayerSheet.onExpand] or
   /// [ExpandablePlayerSheet.onCollapse], or received as `isExpanded`. The
@@ -152,6 +212,9 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
   @override
   void didUpdateWidget(ExpandablePlayerSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // The recognizer is gone with its callbacks: a claimed gesture never gets
+    // its end, so the sheet is told it is over.
+    if (!widget.dragEnabled && oldWidget.dragEnabled) _cancelClaim();
     if (widget.isExpanded != oldWidget.isExpanded) {
       _reportedExpanded = widget.isExpanded;
       // A release already started this settle (and reported it, which is what
@@ -166,6 +229,7 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
 
   @override
   void dispose() {
+    _cancelClaim();
     _controller.removeListener(_notifyProgressChanged);
     _controller.removeStatusListener(_onAnimationStatusChanged);
     _controller.dispose();
@@ -190,7 +254,43 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
 
   void _handleDragStart(DragStartDetails details) {
     _dragStartedInQueueGuardZone = _didDragStartInQueueGuardZone(details);
+    _claimed = false;
+    _innerTravel = 0;
+    // Only a gesture that starts on the open player outside the system edge
+    // can belong to the sheet; one that starts on the mini player (and expands
+    // it) never does.
+    final relay = widget.innerDrag;
+    _innerMode =
+        relay?.probe != null &&
+            _controller.value >= 1 &&
+            !_didDragStartInSystemStrip(details)
+        ? relay!.probe!(details.globalPosition)
+        : InnerDragClaim.none;
+    if (_innerMode == InnerDragClaim.any) _claim();
     widget.onDragStart?.call();
+  }
+
+  void _claim() {
+    _claimed = true;
+    _innerMode = InnerDragClaim.none;
+    widget.innerDrag?.begin?.call();
+    if (_innerTravel != 0) widget.innerDrag?.update?.call(_innerTravel);
+  }
+
+  void _cancelClaim() {
+    if (!_claimed) return;
+    _claimed = false;
+    widget.innerDrag?.cancel?.call();
+  }
+
+  /// The OS edge: gesture navigation's home swipe lives here.
+  bool _didDragStartInSystemStrip(DragStartDetails details) {
+    final view = View.of(context);
+    final strip =
+        view.viewPadding.bottom / view.devicePixelRatio +
+        MediaQuery.systemGestureInsetsOf(context).bottom;
+    return details.globalPosition.dy >=
+        MediaQuery.sizeOf(context).height - strip;
   }
 
   bool _didDragStartInQueueGuardZone(DragStartDetails details) {
@@ -216,11 +316,41 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
 
   void _handleDragUpdate(DragUpdateDetails details) {
     final delta = details.primaryDelta ?? 0;
+    if (_claimed) {
+      widget.innerDrag?.update?.call(delta);
+      return;
+    }
+    if (_innerMode == InnerDragClaim.upward) {
+      // Undecided: up this far is the sheet's, down this far the player's.
+      // Until then the player follows only the downward part of the travel.
+      _innerTravel += delta;
+      if (_innerTravel <= -ExpandablePlayerSheet.claimSlop) {
+        _controller.value = 1;
+        _claim();
+        return;
+      }
+      _controller.value = (1 - math.max(_innerTravel, 0) / _travel).clamp(
+        0.0,
+        1.0,
+      );
+      if (_innerTravel >= ExpandablePlayerSheet.claimSlop) {
+        _innerMode = InnerDragClaim.none;
+      }
+      return;
+    }
     _controller.value = (_controller.value - delta / _travel).clamp(0.0, 1.0);
   }
 
   void _handleDragEnd(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
+    _innerMode = InnerDragClaim.none;
+    if (_claimed) {
+      // The sheet settles and plays its own haptic; the player never moved.
+      _claimed = false;
+      _dragStartedInQueueGuardZone = false;
+      widget.innerDrag?.end?.call(velocity);
+      return;
+    }
     final absVelocity = velocity.abs();
     final opensQueue =
         absVelocity > ExpandablePlayerSheet._flingThreshold &&
@@ -264,6 +394,11 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
     // pointer, or a competing recognizer won the arena during a slow drag).
     // Snap to the nearest edge so the sheet never stays stuck.
     _dragStartedInQueueGuardZone = false;
+    _innerMode = InnerDragClaim.none;
+    if (_claimed) {
+      _cancelClaim();
+      return;
+    }
     _snapToEdge();
   }
 

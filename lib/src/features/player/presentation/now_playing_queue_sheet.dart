@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
+    show InnerDragClaim, PlayerSheetInnerDrag;
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
@@ -61,6 +63,8 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
     this.halfFade,
     this.hiddenRest = false,
     this.midStopMinUpcoming,
+    this.innerDrag,
+    this.claimRegions = const <GlobalKey>[],
   });
 
   final int peekRows;
@@ -102,6 +106,14 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   /// 0 when [hiddenRest] (an empty queue still peeks at "Nothing Up Next").
   final int? midStopMinUpcoming;
 
+  /// The expanded player's relay: while mounted the sheet takes the drags the
+  /// player hands over (an upward drag that starts on [claimRegion], any drag
+  /// once the sheet is above its rest).
+  final PlayerSheetInnerDrag? innerDrag;
+
+  /// The controls whose bounding box starts a pull-up (read at gesture time).
+  final List<GlobalKey> claimRegions;
+
   @override
   ConsumerState<NowPlayingQueueSheet> createState() =>
       NowPlayingQueueSheetState();
@@ -132,6 +144,12 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   /// callbacks stay set until it ends: a recognizer disposed mid-gesture never
   /// reports its end.
   bool _detectorDragging = false;
+
+  /// The expanded player handed this finger over ([PlayerSheetInnerDrag]): the
+  /// detector's gesture without a detector. It ends with the relay's end or
+  /// cancel, or is dropped (Back, a route change, the player closing) after
+  /// which the relay's later calls do nothing.
+  bool _outerClaim = false;
 
   /// A finger is moving the sheet: the detector's, or the tracker's, which
   /// clears its own flag on every way out (release, cancel, a reorder or a
@@ -177,11 +195,22 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   /// The controller value of the half stop (only meaningful when [_halfOn]).
   double get _halfValue => 1 - (widget.halfTop ?? _keptTop ?? 0) / _range;
 
+  /// The sheet's position (0 rest, 1 full), for tests.
+  @visibleForTesting
+  double get debugValue => _controller.value;
+
   /// Heading for, or resting at, the half stop.
   bool get _atHalf => _animTarget > 0 && _animTarget < 1;
 
   /// Back from half: to the peek. False when the sheet is not at half.
+  /// Back during a pull from the player's controls drops that pull (the rest
+  /// of the finger's travel is ignored) and returns the sheet to its rest.
   bool collapseHalf() {
+    if (_outerClaim) {
+      _dropClaim();
+      _animateTo(0);
+      return true;
+    }
     if (!_atHalf) return false;
     _animateTo(0);
     return true;
@@ -228,6 +257,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
         if (mounted) setState(() {});
       },
     );
+    _attach(widget.innerDrag);
     // The shell defers its own state change, but never learn of the sheet
     // during the build that mounts it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -259,9 +289,77 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     }
   }
 
+  void _attach(PlayerSheetInnerDrag? relay) {
+    relay
+      ?..probe = _probeClaim
+      ..begin = _claimBegin
+      ..update = _claimUpdate
+      ..end = _claimEnd
+      ..cancel = _claimCancel;
+  }
+
+  /// Clears the relay only while it is still ours: a successor sheet mounting
+  /// in the same frame has already re-attached, and its handlers must stay.
+  void _detach(PlayerSheetInnerDrag? relay) {
+    if (relay?.probe == _probeClaim) relay?.detach();
+  }
+
+  /// Whether the relay may hand this drag over (the start is global): never
+  /// while the queue is open or a finger already moves the sheet; from any
+  /// start once the sheet is above its rest (a half stop, or settling); from
+  /// the rest only upward from the controls.
+  InnerDragClaim _probeClaim(Offset globalStart) {
+    if (!mounted || _gestureDragging || ref.read(queueOverlayVisibleProvider)) {
+      return InnerDragClaim.none;
+    }
+    if (_controller.value > 0 || _animTarget > 0) return InnerDragClaim.any;
+    Rect? region;
+    for (final key in widget.claimRegions) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      region = region?.expandToInclude(rect) ?? rect;
+    }
+    return region?.contains(globalStart) ?? false
+        ? InnerDragClaim.upward
+        : InnerDragClaim.none;
+  }
+
+  void _claimBegin() {
+    dragStart();
+    _outerClaim = _detectorDragging;
+  }
+
+  void _claimUpdate(double dy) {
+    if (_outerClaim) dragUpdate(dy);
+  }
+
+  void _claimEnd(double velocity) {
+    if (!_outerClaim) return;
+    _outerClaim = false;
+    dragEnd(velocity);
+  }
+
+  void _claimCancel() {
+    if (!_outerClaim) return;
+    _outerClaim = false;
+    dragCancel();
+  }
+
+  void _dropClaim() {
+    _outerClaim = false;
+    _detectorDragging = false;
+    _routeAtDragStart = null;
+    if (mounted) setState(() {});
+  }
+
   @override
   void didUpdateWidget(NowPlayingQueueSheet old) {
     super.didUpdateWidget(old);
+    if (old.innerDrag != widget.innerDrag) {
+      _detach(old.innerDrag);
+      _attach(widget.innerDrag);
+    }
     if (!_atHalf || _gestureDragging) return;
     if (widget.halfTop == null || !_upcomingEnough()) {
       // Lyrics came on, the queue ran short, or the room went: the peek.
@@ -277,6 +375,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   void dispose() {
     _controller.removeListener(_onTick);
     _fullScope.dispose();
+    _detach(widget.innerDrag);
     widget.onHostedChanged?.call(false);
     _drag.dispose();
     _controller.dispose();
@@ -373,11 +472,15 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       // sheet, whatever the tracker or the detector still believe.
       _drag.resetForLayoutSwitch();
       _detectorDragging = false;
+      _outerClaim = false;
       _routeAtDragStart = null;
       _animTarget = 0;
       _controller.value = 0;
       return;
     }
+    // The queue opened or closed under a pull from the controls: the route
+    // decides, the finger's remaining travel is ignored.
+    if (_outerClaim) _dropClaim();
     if (expandedChanged) {
       // Ownership moved to the sheet with the queue route already set (the
       // diagnostics' queue-only open): no travel, it is simply full.
@@ -616,11 +719,25 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   halfOn && (progress - halfValue).abs() < 0.01 && !isFull;
               // Rows join as the sheet rises, as many as fill what shows
               // (the half stop's rows exactly): a slow drag reveals them.
+              // Hidden mode rests with the surface's top at the body's bottom,
+              // so the inset strip below would show 1 dp of surface per dp of
+              // travel plus the strip. Push it off-screen and let it catch up
+              // to the stop, so the surface tracks the finger from the edge.
+              final stripShift = widget.hiddenRest
+                  ? (1 -
+                            (progress / math.max(0.01, _halfValue)).clamp(
+                              0.0,
+                              1.0,
+                            )) *
+                        widget.bottomInset
+                  : 0.0;
               final rows = progress > 0
                   ? nowPlayingQueueRevealRows(
                       context,
                       visibleHeight:
-                          widget.bodyHeight - (1 - progress) * _range,
+                          widget.bodyHeight -
+                          (1 - progress) * _range -
+                          stripShift,
                       min: math.max(widget.peekRows, widget.hiddenRest ? 1 : 0),
                     )
                   : widget.peekRows;
@@ -744,18 +861,6 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               // At exactly 0 the panel would sit in the inset strip, so it stays
               // hidden through a drag's or an animation's first frame.
               final hidden = widget.hiddenRest && progress == 0;
-              // Hidden mode rests with the surface's top at the body's bottom,
-              // so the inset strip below would show 1 dp of surface per dp of
-              // travel plus the strip. Push it off-screen and let it catch up
-              // to the stop, so the surface tracks the finger from the edge.
-              final stripShift = widget.hiddenRest
-                  ? (1 -
-                            (progress / math.max(0.01, _halfValue)).clamp(
-                              0.0,
-                              1.0,
-                            )) *
-                        widget.bottomInset
-                  : 0.0;
               // Hidden: nothing paints, hits or announces, and no ticker runs.
               // Wrapped here, not around the sheet: its controller ticks from
               // the State, so a Queue tap still animates it up.

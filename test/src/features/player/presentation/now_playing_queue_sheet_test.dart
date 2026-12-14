@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
@@ -32,7 +33,22 @@ class _QueueSpy extends QueueController {
 /// the hidden-rest mode (no host mounts it yet).
 void main() {
   Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+  final controlsKey = GlobalKey();
+
+  /// A half stop for [body] with three rows (no header block: P2a's relay
+  /// tests only need the stop).
+  ({double top, int rows, double slack}) nowPlayingUpNextHalfStop(
+    BuildContext context,
+    double body,
+  ) => (
+    top: body - nowPlayingUpNextPeekHeight(context, 4, compact: true),
+    rows: 4,
+    slack: 0.0,
+  );
   final upNextHeader = find.text('Up Next');
+
+  // The key the sheet mounts under; a test changes it to swap the instance.
+  final sheetId = ValueNotifier<String>('sheet');
 
   Future<ProviderContainer> pumpSheet(
     WidgetTester tester, {
@@ -45,10 +61,13 @@ void main() {
     bool reduceMotion = false,
     VoidCallback? onBelowTap,
     double inset = 0,
+    PlayerSheetInnerDrag? relay,
+    bool withHalf = false,
   }) async {
     tester.view.physicalSize = Size(size.width, size.height + inset);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    sheetId.value = 'sheet';
     final ids = <String>[for (var i = 1; i <= length; i++) 'song-$i'];
     final snapshot = PlaybackSnapshot(
       queueSongIds: ids,
@@ -101,11 +120,14 @@ void main() {
             child: child!,
           ),
           home: Scaffold(
-            body: Builder(
-              builder: (context) {
+            body: ValueListenableBuilder<String>(
+              valueListenable: sheetId,
+              builder: (context, id, _) {
                 final body = size.height;
                 final stop = hidden
                     ? nowPlayingPeekStopFit(context, bodyHeight: body)
+                    : withHalf
+                    ? nowPlayingUpNextHalfStop(context, body)
                     : halfRows == null
                     ? null
                     : (
@@ -132,6 +154,17 @@ void main() {
                         child: const Text('Below'),
                       ),
                     ),
+                    // The controls the relay claims from, above the peek.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: body - 400,
+                      height: 100,
+                      child: SizedBox(
+                        key: controlsKey,
+                        child: const Center(child: Text('Controls')),
+                      ),
+                    ),
                     // The host's body: the screen less the inset strip.
                     Positioned(
                       left: 0,
@@ -139,7 +172,7 @@ void main() {
                       top: 0,
                       height: body,
                       child: NowPlayingQueueSheet(
-                        key: const ValueKey<String>('sheet'),
+                        key: ValueKey<String>(id),
                         hiddenRest: hidden,
                         halfTop: stop?.top,
                         halfRows: stop?.rows ?? 0,
@@ -153,6 +186,8 @@ void main() {
                               ),
                         bodyHeight: body,
                         bottomInset: inset,
+                        innerDrag: relay,
+                        claimRegions: <GlobalKey>[controlsKey],
                         onOpenQueue: () => container
                             .read(playerOverlayStackProvider.notifier)
                             .showQueue(),
@@ -467,6 +502,270 @@ void main() {
           reason: 'Tab $i never lands inside the hidden sheet',
         );
       }
+    });
+  });
+
+  group('QP1 P2a: the player relay', () {
+    Offset inControls(WidgetTester tester) =>
+        tester.getCenter(find.text('Controls'));
+
+    test('detach clears every handler', () {
+      final relay = PlayerSheetInnerDrag()
+        ..probe = ((_) => InnerDragClaim.any)
+        ..begin = (() {})
+        ..update = ((_) {})
+        ..end = ((_) {})
+        ..cancel = (() {});
+      relay.detach();
+      expect([
+        relay.probe,
+        relay.begin,
+        relay.update,
+        relay.end,
+        relay.cancel,
+      ], everyElement(isNull));
+    });
+
+    testWidgets('the sheet attaches while mounted and detaches on dispose', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      expect(relay.probe, isNotNull);
+      expect(relay.end, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      expect(relay.probe, isNull);
+      expect(relay.update, isNull);
+    });
+
+    testWidgets('a successor mounting in the same frame keeps the relay when '
+        'the old sheet disposes', (tester) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      sheetId.value = 'sheet-2';
+      await tester.pump();
+      expect(relay.probe, isNotNull);
+      expect(relay.probe!(inControls(tester)), InnerDragClaim.upward);
+    });
+
+    testWidgets('at rest only a start on the controls is claimed, upward', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      expect(relay.probe!(inControls(tester)), InnerDragClaim.upward);
+      expect(relay.probe!(const Offset(200, 40)), InnerDragClaim.none);
+      expect(
+        relay.probe!(const Offset(5, 844 - 400 + 150)),
+        InnerDragClaim.none,
+      );
+    });
+
+    testWidgets('above its rest the sheet takes a drag from anywhere', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay, withHalf: true);
+      relay.begin!();
+      relay.update!(-150);
+      await tester.pump();
+      relay.end!(0);
+      await settle(tester);
+      expect(sheet(tester).debugValue, greaterThan(0));
+      expect(relay.probe!(const Offset(200, 40)), InnerDragClaim.any);
+    });
+
+    testWidgets('a full queue (route open) is never claimed', (tester) async {
+      final relay = PlayerSheetInnerDrag();
+      final container = await pumpSheet(tester, relay: relay);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(relay.probe!(inControls(tester)), InnerDragClaim.none);
+    });
+
+    testWidgets('a sheet gesture in flight is not claimed over', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      final g = await holdDrag(tester, 60);
+      expect(relay.probe!(inControls(tester)), InnerDragClaim.none);
+      await g.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a relayed slow drag tracks 1:1 and settles at the peek', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      relay.begin!();
+      relay.update!(-100);
+      await tester.pump();
+      expect(sheet(tester).debugValue, closeTo(100 / (844 - 148), 0.02));
+      relay.end!(0);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 0);
+    });
+
+    testWidgets('a claimed fling moves one stop: rest to half, not full', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      final container = await pumpSheet(tester, relay: relay, withHalf: true);
+      relay.begin!();
+      relay.update!(-30);
+      await tester.pump();
+      relay.end!(-1800);
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(sheet(tester).debugValue, greaterThan(0.1));
+      expect(sheet(tester).debugValue, lessThan(0.95));
+    });
+
+    testWidgets('a downward fling from half goes back to the peek', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay, withHalf: true);
+      relay.begin!();
+      relay.update!(-30);
+      relay.end!(-1800);
+      await tester.pumpAndSettle();
+      relay.begin!();
+      relay.update!(20);
+      relay.end!(1800);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 0);
+    });
+
+    testWidgets('A2: the route changing mid-claim drops it and swallows the '
+        'rest', (tester) async {
+      final relay = PlayerSheetInnerDrag();
+      final container = await pumpSheet(tester, relay: relay);
+      relay.begin!();
+      relay.update!(-80);
+      await tester.pump();
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 1);
+      relay.update!(300);
+      relay.end!(1500);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 1, reason: 'the rest is ignored');
+    });
+
+    testWidgets('A2: Back (collapseHalf) mid-claim drops the claim', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(tester, relay: relay);
+      relay.begin!();
+      relay.update!(-80);
+      await tester.pump();
+      expect(sheet(tester).collapseHalf(), isTrue);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 0);
+      relay.update!(-200);
+      relay.end!(-1500);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 0, reason: 'the rest is ignored');
+      // The next claim starts clean.
+      relay.begin!();
+      relay.update!(-80);
+      await tester.pump();
+      expect(sheet(tester).debugValue, greaterThan(0));
+      relay.cancel!();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('A2: a player collapse mid-claim resets the sheet', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      final container = await pumpSheet(tester, relay: relay);
+      relay.begin!();
+      relay.update!(-80);
+      await tester.pump();
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pump();
+      expect(sheet(tester).debugValue, 0);
+      relay.update!(-80);
+      await tester.pump();
+      expect(sheet(tester).debugValue, 0);
+    });
+
+    testWidgets(
+      'reduced motion: a claimed release mid-travel jumps to a stop',
+      (tester) async {
+        final relay = PlayerSheetInnerDrag();
+        await pumpSheet(tester, relay: relay, reduceMotion: true);
+        relay.begin!();
+        relay.update!(-120);
+        await tester.pump();
+        relay.end!(0);
+        await tester.pump();
+        expect(sheet(tester).debugValue, anyOf(0, 1));
+      },
+    );
+
+    testWidgets('text 2.0 at 320x568: a short pull still reaches the stop', (
+      tester,
+    ) async {
+      final relay = PlayerSheetInnerDrag();
+      await pumpSheet(
+        tester,
+        relay: relay,
+        size: const Size(320, 568),
+        text: 2,
+        halfRows: 1,
+      );
+      relay.begin!();
+      relay.update!(-200);
+      await tester.pump();
+      relay.end!(0);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, greaterThan(0));
+    });
+
+    testWidgets('the inset strip shift is part of the revealed rows', (
+      tester,
+    ) async {
+      const inset = 60.0;
+      const body = 844.0;
+      await pumpSheet(tester, hidden: true, inset: inset);
+      final context = tester.element(find.byType(NowPlayingQueueSheet));
+      final stop = nowPlayingPeekStopFit(context, bodyHeight: body);
+      final halfValue = 1 - stop.top / body;
+      final builtRows = find.byWidgetPredicate((w) {
+        final k = w.key;
+        return k is ValueKey<String> &&
+            k.value.startsWith('nowPlayingUpNextRow-');
+      });
+      var discriminated = 0;
+      final s = sheet(tester)..dragStart();
+      for (var i = 0; i < 20; i++) {
+        s.dragUpdate(-10);
+        await tester.pump();
+        final p = s.debugValue;
+        final shift = (1 - (p / halfValue).clamp(0.0, 1.0)) * inset;
+        final visible = body - (1 - p) * body;
+        final expected = nowPlayingQueueRevealRows(
+          context,
+          visibleHeight: visible - shift,
+          min: 1,
+        );
+        final naive = nowPlayingQueueRevealRows(
+          context,
+          visibleHeight: visible,
+          min: 1,
+        );
+        if (expected != naive) discriminated++;
+        expect(builtRows, findsNWidgets(expected), reason: 'p = $p');
+      }
+      expect(discriminated, greaterThan(0), reason: 'the drag crosses a row');
+      s.dragCancel();
+      await tester.pumpAndSettle();
     });
   });
 }
