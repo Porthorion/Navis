@@ -15806,9 +15806,9 @@ void main() {
 
     // The sheet's own up-fling stops inside its bottom guard zone (120 + the
     // insets), where the peek sits, so the peek opens the queue itself.
-    // NPW1 P3a: a fling moves one stop, so from the peek it reaches half
-    // (where the header's title marquee keeps a ticker alive: bounded pumps),
-    // and a second one opens the queue.
+    // FL1: a moderate fling from the peek stops at half (where the header's
+    // title marquee keeps a ticker alive: bounded pumps) and a second one
+    // opens the queue; a strong one opens it in one motion.
     final halfHeader = find.byKey(
       const ValueKey<String>('nowPlayingHalfHeader'),
     );
@@ -15819,8 +15819,8 @@ void main() {
       expect(queueOpen(container), isFalse);
       await tester.flingFrom(
         tester.getCenter(header),
-        const Offset(0, -300),
-        1200,
+        const Offset(0, -100),
+        800,
       );
       await tester.pump(const Duration(seconds: 2));
       await tester.pump(const Duration(seconds: 2));
@@ -15837,6 +15837,20 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('FL1: a strong fling up from the Up Next header opens the '
+        'queue in one motion, never resting at half', (tester) async {
+      final container = await open(tester);
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        2400,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(halfHeader, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a fling up from the last row stops at half too', (
       tester,
     ) async {
@@ -15844,8 +15858,8 @@ void main() {
       expect(row3, findsOneWidget);
       await tester.flingFrom(
         tester.getCenter(row3),
-        const Offset(0, -300),
-        1200,
+        const Offset(0, -100),
+        800,
       );
       await tester.pump(const Duration(seconds: 2));
       await tester.pump(const Duration(seconds: 2));
@@ -16029,10 +16043,10 @@ void main() {
       expect(expanded(container), isTrue);
     });
 
-    testWidgets('a fling from the action row is one stop: half, not the '
-        'queue', (tester) async {
+    testWidgets('a moderate fling from the action row stops at half, '
+        'not the queue', (tester) async {
       final container = await open(tester);
-      await tester.flingFrom(onActions(tester), const Offset(0, -300), 1500);
+      await tester.flingFrom(onActions(tester), const Offset(0, -100), 800);
       await bounded(tester);
       expect(queueOpen(container), isFalse);
       expect(halfHeader, findsOneWidget);
@@ -16072,7 +16086,7 @@ void main() {
     testWidgets('at half, down on the cover goes to the peek, again '
         'collapses', (tester) async {
       final container = await open(tester);
-      await tester.flingFrom(onActions(tester), const Offset(0, -300), 1500);
+      await tester.flingFrom(onActions(tester), const Offset(0, -100), 800);
       await bounded(tester);
       expect(halfHeader, findsOneWidget);
       await tester.flingFrom(onCover(tester), const Offset(0, 300), 1500);
@@ -16311,19 +16325,14 @@ void main() {
       const ValueKey<String>('nowPlayingHalfHeader'),
     );
 
-    // NPW1 P3a: a fling moves one stop, so opening the queue by fling from
-    // the peek takes two. At half the header's title marquee keeps a ticker
-    // alive: bounded pumps there, never pumpAndSettle.
+    // FL1: a strong fling from the peek opens the queue in one motion (a
+    // moderate one would stop at half first).
     Future<void> flingToFull(WidgetTester tester) async {
-      for (var i = 0; i < 2; i++) {
-        await tester.flingFrom(
-          tester.getCenter(header),
-          const Offset(0, -300),
-          1200,
-        );
-        await tester.pump(const Duration(seconds: 2));
-        await tester.pump(const Duration(seconds: 2));
-      }
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        2400,
+      );
       await tester.pumpAndSettle();
     }
 
@@ -16430,8 +16439,8 @@ void main() {
       final container = await open(tester);
       await tester.flingFrom(
         tester.getCenter(header),
-        const Offset(0, -300),
-        1200,
+        const Offset(0, -100),
+        800,
       );
       await tester.pump(const Duration(seconds: 2));
       await tester.pump(const Duration(seconds: 2));

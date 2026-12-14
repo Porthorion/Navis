@@ -38,6 +38,10 @@ class QueueSheetDragTracker {
   /// Release velocity (px/s) above which a drag flings the sheet.
   static const double flingVelocityThreshold = 300;
 
+  /// Upward release velocity (px/s) at which a fling carries the Up Next sheet
+  /// straight to full instead of stopping at the half stop.
+  static const double strongFlingVelocityThreshold = 1200;
+
   /// Minimum spring speed (sheet heights per second) for settling open or
   /// closed.
   static const double minSettleVelocity = 2.5;

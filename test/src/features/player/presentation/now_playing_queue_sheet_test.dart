@@ -15,6 +15,7 @@ import 'package:navis/src/features/player/presentation/now_playing_up_next.dart'
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
@@ -370,33 +371,34 @@ void main() {
       expect(upNextHeader, findsOneWidget, reason: '70 dp is over a row');
     });
 
-    testWidgets('a fling moves one stop; a fling down from full hides', (
-      tester,
-    ) async {
-      final container = await pumpSheet(tester, hidden: true);
-      var s = sheet(tester)..dragStart();
-      s.dragUpdate(-20);
-      s.dragEnd(-2000);
-      await settle(tester);
-      expect(find.byType(QueueSheet), findsNothing, reason: 'peek, not full');
-      expect(upNextHeader, findsOneWidget);
-      s = sheet(tester)..dragStart();
-      s.dragUpdate(-20);
-      s.dragEnd(-2000);
-      await settle(tester);
-      expect(find.byType(QueueSheet), findsOneWidget, reason: 'then full');
-      expect(
-        container.read(queueOverlayVisibleProvider),
-        isTrue,
-        reason: 'the route opened',
-      );
-      s = sheet(tester)..dragStart();
-      s.dragUpdate(30);
-      s.dragEnd(2000);
-      await settle(tester);
-      expect(container.read(queueOverlayVisibleProvider), isFalse);
-      expect(upNextHeader, findsNothing, reason: 'hidden again');
-    });
+    testWidgets(
+      'a moderate fling moves one stop; a fling down from full hides',
+      (tester) async {
+        final container = await pumpSheet(tester, hidden: true);
+        var s = sheet(tester)..dragStart();
+        s.dragUpdate(-20);
+        s.dragEnd(-800);
+        await settle(tester);
+        expect(find.byType(QueueSheet), findsNothing, reason: 'peek, not full');
+        expect(upNextHeader, findsOneWidget);
+        s = sheet(tester)..dragStart();
+        s.dragUpdate(-20);
+        s.dragEnd(-800);
+        await settle(tester);
+        expect(find.byType(QueueSheet), findsOneWidget, reason: 'then full');
+        expect(
+          container.read(queueOverlayVisibleProvider),
+          isTrue,
+          reason: 'the route opened',
+        );
+        s = sheet(tester)..dragStart();
+        s.dragUpdate(30);
+        s.dragEnd(2000);
+        await settle(tester);
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(upNextHeader, findsNothing, reason: 'hidden again');
+      },
+    );
 
     testWidgets('the peek stop reads Collapsed, never Half', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -624,7 +626,7 @@ void main() {
       expect(sheet(tester).debugValue, 0);
     });
 
-    testWidgets('a claimed fling moves one stop: rest to half, not full', (
+    testWidgets('a moderate claimed fling stops at half, not full', (
       tester,
     ) async {
       final relay = PlayerSheetInnerDrag();
@@ -632,7 +634,7 @@ void main() {
       relay.begin!();
       relay.update!(-30);
       await tester.pump();
-      relay.end!(-1800);
+      relay.end!(-800);
       await tester.pumpAndSettle();
       expect(container.read(queueOverlayVisibleProvider), isFalse);
       expect(sheet(tester).debugValue, greaterThan(0.1));
@@ -646,7 +648,7 @@ void main() {
       await pumpSheet(tester, relay: relay, withHalf: true);
       relay.begin!();
       relay.update!(-30);
-      relay.end!(-1800);
+      relay.end!(-800);
       await tester.pumpAndSettle();
       relay.begin!();
       relay.update!(20);
@@ -784,6 +786,125 @@ void main() {
       expect(discriminated, greaterThan(0), reason: 'the drag crosses a row');
       s.dragCancel();
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('FL1: a fast upward fling skips the half stop', () {
+    // A claimed fling from the rest after a short drag of [drag] dp up.
+    Future<ProviderContainer> claimed(
+      WidgetTester tester,
+      double drag,
+      double velocity, {
+      bool reduceMotion = false,
+    }) async {
+      final relay = PlayerSheetInnerDrag();
+      final container = await pumpSheet(
+        tester,
+        relay: relay,
+        withHalf: true,
+        reduceMotion: reduceMotion,
+      );
+      relay.begin!();
+      relay.update!(-drag);
+      await tester.pump();
+      relay.end!(velocity);
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('a strong fling from the rest goes straight to full', (
+      tester,
+    ) async {
+      final container = await claimed(tester, 30, -1800);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    testWidgets('the strong threshold is inclusive', (tester) async {
+      final container = await claimed(
+        tester,
+        30,
+        -QueueSheetDragTracker.strongFlingVelocityThreshold,
+      );
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+    });
+
+    testWidgets('a moderate fling released past the half stop goes to full', (
+      tester,
+    ) async {
+      final container = await claimed(tester, 500, -800);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    testWidgets('a slow release near half rests at half', (tester) async {
+      final container = await claimed(tester, 250, 0);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(sheet(tester).debugValue, inExclusiveRange(0.1, 0.95));
+    });
+
+    testWidgets("the sheet's own detector follows the same rule", (
+      tester,
+    ) async {
+      await pumpSheet(tester, withHalf: true);
+      var s = sheet(tester)..dragStart();
+      s.dragUpdate(-30);
+      s.dragEnd(-800);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, inExclusiveRange(0.1, 0.95));
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(30);
+      s.dragEnd(800);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 0);
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(-30);
+      s.dragEnd(-1800);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    testWidgets('a downward fling from full still goes to the peek', (
+      tester,
+    ) async {
+      final container = await claimed(tester, 30, -1800);
+      expect(sheet(tester).debugValue, 1);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(30);
+      s.dragEnd(800);
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(sheet(tester).debugValue, 0);
+    });
+
+    testWidgets('reduced motion: a strong fling jumps to full', (tester) async {
+      final container = await claimed(tester, 30, -1800, reduceMotion: true);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    testWidgets('hidden: a strong fling goes to full, a moderate one peeks', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester, hidden: true);
+      var s = sheet(tester)..dragStart();
+      s.dragUpdate(-20);
+      s.dragEnd(-800);
+      await settle(tester);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(upNextHeader, findsOneWidget, reason: 'the peek');
+      expect(sheet(tester).debugValue, inExclusiveRange(0.0, 0.5));
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(30);
+      s.dragEnd(800);
+      await settle(tester);
+      expect(upNextHeader, findsNothing, reason: 'hidden again');
+      s = sheet(tester)..dragStart();
+      s.dragUpdate(-20);
+      s.dragEnd(-2000);
+      await settle(tester);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(sheet(tester).debugValue, 1);
     });
   });
 }

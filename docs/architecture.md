@@ -3009,7 +3009,12 @@ and height 0; no host yet) the sheet rests below the body inside an `Offstage`
 (nothing paints, hits, announces or ticks), its mid stop
 (`nowPlayingPeekStopFit`: 3, 2 or 1 rows within half the body, no half block,
 `midStopMinUpcoming` 0) is the peek and announces "Collapsed", and a release
-settles at the peek once more than one row is out. A host without a finger on
+settles at the peek once more than one row is out. An upward fling from below
+the half stop (or the hidden sheet's peek) stops there only when it is
+moderate (300-1200 px/s, `strongFlingVelocityThreshold`) and released at or
+just under it (1% tolerance); a strong one, or one released past it, goes to full in one motion;
+downward flings still rest at the peek (the same `_settle` serves the sheet's
+own detector and the player's claimed relay). A host without a finger on
 the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and
 `dragCancel`.
 The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
