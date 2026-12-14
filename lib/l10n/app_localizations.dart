@@ -11451,18 +11451,6 @@ abstract class AppLocalizations {
   /// **'Off · The equalizer is not being applied'**
   String get eqStatusOff;
 
-  /// No description provided for @eqOn.
-  ///
-  /// In en, this message translates to:
-  /// **'On'**
-  String get eqOn;
-
-  /// No description provided for @eqOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Off'**
-  String get eqOff;
-
   /// No description provided for @eqZoneBass.
   ///
   /// In en, this message translates to:

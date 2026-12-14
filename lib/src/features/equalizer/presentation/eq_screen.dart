@@ -20,6 +20,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_zones.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 export 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart'
     show eqModeLabel;
@@ -123,43 +124,22 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     );
   }
 
-  /// The master switch with its On/Off word beside it (a 56 dp bar has no room
-  /// under it): one merged node for
-  /// screen readers (the word is visual only, the toggled state says it).
-  Widget _enableSwitch(EqState value) {
-    final theme = Theme.of(context);
-    final on = value.configuration.enabled;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 12),
-      child: MergeSemantics(
-        child: Semantics(
-          label: l10n.eqEnable,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ExcludeSemantics(
-                child: Text(
-                  on ? l10n.eqOn : l10n.eqOff,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: on
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              NavisSwitch.adaptive(
-                key: const ValueKey('eq-enable'),
-                value: on,
-                onChanged: (enabled) =>
-                    unawaited(controller.setEnabled(enabled: enabled)),
-              ),
-            ],
-          ),
+  /// The master switch: one merged node for screen readers (label plus the
+  /// toggled state).
+  Widget _enableSwitch(EqState value) => Padding(
+    padding: const EdgeInsetsDirectional.only(end: 12),
+    child: MergeSemantics(
+      child: Semantics(
+        label: l10n.eqEnable,
+        child: NavisSwitch.adaptive(
+          key: const ValueKey('eq-enable'),
+          value: value.configuration.enabled,
+          onChanged: (enabled) =>
+              unawaited(controller.setEnabled(enabled: enabled)),
         ),
       ),
-    );
-  }
+    ),
+  );
 
   String _editLabel(EqState value) => value.hasDraft(value.workspaceId)
       ? l10n.eqResumeEditing
@@ -223,7 +203,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                                 DecoratedBox(
                                   decoration: BoxDecoration(
                                     color: colors.secondaryContainer,
-                                    borderRadius: BorderRadius.circular(6),
+                                    borderRadius: NavisRadius.smAll,
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -454,7 +434,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     final card = Card(
       color: colors.surfaceContainerLow,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: const RoundedRectangleBorder(borderRadius: NavisRadius.xlAll),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

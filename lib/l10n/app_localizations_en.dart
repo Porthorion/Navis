@@ -7213,12 +7213,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqStatusOff => 'Off · The equalizer is not being applied';
 
   @override
-  String get eqOn => 'On';
-
-  @override
-  String get eqOff => 'Off';
-
-  @override
   String get eqZoneBass => 'Bass';
 
   @override

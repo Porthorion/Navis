@@ -225,8 +225,7 @@ precision; accepting an untouched numeric field does not round it.
 ## Editing workspace
 
 The Equalizer page is a read-only view: a single column capped at 720 px and
-centred, on phones and desktop alike. The app bar holds the On/Off switch (its
-label sits beside it). The card's selector shows the preset (a Built In tag for
+centred, on phones and desktop alike. The app bar holds the On/Off switch alone. The card's selector shows the preset (a Built In tag for
 built-ins); tapping it opens **Choose a Preset**, a bottom sheet on phones and
 an anchored popover on desktop. The sheet holds Find in AutoEQ, Import and
 Save as New, then Your Presets and Built In; the per-preset menu reads Rename,

@@ -19,7 +19,7 @@ Use music you know, and save any existing work before testing discard or delete.
   Without a curve change they close silently. Kill Navis Dev mid-edit and
   confirm Resume Editing returns. Output sits on the view; presets open from
   the card's selector (Choose a Preset).
-- **Preset card:** the app-bar switch turns the EQ on and off (label beside it);
+- **Preset card:** the app-bar switch turns the EQ on and off (switch only);
   choosing a preset never flips it. The status reads On · Applied, On · Not
   applied or Off · …, with Unsaved Changes while a draft exists. Bass/Mids/
   Treble chips follow the curve and dim when off. A built-in shows Built In,

@@ -109,7 +109,8 @@ void main() {
       isNull,
     );
     expect(find.byKey(const ValueKey('eq-enable')), findsOneWidget);
-    expect(find.text('On'), findsOneWidget);
+    // Switch only: no On/Off word beside it.
+    expect(find.text('Off'), findsNothing);
   }, skip: !sqliteAvailable);
 
   testWidgets('1280: a single centred column no wider than 720', (

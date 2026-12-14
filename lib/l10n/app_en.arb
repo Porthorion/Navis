@@ -3336,8 +3336,6 @@
   "eqStatusOn": "On · {status}",
   "@eqStatusOn": {"placeholders": {"status": {"type": "String"}}},
   "eqStatusOff": "Off · The equalizer is not being applied",
-  "eqOn": "On",
-  "eqOff": "Off",
   "eqZoneBass": "Bass",
   "eqZoneMids": "Mids",
   "eqZoneTreble": "Treble",
