@@ -7,14 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/cover_art_source.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
-import 'package:navis/src/features/player/presentation/now_playing_artwork_background.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
 Future<ImageProvider<Object>> _solid(Color color) async {
@@ -156,35 +154,39 @@ void main() {
     expect(decoration(tester).gradient, isNull);
   });
 
-  testWidgets('Artwork scope carries the veiled cover colour (LY2)', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      background: NowPlayingBackground.artwork,
-      body: Builder(
-        builder: (context) {
-          final colors = Theme.of(context).colorScheme;
-          final expected = nowPlayingArtworkBackdrop(
-            colorStyle: NavisColorStyleData.of(context),
-            surface: colors.surface,
-            onSurface: colors.onSurface,
-            accent: colors.primary,
-            onSurfaceVariant: colors.onSurfaceVariant,
-            average: const Color(0xFF3F7F6F),
-          );
-          return Text(
-            NowPlayingArtworkLayerScope.backdropOf(context)?.toARGB32() ==
-                    expected.toARGB32()
-                ? 'backdrop matches'
-                : 'backdrop differs',
-            textDirection: TextDirection.ltr,
-          );
-        },
-      ),
-    );
-    expect(find.text('backdrop matches'), findsOneWidget);
-  });
+  testWidgets(
+    'Artwork scope carries the colour the layer really paints (LY2)',
+    (tester) async {
+      Color? scoped;
+      await pump(
+        tester,
+        background: NowPlayingBackground.artwork,
+        body: Builder(
+          builder: (context) {
+            scoped = NowPlayingArtworkLayerScope.backdropOf(context);
+            return const SizedBox.shrink();
+          },
+        ),
+      );
+      // The veil the built layer paints, blended over the cover average (the
+      // seeded colour field is uniform), not a re-derivation with the test's
+      // own arguments.
+      final veil =
+          (tester
+                      .widget<AnimatedContainer>(
+                        find.descendant(
+                          of: find.byKey(_artworkKey),
+                          matching: find.byType(AnimatedContainer),
+                        ),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+      final painted = Color.alphaBlend(veil, const Color(0xFF3F7F6F));
+      expect(scoped, isNotNull);
+      expect(scoped!.toARGB32(), painted.toARGB32());
+    },
+  );
 
   testWidgets('Artwork under Flat falls back to the solid tint', (
     tester,

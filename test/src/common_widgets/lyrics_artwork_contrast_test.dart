@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_background.dart';
@@ -179,6 +180,7 @@ void main() {
               lyrics: LyricsList(value: 'plain words'),
               currentPosition: Duration.zero,
               sourceLabel: 'Source label',
+              attribution: 'Attribution line',
             ),
           ),
         ),
@@ -189,5 +191,54 @@ void main() {
         tester.widget<Text>(find.textContaining(text)).style!.color!;
     expect(captionContrast(colorOf('plain words'), backdrop), greaterThan(4.5));
     expect(captionContrast(colorOf('Source label'), backdrop), greaterThan(3));
+    expect(
+      captionContrast(colorOf('Attribution line'), backdrop),
+      greaterThan(3),
+    );
+  });
+
+  testWidgets('empty state icon and text keep contrast over a pale cover', (
+    tester,
+  ) async {
+    const cover = Color(0xFFFFF59D);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: cover,
+      brightness: Brightness.dark,
+    );
+    final style = NavisColorStyleData(
+      style: NavisColorStyle.neutral,
+      dark: true,
+      oled: false,
+    );
+    final backdrop = nowPlayingArtworkBackdrop(
+      colorStyle: style,
+      surface: scheme.surface,
+      onSurface: scheme.onSurface,
+      accent: scheme.primary,
+      onSurfaceVariant: scheme.onSurfaceVariant,
+      average: cover,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(colorScheme: scheme),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: NowPlayingArtworkLayerScope(
+            active: true,
+            backdrop: backdrop,
+            child: LyricsDisplayWidget(
+              lyrics: LyricsList(),
+              currentPosition: Duration.zero,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final text = tester.widget<Text>(find.text('No Lyrics Available'));
+    expect(captionContrast(text.style!.color!, backdrop), greaterThan(4.5));
+    final icon = tester.widget<Icon>(find.byIcon(Icons.lyrics_outlined));
+    expect(captionContrast(icon.color!, backdrop), greaterThan(3));
   });
 }
