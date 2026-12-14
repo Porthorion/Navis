@@ -134,11 +134,8 @@ void main() {
     );
   }, skip: !sqliteAvailable);
 
-  testWidgets('Simple mode fixes Frequency and Q in the cells', (tester) async {
-    await mount(
-      tester,
-      configuration: EqConfiguration.flat(mode: EqMode.simple),
-    );
+  testWidgets('fixed layouts fix Frequency and Q in the cells', (tester) async {
+    await mount(tester, configuration: eqFixedFixture());
     for (final parameter in ['frequency', 'q']) {
       expect(
         find.descendant(

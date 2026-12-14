@@ -135,7 +135,7 @@ void main() {
       size: const Size(1280, 900),
       desktop: true,
     );
-    await container.read(equalizerProvider.notifier).discardChanges();
+    // Advanced keeps the graph canvas; Simple would show faders.
     final saved = _state(container).configuration;
     await tester.pumpAndSettle();
     await _open(tester);

@@ -10,6 +10,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
+import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 
@@ -459,4 +460,47 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  group('goldens', () {
+    EqConfiguration shaped(EqMode mode) {
+      final flat = EqConfiguration.flat(mode: mode);
+      const gains = [4.5, 3.0, -2.0, 0.0, 1.5, 6.0, -4.5, 2.0, 0.0, -1.0];
+      return flat.copyWith(
+        filters: [
+          for (var i = 0; i < flat.filters.length; i++)
+            flat.filters[i].copyWith(gainDb: gains[i]),
+        ],
+      );
+    }
+
+    for (final (name, mode, size, desktop) in [
+      ('eq_editor_fader5_dark_390', EqMode.simple, const Size(390, 844), false),
+      (
+        'eq_editor_fader10_dark_320',
+        EqMode.tenBand,
+        const Size(320, 720),
+        false,
+      ),
+      (
+        'eq_editor_fader10_dark_1280',
+        EqMode.tenBand,
+        const Size(1280, 900),
+        true,
+      ),
+    ]) {
+      testWidgets('golden: $name', (tester) async {
+        await mount(
+          tester,
+          size: size,
+          desktop: desktop,
+          theme: buildDarkTheme(defaultColorSchemeSeedColor),
+          configuration: shaped(mode),
+        );
+        await expectLater(
+          find.byType(EqEditorScreen),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !sqliteAvailable);
+    }
+  });
 }

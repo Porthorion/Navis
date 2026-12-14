@@ -279,6 +279,26 @@ The editor has three regions, each with one job:
   controls, a swipe down collapses them. Landscape phones, tablets and desktop
   keep the inspector beside the graph with flat label/value rows.
 
+### Faders (Simple and 10 Bands)
+
+Simple and 10 Bands edit with vertical faders instead of the graph canvas
+(Advanced and Imported Fixed Bands keep the canvas). A read-only 72 px response
+strip sits on top, then the hint, then one column per band: the gain above, the
+track with its 0 dB line and thumb, the frequency below (63, 250, 1k, 4k, 16k in
+Simple; 31 to 16k in 10 Bands) and Bass, Mids and Treble group labels (250 Hz is
+Bass, 4 kHz is Treble) under the columns. The bank always reads left to right,
+also in RTL, and columns are capped at 72 px and centred on wide windows.
+
+A drag is relative: touching a column never moves it, and the value follows the
+finger by 24 dB per track height (the thumb draws ±12 dB and pins past it; the
+label shows the real value, clamped to ±24). Every edit goes through the
+graph's edit session, so one drag is one Undo entry, and closing or
+backgrounding mid-drag still saves it. Below the bank the selected band's panel
+has its name, Band On, − and + (0.5 dB, one Undo entry per press), the Gain
+field (the pencil opens exact entry), the Preamp row (the toolbar that carries
+it on the canvas is not shown) and Edit in Advanced. Fit response and Output
+response exist only on the canvas.
+
 ### Layouts
 
 Layout decisions use `AdaptiveContext` and the available constraints, not
@@ -350,7 +370,12 @@ band is off. Value tiles are buttons whose label includes the value and unit and
 whose hint says how to edit it or why it is fixed. Graph handles expose
 selection plus increase/decrease actions for gain, the compact preamp control
 exposes ±0.5 dB actions, and the Q and preamp sliders announce their values. All
-controls are reachable by keyboard; Escape or Back cancels exact entry.
+controls are reachable by keyboard; Escape or Back cancels exact entry. Each
+fader is a slider ("Bass, 63 hertz", "+3.0 dB") with ±0.5 dB increase and
+decrease actions; with the keyboard Up/Down change it by 0.5 dB (Shift 0.1),
+Left/Right move the selection and Home resets it to 0 dB. In 10 Bands the
+labels above and below the columns stop growing at 130 % text; the values stay
+in the semantics and in the panel at full size.
 
 ### Exact entry and previews
 
@@ -523,7 +548,7 @@ restore, import, mode selection, Custom selection, discard, retry, temporary
 preview/cancel, undo/redo, reset, and reset-notice acknowledgement. Status includes
 workspace snapshots, active dirty state, and draft persistence status. Existing
 presentation navigation and app-owned screenshots cover `/settings/equalizer`. Mounted graph actions
-include selectBand, dragBand/cancelDrag, exact numeric editing, and profileGraph;
+include selectBand, dragBand/cancelDrag, nudge, exact numeric editing, and profileGraph;
 status exposes queue occupancy and command/write counters for isolated evidence.
 `POST /v1/presentation/dismiss-popup` can dismiss app-owned popup routes without
 leaving the underlying page. Mutation endpoints remain forbidden in read-only

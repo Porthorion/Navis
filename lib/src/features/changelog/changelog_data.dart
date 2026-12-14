@@ -224,8 +224,9 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'The Equalizer page is one preset card: pick a preset, see its curve '
         'with Bass, Mids and Treble levels, and tap Edit Preset to open the '
-        'curve in a full-window editor with a compact top bar and a band panel '
-        'docked under the graph. Close, Back or Escape ask before throwing '
+        'curve in a full-window editor with a compact top bar. Simple and 10 '
+        'Bands edit with vertical faders; Advanced keeps the graph and a band '
+        'panel docked under it. Close, Back or Escape ask before throwing '
         'your changes away.',
         type: ChangelogEntryType.improvement,
       ),
