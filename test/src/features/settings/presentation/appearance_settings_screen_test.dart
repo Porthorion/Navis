@@ -2456,9 +2456,10 @@ void main() {
     Future<void> tapAndRead(
       WidgetTester tester,
       String v,
-      String expected,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      String expected, {
+      Size size = const Size(390, 1800),
+    }) async {
+      setAdaptiveTestViewport(tester, size);
       final container = await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -2475,7 +2476,7 @@ void main() {
       expect(stored!.nowPlayingLayout, expected);
     }
 
-    testWidgets('Layout shows four radio tiles in order, Classic selected', (
+    testWidgets('a phone shows three radio tiles, Classic selected', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
@@ -2486,23 +2487,43 @@ void main() {
         of: selector,
         matching: find.byType(RadioListTile<String>),
       );
-      expect(tiles, findsNWidgets(4));
       expect(
         tester
             .widgetList<RadioListTile<String>>(tiles)
             .map((t) => t.value)
             .toList(),
-        order,
+        ['classic', 'coverFirst', 'justTheMusic'],
       );
       expect(tester.widget<RadioGroup<String>>(selector).groupValue, 'classic');
     });
+
+    for (final (name, size) in [
+      ('a tablet', const Size(834, 1800)),
+      ('the desktop', const Size(1400, 1800)),
+    ]) {
+      testWidgets('$name shows four radio tiles in order', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(tester, page: AppearancePage.layout);
+        final tiles = find.descendant(
+          of: selector,
+          matching: find.byType(RadioListTile<String>),
+        );
+        expect(
+          tester
+              .widgetList<RadioListTile<String>>(tiles)
+              .map((t) => t.value)
+              .toList(),
+          order,
+        );
+      });
+    }
 
     testWidgets('tapping Cover First writes coverFirst', (tester) async {
       await tapAndRead(tester, 'coverFirst', 'coverFirst');
     });
 
     testWidgets("tapping Cover with What's Next writes upNext", (tester) async {
-      await tapAndRead(tester, 'upNext', 'upNext');
+      await tapAndRead(tester, 'upNext', 'upNext', size: const Size(834, 1800));
     });
 
     testWidgets('tapping Just the Music writes justTheMusic', (tester) async {
@@ -2512,7 +2533,7 @@ void main() {
     testWidgets('a stored upNext is selected, its sub is on its own tile', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      setAdaptiveTestViewport(tester, const Size(834, 1800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -2526,6 +2547,22 @@ void main() {
           matching: find.text(l10n.appearanceNowPlayingLayoutUpNextSub),
         ),
         findsOneWidget,
+      );
+    });
+
+    testWidgets('a stored upNext on a phone shows Cover First selected', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'upNext',
+      );
+      expect(tile('upNext'), findsNothing);
+      expect(
+        tester.widget<RadioGroup<String>>(selector).groupValue,
+        'coverFirst',
       );
     });
 
@@ -2584,10 +2621,10 @@ void main() {
         final titles = <String>[
           l10n.appearanceNowPlayingLayoutClassic,
           l10n.appearanceNowPlayingLayoutCoverFirst,
-          l10n.appearanceNowPlayingLayoutUpNext,
           l10n.appearanceNowPlayingLayoutJustTheMusic,
         ];
-        for (final (i, v) in order.indexed) {
+        // A phone has no Cover with What's Next (QU1).
+        for (final (i, v) in order.where((v) => v != 'upNext').indexed) {
           final title = find.descendant(
             of: tile(v),
             matching: find.text(titles[i]),
@@ -3230,12 +3267,7 @@ void main() {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       final tops = <double>[
-        for (final key in <String>[
-          'classic',
-          'coverFirst',
-          'upNext',
-          'justTheMusic',
-        ])
+        for (final key in <String>['classic', 'coverFirst', 'justTheMusic'])
           tester
               .getTopLeft(find.byKey(ValueKey<String>('nowPlayingLayout-$key')))
               .dy,
@@ -3246,8 +3278,8 @@ void main() {
           of: find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
           matching: find.byType(RadioListTile<String>),
         ),
-        findsNWidgets(4),
-        reason: 'one group holds the four layouts',
+        findsNWidgets(3),
+        reason: 'one group holds the three phone layouts',
       );
     });
 

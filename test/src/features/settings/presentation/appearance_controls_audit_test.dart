@@ -970,7 +970,6 @@ void main() {
     for (final (name, label) in <(String, String)>[
       ('classic', l10n.appearanceNowPlayingLayoutClassic),
       ('coverFirst', l10n.appearanceNowPlayingLayoutCoverFirst),
-      ('upNext', l10n.appearanceNowPlayingLayoutUpNext),
       ('justTheMusic', l10n.appearanceNowPlayingLayoutJustTheMusic),
     ])
       _Control(

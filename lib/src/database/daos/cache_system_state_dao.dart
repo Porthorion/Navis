@@ -27,6 +27,10 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// (`checkVersion * 10 + tier`), so a cold start uses it before the check.
   static const int performanceTierId = 5;
 
+  /// Row holding the one-time "Cover with What's Next retired on phones" marker
+  /// (value 1006). Same lifetime as [homeDefaultsId].
+  static const int nowPlayingLayoutRetiredId = 6;
+
   Future<int?> getVersion({int id = singletonId}) async {
     final row =
         await (select(cacheSystemStateTable)

@@ -106,13 +106,17 @@ enum _NpLayout {
   upNext,
   justTheMusic;
 
-  static _NpLayout parse(String value) => switch (value) {
-    'coverFirst' => coverFirst,
-    'upNext' => upNext,
-    'justTheMusic' => justTheMusic,
-    'classic' => classic,
-    _ => coverFirst,
-  };
+  /// Cover with What's Next is retired on phones (QU1): a stored `upNext`
+  /// (a Look, a preset, diagnostics) renders Cover First there. Tablets and
+  /// desktop keep it.
+  static _NpLayout parse(String value, {required bool phone}) =>
+      switch (value) {
+        'coverFirst' => coverFirst,
+        'upNext' => phone ? coverFirst : upNext,
+        'justTheMusic' => justTheMusic,
+        'classic' => classic,
+        _ => coverFirst,
+      };
 }
 
 enum _TrackNavigationFeedback {
@@ -608,7 +612,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         widget.compactWideLandscapeMode ||
             (adaptiveContext.desktopRuntime && !widget.desktopStage)
         ? _NpLayout.classic
-        : _NpLayout.parse(layoutSetting);
+        : _NpLayout.parse(
+            layoutSetting,
+            phone: adaptiveContext.isPhoneFormFactor,
+          );
     final mediaQuery = MediaQuery.of(context);
     final flutterView = View.maybeOf(context);
     final rawViewPaddingBottom = flutterView == null

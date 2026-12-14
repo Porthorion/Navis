@@ -468,13 +468,18 @@ AdaptiveShellMode resolveAdaptiveShellMode({
       : AdaptiveShellMode.phoneBottomNav;
 }
 
+/// The phone form factor rule: a non-desktop viewport whose shortest side is
+/// under [kAdaptiveMediumWidth]. [AdaptiveContext.isPhoneFormFactor] and the
+/// one-time Now Playing layout move read the same rule.
+bool phoneFormFactorFor({required bool desktopRuntime, required Size size}) =>
+    !desktopRuntime && size.shortestSide < kAdaptiveMediumWidth;
+
 AdaptiveContext resolveAdaptiveContext({
   required bool desktopRuntime,
   required Size viewportSize,
   required EdgeInsets safePadding,
 }) {
   final width = viewportSize.width;
-  final shortestSide = viewportSize.shortestSide;
   final adaptiveLayoutClass = resolveAdaptiveLayoutClass(width);
 
   // Phone/tablet composition remains size-first. Desktop runtimes deliberately
@@ -486,8 +491,10 @@ AdaptiveContext resolveAdaptiveContext({
     safePadding: safePadding,
   );
   final desktopLayoutClass = resolveDesktopLayoutClass(width);
-  final isPhoneFormFactor =
-      !desktopRuntime && shortestSide < kAdaptiveMediumWidth;
+  final isPhoneFormFactor = phoneFormFactorFor(
+    desktopRuntime: desktopRuntime,
+    size: viewportSize,
+  );
   final desktopWide = desktopRuntime;
   final useDesktopShell = desktopRuntime;
   final useCompactWideLandscape =

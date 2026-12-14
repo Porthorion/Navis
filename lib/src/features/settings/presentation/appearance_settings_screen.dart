@@ -391,11 +391,15 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final desktop = resolveAdaptiveContextFor(context).desktopRuntime;
-    final shown = _builtNowPlayingLayouts.contains(value)
-        ? value
-        : 'coverFirst';
-    // Four layouts do not fit as segments on a phone (long names clip), so a
+    final adaptive = resolveAdaptiveContextFor(context);
+    final desktop = adaptive.desktopRuntime;
+    // Cover with What's Next is retired on phones (QU1): they get three.
+    final layouts = <String>[
+      for (final key in _builtNowPlayingLayouts)
+        if (key != 'upNext' || !adaptive.isPhoneFormFactor) key,
+    ];
+    final shown = layouts.contains(value) ? value : 'coverFirst';
+    // Layout names do not fit as segments on a phone (long names clip), so a
     // radio list, like Mini Player Progress, with each layout's own sub.
     final copy = <String, (String, String)>{
       'classic': (
@@ -432,7 +436,7 @@ class _NowPlayingLayoutOption extends StatelessWidget {
         },
         child: Column(
           children: <Widget>[
-            for (final key in _builtNowPlayingLayouts)
+            for (final key in layouts)
               RadioListTile<String>(
                 key: ValueKey<String>('nowPlayingLayout-$key'),
                 contentPadding: EdgeInsets.zero,

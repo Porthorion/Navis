@@ -897,6 +897,125 @@ void main() {
       }, skip: !sqliteAvailable);
     }
   });
+
+  group("QU1 Cover with What's Next retired on phones", () {
+    CacheSystemUpgradeService serviceFor(NavisDatabase database) =>
+        CacheSystemUpgradeService(
+          database: database,
+          cacheResetService: LibraryCacheResetService(database: database),
+          triggerFullLibraryScan: () async => true,
+          currentEpoch: () async => 1006,
+          hasCommittedCatalog: () async => true,
+        );
+
+    Future<int?> marker(NavisDatabase database) => database.cacheSystemStateDao
+        .getVersion(id: CacheSystemStateDao.nowPlayingLayoutRetiredId);
+
+    Future<String> layout(NavisDatabase database) async =>
+        (await database.appSettingsDao.getSettings())!.nowPlayingLayout;
+
+    Future<NavisDatabase> install(String stored) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await database.appSettingsDao.updateNowPlayingLayout(stored);
+      return database;
+    }
+
+    test('a phone with upNext moves to Cover First once', () async {
+      final database = await install('upNext');
+      final service = serviceFor(database);
+      await service.applyNowPlayingLayoutRetiredOnce(phone: true);
+      expect(await layout(database), 'coverFirst');
+      expect(await marker(database), 1006);
+      // Once only: a later deliberate pick on a tablet-class device stays.
+      await database.appSettingsDao.updateNowPlayingLayout('upNext');
+      await service.applyNowPlayingLayoutRetiredOnce(phone: true);
+      expect(await layout(database), 'upNext');
+    }, skip: !sqliteAvailable);
+
+    for (final stored in ['classic', 'coverFirst', 'justTheMusic']) {
+      test('a phone with $stored keeps it, marker written', () async {
+        final database = await install(stored);
+        await serviceFor(database)
+            .applyNowPlayingLayoutRetiredOnce(phone: true);
+        expect(await layout(database), stored);
+        expect(await marker(database), 1006);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a tablet or desktop keeps upNext, marker written', () async {
+      final database = await install('upNext');
+      final service = serviceFor(database);
+      await service.applyNowPlayingLayoutRetiredOnce(phone: false);
+      expect(await layout(database), 'upNext');
+      expect(await marker(database), 1006);
+      // The marker is spent: even on a phone later, nothing moves.
+      await service.applyNowPlayingLayoutRetiredOnce(phone: true);
+      expect(await layout(database), 'upNext');
+    }, skip: !sqliteAvailable);
+
+    test(
+      'failure leaves the value and marker untouched, retry works',
+      () async {
+        final database = await install('upNext');
+        await database.customStatement(
+          'CREATE TRIGGER fail_marker BEFORE INSERT ON cache_system_state '
+          "WHEN NEW.id = 6 BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        );
+        final service = serviceFor(database);
+        await expectLater(
+          service.applyNowPlayingLayoutRetiredOnce(phone: true),
+          throwsA(anything),
+        );
+        expect(await layout(database), 'upNext');
+        expect(await marker(database), isNull);
+        await database.customStatement('DROP TRIGGER fail_marker');
+        await service.applyNowPlayingLayoutRetiredOnce(phone: true);
+        expect(await layout(database), 'coverFirst');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('the provider logs a failure and the app still opens', () async {
+      final database = await install('upNext');
+      await _saveProfile(database);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData(_profile),
+            ),
+            packageInfoProvider.overrideWith((ref) async => _package),
+            cacheSystemUpgradeServiceProvider.overrideWithValue(
+              _ThrowingLayoutRetiredService(database),
+            ),
+          ],
+        ),
+      );
+      addTearDown(container.dispose);
+      // The provider swallows the failure: it still answers, no throw.
+      await container.read(cacheSystemUpgradeNeededProvider.future);
+      expect(await layout(database), 'upNext');
+      expect(await marker(database), isNull);
+    }, skip: !sqliteAvailable);
+  });
+}
+
+class _ThrowingLayoutRetiredService extends CacheSystemUpgradeService {
+  new(NavisDatabase database)
+    : super(
+        database: database,
+        cacheResetService: LibraryCacheResetService(database: database),
+        triggerFullLibraryScan: () async => true,
+        currentEpoch: () async => 1006,
+        hasCommittedCatalog: () async => true,
+      );
+
+  @override
+  Future<void> applyNowPlayingLayoutRetiredOnce({required bool phone}) =>
+      throw StateError('boom');
 }
 
 class _ThrowingHomeDefaultsService extends CacheSystemUpgradeService {

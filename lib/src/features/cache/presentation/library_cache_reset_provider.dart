@@ -1,4 +1,7 @@
+import 'dart:ui' show PlatformDispatcher, Size;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -79,6 +82,21 @@ final cacheSystemUpgradeNeededProvider = FutureProvider<bool>((ref) async {
     AppLogger.warning(
       'Now Playing defaults move skipped: ${error.runtimeType}.',
     );
+  }
+  try {
+    // No view or an empty size (not laid out yet): cannot tell a phone from a
+    // tablet, so leave the marker unset and ask again next launch.
+    final view = PlatformDispatcher.instance.views.firstOrNull;
+    final size = view == null
+        ? Size.zero
+        : view.physicalSize / view.devicePixelRatio;
+    if (!size.isEmpty) {
+      await service.applyNowPlayingLayoutRetiredOnce(
+        phone: phoneFormFactorFor(desktopRuntime: isDesktopRuntime, size: size),
+      );
+    }
+  } on Object catch (error) {
+    AppLogger.warning('Now Playing layout move skipped: ${error.runtimeType}.');
   }
   return await service.needsReset();
 });
