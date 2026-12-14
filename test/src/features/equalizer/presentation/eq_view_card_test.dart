@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -310,6 +312,25 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
+  testWidgets('two quick taps on a preset row close the sheet, not the page', (
+    tester,
+  ) async {
+    await _view(tester);
+    await _openSheet(tester);
+    final preset = EqPreset.builtIns.last;
+    final row = find.byKey(ValueKey('eq-preset-${preset.id}'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    final tap = tester.widget<InkWell>(
+      find.descendant(of: row, matching: find.byType(InkWell)).first,
+    );
+    tap.onTap!();
+    tap.onTap!();
+    await tester.pumpAndSettle();
+    expect(find.byType(EqPresetLibrary), findsNothing);
+    expect(find.byType(EqualizerScreen), findsOneWidget);
+  }, skip: !sqliteAvailable);
+
   testWidgets('semantics: switch toggled, chips and selector are labelled', (
     tester,
   ) async {
@@ -319,7 +340,11 @@ void main() {
     final toggle = tester.getSemantics(
       find.bySemanticsLabel('Enable Equalizer'),
     );
-    expect(toggle.getSemanticsData().flagsCollection.isToggled, isNotNull);
+    expect(
+      toggle.getSemanticsData().flagsCollection.isToggled,
+      Tristate.isTrue,
+    );
+    expect(toggle.rect.height, greaterThanOrEqualTo(48));
     expect(find.bySemanticsLabel('Preset, $name'), findsOneWidget);
     expect(find.bySemanticsLabel('Bass'), findsWidgets);
     handle.dispose();

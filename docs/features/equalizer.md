@@ -425,7 +425,7 @@ and one latest pending command with a 33 ms pacing interval. Numeric previews ar
 temporary until Done. Commit creates one Undo step; cancel restores the start.
 Transitions invalidate old gestures and previews so delayed work cannot edit a
 new workspace. Storage failures retain the
-working curve in memory with retry and suppress the “Draft saved” message.
+working curve in memory with retry and suppress the “Unsaved Changes” message.
 Engine failures retain the persisted draft while exposing retry and the actual
 applied state. Desired and applied state remain separate. Paused edits are
 checked again after resume. Both playback decks and recreation retain the

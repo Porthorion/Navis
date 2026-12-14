@@ -571,7 +571,13 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                 onDeleted: _onDeleted,
                 host: _host,
                 importing: _importing,
-                onSelected: () => Navigator.of(sheetContext).pop(),
+                // Once: a second tap during the exit animation must not pop
+                // the page underneath.
+                onSelected: () {
+                  if (ModalRoute.of(sheetContext)?.isCurrent ?? false) {
+                    Navigator.of(sheetContext).pop();
+                  }
+                },
               ),
             ],
           ),
