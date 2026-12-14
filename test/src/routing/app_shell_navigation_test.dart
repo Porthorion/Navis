@@ -14869,7 +14869,7 @@ void main() {
     });
 
     for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
-      testWidgets('the Equalizer view shows the preset library at $size', (
+      testWidgets('the Equalizer view opens Choose a Preset at $size', (
         tester,
       ) async {
         await pumpSettings(
@@ -14882,12 +14882,15 @@ void main() {
           location: SettingsPage.equalizer.location,
           textScale: size.width < 1500 ? ahemEqScale : 1,
         );
-        // The library is part of the page: no button or sheet in between.
+        // The library lives in the Choose a Preset sheet.
+        expect(find.byType(EqPresetLibrary), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+        await tester.pumpAndSettle();
         expect(find.byType(EqPresetLibrary), findsOneWidget);
-        expect(find.text(en.eqPresets), findsOneWidget);
+        expect(find.text(en.eqChoosePreset), findsOneWidget);
       });
     }
-    testWidgets('a notice shown from the inline preset library is visible', (
+    testWidgets('a notice shown from the preset sheet library is visible', (
       tester,
     ) async {
       await pumpSettings(
@@ -14899,6 +14902,8 @@ void main() {
         ],
         location: SettingsPage.equalizer.location,
       );
+      await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+      await tester.pumpAndSettle();
       showAppNotice(
         tester.element(find.byType(EqPresetLibrary)),
         message: 'Import failed',

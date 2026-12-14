@@ -28,7 +28,8 @@ String _chip(WidgetTester tester, String zone) => tester
       ),
     )
     .map((w) => w.text.toPlainText())
-    .join(' ');
+    .join(' ')
+    .replaceFirst(RegExp(r'^[A-Za-z]+ '), '');
 
 /// A saved-curve view: no draft, optionally the engine report.
 Future<ProviderContainer> _view(
@@ -46,7 +47,8 @@ Future<ProviderContainer> _view(
     desktop: desktop,
     scale: scale,
     theme: theme,
-    configuration: configuration ?? EqConfiguration.flat().copyWith(enabled: true),
+    configuration:
+        configuration ?? EqConfiguration.flat().copyWith(enabled: true),
   );
   if (discard) {
     await container.read(equalizerProvider.notifier).discardChanges();
@@ -90,6 +92,8 @@ void main() {
     tester,
   ) async {
     final container = await _view(tester);
+    // A user preset (the default Flat is built-in and reads "Edit a Copy").
+    await container.read(equalizerProvider.notifier).saveAs('Mine');
     await _report(tester, container, applied: true);
     expect(_picker, findsOneWidget);
     expect(find.text('On · Applied'), findsOneWidget);
@@ -159,7 +163,7 @@ void main() {
       const reason = 'Casting to a receiver without an equalizer.';
       await _report(tester, container, applied: false, reason: reason);
       expect(find.text('On · Not applied'), findsOneWidget);
-      expect(find.text(reason), findsOneWidget);
+      expect(find.text(reason), findsWidgets);
       expect(find.textContaining('Off ·'), findsNothing);
       // The quick surfaces read the same shared label (no reason of their own).
       expect(eqQuickSummary(_state(container), _en), endsWith('Not applied'));
@@ -210,7 +214,13 @@ void main() {
   testWidgets('a draft shows Resume Editing and Unsaved Changes', (
     tester,
   ) async {
-    await _view(tester, discard: false);
+    final container = await _view(tester);
+    await container
+        .read(equalizerProvider.notifier)
+        .setConfiguration(
+          _state(container).configuration.copyWith(preampDb: -2),
+        );
+    await tester.pumpAndSettle();
     expect(find.text('Resume Editing'), findsOneWidget);
     expect(find.textContaining('Unsaved Changes'), findsOneWidget);
   }, skip: !sqliteAvailable);
@@ -226,7 +236,7 @@ void main() {
       }
       // No user presets yet: that section is hidden, Built In stays.
       expect(find.text(_en.eqYourPresets), findsNothing);
-      expect(find.text(_en.eqBuiltInPresets), findsOneWidget);
+      expect(find.text(_en.eqBuiltInPresets), findsWidgets);
       final preset = EqPreset.builtIns.last;
       final row = find.byKey(ValueKey('eq-preset-${preset.id}'));
       await tester.ensureVisible(row);

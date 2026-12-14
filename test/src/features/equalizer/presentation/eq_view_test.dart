@@ -5,14 +5,12 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
-import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 import 'eq_test_harness.dart';
 
@@ -101,8 +99,11 @@ void main() {
     await _tapMenu(tester, mine, 'Delete');
     expect(_state(container).presets.any((p) => p.id == mine.id), isFalse);
     expect(find.text('Deleted Mine'), findsOneWidget);
-    // The Output section no longer carries its own Undo button.
+    // The Output section no longer carries its own Undo button. This frame's
+    // notice host sits under the sheet's barrier, so close the sheet first.
     expect(find.widgetWithText(TextButton, 'Undo'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Undo'));
     await tester.pumpAndSettle();
     expect(_state(container).presets.any((p) => p.id == mine.id), isTrue);

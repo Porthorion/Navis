@@ -17,7 +17,16 @@ Use music you know, and save any existing work before testing discard or delete.
   Changes? with Keep Editing, Keep Draft and Discard. Keep Draft leaves a
   Resume Editing button on the view; Discard restores the sound from before.
   Without a curve change they close silently. Kill Navis Dev mid-edit and
-  confirm Resume Editing returns. Presets and Output open from the view.
+  confirm Resume Editing returns. Output sits on the view; presets open from
+  the card's selector (Choose a Preset).
+- **Preset card:** the app-bar switch turns the EQ on and off (label beside it);
+  choosing a preset never flips it. The status reads On · Applied, On · Not
+  applied or Off · …, with Unsaved Changes while a draft exists. Bass/Mids/
+  Treble chips follow the curve and dim when off. A built-in shows Built In,
+  its note and Edit a Copy; the editor eyebrow says Editing a copy of the name.
+  Choose a Preset: Find in AutoEQ, Import, Save as New, tap applies and closes,
+  the row menu reads Rename/Duplicate/Export/Delete (delete shows Undo). Check
+  200% text, 320 dp width, desktop popover with Escape, and TalkBack.
 - **Exact values:** tap Frequency, Gain, Q, and Preamp. Enter a precise value,
   then Done. Cancel and Back should restore the sound from before editing.
   Incomplete or invalid text should retain the last valid preview and prevent
@@ -37,7 +46,7 @@ Use music you know, and save any existing work before testing discard or delete.
   choose Edit in Advanced. Resume should recover the earlier Advanced draft;
   Create a new preset should preserve both the original draft and the current
   curve under the new name.
-- **AutoEQ:** import a parametric and a fixed-band profile. Confirm the original
+- **AutoEQ:** import a parametric and a fixed-band preset. Confirm the original
   band count, mode, preamp, and source details. Edit, save, export, and reimport;
   untouched values and source attribution should remain intact. Fixed imports
   should keep their original frequencies and Q.
