@@ -5156,23 +5156,38 @@ void main() {
       expect(find.byType(NowPlayingInfoChip), findsWidgets);
     }, skip: !sqliteAvailable);
 
-    testWidgets('half: a fling moves one stop (peek to half to full, down to '
-        'the peek)', (tester) async {
+    testWidgets('half: a moderate fling stops at half, a second goes to full', (
+      tester,
+    ) async {
       await openPeek(tester, const Size(390, 844));
       await tester.flingFrom(
         tester.getCenter(header.first),
-        const Offset(0, -300),
-        1500,
+        const Offset(0, -100),
+        800,
       );
       await settleSheet(tester);
       expect(halfHeader, findsOneWidget, reason: 'peek fling up stops at half');
       await tester.flingFrom(
         tester.getCenter(header.first),
-        const Offset(0, -300),
-        1500,
+        const Offset(0, -100),
+        800,
       );
       await settleSheet(tester);
       expect(find.byType(QueueSheet), findsOneWidget, reason: 'half to full');
+      expect(halfHeader, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('FL1: a strong fling from the peek goes straight to full', (
+      tester,
+    ) async {
+      await openPeek(tester, const Size(390, 844));
+      await tester.flingFrom(
+        tester.getCenter(header.first),
+        const Offset(0, -300),
+        2400,
+      );
+      await settleSheet(tester);
+      expect(find.byType(QueueSheet), findsOneWidget);
       expect(halfHeader, findsNothing);
     }, skip: !sqliteAvailable);
 

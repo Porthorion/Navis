@@ -42,7 +42,7 @@ import 'package:navis/src/theme/navis_tokens.dart';
 /// and a quiet transport, the controls above and the upcoming rows filling
 /// the sheet. Half is Now Playing's own state (never a route): the sheet
 /// remembers it while mounted, Back returns it to the peek ([collapseHalf]),
-/// and a drag settles to the nearest stop (a fling goes to the end).
+/// and a drag settles to the nearest stop (a moderate fling stops at half, a strong one goes to full).
 ///
 /// While mounted it reports itself through [onHostedChanged], so the shell
 /// leaves the queue to this sheet (and skips its 95% overlay) only while Now
@@ -445,9 +445,15 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     final value = _controller.value;
     final bool up;
     if (velocity.abs() > QueueSheetDragTracker.flingVelocityThreshold) {
-      // A fling moves one stop: peek -> half -> full, and any way down is
-      // the peek (from full that is the P2b behaviour).
-      if (velocity < 0 && halfOn && _startStop < _halfValue - 0.01) {
+      // FL1: an upward fling from below the half stop rests there only when
+      // it is moderate and released at or under it; a strong one, or one
+      // released past it, carries on to full. Any way down is the peek (from
+      // full that is the P2b behaviour).
+      if (velocity < 0 &&
+          halfOn &&
+          _startStop < _halfValue - 0.01 &&
+          value <= _halfValue + 0.01 &&
+          velocity > -QueueSheetDragTracker.strongFlingVelocityThreshold) {
         return _goHalf();
       }
       up = velocity < 0;
