@@ -18,8 +18,10 @@ void main() {
   test('pure table: the interval mapping uses Easing.emphasizedDecelerate', () {
     final t = Easing.emphasizedDecelerate.transform(0.5);
     final cover = _at(0.325, NowPlayingEntranceGroup.cover);
-    expect(cover.opacity, t);
-    expect(cover.scale, 1 - 0.02 * (1 - t));
+    expect(cover.opacity, closeTo(t, 1e-9));
+    expect(cover.scale, closeTo(1 - 0.02 * (1 - t), 1e-9));
+    expect(_at(0.25, NowPlayingEntranceGroup.cover).opacity, lessThan(1));
+    expect(_at(0.25, NowPlayingEntranceGroup.cover).scale, lessThan(1));
     expect(cover.dy, 0);
     // AR1: the cover shows as soon as the mini player is gone, long before
     // the text rows start at 0.6.
