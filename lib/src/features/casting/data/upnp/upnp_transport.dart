@@ -1431,6 +1431,10 @@ class UpnpTransport implements RemoteTransport {
       // A readback naming another track (the old pipeline right after a
       // SetURI) proves nothing: not landed, retry; no unchanged-readback stop.
       final named = _namesCurrent(info.trackUri);
+      if (!named && (tries >= _seekTries || _now() >= end)) {
+        // No URI in the log: stream URLs carry auth parameters.
+        AppLogger.warning('UPnP seek unverified: readbacks name another track');
+      }
       if (landed == null ||
           (named && landed >= target - _seekTolerance) ||
           (named && landed == previous) ||
