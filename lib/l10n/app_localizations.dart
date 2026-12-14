@@ -11469,6 +11469,36 @@ abstract class AppLocalizations {
   /// **'Treble'**
   String get eqZoneTreble;
 
+  /// No description provided for @eqFaderHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag up to boost, down to cut'**
+  String get eqFaderHint;
+
+  /// No description provided for @eqBandLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{zone} · {frequency} Hz'**
+  String eqBandLabel(String zone, String frequency);
+
+  /// No description provided for @eqFaderSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'{zone}, {frequency} hertz'**
+  String eqFaderSemantics(String zone, String frequency);
+
+  /// No description provided for @eqDecreaseGain.
+  ///
+  /// In en, this message translates to:
+  /// **'Lower gain'**
+  String get eqDecreaseGain;
+
+  /// No description provided for @eqIncreaseGain.
+  ///
+  /// In en, this message translates to:
+  /// **'Raise gain'**
+  String get eqIncreaseGain;
+
   /// No description provided for @eqEditPreset.
   ///
   /// In en, this message translates to:

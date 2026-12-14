@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_response.dart';
 
@@ -11,6 +12,19 @@ const eqZoneSpans = <EqZone, (double, double)>{
   EqZone.bass: (20, 250),
   EqZone.mids: (250, 4000),
   EqZone.treble: (4000, 20000),
+};
+
+/// The zone a frequency belongs to: 250 Hz is Bass, 4 kHz is Treble.
+EqZone eqZoneOf(double hz) => hz <= 250
+    ? EqZone.bass
+    : hz < 4000
+    ? EqZone.mids
+    : EqZone.treble;
+
+String eqZoneLabel(AppLocalizations l10n, EqZone zone) => switch (zone) {
+  EqZone.bass => l10n.eqZoneBass,
+  EqZone.mids => l10n.eqZoneMids,
+  EqZone.treble => l10n.eqZoneTreble,
 };
 
 /// Mean curve gain per zone: `curveDbAt` over 64 log-spaced points, curve only

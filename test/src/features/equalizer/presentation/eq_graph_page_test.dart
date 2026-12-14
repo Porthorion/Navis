@@ -348,29 +348,8 @@ void main() {
           .configuration;
       await controller.changeMode(EqMode.simple);
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<InkWell>(
-              find.descendant(
-                of: find.byKey(const ValueKey('eq-input-frequency')),
-                matching: find.byType(InkWell),
-              ),
-            )
-            .onTap,
-        isNull,
-      );
-      await expandPanel(tester);
-      await tester.scrollUntilVisible(
-        find.text('Edit in Advanced'),
-        100,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const ValueKey('eq-band-controls')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.pumpAndSettle();
+      // Simple edits with faders: no Frequency cell, Edit in Advanced in the panel.
+      expect(find.byKey(const ValueKey('eq-input-frequency')), findsNothing);
       await tester.tap(find.text('Edit in Advanced'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create a New Preset from This Curve'));

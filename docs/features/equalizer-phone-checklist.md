@@ -59,6 +59,11 @@ Use music you know, and save any existing work before testing discard or delete.
   and an open keyboard. All selected-band, Done/Cancel, and
   Undo/Redo/Save and the band panel (collapsed and expanded) should remain reachable. With TalkBack, verify band
   selection, labels/units, numeric entry, and increment/decrement actions.
+- **Faders (Simple and 10 Bands):** drag each fader (one Undo entry per drag,
+  the thumb follows the finger without jumping), − and + (0.5 dB), the Gain
+  pencil, Band On, Edit in Advanced and the Preamp row. Rotate mid-drag, close
+  mid-drag, kill the app mid-edit and use Resume Editing. With TalkBack, swipe
+  up and down on a fader. Try 320 px wide and 200% text.
 - **Real devices and performance:** try your headphones, Bluetooth connection,
   and speaker route; check interruptions and reconnects. Drag continuously in
   a 32-band preset and report any stutter, delayed sound changes, or mismatch

@@ -7222,6 +7222,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqZoneTreble => 'Treble';
 
   @override
+  String get eqFaderHint => 'Drag up to boost, down to cut';
+
+  @override
+  String eqBandLabel(String zone, String frequency) {
+    return '$zone · $frequency Hz';
+  }
+
+  @override
+  String eqFaderSemantics(String zone, String frequency) {
+    return '$zone, $frequency hertz';
+  }
+
+  @override
+  String get eqDecreaseGain => 'Lower gain';
+
+  @override
+  String get eqIncreaseGain => 'Raise gain';
+
+  @override
   String get eqEditPreset => 'Edit Preset';
 
   @override

@@ -2806,6 +2806,10 @@ Close handler, and when the dialog would ask, `value` `keep` or `discard` must a
 need the editor open and report unavailable otherwise.
 `profileGraph` exercises 180 rendered updates in one canceled graph gesture and
 returns frame timing measurements; the sidecar driver supplies 32 active filters.
+Simple and 10 Bands edit with faders: there `dragBand`/`cancelDrag` take `dy` in
+logical pixels of the fader track (positive = down = cut; 24 dB per track height),
+`nudge` (`value` `up` or `down`) presses − or +, and `profileGraph` reports
+unavailable (use Advanced).
 GET EQ status includes preview/checkpoint queue occupancy and cumulative
 preview-command/workspace-write counters. `POST /v1/equalizer` additionally supports
 `mode`, `custom`, `discard`, `retry`, `preview`, and `cancelPreview`; draft deletion

@@ -8,9 +8,11 @@ import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_fader_bank.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_zones.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
@@ -853,6 +855,176 @@ class _BandSwitch extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The selected fader's panel: its name and Band On, Gain with − and +, the
+/// preamp (the graph toolbar that normally carries it is not shown with
+/// faders) and the way into Advanced.
+class EqFaderPanel extends StatelessWidget {
+  const new({
+    required this.configuration,
+    required this.selected,
+    required this.onUpdateBand,
+    required this.onStep,
+    required this.onEdit,
+    required this.onEditAdvanced,
+    super.key,
+  });
+
+  final EqConfiguration configuration;
+  final int? selected;
+  final void Function(int index, EqFilter filter) onUpdateBand;
+  final ValueChanged<double> onStep;
+  final ValueChanged<String> onEdit;
+  final VoidCallback onEditAdvanced;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final index = selected;
+    final filter = index == null ? null : configuration.filters[index];
+    return Column(
+      key: const ValueKey('eq-fader-panel'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (filter != null) ...[
+          Padding(
+            padding: _inset,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.eqBandLabel(
+                      eqZoneLabel(l10n, eqZoneOf(filter.frequencyHz)),
+                      eqNumber(filter.frequencyHz, decimals: 0),
+                    ),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: _BandSwitch(
+                    value: filter.enabled,
+                    onChanged: (enabled) =>
+                        onUpdateBand(index!, filter.copyWith(enabled: enabled)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: _inset,
+            child: Row(
+              children: [
+                IconButton.filledTonal(
+                  key: const ValueKey('eq-fader-minus'),
+                  tooltip: l10n.eqDecreaseGain,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 56,
+                    height: 56,
+                  ),
+                  onPressed: filter.usesGain && filter.gainDb > -24
+                      ? () => onStep(-.5)
+                      : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: l10n.eqGain,
+                    value: '${eqFaderGain(filter.gainDb)} dB',
+                    hint: l10n.eqEnterExact,
+                    excludeSemantics: true,
+                    child: Material(
+                      color: colors.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(NavisRadius.lg),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('eq-fader-gain'),
+                        onTap: filter.usesGain
+                            ? () => onEdit(EqParameter.gain)
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.eqGain,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                    Text(
+                                      '${eqFaderGain(filter.gainDb)} dB',
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 20,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                IconButton.filledTonal(
+                  key: const ValueKey('eq-fader-plus'),
+                  tooltip: l10n.eqIncreaseGain,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 56,
+                    height: 56,
+                  ),
+                  onPressed: filter.usesGain && filter.gainDb < 24
+                      ? () => onStep(.5)
+                      : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 4),
+        EqParameterTile(
+          parameter: EqParameter.preamp,
+          value: configuration.preampDb,
+          onPressed: () => onEdit(EqParameter.preamp),
+        ),
+        ListTile(
+          key: const ValueKey('eq-edit-advanced'),
+          contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+          leading: const Icon(Icons.tune),
+          title: Text(l10n.eqEditAdvanced),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: onEditAdvanced,
+        ),
+      ],
     );
   }
 }

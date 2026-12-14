@@ -11,9 +11,11 @@ import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_top_bar.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_fader_bank.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_response_graph.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
@@ -58,6 +60,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   int _activeBand = 0;
   String? _bandIdentity;
   final _graph = GlobalKey<EqGraphEditorState>();
+  final _faderBank = GlobalKey<EqFaderBankState>();
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   String? _parameter;
@@ -237,19 +240,70 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     });
   }
 
+  /// Simple and 10 Bands edit with faders; Advanced and Imported Fixed Bands
+  /// keep the graph canvas.
+  bool get usesFaders => _faderBank.currentState != null;
+
   void dragBand(int index, double dx, double dy, {bool cancel = false}) =>
-      _graph.currentState?.dragBand(index, dx, dy, cancel: cancel);
+      usesFaders
+      ? _faderBank.currentState?.dragBy(index, dy, cancel: cancel)
+      : _graph.currentState?.dragBand(index, dx, dy, cancel: cancel);
+
+  /// A pointer drag still owns the graph session. A token that another edit
+  /// (a mode switch, a Band On toggle) already ended is stale, not live.
+  bool get _dragLive {
+    final token = _graphToken;
+    return token != null && controller.graphEditIsCurrent(token);
+  }
+
+  /// One ±[delta] dB step of the band as a single undo entry (the graph's
+  /// `_step` pattern): the −/+ buttons, the keyboard and screen readers.
+  void _stepGain(int index, double delta) {
+    // Not while a pointer drag owns the session or a number is being typed.
+    if (_parameter != null || _dragLive) return;
+    final config = ref.read(equalizerProvider).requireValue.configuration;
+    if (index < 0 || index >= config.filters.length) return;
+    final filter = config.filters[index];
+    if (!filter.usesGain) return;
+    final gain = (((filter.gainDb + delta).clamp(-24, 24)) * 10).round() / 10;
+    if (gain == filter.gainDb) return;
+    selectBand(index);
+    final filters = [...config.filters];
+    filters[index] = filter.copyWith(gainDb: gain);
+    _beginGraph();
+    _updateGraph(config.copyWith(filters: filters));
+    _endGraph();
+  }
+
+  /// Diagnostics: presses the panel's − or + for the selected band. False when
+  /// a drag or a number entry owns the editor, so nothing was pressed.
+  Future<bool> nudge({required bool up}) async {
+    final value = ref.read(equalizerProvider).requireValue;
+    final index = _selected(value);
+    if (index == null || !usesFaders) {
+      throw const FormatException('Nudge needs a fader mode and a band.');
+    }
+    if (_parameter != null || _dragLive) return false;
+    _stepGain(index, up ? .5 : -.5);
+    await controller.flushEdits();
+    return true;
+  }
 
   Future<void> flushGraphEdits() => controller.flushEdits();
 
-  Future<Map<String, Object>> profileGraph(int index) async {
-    final result = await _graph.currentState!.profileDrag(index);
+  /// Null while no graph canvas is mounted (loading, or the fader modes).
+  Future<Map<String, Object>?> profileGraph(int index) async {
+    final graph = _graph.currentState;
+    if (graph == null) return null;
+    final result = await graph.profileDrag(index);
     await controller.flushEdits();
     return result;
   }
 
   void editNumber(String parameter) {
-    if (_parameter != null) return;
+    // A second finger can reach a number field mid-drag: beginning a preview
+    // would end the drag's session and strand its edits unsaved.
+    if (_parameter != null || _dragLive) return;
     final value = ref.read(equalizerProvider).requireValue;
     final config = value.configuration;
     final index = _selected(value);
@@ -476,7 +530,13 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
                     child: SafeArea(
                       top: false,
                       child: LayoutBuilder(
-                        builder: (context, constraints) => sideBySide
+                        builder: (context, constraints) => _fader(value)
+                            ? _faders(
+                                value,
+                                constraints,
+                                sideBySide: sideBySide,
+                              )
+                            : sideBySide
                             ? Padding(
                                 padding: _pagePadding.copyWith(bottom: 6),
                                 child: _sideBySide(
@@ -495,6 +555,121 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  bool _fader(EqState value) => switch (value.configuration.mode) {
+    EqMode.simple || EqMode.tenBand => true,
+    EqMode.advanced || EqMode.importedFixed => false,
+  };
+
+  Widget _faders(
+    EqState value,
+    BoxConstraints constraints, {
+    required bool sideBySide,
+  }) {
+    final config = value.configuration;
+    final editing = _parameter != null;
+    final selected = _selected(value);
+    final colors = Theme.of(context).colorScheme;
+    final strip = DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(NavisRadius.lg),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(NavisRadius.lg),
+        child: EqResponseGraph(
+          key: const ValueKey('eq-fader-strip'),
+          configuration: _numberPreview ?? config,
+          sampleRate:
+              value.application?.responseSampleRate ??
+              value.application?.sampleRate ??
+              48000,
+          height: 72,
+          showCaption: false,
+        ),
+      ),
+    );
+    final hint = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Text(
+        l10n.eqFaderHint,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: colors.onSurfaceVariant),
+      ),
+    );
+    final bank = EqFaderBank(
+      key: _faderBank,
+      configuration: _numberPreview ?? config,
+      selected: selected,
+      enabled: !editing,
+      onSelect: selectBand,
+      onBegin: _beginGraph,
+      onChanged: _updateGraph,
+      onCommit: _endGraph,
+      onCancel: () => _endGraph(cancel: true),
+      onStep: _stepGain,
+    );
+    final panel = editing
+        ? _numberEditor(dense: constraints.maxHeight < 360)
+        : EqFaderPanel(
+            configuration: config,
+            selected: selected,
+            onUpdateBand: _updateBand,
+            onStep: (delta) {
+              if (selected != null) _stepGain(selected, delta);
+            },
+            onEdit: editNumber,
+            onEditAdvanced: () => unawaited(_advanced()),
+          );
+    final short = constraints.maxHeight < 320;
+    // The strip and hint stay while typing (the editor only disables the bank)
+    // and give way to the bank in short panes, which includes a phone with the
+    // keyboard up.
+    final showStrip = !(sideBySide ? short : constraints.maxHeight < 480);
+    if (sideBySide) {
+      final panelWidth = math
+          .min(360, math.max(300, constraints.maxWidth * .34))
+          .toDouble();
+      return Padding(
+        padding: _pagePadding.copyWith(bottom: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showStrip) ...[strip, hint],
+                  Expanded(child: bank),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            SizedBox(
+              width: panelWidth,
+              child: SingleChildScrollView(child: panel),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: _pagePadding.copyWith(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showStrip) ...[strip, hint],
+          Expanded(child: bank),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: constraints.maxHeight * .5),
+            child: SingleChildScrollView(child: panel),
+          ),
+        ],
+      ),
     );
   }
 

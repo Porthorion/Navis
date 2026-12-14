@@ -93,7 +93,7 @@ void main() {
         tester,
         size: size,
         scale: scale,
-        configuration: EqConfiguration.flat(mode: EqMode.simple),
+        configuration: eqFixedFixture(),
       );
       final preset = tester.getRect(
         find.byKey(const ValueKey('eq-editor-title')),
@@ -205,7 +205,7 @@ void main() {
   ) async {
     final container = await mount(
       tester,
-      configuration: EqConfiguration.flat(mode: EqMode.tenBand),
+      configuration: eqFixedFixture(bands: 10),
     );
     final tap = _tapOf(tester);
     expect(tap('frequency'), isNull);
@@ -642,7 +642,7 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    await mount(tester, configuration: EqConfiguration.flat());
+    await mount(tester, configuration: eqFixedFixture());
     expect(
       find.bySemanticsLabel(RegExp('^Band 3, 1000 Hz, Peaking · 0 dB')),
       findsWidgets,

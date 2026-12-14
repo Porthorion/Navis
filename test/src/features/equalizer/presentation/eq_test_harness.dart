@@ -22,6 +22,15 @@ final eqPrecisionFixture = EqConfiguration(
   ],
 );
 
+/// An Imported Fixed Bands curve: the layout that still shows the band strip
+/// with Frequency and Q fixed (Simple and 10 Bands edit with faders).
+EqConfiguration eqFixedFixture({int bands = 5}) => EqConfiguration(
+  mode: EqMode.importedFixed,
+  filters: EqConfiguration.flat(
+    mode: bands == 5 ? EqMode.simple : EqMode.tenBand,
+  ).filters,
+);
+
 /// Mounts the production Equalizer editor (or [home]) over an isolated test database.
 Future<ProviderContainer> mount(
   WidgetTester tester, {
