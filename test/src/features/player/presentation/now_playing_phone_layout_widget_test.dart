@@ -159,6 +159,19 @@ Size _size(WidgetTester tester, String type) =>
 
 Rect _rect(WidgetTester tester, Finder finder) => tester.getRect(finder.first);
 
+/// The body's column: QU1 P2 made the body widget full-bleed (the sheet at full
+/// owns the screen's top edge) and it starts its column below the status bar
+/// and the player's handle, so the column is the body less that top extent.
+Rect _bodyColumn(WidgetTester tester) {
+  final body = tester.getRect(_byType('_NowPlayingBody').first);
+  return Rect.fromLTRB(
+    body.left,
+    body.top + _statusBar + _handle,
+    body.right,
+    body.bottom,
+  );
+}
+
 NowPlayingPhoneLayout _model(
   WidgetTester tester,
   Size size,
@@ -166,7 +179,7 @@ NowPlayingPhoneLayout _model(
   bool radio = false,
 }) => NowPlayingPhoneLayout.compute(
   width: size.width,
-  height: _size(tester, '_NowPlayingBody').height,
+  height: _bodyColumn(tester).height,
   textScaler: TextScaler.linear(scale),
   isRadio: radio,
 );
@@ -179,7 +192,7 @@ void main() {
           await _pump(tester, size, bottomInset: inset);
           expect(tester.takeException(), isNull);
 
-          final body = _rect(tester, _byType('_NowPlayingBody'));
+          final body = _bodyColumn(tester);
           expect(body.height, size.height - _statusBar - _handle - inset);
           final l = _model(tester, size, 1);
 
@@ -306,7 +319,7 @@ void main() {
     expect(_byType('_SeekBar'), findsNothing);
     expect(_byType('_ActionRow'), findsNothing);
     final l = _model(tester, size, 1, radio: true);
-    final body = _rect(tester, _byType('_NowPlayingBody'));
+    final body = _bodyColumn(tester);
     final cover = _rect(
       tester,
       find.byWidgetPredicate(
@@ -398,7 +411,7 @@ void main() {
     expect(tester.takeException(), isNull);
     final l = _model(tester, size, 2);
     expect(l.scalesUpper, isTrue);
-    final body = _rect(tester, _byType('_NowPlayingBody'));
+    final body = _bodyColumn(tester);
     // The controls keep their place above the inset ...
     final actions = _rect(tester, _byType('_ActionRow'));
     expect(actions.bottom, closeTo(body.bottom - l.bottom, 1));

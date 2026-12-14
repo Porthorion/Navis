@@ -508,6 +508,28 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   /// The stage is in lyrics mode (reported by the body after the frame).
   bool _stageLyricsOn = false;
 
+  /// QU1 P2: how far the queue sheet has risen over the floating top bar, 0
+  /// (clear of it) to 1 (the sheet reaches the screen's top). The sheet sets
+  /// it; the bar fades out and leaves hit testing, semantics and focus.
+  final _topBarFade = ValueNotifier<double>(0);
+
+  /// The bar gives way to the sheet that covers it (any overlap at all: the
+  /// bar paints above the sheet, so it must not keep taking its touches).
+  Widget _fadingBar(Widget bar) => ValueListenableBuilder<double>(
+    valueListenable: _topBarFade,
+    child: bar,
+    builder: (_, t, child) => IgnorePointer(
+      ignoring: t > 0,
+      child: ExcludeSemantics(
+        excluding: t > 0,
+        child: ExcludeFocus(
+          excluding: t > 0,
+          child: Opacity(opacity: 1 - t, child: child),
+        ),
+      ),
+    ),
+  );
+
   void _syncShellBackdrop() {
     final handedOff =
         widget.compactWideLandscapeMode &&
@@ -541,6 +563,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   @override
   void dispose() {
     widget.sheetProgress?.removeListener(_syncShellBackdrop);
+    _topBarFade.dispose();
     super.dispose();
   }
 
@@ -655,39 +678,43 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       // camera cutouts and the status bar.
       child: Builder(
         builder: (context) {
-          Widget buildBody({NowPlayingCoverFirstGeometry? coverFirst}) =>
-              _NowPlayingBody(
-                layout: layout,
-                bottomInset: resolvedBottomSafeInset,
-                coverFirstGeometry: coverFirst,
-                playback: playback,
-                song: playback.isRadioMode ? null : song,
-                diagnosticsTransportCue: transportPresentationFixture?.cue,
-                wideEmbeddedMode:
-                    widget.compactWideLandscapeMode || effectiveWideMode,
-                compactWideLandscapeMode: widget.compactWideLandscapeMode,
-                miniPlayerWindow: widget.miniPlayerWindow,
-                onCollapse: widget.onCollapse,
-                onShowQueue: widget.onShowQueue,
-                onBackInterceptorChanged: _trackBackInterceptor,
-                onCompactWideOverlayActiveChanged:
-                    widget.onCompactWideOverlayActiveChanged,
-                onCompactWideQueueRequestChanged:
-                    widget.onCompactWideQueueRequestChanged,
-                onHostsQueueChanged: widget.onHostsQueueChanged,
-                innerDrag: widget.innerDrag,
-                onHideQueue: widget.onHideQueue,
-                desktopStage: widget.desktopStage,
-                touchLyricsMode: touchLyricsMode,
-                initialShowLyrics: widget.initialShowLyrics,
-                upNextHidden: widget.upNextHidden,
-                lyricsStyle: lyricsStyle,
-                onStageLyricsChanged: (on) {
-                  if (mounted && on != _stageLyricsOn) {
-                    setState(() => _stageLyricsOn = on);
-                  }
-                },
-              );
+          Widget buildBody({
+            NowPlayingCoverFirstGeometry? coverFirst,
+            double topBarExtent = 0,
+          }) => _NowPlayingBody(
+            layout: layout,
+            bottomInset: resolvedBottomSafeInset,
+            topBarExtent: topBarExtent,
+            topBarFade: topBarExtent > 0 ? _topBarFade : null,
+            coverFirstGeometry: coverFirst,
+            playback: playback,
+            song: playback.isRadioMode ? null : song,
+            diagnosticsTransportCue: transportPresentationFixture?.cue,
+            wideEmbeddedMode:
+                widget.compactWideLandscapeMode || effectiveWideMode,
+            compactWideLandscapeMode: widget.compactWideLandscapeMode,
+            miniPlayerWindow: widget.miniPlayerWindow,
+            onCollapse: widget.onCollapse,
+            onShowQueue: widget.onShowQueue,
+            onBackInterceptorChanged: _trackBackInterceptor,
+            onCompactWideOverlayActiveChanged:
+                widget.onCompactWideOverlayActiveChanged,
+            onCompactWideQueueRequestChanged:
+                widget.onCompactWideQueueRequestChanged,
+            onHostsQueueChanged: widget.onHostsQueueChanged,
+            innerDrag: widget.innerDrag,
+            onHideQueue: widget.onHideQueue,
+            desktopStage: widget.desktopStage,
+            touchLyricsMode: touchLyricsMode,
+            initialShowLyrics: widget.initialShowLyrics,
+            upNextHidden: widget.upNextHidden,
+            lyricsStyle: lyricsStyle,
+            onStageLyricsChanged: (on) {
+              if (mounted && on != _stageLyricsOn) {
+                setState(() => _stageLyricsOn = on);
+              }
+            },
+          );
 
           final platform = Theme.of(context).platform;
           // Touch platforms normally close via the sheet's drag handle, but an
@@ -699,6 +726,45 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           final chevronAtStart =
               embeddedWithoutSheet &&
               (!adaptiveContext.desktopRuntime || widget.desktopStage);
+
+          // QU1 P2: a portrait phone body hosts the queue sheet, which at full
+          // owns the screen's top edge: the body runs full-bleed (a hit test
+          // stops at its parent's bounds, so a sheet bled upward by paint
+          // alone would lose touches there) and the top bar floats over it.
+          final hostsSheet =
+              phoneBody &&
+              !playback.isRadioMode &&
+              !widget.desktopStage &&
+              !widget.miniPlayerWindow;
+          final safeTop = MediaQuery.paddingOf(context).top;
+          // Songs have cast in the action row; lyrics mode has none in its
+          // strip, and no art under the bar.
+          final coverFirstCast =
+              showCast && (playback.isRadioMode || _stageLyricsOn);
+          final coverFirstPill =
+              phoneBody && !playback.isRadioMode && !_stageLyricsOn && castLive;
+          // Just the Music keeps cast in the bottom row, except in lyrics mode
+          // (its strip has no cast) and on the desktop stage, where it leads
+          // the top-right buttons. Phone songs have cast in the action row.
+          final classicCast =
+              showCast &&
+              (layout != _NpLayout.justTheMusic ||
+                  _stageLyricsOn ||
+                  widget.desktopStage) &&
+              !(phoneBody && !playback.isRadioMode);
+          final classicPill = phoneBody && !playback.isRadioMode && castLive;
+          final classicBarHeight = _NowPlayingTopBar.heightFor(
+            showCast: classicCast,
+            showPill: classicPill,
+            chevronAtStart: chevronAtStart,
+            hasTrailing: widget.topBarTrailing.isNotEmpty,
+          );
+          // A sheet that left while the bar was hidden does not strand it.
+          if (!hostsSheet && _topBarFade.value != 0) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _topBarFade.value = 0;
+            });
+          }
 
           final surface = widget.compactWideLandscapeMode
               ? buildBody()
@@ -721,36 +787,82 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             padding: EdgeInsets.only(
                               bottom: resolvedBottomSafeInset,
                             ),
-                            child: buildBody(coverFirst: g),
+                            child: buildBody(
+                              coverFirst: g,
+                              topBarExtent: hostsSheet
+                                  ? safeTop +
+                                        _NowPlayingTopBar.heightFor(
+                                          showCast: coverFirstCast,
+                                          showPill: coverFirstPill,
+                                          chevronAtStart: chevronAtStart,
+                                          hasTrailing: false,
+                                        )
+                                  : 0,
+                            ),
                           ),
                         ),
                         Positioned(
                           top: 0,
                           left: 0,
                           right: 0,
-                          child: SafeArea(
-                            bottom: false,
-                            child: _NowPlayingTopBar(
-                              // Songs have cast in the action row; lyrics mode
-                              // has none in its strip, and no art under the bar.
-                              showCast:
-                                  showCast &&
-                                  (playback.isRadioMode || _stageLyricsOn),
-                              showPill:
-                                  phoneBody &&
-                                  !playback.isRadioMode &&
-                                  !_stageLyricsOn &&
-                                  castLive,
-                              chevronAtStart: chevronAtStart,
-                              onArt: !_stageLyricsOn,
-                              castOnArt: !g.side && !_stageLyricsOn,
-                              handleOverStartHalf: g.side,
+                          child: _fadingBar(
+                            SafeArea(
+                              bottom: false,
+                              child: _NowPlayingTopBar(
+                                showCast: coverFirstCast,
+                                showPill: coverFirstPill,
+                                chevronAtStart: chevronAtStart,
+                                onArt: !_stageLyricsOn,
+                                castOnArt: !g.side && !_stageLyricsOn,
+                                handleOverStartHalf: g.side,
+                              ),
                             ),
                           ),
                         ),
                       ],
                     );
                   },
+                )
+              : hostsSheet
+              // Classic, Just the Music and Up Next take the same structure:
+              // the column keeps its constraints (the body shifts it down by
+              // the bar's extent), the sheet spans the full-bleed body.
+              ? Stack(
+                  children: <Widget>[
+                    Positioned.fill(
+                      // The side insets the old SafeArea took (the body's mode
+                      // follows the width inside them, as `phoneBody` does).
+                      child: SafeArea(
+                        top: false,
+                        bottom: false,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: resolvedBottomSafeInset,
+                          ),
+                          child: buildBody(
+                            topBarExtent: safeTop + classicBarHeight,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _fadingBar(
+                        SafeArea(
+                          bottom: false,
+                          child: _NowPlayingTopBar(
+                            showCast: classicCast,
+                            showPill: classicPill,
+                            chevronAtStart: chevronAtStart,
+                            showHandle: !widget.desktopStage,
+                            trailing: widget.topBarTrailing,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 )
               : SafeArea(
                   bottom: false,
@@ -761,19 +873,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         if (!adaptiveContext.desktopRuntime ||
                             widget.desktopStage)
                           _NowPlayingTopBar(
-                            // Just the Music keeps cast in the bottom row,
-                            // except in lyrics mode (its strip has no cast)
-                            // and on the desktop stage, where it leads the
-                            // top-right buttons. Phone songs have cast in the
-                            // action row.
-                            showCast:
-                                showCast &&
-                                (layout != _NpLayout.justTheMusic ||
-                                    _stageLyricsOn ||
-                                    widget.desktopStage) &&
-                                !(phoneBody && !playback.isRadioMode),
-                            showPill:
-                                phoneBody && !playback.isRadioMode && castLive,
+                            showCast: classicCast,
+                            showPill: classicPill,
                             chevronAtStart: chevronAtStart,
                             showHandle: !widget.desktopStage,
                             trailing: widget.topBarTrailing,
@@ -886,11 +987,22 @@ class _NowPlayingTopBar extends StatelessWidget {
   /// Buttons after the cast entry (the stage's panel and Mini Player).
   final List<Widget> trailing;
 
+  /// The bar's height: only as tall as the handle unless an entry needs room.
+  static double heightFor({
+    required bool showCast,
+    required bool showPill,
+    required bool chevronAtStart,
+    required bool hasTrailing,
+  }) => showCast || showPill || chevronAtStart || hasTrailing ? 56 : 18;
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: showCast || showPill || chevronAtStart || trailing.isNotEmpty
-        ? 56
-        : 18,
+    height: heightFor(
+      showCast: showCast,
+      showPill: showPill,
+      chevronAtStart: chevronAtStart,
+      hasTrailing: trailing.isNotEmpty,
+    ),
     child: LayoutBuilder(
       builder: (context, box) => Stack(
         children: <Widget>[
@@ -1386,6 +1498,8 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   const new({
     required this.layout,
     this.bottomInset = 0,
+    this.topBarExtent = 0,
+    this.topBarFade,
     this.coverFirstGeometry,
     required this.playback,
     this.song,
@@ -1427,6 +1541,14 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   /// The bottom safe inset the surface pads the body with; the Up Next panel
   /// paints under it.
   final double bottomInset;
+
+  /// QU1 P2: the status bar plus the floating top bar, when this body hosts the
+  /// queue sheet full-bleed (0 otherwise). Classic, Just the Music and Up Next
+  /// start their column below it (their constraints stay what the SafeArea and
+  /// bar gave them); Cover First already draws under it. The sheet fades the
+  /// bar through [topBarFade] as it covers it.
+  final double topBarExtent;
+  final ValueNotifier<double>? topBarFade;
 
   /// Set with [_NpLayout.coverFirst]: the geometry the screen computed once
   /// from this body's size.
@@ -2480,8 +2602,30 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       }
     });
 
+    // QU1 P2: Classic, Just the Music and Up Next host the sheet full-bleed and
+    // shift their column below the status and top bars; the column keeps the
+    // constraints it always had, so every fit below sees its own height. Cover
+    // First already draws under the bar (its geometry is full-bleed).
+    final topShift = widget.layout == _NpLayout.coverFirst
+        ? 0.0
+        : widget.topBarExtent;
     return LayoutBuilder(
-      builder: (context, constraints) {
+      builder: (context, fullConstraints) {
+        final constraints = topShift == 0
+            ? fullConstraints
+            : fullConstraints.deflate(EdgeInsets.only(top: topShift));
+        // Puts a body under the bar (the status bar's padding is the bar's
+        // now, as the SafeArea used to consume it).
+        Widget belowBar(Widget child) => topShift == 0
+            ? child
+            : Padding(
+                padding: EdgeInsets.only(top: topShift),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: child,
+                ),
+              );
         final layoutMode = _resolveLayoutMode(
           constraints,
           MediaQuery.textScalerOf(context),
@@ -3380,6 +3524,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           context,
           bodyHeight: constraints.maxHeight,
         );
+        // The sheet's own coordinates start at the full-bleed top.
+        final peekTop = peekStop.top + topShift;
         bool underPeek(GlobalKey key) {
           final box = key.currentContext?.findRenderObject();
           final sheet = _upNextSheetKey.currentContext?.findRenderObject();
@@ -3389,7 +3535,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             box.size.center(Offset.zero),
             ancestor: sheet,
           );
-          return centre.dy >= peekStop.top;
+          return centre.dy >= peekTop;
         }
 
         Widget? coveredAtPeek(Widget? child, GlobalKey key) =>
@@ -3426,7 +3572,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   excluding: full,
                   child: ExcludeSemantics(
                     excluding: full,
-                    child: TickerMode(enabled: !full, child: body),
+                    child: TickerMode(enabled: !full, child: belowBar(body)),
                   ),
                 ),
               ),
@@ -3436,10 +3582,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   hiddenRest: true,
                   peekRows: 0,
                   peekHeight: 0,
-                  halfTop: peekStop.top,
+                  halfTop: peekTop,
                   halfRows: peekStop.rows,
                   halfFade: _halfFade,
-                  bodyHeight: constraints.maxHeight,
+                  topBarExtent: widget.topBarExtent,
+                  topBarFade: widget.topBarFade,
+                  bodyHeight: constraints.maxHeight + topShift,
                   bottomInset: widget.bottomInset,
                   onOpenQueue: openQueueFromSheet,
                   onCloseQueue: widget.onHideQueue ?? closeQueueFromSheet,
@@ -4223,7 +4371,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           excluding: hidden,
                           child: ExcludeSemantics(
                             excluding: hidden,
-                            child: TickerMode(enabled: !full, child: column),
+                            child: TickerMode(
+                              enabled: !full,
+                              child: belowBar(column),
+                            ),
                           ),
                         ),
                       ),
@@ -4236,17 +4387,19 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   NowPlayingEntranceGroup.actions,
                   NowPlayingQueueSheet(
                     key: _upNextSheetKey,
-                    halfTop: half?.top,
+                    halfTop: half == null ? null : half.top + topShift,
                     halfRows: half?.rows ?? 0,
-                    halfBlock: halfBlock,
+                    halfBlock: halfBlock == null ? null : belowBar(halfBlock),
                     halfFade: _halfFade,
+                    topBarExtent: widget.topBarExtent,
+                    topBarFade: widget.topBarFade,
                     peekRows: upNextFit.rows,
                     peekHeight: nowPlayingUpNextPeekHeight(
                       context,
                       upNextFit.rows,
                       compact: true,
                     ),
-                    bodyHeight: constraints.maxHeight,
+                    bodyHeight: constraints.maxHeight + topShift,
                     bottomInset: widget.bottomInset,
                     onOpenQueue: openQueueFromSheet,
                     onCloseQueue: widget.onHideQueue ?? closeQueueFromSheet,
