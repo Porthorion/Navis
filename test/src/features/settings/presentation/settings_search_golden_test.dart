@@ -1,0 +1,234 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/routing/app_routes.dart';
+
+/// SS1 P0: the golden-query baseline for Settings search. Queries and expected
+/// titles come from ops/design-spacing-1-6/oq/ss1/golden-queries.md (55 rows,
+/// #21 and #54 split in two = 57; #50 is pending the cast lane and outside the
+/// denominator). Expected values are title strings, so the table runs on
+/// today's index; a row passes when any expected title is in the top 3 hits
+/// (category rows count). The test reports every row and ratchets the rates:
+/// later SS1 phases raise the baselines, never lower them. Owner acceptance
+/// target: >= 90% top-3 and 100% of kind A.
+
+final _l10n = lookupAppLocalizations(const Locale('en'));
+
+enum _Kind { exact, function, deep, typo }
+
+typedef _Row = ({
+  String id,
+  String query,
+  List<String> expected,
+  _Kind kind,
+  bool desktop,
+  bool pending,
+});
+
+_Row _r(
+  String id,
+  String query,
+  _Kind kind,
+  List<String> expected, {
+  bool desktop = false,
+  bool pending = false,
+}) => (
+  id: id,
+  query: query,
+  expected: expected,
+  kind: kind,
+  desktop: desktop,
+  pending: pending,
+);
+
+const _a = _Kind.exact;
+const _f = _Kind.function;
+const _d = _Kind.deep;
+const _t = _Kind.typo;
+
+final _rows = <_Row>[
+  _r('1', 'replaygain', _a, ['ReplayGain Mode']),
+  _r('2', 'songs too quiet', _f, ['ReplayGain Mode', 'Loudness']),
+  _r('3', 'volume jumps between songs', _f, ['ReplayGain Mode']),
+  _r('4', 'make it louder', _f, ['Loudness']),
+  _r('5', 'untagged', _a, ['Untagged songs: Automatic']),
+  _r('6', 'no gap between songs', _f, ['Enable Gapless Playback']),
+  _r('7', 'fade songs into each other', _f, ['Enable Cross-Fade']),
+  _r('8', 'crossfade length', _d, ['Cross-fade duration', 'Enable Cross-Fade']),
+  _r('9', 'stop using mobile data', _f, [
+    'Sync Using Mobile Data',
+    'Mobile Max Bitrate',
+    'Wi-Fi Only Downloads',
+  ]),
+  _r('10', 'save data', _f, ['Mobile Max Bitrate']),
+  _r('11', 'better sound quality', _f, [
+    'Wi-Fi Max Bitrate',
+    'Preferred Format',
+  ]),
+  _r('12', 'flac', _a, ['Preferred Format', 'Transcode Format']),
+  _r('13', 'download quality', _a, ['Download Quality']),
+  _r('14', 'download on wifi only', _f, ['Wi-Fi Only Downloads']),
+  _r('15', 'where are my downloads saved', _f, [
+    'Custom Folder',
+    'Choose Folder',
+  ]),
+  _r('16', 'auto download liked songs', _f, ['Auto-Download Starred']),
+  _r('17', 'free up space', _f, [
+    'Clear Streaming Cache',
+    'Clear Downloads',
+    'Cache budget',
+  ]),
+  _r('18', 'cache size', _a, ['Cache budget']),
+  _r('19', 'album art takes too much space', _f, ['Cover Art Cache max size']),
+  _r('20', 'speed up playback', _f, ['Speed']),
+  _r('21a', 'chipmunk', _f, ['Pitch']),
+  _r('21b', 'pitch', _f, ['Pitch']),
+  _r('22', 'equalizer', _a, ['Equalizer']),
+  _r('23', 'more bass', _f, ['Equalizer']),
+  _r('24', 'hd 600', _d, ['Sennheiser HD 600 (oratory1990)']),
+  _r('25', 'autoeq', _d, ['AutoEQ', 'Find in AutoEQ']),
+  _r('26', 'headphone correction', _f, ['Equalizer', 'AutoEQ']),
+  _r('27', 'distortion clipping', _f, ['Automatic Headroom']),
+  _r('28', 'listenbrainz', _d, ['ListenBrainz']),
+  _r('29', 'scrobble', _a, ['Enable Scrobbling']),
+  _r('30', 'lyrics provider', _f, ['LRCLIB']),
+  _r('31', 'stop sending data online', _f, ['Use online services']),
+  _r('32', 'dark mode', _f, ['Theme Mode']),
+  _r('33', 'pure black', _f, ['Use OLED when dark']),
+  _r('34', 'colors from album cover', _f, ['Dynamic Album Color']),
+  _r('35', 'rounded corners', _f, ['Corner Style']),
+  _r('36', 'square album art', _f, ['Cover Art Shape']),
+  // The doc's "bigger text / compact" is two phrasings of one row; the plan
+  // splits only #21 and #54, so the first one is the query.
+  _r('37', 'bigger text', _f, ['Density']),
+  _r('38', 'change language', _a, ['Language']),
+  _r('39', 'hide home sections', _d, ['Home Sections']),
+  _r('40', 'hide playlists tab', _f, ['Page Visibility']),
+  _r('41', 'vibration', _f, ['Haptics']),
+  // #42 and #51: the doc's "Likes and Alerts" / "Report bug / Save logs" are
+  // the rows' real titles "Likes & Alerts" / "Report a Bug" / "Save Recent Logs".
+  _r('42', 'stop vibrating on like', _d, ['Likes & Alerts']),
+  // "Keep on Top" is the survey label; the row's own title is "Keep Mini
+  // Player on Top" (desktopMiniPlayerKeepOnTop), so both count.
+  _r('43', 'always on top', _a, [
+    'Keep on Top',
+    'Keep Mini Player on Top',
+  ], desktop: true),
+  _r('44', 'keyboard shortcut next track', _d, ['Next Track'], desktop: true),
+  _r('45', 'sync library', _a, ['Sync Library Now']),
+  _r('46', 'how often does it sync', _f, ['Auto-Sync Interval']),
+  _r('47', 'library is broken missing songs', _f, ['Repair Library']),
+  _r('48', 'server address', _a, ['Addresses']),
+  _r('49', 'log out', _f, ['Sign out']),
+  _r('50', 'cast to tv settings', _f, ['Cast Devices'], pending: true),
+  _r('51', 'report a bug', _a, ['Report a Bug', 'Save Recent Logs']),
+  _r('52', 'version', _a, ['Version']),
+  _r('53', 'data usage', _a, ['Data usage']),
+  _r('54a', 'equaliser', _t, ['Equalizer']),
+  _r('54b', 'equalizr', _t, ['Equalizer']),
+  _r('55', 'crosfade', _t, ['Enable Cross-Fade']),
+];
+
+/// The Settings screen's listed categories (settings_screen.dart), then every
+/// row of the production [settingsSearchEntries], then the fixture preset the
+/// plan names for row 24 (saved presets are not indexed today).
+List<SettingsSearchEntry> _entries({required bool desktop}) {
+  final pages = <SettingsPage, String>{
+    SettingsPage.server: _l10n.settingsServerTitle,
+    SettingsPage.integrations: _l10n.integrationsTitle,
+    SettingsPage.playback: _l10n.settingsPlaybackTitle,
+    SettingsPage.equalizer: _l10n.eqTitle,
+    SettingsPage.sync: _l10n.settingsSyncTitle,
+    SettingsPage.downloads: _l10n.downloadsTitle,
+    SettingsPage.cache: _l10n.settingsCacheTitle,
+    SettingsPage.unavailableItems: _l10n.unavailableReviewTitle,
+    SettingsPage.appearance: _l10n.settingsAppearanceTitle,
+    SettingsPage.interface: _l10n.settingsInterfaceTitle,
+    if (desktop)
+      SettingsPage.desktop: _l10n.desktopSettingsTitle
+    else
+      SettingsPage.haptics: _l10n.hapticsTitle,
+    SettingsPage.about: _l10n.aboutTitle,
+  };
+  return [
+    ...settingsSearchEntries(
+      [
+        for (final e in pages.entries)
+          SettingsSearchEntry(
+            title: e.value,
+            icon: Icons.circle,
+            page: e.key,
+            keywords: settingsCategoryKeywords(e.key, _l10n),
+          ),
+      ],
+      _l10n,
+      touchDock: !desktop,
+      desktop: desktop,
+    ),
+    const SettingsSearchEntry(
+      title: 'Sennheiser HD 600 (oratory1990)',
+      icon: Icons.circle,
+      path: 'Equalizer › Preset',
+    ),
+  ];
+}
+
+// Baselines at dev 897fbfb2b (SS1 P0): all 7/56, kind A 4/14. Raise them with
+// each SS1 phase; the end of P5d must reach 0.9 and 1.0.
+const _baselineAll = 7 / 56;
+const _baselineExact = 4 / 14;
+
+void main() {
+  test('golden queries: report and ratchet', () {
+    final entries = {
+      false: _entries(desktop: false),
+      true: _entries(desktop: true),
+    };
+    final out = StringBuffer('\nSettings search golden queries\n');
+    final byKind = <_Kind?, List<bool>>{};
+    for (final row in _rows) {
+      final top = [
+        for (final hit in searchSettings(
+          row.query,
+          entries[row.desktop]!,
+        ).take(3))
+          hit.entry.title,
+      ];
+      final pass = row.expected.any(
+        (e) => top.any((t) => t.toLowerCase() == e.toLowerCase()),
+      );
+      out.writeln(
+        '${row.pending
+            ? 'PEND'
+            : pass
+            ? 'PASS'
+            : 'FAIL'} '
+        '#${row.id} [${row.kind.name}] "${row.query}" '
+        'want ${row.expected} got $top',
+      );
+      if (row.pending) continue;
+      byKind.putIfAbsent(null, () => []).add(pass);
+      byKind.putIfAbsent(row.kind, () => []).add(pass);
+    }
+    double rate(_Kind? k) =>
+        byKind[k]!.where((p) => p).length / byKind[k]!.length;
+    String line(String name, _Kind? k) =>
+        '$name ${byKind[k]!.where((p) => p).length}/${byKind[k]!.length} '
+        '(${(rate(k) * 100).toStringAsFixed(1)}%)';
+    out.writeln(
+      [
+        line('all', null),
+        line('A', _Kind.exact),
+        line('F', _Kind.function),
+        line('D', _Kind.deep),
+        line('T', _Kind.typo),
+      ].join(' | '),
+    );
+    // The per-row table is the report; ratchet asserts follow.
+    // ignore: avoid_print
+    print(out);
+    expect(rate(null), greaterThanOrEqualTo(_baselineAll));
+    expect(rate(_Kind.exact), greaterThanOrEqualTo(_baselineExact));
+  });
+}
