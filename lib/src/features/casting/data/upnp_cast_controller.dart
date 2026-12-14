@@ -2331,6 +2331,7 @@ class UpnpCastController implements CastController {
 
   void _onHostEnded(CastMediaSession ended, CastMediaSessionEnd end) {
     if (!identical(_hostSession, ended)) return;
+    AppLogger.warning('Cast host session ended: ${end.name} while casting');
     if (_session.status == CastStatus.connecting) {
       _lostEvent ??= const RemoteFailed();
     } else if (_session.status == CastStatus.casting) {

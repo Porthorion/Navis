@@ -1545,7 +1545,17 @@ class RemoteNavisPlayer implements NavisPlayer {
     required bool preload,
     bool ended = false,
   }) {
-    final entry = index == null ? null : _entry(_sources[index], urgent: true);
+    final ready = _next;
+    final entry = index == null
+        ? null
+        : ready != null &&
+              !_renderOff &&
+              identical(ready.source, _sources[index]) &&
+              _specOf(ready.source) == _renders[ready.token]?.spec
+        // A skip to the next reuses its render; T (head cut) goes back whole.
+        // The spec is compared outright: _specChanged exempts T.
+        ? _fullOf(ready, urgent: true)
+        : _entry(_sources[index], urgent: true);
     _bump();
     // A station's title would otherwise outlive it until the next ICY block
     // (a new station's present() bumps the relay token, so a late title from
