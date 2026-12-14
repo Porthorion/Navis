@@ -588,13 +588,16 @@ class EqController extends AsyncNotifier<EqState> {
           e.key: e.value.copyWith(enabled: enabled),
       },
     );
-    clearHistory();
-    return _transition(
+    // `_transition` ends any in-flight graph edit, which may record Undo, so
+    // the history is cleared after it starts.
+    final done = _transition(
       current.copyWith(
         configuration: restored.configuration,
         workspaces: {...current.workspaces, current.workspaceId: restored},
       ),
     );
+    clearHistory();
+    return done;
   }
 
   Future<bool> discardChanges() async {

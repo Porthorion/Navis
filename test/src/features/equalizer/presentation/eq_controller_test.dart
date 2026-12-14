@@ -83,6 +83,63 @@ void main() {
     expect(controller.canUndo, isTrue, reason: 'Custom history survives');
   }, skip: !sqliteAvailable);
 
+  test(
+    'restoreWorkspace leaves no Undo even with a graph edit in flight',
+    () async {
+      final db = createTestDatabase();
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          db,
+          overrides: [audioHandlerProvider.overrideWithValue(null)],
+        ),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+      });
+      await container
+          .read(eqRepositoryProvider)
+          .saveConfiguration(
+            configuration: EqConfiguration.flat(),
+            selectedPresetId: null,
+            originPresetId: null,
+          );
+      await container.read(equalizerProvider.future);
+      final controller = container.read(equalizerProvider.notifier);
+      await controller.setConfiguration(
+        EqConfiguration(
+          mode: EqMode.advanced,
+          filters: const [EqFilter(frequencyHz: 1000, gainDb: 0, q: 1)],
+        ),
+      );
+      final opened = container.read(equalizerProvider).requireValue.workspace;
+      final c = container.read(equalizerProvider).requireValue.configuration;
+      await controller.setConfiguration(
+        c.copyWith(filters: [c.filters.first.copyWith(gainDb: 3)]),
+      );
+      expect(controller.canUndo, isTrue);
+      final token = controller.beginGraphEdit();
+      controller.updateGraphEdit(
+        token,
+        c.copyWith(filters: [c.filters.first.copyWith(gainDb: 6)]),
+      );
+      await controller.restoreWorkspace(opened);
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+      expect(
+        container
+            .read(equalizerProvider)
+            .requireValue
+            .configuration
+            .filters
+            .first
+            .gainDb,
+        0,
+      );
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('storage failure remains visible and identical configuration retries persistence', () async {
     final database = createTestDatabase();
     final real = EqRepository(database.eqDao);
