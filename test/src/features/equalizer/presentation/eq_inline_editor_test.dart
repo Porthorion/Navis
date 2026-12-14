@@ -1,0 +1,538 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations_en.dart';
+import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
+import 'package:navis/src/routing/desktop_commands.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/test_database.dart';
+import 'eq_test_harness.dart';
+
+/// EQ3-D D2: on desktop the editor lives inside the Equalizer page's preset
+/// card (no route); everything else keeps the full-screen route.
+final _en = AppLocalizationsEn();
+
+Finder get _edit => find.byKey(const ValueKey('eq-edit'));
+Finder get _editor => find.byType(EqEditorScreen);
+Finder _key(String key) => find.byKey(ValueKey(key));
+EqState _state(ProviderContainer c) => c.read(equalizerProvider).requireValue;
+EqController _ctl(ProviderContainer c) => c.read(equalizerProvider.notifier);
+EqEditorScreenState _screen(WidgetTester t) =>
+    t.state<EqEditorScreenState>(_editor);
+
+/// The page on a desktop window, the saved Flat preset (Simple faders) unless
+/// [config] is given (then its draft stays).
+Future<ProviderContainer> _page(
+  WidgetTester tester, {
+  Size size = const Size(952, 900),
+  EqConfiguration? config,
+  double scale = 1,
+  Widget? home,
+  Widget Function(Widget child)? wrap,
+}) async {
+  final container = await mount(
+    tester,
+    size: size,
+    desktop: true,
+    scale: scale,
+    configuration: config ?? EqConfiguration.flat(mode: EqMode.simple),
+    home: home ?? const EqNoticeFrame(child: EqualizerScreen()),
+    wrap: wrap,
+  );
+  if (config == null) {
+    await _ctl(container).discardChanges();
+    await tester.pumpAndSettle();
+  }
+  return container;
+}
+
+Future<void> _open(WidgetTester tester) async {
+  await tester.tap(_edit);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _drag(WidgetTester tester, int band, double dy) async {
+  await tester.drag(_key('eq-fader-$band'), Offset(0, dy));
+  await tester.pumpAndSettle();
+}
+
+double _gain(ProviderContainer c, int band) =>
+    _state(c).configuration.filters[band].gainDb;
+
+void main() {
+  testWidgets('desktop Edit opens the editor inside the page, not a route', (
+    tester,
+  ) async {
+    await _page(tester);
+    await _open(tester);
+    expect(_editor, findsOneWidget);
+    expect(Navigator.of(tester.element(_editor)).canPop(), isFalse);
+    expect(_key('eq-preset-picker'), findsNothing);
+    expect(find.text(_en.eqOutput), findsWidgets);
+    expect(find.text(_en.eqEditingCopyOf('Flat')), findsOneWidget);
+    expect(_key('eq-inline-done'), findsOneWidget);
+    expect(_key('eq-editor-close'), findsNothing);
+    expect(_key('eq-fader-minus'), findsNothing);
+    expect(_key('eq-fader-plus'), findsNothing);
+    // Built-in: only Save as New, disabled until something changes.
+    expect(find.text(_en.eqSaveAs), findsOneWidget);
+    expect(find.text(_en.eqSaveChanges), findsNothing);
+    expect(tester.widget<FilledButton>(_key('eq-save')).onPressed, isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('tablet and phone keep the route editor', (tester) async {
+    await mount(
+      tester,
+      size: const Size(1280, 800),
+      home: const EqNoticeFrame(child: EqualizerScreen()),
+    );
+    await _open(tester);
+    expect(_editor, findsOneWidget);
+    expect(Navigator.of(tester.element(_editor)).canPop(), isTrue);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a fader drag is one undo entry, the header buttons undo it', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    final dragged = _gain(container, 1);
+    expect(dragged, greaterThan(0));
+    await tester.tap(_key('eq-undo'));
+    await tester.pumpAndSettle();
+    expect(_gain(container, 1), 0);
+    expect(_ctl(container).canUndo, isFalse);
+    await tester.tap(_key('eq-redo'));
+    await tester.pumpAndSettle();
+    expect(_gain(container, 1), dragged);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('Save Changes saves a user preset and returns to the view', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _ctl(container).saveAs('Mine');
+    await tester.pumpAndSettle();
+    await _open(tester);
+    expect(find.text(_en.eqSaveAs), findsOneWidget); // secondary + none primary
+    await _drag(tester, 1, -60);
+    expect(find.text(_en.eqSaveChanges), findsOneWidget);
+    await tester.tap(_key('eq-save'));
+    await tester.pumpAndSettle();
+    expect(_editor, findsNothing);
+    expect(_state(container).hasDraft(_state(container).workspaceId), isFalse);
+    expect(_state(container).selected!.configuration.filters[1].gainDb, 6);
+    expect(tester.widget<FilledButton>(_edit).focusNode!.hasPrimaryFocus, true);
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'Save as New prompts, selects the copy and leaves; cancel stays',
+    (tester) async {
+      final container = await _page(tester);
+      await _open(tester);
+      await _drag(tester, 1, -60);
+      await tester.tap(_key('eq-save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_en.eqCancel));
+      await tester.pumpAndSettle();
+      expect(_editor, findsOneWidget);
+      await tester.tap(_key('eq-save'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).last, 'Copy one');
+      await tester.tap(find.text(_en.eqSave));
+      await tester.pumpAndSettle();
+      expect(_editor, findsNothing);
+      expect(_state(container).selected?.name, 'Copy one');
+      expect(_gain(container, 1), 6);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets('Edit in Advanced "copy" keeps editing inline', (tester) async {
+    final container = await _page(tester);
+    await _ctl(container).changeMode(EqMode.advanced);
+    await _ctl(container).changeMode(EqMode.simple);
+    await tester.pumpAndSettle();
+    await _open(tester);
+    final before = _state(container).workspaceId;
+    await tester.tap(_key('eq-edit-advanced'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_en.eqCreateCurvePreset));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_en.eqSave));
+    await tester.pumpAndSettle();
+    expect(_state(container).workspaceId, isNot(before));
+    expect(_editor, findsOneWidget);
+    expect(_state(container).configuration.mode, EqMode.advanced);
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'Discard drops the whole draft; Done without a draft just leaves',
+    (tester) async {
+      final container = await _page(tester);
+      await _open(tester);
+      await tester.tap(_key('eq-inline-done'));
+      await tester.pumpAndSettle();
+      expect(_editor, findsNothing);
+      expect(find.text(_en.eqDiscardChanges), findsNothing);
+      await _open(tester);
+      await _drag(tester, 1, -60);
+      await tester.tap(_key('eq-inline-discard'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, _en.eqDiscardChanges));
+      await tester.pumpAndSettle();
+      expect(_editor, findsNothing);
+      expect(
+        _state(container).hasDraft(_state(container).workspaceId),
+        isFalse,
+      );
+      expect(find.text(_en.eqResumeEditing), findsNothing);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets('leaving the page mid-edit keeps the draft; Resume reopens it', (
+    tester,
+  ) async {
+    final show = ValueNotifier(true);
+    addTearDown(show.dispose);
+    final container = await _page(
+      tester,
+      wrap: (child) => ValueListenableBuilder<bool>(
+        valueListenable: show,
+        builder: (_, shown, _) => shown ? child : const SizedBox(),
+      ),
+    );
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    show.value = false;
+    await tester.pumpAndSettle();
+    expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+    show.value = true;
+    await tester.pumpAndSettle();
+    expect(_editor, findsNothing);
+    expect(find.text(_en.eqResumeEditing), findsOneWidget);
+    await _open(tester);
+    expect(_gain(container, 1), 6);
+    expect(_editor, findsOneWidget);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('leaving mid-drag persists the dragged value', (tester) async {
+    final show = ValueNotifier(true);
+    addTearDown(show.dispose);
+    final container = await _page(
+      tester,
+      wrap: (child) => ValueListenableBuilder<bool>(
+        valueListenable: show,
+        builder: (_, shown, _) => shown ? child : const SizedBox(),
+      ),
+    );
+    await _open(tester);
+    final g = await tester.startGesture(tester.getCenter(_key('eq-fader-1')));
+    await g.moveBy(const Offset(0, -40));
+    await g.moveBy(const Offset(0, -40));
+    await tester.pump();
+    show.value = false;
+    await tester.pumpAndSettle();
+    await g.up();
+    expect(_gain(container, 1), isNot(0));
+    expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('an outside preset switch ends the edit, keeps the old draft', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    final oldId = _state(container).workspaceId;
+    await _ctl(container).selectPreset(EqPreset.builtIns[2]);
+    await tester.pumpAndSettle();
+    expect(_editor, findsNothing);
+    expect(_state(container).hasDraft(oldId), isTrue);
+    expect(
+      tester.widget<FilledButton>(_edit).focusNode!.hasPrimaryFocus,
+      false,
+    );
+  }, skip: !sqliteAvailable);
+
+  testWidgets('an outside switch while a number is open drops the entry', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    _screen(tester).editNumber(EqParameter.preamp);
+    await tester.pumpAndSettle();
+    await _screen(tester).typeNumber('4.5');
+    final oldId = _state(container).workspaceId;
+    final other = EqPreset.builtIns[2];
+    await _ctl(container).selectPreset(other);
+    await tester.pumpAndSettle();
+    expect(_editor, findsNothing);
+    expect(_state(container).configuration, other.configuration);
+    expect(_state(container).workspaces[oldId]?.configuration.preampDb ?? 0, 0);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('resizing across the breakpoint keeps the session and typing', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    final state = _screen(tester);
+    state.editNumber(EqParameter.preamp);
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('eq-edit-preamp'), '4.5');
+    await tester.pump();
+    for (final w in [632.0, 952.0]) {
+      setAdaptiveTestViewport(tester, Size(w, 900));
+      await tester.pumpAndSettle();
+      expect(identical(_screen(tester), state), isTrue);
+      expect(find.text('4.5'), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasPrimaryFocus,
+        isTrue,
+      );
+    }
+    await tester.tap(_key('eq-number-done'));
+    await tester.pumpAndSettle();
+    expect(_state(container).configuration.preampDb, 4.5);
+    // Mid-drag resize: one undo entry, no open session.
+    await _ctl(container).discardChanges();
+    await tester.pumpAndSettle();
+    final g = await tester.startGesture(tester.getCenter(_key('eq-fader-1')));
+    await g.moveBy(const Offset(0, -30));
+    setAdaptiveTestViewport(tester, const Size(632, 900));
+    await tester.pump();
+    await g.moveBy(const Offset(0, -30));
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(identical(_screen(tester), state), isTrue);
+    await _ctl(container).undo();
+    expect(_ctl(container).canUndo, isFalse);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('Off still edits; the master switch is not an edit', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _ctl(container).setEnabled(enabled: false);
+    await tester.pumpAndSettle();
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    expect(_gain(container, 1), isNot(0));
+    await tester.tap(_key('eq-enable'));
+    await tester.pumpAndSettle();
+    expect(_state(container).configuration.enabled, isTrue);
+    expect(_editor, findsOneWidget);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('Reset and Automatic Headroom are disabled while editing', (
+    tester,
+  ) async {
+    await _page(tester);
+    OutlinedButton reset() => tester.widget(
+      find.ancestor(
+        of: find.text(_en.eqReset),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(reset().onPressed, isNotNull);
+    await _open(tester);
+    expect(reset().onPressed, isNull);
+    expect(
+      tester
+          .widget<NavisSwitchListTile>(find.byType(NavisSwitchListTile))
+          .onChanged,
+      isNull,
+    );
+    _screen(tester).editNumber(EqParameter.preamp);
+    await tester.pumpAndSettle();
+    expect(reset().onPressed, isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('toggling the master switch mid number entry closes the entry', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    _screen(tester).editNumber(EqParameter.preamp);
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('eq-edit-preamp'), '4.5');
+    await tester.tap(_key('eq-enable'));
+    await tester.pumpAndSettle();
+    expect(_key('eq-edit-preamp'), findsNothing);
+    expect(_editor, findsOneWidget);
+    expect(_state(container).configuration.preampDb, 0);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('number entry: Enter applies, Escape cancels and stays editing', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _open(tester);
+    _screen(tester).editNumber(EqParameter.preamp);
+    await tester.pumpAndSettle();
+    expect(desktopFocusedTextInputClearsOnEscape(), isTrue);
+    await tester.enterText(_key('eq-edit-preamp'), '3');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(_state(container).configuration.preampDb, 3);
+    _screen(tester).editNumber(EqParameter.preamp);
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('eq-edit-preamp'), '5');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_key('eq-edit-preamp'), findsNothing);
+    expect(_editor, findsOneWidget);
+    expect(_state(container).configuration.preampDb, 3);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a focused fader counts as a focused control for the shell', (
+    tester,
+  ) async {
+    await _page(tester);
+    await _open(tester);
+    await tester.tap(_key('eq-fader-1'));
+    await tester.pumpAndSettle();
+    expect(desktopCommandBlockedByFocusedControl(), isTrue);
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'Advanced inline: bounded graph, no nested scroll, page scrolls',
+    (tester) async {
+      await _page(
+        tester,
+        size: const Size(952, 700),
+        config: eqPrecisionFixture,
+      );
+      await _open(tester);
+      final height = tester.getSize(find.byType(EqGraphEditor)).height;
+      expect(height, inInclusiveRange(240, 340));
+      expect(find.byType(Scrollable), findsOneWidget);
+      expect(_key('eq-add-band'), findsOneWidget);
+      await tester.tap(_key('eq-add-band'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EqEditorScreen), findsOneWidget);
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      expect(scroll.position.maxScrollExtent, greaterThan(0));
+    },
+    skip: !sqliteAvailable,
+  );
+
+  for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+    testWidgets('a fader drag with ${kind.name} does not scroll the page', (
+      tester,
+    ) async {
+      final container = await _page(
+        tester,
+        size: const Size(952, 520),
+        home: Builder(
+          builder: (context) => ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse},
+            ),
+            child: const EqNoticeFrame(child: EqualizerScreen()),
+          ),
+        ),
+      );
+      await _open(tester);
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      expect(scroll.position.maxScrollExtent, greaterThan(0));
+      await tester.drag(_key('eq-fader-1'), const Offset(0, -60), kind: kind);
+      await tester.pumpAndSettle();
+      expect(_gain(container, 1), greaterThan(0));
+      expect(scroll.position.pixels, 0);
+    }, skip: !sqliteAvailable);
+  }
+
+  testWidgets('text 2.0 and narrow panes do not overflow', (tester) async {
+    for (final size in [const Size(632, 900), const Size(952, 900)]) {
+      await _page(tester, size: size, scale: 2);
+      await _open(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  }, skip: !sqliteAvailable);
+
+  testWidgets(
+    'diagnostics close: discard drops the draft, keep and none keep it',
+    (tester) async {
+      final container = await _page(tester);
+      await _open(tester);
+      await _drag(tester, 1, -60);
+      await _screen(tester).requestClose(interactive: false);
+      await tester.pumpAndSettle();
+      expect(_editor, findsNothing);
+      expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+      await _open(tester);
+      _screen(tester).editNumber(EqParameter.preamp);
+      await _screen(tester).requestClose(interactive: false);
+      await tester.pumpAndSettle();
+      expect(_editor, findsOneWidget); // first close only cancels the number
+      await _screen(tester).requestClose(answer: 'discard', interactive: false);
+      await tester.pumpAndSettle();
+      expect(_editor, findsNothing);
+      expect(
+        _state(container).hasDraft(_state(container).workspaceId),
+        isFalse,
+      );
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets(
+    'engine reload mid-edit drops the editor, Resume Editing returns',
+    (tester) async {
+      final container = await _page(tester);
+      await _open(tester);
+      await _drag(tester, 1, -60);
+      container.invalidate(equalizerProvider);
+      await tester.pumpAndSettle();
+      expect(_editor, findsNothing);
+      expect(find.text(_en.eqResumeEditing), findsOneWidget);
+      expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets(
+    'Back as the Mini Player fallback page keeps the draft, no prompt',
+    (tester) async {
+      final container = await _page(
+        tester,
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const EqualizerScreen()),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('go'));
+      await tester.pumpAndSettle();
+      await _open(tester);
+      await _drag(tester, 1, -60);
+      final popped = await Navigator.of(tester.element(_editor)).maybePop();
+      await tester.pumpAndSettle();
+      expect(popped, isTrue);
+      expect(find.text('go'), findsOneWidget);
+      expect(_state(container).hasDraft(_state(container).workspaceId), isTrue);
+    },
+    skip: !sqliteAvailable,
+  );
+}

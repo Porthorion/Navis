@@ -15,6 +15,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart'
 import 'package:navis/src/features/equalizer/presentation/eq_zones.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
+import 'package:navis/src/routing/desktop_commands.dart' show EscapeClearsText;
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
@@ -496,6 +497,7 @@ class EqBandInspector extends StatelessWidget {
     this.collapsed = false,
     this.onToggle,
     this.wide = false,
+    this.embedded = false,
     super.key,
   });
 
@@ -524,6 +526,10 @@ class EqBandInspector extends StatelessWidget {
   final bool collapsed;
   final VoidCallback? onToggle;
   final bool wide;
+
+  /// Inside a page that scrolls (the desktop inline editor): the list sizes to
+  /// its content and never scrolls on its own.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -582,7 +588,8 @@ class EqBandInspector extends StatelessWidget {
           );
     return ListView(
       key: const ValueKey('eq-band-controls'),
-      shrinkWrap: dock && collapsed,
+      shrinkWrap: embedded || (dock && collapsed),
+      physics: embedded ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.only(bottom: 12),
       children: [
         ?stripRow,
@@ -870,9 +877,12 @@ class EqFaderPanel extends StatelessWidget {
     required this.onStep,
     required this.onEdit,
     required this.onEditAdvanced,
+    this.showStepper = true,
     super.key,
   });
 
+  /// False on desktop, where wheel, drag and typing replace the − / + row.
+  final bool showStepper;
   final EqConfiguration configuration;
   final int? selected;
   final void Function(int index, EqFilter filter) onUpdateBand;
@@ -942,98 +952,101 @@ class EqFaderPanel extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: _inset,
-            child: Row(
-              children: [
-                IconButton.filledTonal(
-                  key: const ValueKey('eq-fader-minus'),
-                  tooltip: l10n.eqDecreaseGain,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 56,
-                    height: 56,
+          if (showStepper) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: _inset,
+              child: Row(
+                children: [
+                  IconButton.filledTonal(
+                    key: const ValueKey('eq-fader-minus'),
+                    tooltip: l10n.eqDecreaseGain,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 56,
+                      height: 56,
+                    ),
+                    onPressed: filter.usesGain && filter.gainDb > -24
+                        ? () => onStep(-.5)
+                        : null,
+                    icon: const Icon(Icons.remove),
                   ),
-                  onPressed: filter.usesGain && filter.gainDb > -24
-                      ? () => onStep(-.5)
-                      : null,
-                  icon: const Icon(Icons.remove),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    label: l10n.eqGain,
-                    value: '${eqFaderGain(filter.gainDb)} dB',
-                    hint: l10n.eqEnterExact,
-                    excludeSemantics: true,
-                    child: Material(
-                      color: colors.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(NavisRadius.lg),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: const ValueKey('eq-fader-gain'),
-                        onTap: filter.usesGain
-                            ? () => onEdit(EqParameter.gain)
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      l10n.eqGain,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                    Text(
-                                      '${eqFaderGain(filter.gainDb)} dB',
-                                      style: theme.textTheme.headlineSmall
-                                          ?.copyWith(
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                  ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      label: l10n.eqGain,
+                      value: '${eqFaderGain(filter.gainDb)} dB',
+                      hint: l10n.eqEnterExact,
+                      excludeSemantics: true,
+                      child: Material(
+                        color: colors.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(NavisRadius.lg),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('eq-fader-gain'),
+                          onTap: filter.usesGain
+                              ? () => onEdit(EqParameter.gain)
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        l10n.eqGain,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      Text(
+                                        '${eqFaderGain(filter.gainDb)} dB',
+                                        style: theme.textTheme.headlineSmall
+                                            ?.copyWith(
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              Icon(
-                                Icons.edit_outlined,
-                                size: 20,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ],
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 20,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                IconButton.filledTonal(
-                  key: const ValueKey('eq-fader-plus'),
-                  tooltip: l10n.eqIncreaseGain,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 56,
-                    height: 56,
+                  const SizedBox(width: 12),
+                  IconButton.filledTonal(
+                    key: const ValueKey('eq-fader-plus'),
+                    tooltip: l10n.eqIncreaseGain,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 56,
+                      height: 56,
+                    ),
+                    onPressed: filter.usesGain && filter.gainDb < 24
+                        ? () => onStep(.5)
+                        : null,
+                    icon: const Icon(Icons.add),
                   ),
-                  onPressed: filter.usesGain && filter.gainDb < 24
-                      ? () => onStep(.5)
-                      : null,
-                  icon: const Icon(Icons.add),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
         const SizedBox(height: 4),
         EqParameterTile(
@@ -1111,33 +1124,39 @@ class EqNumberEditor extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: TextFormField(
-                    key: ValueKey('eq-edit-$parameter'),
-                    controller: controller,
-                    focusNode: focusNode,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
+                  // Escape cancels the number; the shell keeps out of its way.
+                  child: EscapeClearsText(
+                    child: TextFormField(
+                      key: ValueKey('eq-edit-$parameter'),
+                      controller: controller,
+                      focusNode: focusNode,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      textInputAction: TextInputAction.done,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                      decoration: InputDecoration(
+                        labelText: bandNumber == null
+                            ? label
+                            : l10n.eqEditingValue(
+                                l10n.eqBand(bandNumber!),
+                                label,
+                              ),
+                        suffixText: unit,
+                        helperText: l10n.eqRange(
+                          bound(minimum),
+                          bound(maximum),
+                        ),
+                        helperMaxLines: 2,
+                        errorText: error,
+                        errorMaxLines: 3,
+                      ),
+                      onChanged: onChanged,
+                      onFieldSubmitted: (_) => onSubmitted(),
                     ),
-                    textInputAction: TextInputAction.done,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                    decoration: InputDecoration(
-                      labelText: bandNumber == null
-                          ? label
-                          : l10n.eqEditingValue(
-                              l10n.eqBand(bandNumber!),
-                              label,
-                            ),
-                      suffixText: unit,
-                      helperText: l10n.eqRange(bound(minimum), bound(maximum)),
-                      helperMaxLines: 2,
-                      errorText: error,
-                      errorMaxLines: 3,
-                    ),
-                    onChanged: onChanged,
-                    onFieldSubmitted: (_) => onSubmitted(),
                   ),
                 ),
                 const SizedBox(width: 8),

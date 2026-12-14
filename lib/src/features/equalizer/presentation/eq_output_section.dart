@@ -12,7 +12,11 @@ import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart'
 /// headroom, the gain breakdown, application reason, legacy reset and
 /// recovery notices, Reset to Flat and the preset source (collapsed).
 class EqOutputSection extends ConsumerWidget {
-  const new({super.key});
+  const new({this.editing = false, super.key});
+
+  /// An inline editing session is open: Reset to Flat and Automatic Headroom
+  /// wait, so the session's snapshot and Undo stay coherent.
+  final bool editing;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -57,11 +61,13 @@ class EqOutputSection extends ConsumerWidget {
           title: Text(l10n.eqAutoHeadroom),
           subtitle: Text(l10n.eqAutoHeadroomDescription),
           value: value.configuration.autoHeadroom,
-          onChanged: (enabled) => unawaited(
-            controller.setConfiguration(
-              value.configuration.copyWith(autoHeadroom: enabled),
-            ),
-          ),
+          onChanged: editing
+              ? null
+              : (enabled) => unawaited(
+                  controller.setConfiguration(
+                    value.configuration.copyWith(autoHeadroom: enabled),
+                  ),
+                ),
         ),
         if (!value.configuration.autoHeadroom)
           Text(
@@ -107,15 +113,17 @@ class EqOutputSection extends ConsumerWidget {
         if (value.recoveryMessage != null) Text(value.recoveryMessage!),
         const SizedBox(height: 12),
         OutlinedButton.icon(
-          onPressed: () => unawaited(
-            controller.setConfiguration(
-              EqConfiguration.flat(
-                mode: value.configuration.mode == EqMode.importedFixed
-                    ? EqMode.advanced
-                    : value.configuration.mode,
-              ).copyWith(enabled: value.configuration.enabled),
-            ),
-          ),
+          onPressed: editing
+              ? null
+              : () => unawaited(
+                  controller.setConfiguration(
+                    EqConfiguration.flat(
+                      mode: value.configuration.mode == EqMode.importedFixed
+                          ? EqMode.advanced
+                          : value.configuration.mode,
+                    ).copyWith(enabled: value.configuration.enabled),
+                  ),
+                ),
           icon: const Icon(Icons.restart_alt),
           label: Text(l10n.eqReset),
         ),
