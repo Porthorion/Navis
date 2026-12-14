@@ -23,6 +23,7 @@ import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_playing_pill.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -4069,6 +4070,7 @@ void main() {
       TextScaler? textScaler,
       VoidCallback? onShowQueue,
       bool reduceMotion = false,
+      Brightness brightness = Brightness.light,
       ({String title, String artist})? playing,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
@@ -4136,6 +4138,7 @@ void main() {
         textScaler: textScaler,
         onShowQueue: onShowQueue,
         reduceMotion: reduceMotion,
+        brightness: brightness,
       );
       expect(tester.takeException(), isNull);
       return (container: container, spy: spy);
@@ -5708,6 +5711,171 @@ void main() {
         ),
       );
     }, skip: !sqliteAvailable);
+
+    // QU1 P2: at full the sheet owns the screen's top edge. The top bar (a
+    // second handle and the cast pill) leaves hit testing, semantics and focus,
+    // the sheet's own pill takes the band, and content clears the status bar.
+    group('QU1 P2 full owns the top edge', () {
+      const statusBar = 24.0;
+      final handleBand = find.byWidgetPredicate((w) {
+        final c = w is Container ? w.constraints : null;
+        return c != null &&
+            c.minWidth == 36 &&
+            c.maxWidth == 36 &&
+            c.minHeight == 4 &&
+            c.maxHeight == 4;
+      });
+      final sheetPill = find.byWidgetPredicate((w) {
+        final c = w is Container ? w.constraints : null;
+        return c != null &&
+            c.minWidth == 22 &&
+            c.maxWidth == 22 &&
+            c.minHeight == 4 &&
+            c.maxHeight == 4;
+      });
+      // The top bar's handle sits under these while the bar is live.
+      bool barLive(WidgetTester tester) {
+        if (handleBand.evaluate().isEmpty) return false;
+        bool excluded(Finder f) => f.evaluate().isNotEmpty;
+        final dead =
+            excluded(
+              find.ancestor(
+                of: handleBand,
+                matching: find.byWidgetPredicate(
+                  (w) => w is ExcludeSemantics && w.excluding,
+                ),
+              ),
+            ) ||
+            excluded(
+              find.ancestor(
+                of: handleBand,
+                matching: find.byWidgetPredicate(
+                  (w) => w is ExcludeFocus && w.excluding,
+                ),
+              ),
+            );
+        return !dead && handleBand.hitTestable().evaluate().isNotEmpty;
+      }
+
+      Future<ProviderContainer> openFull(
+        WidgetTester tester,
+        String layout, {
+        bool casting = false,
+        Brightness brightness = Brightness.light,
+      }) async {
+        tester.view.padding = const FakeViewPadding(top: statusBar);
+        tester.view.viewPadding = const FakeViewPadding(top: statusBar);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+        final p = await pump(
+          tester,
+          const Size(390, 844),
+          layout: layout,
+          cast: casting,
+          casting: casting,
+          brightness: brightness,
+        );
+        final stack = p.container.read(playerOverlayStackProvider.notifier);
+        stack.expand();
+        stack.showQueue();
+        await tester.pumpAndSettle();
+        expect(find.byType(QueueSheet), findsOneWidget);
+        return p.container;
+      }
+
+      for (final layout in const <String>[
+        'classic',
+        'upNext',
+        'justTheMusic',
+        'coverFirst',
+      ]) {
+        testWidgets('$layout: the top bar is live at rest and gone at full', (
+          tester,
+        ) async {
+          tester.view.padding = const FakeViewPadding(top: statusBar);
+          tester.view.viewPadding = const FakeViewPadding(top: statusBar);
+          addTearDown(tester.view.resetPadding);
+          addTearDown(tester.view.resetViewPadding);
+          final p = await pump(tester, const Size(390, 844), layout: layout);
+          expect(barLive(tester), isTrue, reason: 'rest');
+          final stack = p.container.read(playerOverlayStackProvider.notifier);
+          stack.expand();
+          stack.showQueue();
+          await tester.pumpAndSettle();
+          expect(barLive(tester), isFalse, reason: 'full');
+          stack.hideQueue();
+          await tester.pumpAndSettle();
+          expect(barLive(tester), isTrue, reason: 'back at rest');
+        }, skip: !sqliteAvailable);
+
+        testWidgets('$layout: the sheet spans the screen and its pill clears '
+            'the status bar', (tester) async {
+          await openFull(tester, layout);
+          expect(
+            tester.getRect(find.byType(NowPlayingQueueSheet)).top,
+            0,
+            reason: 'the sheet reaches the screen top',
+          );
+          expect(
+            tester.getTopLeft(sheetPill).dy,
+            closeTo(statusBar + 8, 0.5),
+            reason: 'the pill sits one gap under the status bar',
+          );
+        }, skip: !sqliteAvailable);
+
+        testWidgets('$layout: a drag down from the pill in the old top-bar '
+            'band moves the sheet, not the player', (tester) async {
+          final container = await openFull(tester, layout);
+          final pill = tester.getCenter(sheetPill);
+          expect(pill.dy, lessThan(statusBar + 18), reason: 'the old bar band');
+          final g = await tester.startGesture(pill);
+          for (var i = 0; i < 12; i++) {
+            await g.moveBy(const Offset(0, 40));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await g.up();
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(find.byType(QueueSheet), findsNothing);
+          expect(container.read(playerSheetExpandedProvider), isTrue);
+          expect(container.read(queueOverlayVisibleProvider), isFalse);
+        }, skip: !sqliteAvailable);
+      }
+
+      for (final brightness in Brightness.values) {
+        testWidgets('Classic ${brightness.name}: status icons follow the '
+            'sheet surface', (tester) async {
+          await openFull(tester, 'classic', brightness: brightness);
+          final region = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+            find.descendant(
+              of: find.byType(NowPlayingQueueSheet),
+              matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+            ),
+          );
+          final surface = Theme.of(
+            tester.element(find.byType(NowPlayingQueueSheet)),
+          ).colorScheme.surfaceContainerLow;
+          final onLight =
+              ThemeData.estimateBrightnessForColor(surface) == Brightness.light;
+          expect(region.sized, isTrue);
+          expect(
+            region.value.statusBarIconBrightness,
+            onLight ? Brightness.dark : Brightness.light,
+          );
+        }, skip: !sqliteAvailable);
+      }
+
+      testWidgets('Classic casting: the cast pill goes with the top bar', (
+        tester,
+      ) async {
+        await openFull(tester, 'classic', casting: true);
+        expect(find.byType(CastPlayingPill).hitTestable(), findsNothing);
+      }, skip: !sqliteAvailable);
+    });
 
     testWidgets('golden tablet 1280x800', (tester) async {
       await upNextGolden(

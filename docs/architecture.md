@@ -3021,6 +3021,20 @@ never while the last frame's travel is at the strong-fling speed; animations
 play none. A host without a finger on
 the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and
 `dragCancel`.
+At full the sheet owns the screen's top edge (QU1 P2). A portrait phone body
+that hosts it runs full-bleed (a hit test stops at its parent's bounds, so a
+sheet bled up by paint alone would lose touches in the bled band): the
+screen's `Stack` puts the body in `Positioned.fill` with the top bar floating
+over it, and `_NowPlayingBody.topBarExtent` (status bar + bar) shifts Classic,
+Just the Music and Up Next's column down by that much, with `MediaQuery`'s top
+padding removed there. The column keeps the constraints the `SafeArea` and bar
+gave it (the fit helpers and every rest golden see its height); Cover First
+already drew under the bar. The sheet's `bodyHeight` is the full-bleed height
+(`_range` and `halfTop` grow by the extent). Inside the surface the top padding
+is `clamp(safeTop - sheetTopY, 0, safeTop)`, and an `AnnotatedRegion` sets the
+status-bar icon brightness from the surface colour. `topBarFade` (a notifier
+the screen owns, like `halfFade`) rises 0 → 1 as the sheet covers the bar; the
+bar fades and, from the first overlap, leaves hit testing, semantics and focus.
 `withQueueSheet(body, claimRegions:, claimExclusions:)` in `now_playing_screen.dart`
 is the one way a phone body hosts it. A pull raises the sheet only from the
 body's controls: Classic the transport and action row, Cover First its whole

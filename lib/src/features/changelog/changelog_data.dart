@@ -417,6 +417,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Phones: the open Up Next panel now reaches the top of the screen. The '
+        'player\'s own handle and cast pill make way for it, its handle sits '
+        'under the status bar, and you can pull it down from there.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Tablets: the Up Next list in Now Playing fills the height it has '
         '(at least two rows, no longer capped at six). On the desktop, Just '
         'the Music puts Cast at the top right, before the side panel and Mini '

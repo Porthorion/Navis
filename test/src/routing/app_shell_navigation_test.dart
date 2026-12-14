@@ -16681,6 +16681,31 @@ void main() {
       expect(sheetRow, findsNothing);
     });
 
+    // QU1 P2: at full the sheet owns the screen's top edge; its pill sits where
+    // the player's own handle was, so a pull from it moves the sheet and the
+    // player (whose drag is off at full) stays open.
+    testWidgets('QU1 P2: a drag down from the sheet pill at full goes back to '
+        'the peek and never collapses the player', (tester) async {
+      final container = await open(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(sheetRow, findsOneWidget);
+      final pill = find.byWidgetPredicate((w) {
+        final c = w is Container ? w.constraints : null;
+        return c != null && c.maxWidth == 22 && c.maxHeight == 4;
+      });
+      final g = await tester.startGesture(tester.getCenter(pill));
+      for (var i = 0; i < 12; i++) {
+        await g.moveBy(const Offset(0, 40));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      await bounded(tester);
+      expect(queueOpen(container), isFalse);
+      expect(expanded(container), isTrue, reason: 'the player stays open');
+      expect(sheetRow, findsNothing);
+    });
+
     testWidgets('queue-only with Now Playing collapsed keeps the overlay, '
         'expanding hands the queue to the sheet', (tester) async {
       final container = await open(tester, expand: false);

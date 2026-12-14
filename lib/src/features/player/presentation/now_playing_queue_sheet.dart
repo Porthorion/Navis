@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,6 +66,8 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
     this.halfRows = 0,
     this.halfBlock,
     this.halfFade,
+    this.topBarExtent = 0,
+    this.topBarFade,
     this.hiddenRest = false,
     this.midStopMinUpcoming,
     this.innerDrag,
@@ -77,7 +80,9 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   /// The peek panel's height ([nowPlayingUpNextPeekHeight], compact rows).
   final double peekHeight;
 
-  /// The body's height: the sheet's top at full.
+  /// The body's height: the sheet's top at full. A host that gives the sheet
+  /// the screen's top edge passes the full-bleed height (the sheet's own
+  /// origin is the screen's top).
   final double bodyHeight;
 
   /// The bottom safe inset; the sheet bleeds under it like the peek.
@@ -100,6 +105,14 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
   /// 0 at the peek, 1 from half up: how far the rest block has given way to
   /// [halfBlock]. The host fades its rest block (and ignores it) by this.
   final ValueNotifier<double>? halfFade;
+
+  /// QU1 P2: the band at the screen's top (status bar plus the player's top
+  /// bar) that the sheet covers on its way to full, 0 when it covers none.
+  final double topBarExtent;
+
+  /// 0 while the sheet is clear of that band, 1 once it reaches the screen's
+  /// top; the host fades its top bar by it (the bar paints above the sheet).
+  final ValueNotifier<double>? topBarFade;
 
   /// The sheet rests below the body, out of sight and out of reach (pass
   /// `peekRows: 0` and `peekHeight: 0`): the mid stop ([halfTop], without a
@@ -297,6 +310,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
         : (value / math.max(0.01, _halfValue)).clamp(0.0, 1.0);
     final notifier = widget.halfFade;
     if (notifier != null && notifier.value != fade) notifier.value = fade;
+    _syncTopBarFade();
     // The queue takes focus once the sheet is at full, not on the first
     // frame of a drag that has not got there.
     final full = value >= 0.999;
@@ -308,6 +322,18 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     } else if (!full) {
       _wasFull = false;
     }
+  }
+
+  /// How far the sheet has risen into the top bar's band (the sheet's top is
+  /// `(1 - value) * range` from the screen's top).
+  void _syncTopBarFade() {
+    final notifier = widget.topBarFade;
+    if (notifier == null) return;
+    final extent = widget.topBarExtent;
+    final fade = extent <= 0
+        ? 0.0
+        : (1 - (1 - _controller.value) * _range / extent).clamp(0.0, 1.0);
+    if (notifier.value != fade) notifier.value = fade;
   }
 
   void _attach(PlayerSheetInnerDrag? relay) {
@@ -388,6 +414,12 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   @override
   void didUpdateWidget(NowPlayingQueueSheet old) {
     super.didUpdateWidget(old);
+    if (old.topBarExtent != widget.topBarExtent ||
+        old.topBarFade != widget.topBarFade) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncTopBarFade();
+      });
+    }
     if (old.innerDrag != widget.innerDrag) {
       _detach(old.innerDrag);
       _attach(widget.innerDrag);
@@ -745,6 +777,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final fullHeight = widget.bodyHeight + widget.bottomInset;
+    final safeTop = MediaQuery.paddingOf(context).top;
     // Watched so the half offer follows the queue (two upcoming songs).
     ref.watch(queueProvider);
     ref.watch(playerStateProvider.select((s) => s.currentIndex));
@@ -852,100 +885,119 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   : nowPlayingUpNextPeekHeight(context, rows, compact: true);
               // At rest the peek paints the panel itself (rounded top, bleeding
               // under the inset); the surface only joins once the sheet moves.
+              // Where the sheet's top sits on the screen: content clears the
+              // status bar exactly as far as the sheet overlaps it.
+              final topPad = (safeTop - ((1 - progress) * _range + stripShift))
+                  .clamp(0.0, safeTop);
+              final surfaceColor = theme.colorScheme.surfaceContainerLow;
+              final onLight =
+                  ThemeData.estimateBrightnessForColor(surfaceColor) ==
+                  Brightness.light;
               final surface = DecoratedBox(
                 key: _surfaceKey,
                 decoration: BoxDecoration(
-                  color: progress > 0
-                      ? theme.colorScheme.surfaceContainerLow
-                      : null,
+                  color: progress > 0 ? surfaceColor : null,
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(NavisRadius.xl),
                   ),
                 ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: <Widget>[
-                    if (fade < 1)
-                      Positioned(
-                        key: const ValueKey<String>('nowPlayingQueueSheetPeek'),
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        height: panelHeight,
-                        child: IgnorePointer(
-                          ignoring: fade > 0.5,
-                          child: ExcludeSemantics(
-                            excluding: fade > 0.5,
-                            child: Opacity(
-                              opacity: 1 - fade,
-                              child: NowPlayingUpNextPeek(
-                                rows: rows,
-                                compactRows: true,
-                                castStatus: widget.hiddenRest,
-                                swipeOpens: false,
-                                bottomBleed: widget.bottomInset,
-                                onOpenQueue: _goFull,
-                              ),
+                child: Padding(
+                  padding: EdgeInsets.only(top: topPad),
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        if (fade < 1)
+                          Positioned(
+                            key: const ValueKey<String>(
+                              'nowPlayingQueueSheetPeek',
                             ),
-                          ),
-                        ),
-                      ),
-                    if (fade > 0)
-                      Positioned.fill(
-                        key: const ValueKey<String>('nowPlayingQueueSheetFull'),
-                        child: FocusScope(
-                          node: _fullScope,
-                          child: IgnorePointer(
-                            ignoring: fade < 0.5,
-                            child: ExcludeSemantics(
-                              excluding: fade < 0.5,
-                              child: Opacity(
-                                opacity: fade,
-                                child: Column(
-                                  children: <Widget>[
-                                    Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 8,
-                                          bottom: 4,
-                                        ),
-                                        child: Container(
-                                          width: 22,
-                                          height: 4,
-                                          decoration: BoxDecoration(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant
-                                                .withValues(alpha: 0.4),
-                                            borderRadius: NavisRadius.pillAll,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    _nowPlayingRow(context),
-                                    Expanded(
-                                      child: QueueSheet(
-                                        scrollController: _scroll,
-                                        sheetDragActive: _drag.draggingSheet,
-                                        onReorderDragChanged:
-                                            _drag.setReorderActive,
-                                        onItemSwipeActiveChanged:
-                                            _drag.setItemSwiping,
-                                        onClose: widget.onCloseQueue,
-                                        embeddedMode: true,
-                                        showBottomBar: true,
-                                        showCloseButton: false,
-                                        collapseButton: true,
-                                      ),
-                                    ),
-                                  ],
+                            left: 0,
+                            right: 0,
+                            top: 0,
+                            height: panelHeight,
+                            child: IgnorePointer(
+                              ignoring: fade > 0.5,
+                              child: ExcludeSemantics(
+                                excluding: fade > 0.5,
+                                child: Opacity(
+                                  opacity: 1 - fade,
+                                  child: NowPlayingUpNextPeek(
+                                    rows: rows,
+                                    compactRows: true,
+                                    castStatus: widget.hiddenRest,
+                                    swipeOpens: false,
+                                    bottomBleed: widget.bottomInset,
+                                    onOpenQueue: _goFull,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
+                        if (fade > 0)
+                          Positioned.fill(
+                            key: const ValueKey<String>(
+                              'nowPlayingQueueSheetFull',
+                            ),
+                            child: FocusScope(
+                              node: _fullScope,
+                              child: IgnorePointer(
+                                ignoring: fade < 0.5,
+                                child: ExcludeSemantics(
+                                  excluding: fade < 0.5,
+                                  child: Opacity(
+                                    opacity: fade,
+                                    child: Column(
+                                      children: <Widget>[
+                                        Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 8,
+                                              bottom: 4,
+                                            ),
+                                            child: Container(
+                                              width: 22,
+                                              height: 4,
+                                              decoration: BoxDecoration(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant
+                                                    .withValues(alpha: 0.4),
+                                                borderRadius:
+                                                    NavisRadius.pillAll,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        _nowPlayingRow(context),
+                                        Expanded(
+                                          child: QueueSheet(
+                                            scrollController: _scroll,
+                                            sheetDragActive:
+                                                _drag.draggingSheet,
+                                            onReorderDragChanged:
+                                                _drag.setReorderActive,
+                                            onItemSwipeActiveChanged:
+                                                _drag.setItemSwiping,
+                                            onClose: widget.onCloseQueue,
+                                            embeddedMode: true,
+                                            showBottomBar: true,
+                                            showCloseButton: false,
+                                            collapseButton: true,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               );
               // One stable wrapper: the tracker's Listener around the plain
@@ -962,7 +1014,20 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                   onVerticalDragUpdate: trackerOwns ? null : _detectorUpdate,
                   onVerticalDragEnd: trackerOwns ? null : _detectorEnd,
                   onVerticalDragCancel: trackerOwns ? null : _detectorCancel,
-                  child: surface,
+                  // The status icons follow the surface where it covers the
+                  // screen's top (a sized region: it wins only there).
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    sized: true,
+                    value: SystemUiOverlayStyle(
+                      statusBarIconBrightness: onLight
+                          ? Brightness.dark
+                          : Brightness.light,
+                      statusBarBrightness: onLight
+                          ? Brightness.light
+                          : Brightness.dark,
+                    ),
+                    child: surface,
+                  ),
                 ),
               );
               // At exactly 0 the panel would sit in the inset strip, so it stays
