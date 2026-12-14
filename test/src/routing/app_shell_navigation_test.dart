@@ -14977,7 +14977,8 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
         await tester.pumpAndSettle();
         expect(find.byType(EqPresetLibrary), findsOneWidget);
-        expect(find.text(en.eqChoosePreset), findsOneWidget);
+        // The popover has no visible title: the field above it says "Preset".
+        expect(find.text(en.eqChoosePreset), findsNothing);
       });
     }
     testWidgets('a notice shown from the preset sheet library is visible', (

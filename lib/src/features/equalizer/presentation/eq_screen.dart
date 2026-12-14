@@ -147,9 +147,13 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       ? l10n.eqEditCopy
       : l10n.eqEditPreset;
 
-  Widget _editButton(EqState value) => FilledButton.icon(
+  /// [inline] sizes the button to its label (beside the summary); otherwise it
+  /// fills the row.
+  Widget _editButton(EqState value, {bool inline = false}) => FilledButton.icon(
     key: const ValueKey('eq-edit'),
-    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+    style: FilledButton.styleFrom(
+      minimumSize: inline ? const Size(0, 52) : const Size.fromHeight(52),
+    ),
     onPressed: _edit,
     icon: const Icon(Icons.edit_outlined),
     label: Text(_editLabel(value)),
@@ -367,7 +371,115 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     );
   }
 
-  Widget _body(EqState value) {
+  /// Phones keep one column (the preset card, then the Output heading and
+  /// section). Desktop and tablets give the Output section its own card, and
+  /// put the two cards side by side from a 900 wide page (text scale <= 1.4).
+  Widget _body(EqState value) => LayoutBuilder(
+    builder: (context, constraints) {
+      final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
+      final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+      final pane = constraints.maxWidth;
+      final twoColumns = !phone && pane >= 900 && scale <= 1.4;
+      final outputWidth = (pane * .4).clamp(320.0, 400.0);
+      // Page padding 16 + 16, the 24 gap and the card's own 16 + 16 padding.
+      final contentWidth = math.min(pane - 32, 1280);
+      final curveHeight = twoColumns
+          ? ((contentWidth - 24 - outputWidth - 32) * .55).clamp(200.0, 360.0)
+          : 200.0;
+      final innerWidth =
+          (twoColumns
+              ? contentWidth - 24 - outputWidth
+              : math.min(contentWidth, 720)) -
+          32;
+      final card = _presetCard(
+        value,
+        wide: !phone,
+        curveHeight: curveHeight,
+        // The summary needs room beside the button: stack at large text or
+        // in a narrow card.
+        stackEdit: scale > 1.3 || innerWidth < 380,
+      );
+      final Widget content;
+      if (phone) {
+        content = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            card,
+            const SizedBox(height: 24),
+            Semantics(
+              header: true,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                child: Text(
+                  l10n.eqOutput,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+            const EqOutputSection(),
+          ],
+        );
+      } else if (twoColumns) {
+        content = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: card),
+            const SizedBox(width: 24),
+            SizedBox(width: outputWidth, child: _outputCard()),
+          ],
+        );
+      } else {
+        content = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [card, const SizedBox(height: 24), _outputCard()],
+        );
+      }
+      return SingleChildScrollView(
+        key: const ValueKey('eq-view'),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: twoColumns ? 1280 : 720),
+            child: content,
+          ),
+        ),
+      );
+    },
+  );
+
+  /// The Output section in a card of its own (desktop and tablets).
+  Widget _outputCard() => Card(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    margin: EdgeInsets.zero,
+    shape: const RoundedRectangleBorder(borderRadius: NavisRadius.xlAll),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                l10n.eqOutput,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          ),
+          const EqOutputSection(),
+        ],
+      ),
+    ),
+  );
+
+  Widget _presetCard(
+    EqState value, {
+    required bool wide,
+    required double curveHeight,
+    required bool stackEdit,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final config = value.configuration;
@@ -425,12 +537,19 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                 configuration: config,
                 reference: reference,
                 sampleRate: value.application?.responseSampleRate ?? 48000,
-                height: 200,
+                height: curveHeight,
                 showCaption: false,
               ),
             ),
           ),
         );
+    final summaryText = Text(
+      summary,
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
+    );
     final card = Card(
       color: colors.surfaceContainerLow,
       margin: EdgeInsets.zero,
@@ -479,112 +598,101 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
             const SizedBox(height: 12),
             _chips(value),
             const SizedBox(height: 12),
-            Text(
-              summary,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
+            if (wide && !stackEdit)
+              Row(
+                children: [
+                  Expanded(child: summaryText),
+                  const SizedBox(width: 16),
+                  _editButton(value, inline: true),
+                ],
+              )
+            else
+              summaryText,
             if (builtIn) ...[
               const SizedBox(height: 8),
               Text(
                 l10n.eqBuiltInNote,
-                textAlign: TextAlign.center,
+                textAlign: wide ? TextAlign.start : TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
             ],
-            const SizedBox(height: 16),
-            _editButton(value),
+            if (!wide || stackEdit) ...[
+              const SizedBox(height: 16),
+              _editButton(value),
+            ],
           ],
         ),
       ),
     );
-    return SingleChildScrollView(
-      key: const ValueKey('eq-view'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      child: Align(
-        alignment: Alignment.topCenter,
-        // One column on every width: the phone layout, centred on desktop.
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              card,
-              const SizedBox(height: 24),
-              Semantics(
-                header: true,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Text(
-                    l10n.eqOutput,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-              ),
-              const EqOutputSection(),
-            ],
-          ),
-        ),
-      ),
-    );
+    return card;
   }
 
   /// Choose a Preset: a bottom sheet on phones, a popover anchored to the
   /// field on wider windows. Tapping a preset applies it and closes it.
-  Future<void> _choosePreset(BuildContext anchor) => showNavisModalSheet<void>(
-    context: context,
-    anchorContext: anchor,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    popoverWidth: 420,
-    builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
-      return ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheetContext).height * .85,
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  l10n.eqChoosePreset,
-                  style: theme.textTheme.titleLarge,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.eqChoosePresetHint,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              EqPresetLibrary(
-                onDeleted: _onDeleted,
-                host: _host,
-                importing: _importing,
-                // Once: a second tap during the exit animation must not pop
-                // the page underneath.
-                onSelected: () {
-                  if (ModalRoute.of(sheetContext)?.isCurrent ?? false) {
-                    Navigator.of(sheetContext).pop();
-                  }
-                },
-              ),
-            ],
+  Future<void> _choosePreset(BuildContext anchor) {
+    final adaptive = resolveAdaptiveContextFor(anchor);
+    final popover = adaptive.desktopRuntime || !adaptive.isPhoneFormFactor;
+    final box = anchor.findRenderObject();
+    // The popover is as wide as the field it opens from.
+    final fieldWidth = box is RenderBox && box.hasSize ? box.size.width : 420.0;
+    return showNavisModalSheet<void>(
+      context: context,
+      anchorContext: anchor,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      popoverWidth: fieldWidth.clamp(360.0, 560.0),
+      popoverSemanticsLabel: l10n.eqChoosePreset,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * .85,
           ),
-        ),
-      );
-    },
-  );
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // A popover opens from the field already labelled Preset: no
+                // title or hint (it is still named for screen readers).
+                if (!popover) ...[
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      l10n.eqChoosePreset,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    l10n.eqChoosePresetHint,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                EqPresetLibrary(
+                  onDeleted: _onDeleted,
+                  host: _host,
+                  importing: _importing,
+                  // Once: a second tap during the exit animation must not pop
+                  // the page underneath.
+                  onSelected: () {
+                    if (ModalRoute.of(sheetContext)?.isCurrent ?? false) {
+                      Navigator.of(sheetContext).pop();
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   /// Offers Undo for a deleted preset as a toast: it centres on the app
   /// window, and the Output section no longer carries an Undo button.

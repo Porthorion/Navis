@@ -224,10 +224,20 @@ precision; accepting an untouched numeric field does not round it.
 
 ## Editing workspace
 
-The Equalizer page is a read-only view: a single column capped at 720 px and
-centred, on phones and desktop alike. The app bar holds the On/Off switch alone. The card's selector shows the preset (a Built In tag for
+The Equalizer page is a read-only view. Phones show one column (the preset
+card, then the Output heading and section); desktop and tablets (any
+non-phone form factor) put Output in a card of its own and, once the page is
+900 px wide at text scale 1.4 or less, show the two cards side by side: the
+preset card fills the row, the Output card is 40% of the page (320–400 px), and
+the row is capped at 1280 px and centred (Output is on the left in RTL).
+Narrower pages, tablets in portrait and large text stack them in one column
+capped at 720 px. In two columns the curve grows with the card (200–360 px). On
+desktop and tablets the summary and the Edit button share a row, stacked (the
+button full width) above 1.3 text scale or in a card under 380 px wide. The
+app bar holds the On/Off switch alone. The card's selector shows the preset (a Built In tag for
 built-ins); tapping it opens **Choose a Preset**, a bottom sheet on phones and
-an anchored popover on desktop. The sheet holds Find in AutoEQ, Import and
+an anchored popover on desktop and tablets, as wide as the selector (360–560 px)
+and without the title and hint, which the "Preset" field already gives. The sheet holds Find in AutoEQ, Import and
 Save as New, then Your Presets and Built In; the per-preset menu reads Rename,
 Duplicate, Export, Delete (Rename and Delete only for your own presets). Tapping
 a preset applies it and closes the sheet; choosing a preset never changes the
