@@ -83,6 +83,7 @@ class EqFaderBankState extends State<EqFaderBank> {
     for (final node in _nodes) {
       node.dispose();
     }
+    _focused = null;
     _nodes = List.generate(
       widget.configuration.filters.length,
       (i) => FocusNode(debugLabel: 'eq-fader-$i'),
@@ -113,6 +114,8 @@ class EqFaderBankState extends State<EqFaderBank> {
     if (!widget.enabled || !widget.configuration.filters[index].usesGain) {
       return;
     }
+    // A second finger never takes over a drag that is already running.
+    if (_dragIndex != null) return;
     _dragIndex = index;
     _dragStartY = y;
     _dragStartGain = widget.configuration.filters[index].gainDb;
@@ -122,16 +125,16 @@ class EqFaderBankState extends State<EqFaderBank> {
     widget.onBegin();
   }
 
-  void _move(double y) {
+  void _move(int column, double y) {
     final index = _dragIndex;
-    if (index == null) return;
+    if (index == null || index != column) return;
     widget.onChanged(
       _with(index, _gainFor(_dragStartGain, y - _dragStartY, _dragHeight)),
     );
   }
 
-  void _end({bool cancel = false}) {
-    if (_dragIndex == null) return;
+  void _end(int column, {bool cancel = false}) {
+    if (_dragIndex != column) return;
     _dragIndex = null;
     if (cancel) {
       widget.onCancel();
@@ -148,13 +151,19 @@ class EqFaderBankState extends State<EqFaderBank> {
     _start(index, 0);
     if (_dragIndex == null) return;
     widget.onChanged(_with(index, _gainFor(_dragStartGain, dy, _dragHeight)));
-    _end(cancel: cancel);
+    _end(index, cancel: cancel);
   }
 
   KeyEventResult _key(int index, KeyEvent event) {
     if (event is KeyUpEvent || !widget.enabled) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
-    final fine = HardwareKeyboard.instance.isShiftPressed;
+    final fine = keyboard.isShiftPressed;
     final count = widget.configuration.filters.length;
     if (key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown) {
@@ -243,10 +252,16 @@ class EqFaderBankState extends State<EqFaderBank> {
         eqNumber(filter.frequencyHz, decimals: 0),
       ),
       value: value,
-      increasedValue: '${eqFaderGain(filter.gainDb + .5)} dB',
-      decreasedValue: '${eqFaderGain(filter.gainDb - .5)} dB',
-      onIncrease: editable ? () => widget.onStep(index, .5) : null,
-      onDecrease: editable ? () => widget.onStep(index, -.5) : null,
+      increasedValue:
+          '${eqFaderGain((filter.gainDb + .5).clamp(-_range, _range))} dB',
+      decreasedValue:
+          '${eqFaderGain((filter.gainDb - .5).clamp(-_range, _range))} dB',
+      onIncrease: editable && filter.gainDb < _range
+          ? () => widget.onStep(index, .5)
+          : null,
+      onDecrease: editable && filter.gainDb > -_range
+          ? () => widget.onStep(index, -.5)
+          : null,
       child: ExcludeSemantics(
         child: Focus(
           focusNode: _nodes[index],
@@ -265,14 +280,17 @@ class EqFaderBankState extends State<EqFaderBank> {
               _nodes[index].requestFocus();
               widget.onSelect(index);
             },
+            // A cancelled touch reverts the drag (before the recognizer would
+            // report it as an ordinary end).
+            onPointerCancel: (_) => _end(index, cancel: true),
             child: GestureDetector(
               key: ValueKey('eq-fader-$index'),
               behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
               onVerticalDragStart: (d) => _start(index, d.globalPosition.dy),
-              onVerticalDragUpdate: (d) => _move(d.globalPosition.dy),
-              onVerticalDragEnd: (_) => _end(),
-              onVerticalDragCancel: _end,
+              onVerticalDragUpdate: (d) => _move(index, d.globalPosition.dy),
+              onVerticalDragEnd: (_) => _end(index),
+              onVerticalDragCancel: () => _end(index, cancel: true),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: selected ? colors.surfaceContainerHigh : null,

@@ -252,7 +252,8 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// One ±[delta] dB step of the band as a single undo entry (the graph's
   /// `_step` pattern): the −/+ buttons, the keyboard and screen readers.
   void _stepGain(int index, double delta) {
-    if (_parameter != null) return;
+    // Not while a pointer drag owns the session or a number is being typed.
+    if (_parameter != null || _graphToken != null) return;
     final config = ref.read(equalizerProvider).requireValue.configuration;
     if (index < 0 || index >= config.filters.length) return;
     final filter = config.filters[index];
@@ -609,6 +610,10 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
             onEditAdvanced: () => unawaited(_advanced()),
           );
     final short = constraints.maxHeight < 320;
+    // The strip and hint give way to the bank while typing (the keyboard takes
+    // the height) and in short stacked panes.
+    final showStrip =
+        !editing && !(sideBySide ? short : constraints.maxHeight < 480);
     if (sideBySide) {
       final panelWidth = math
           .min(360, math.max(300, constraints.maxWidth * .34))
@@ -622,8 +627,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!short) strip,
-                  hint,
+                  if (showStrip) ...[strip, hint],
                   Expanded(child: bank),
                 ],
               ),
@@ -642,8 +646,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          strip,
-          hint,
+          if (showStrip) ...[strip, hint],
           Expanded(child: bank),
           const SizedBox(height: 8),
           ConstrainedBox(

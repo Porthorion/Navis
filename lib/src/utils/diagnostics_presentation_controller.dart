@@ -447,7 +447,10 @@ class DiagnosticsPresentationController {
         if (screen.usesFaders) throw const DiagnosticsPresentationUnavailable();
         return screen.profileGraph(index);
       case 'nudge':
-        await screen.nudge(up: value != 'down');
+        if (value != 'up' && value != 'down') {
+          throw const FormatException('nudge needs value up or down.');
+        }
+        await screen.nudge(up: value == 'up');
       case 'selectBand':
         screen.selectBand(index);
       case 'dragBand':

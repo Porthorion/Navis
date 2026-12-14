@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/rendering.dart';
@@ -434,6 +435,16 @@ void main() {
       );
       expect(_gain(container, 1), greaterThan(0));
       final before = _gain(container, 1);
+      Object? bad;
+      try {
+        await diagnostics.activateEqualizerControl(
+          action: 'nudge',
+          value: 'sideways',
+        );
+      } on Object catch (e) {
+        bad = e;
+      }
+      expect(bad, isA<FormatException>());
       await diagnostics.activateEqualizerControl(action: 'nudge', value: 'up');
       expect(_gain(container, 1), closeTo(before + .5, .001));
       await diagnostics.activateEqualizerControl(
@@ -460,6 +471,85 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  testWidgets('a second finger never takes over a running drag', (
+    tester,
+  ) async {
+    final container = await _mount(tester);
+    final a = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('eq-fader-track-2'))),
+      pointer: 1,
+    );
+    await a.moveBy(const Offset(0, -40));
+    await tester.pump();
+    final b = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('eq-fader-track-3'))),
+      pointer: 2,
+    );
+    await b.moveBy(const Offset(0, -60));
+    await tester.pump();
+    await a.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    expect(_gain(container, 2), greaterThan(0));
+    expect(_gain(container, 3), 0);
+    await _controller(container).undo();
+    await tester.pumpAndSettle();
+    expect(_gain(container, 2), 0);
+    expect(_controller(container).canUndo, isFalse);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a cancelled touch reverts the drag', (tester) async {
+    final container = await _mount(tester);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('eq-fader-track-1'))),
+    );
+    await gesture.moveBy(const Offset(0, -60));
+    await tester.pump();
+    expect(_gain(container, 1), greaterThan(0));
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(_gain(container, 1), 0);
+    expect(_controller(container).canUndo, isFalse);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('10 Bands with the keyboard up while typing does not overflow', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      size: const Size(375, 667),
+      keyboard: true,
+      configuration: EqConfiguration.flat(mode: EqMode.tenBand),
+    );
+    final state = tester.state<EqEditorScreenState>(
+      find.byType(EqEditorScreen),
+    );
+    state.editNumber('gain');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    unawaited(state.cancelNumber());
+    await tester.pumpAndSettle();
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a fader at the limit offers no further step', (tester) async {
+    final handle = tester.ensureSemantics();
+    final container = await _mount(tester);
+    final config = _state(container).configuration;
+    final filters = [...config.filters];
+    filters[0] = filters[0].copyWith(gainDb: 24);
+    await _controller(container)
+        .setConfiguration(config.copyWith(filters: filters));
+    await tester.pumpAndSettle();
+    final data = tester
+        .getSemantics(find.bySemanticsLabel('Bass, 63 hertz'))
+        .getSemanticsData();
+    expect(data.hasAction(SemanticsAction.increase), isFalse);
+    expect(data.increasedValue, '+24.0 dB');
+    handle.dispose();
+  }, skip: !sqliteAvailable);
 
   group('goldens', () {
     EqConfiguration shaped(EqMode mode) {
