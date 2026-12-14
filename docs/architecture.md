@@ -2047,10 +2047,10 @@ target-selection rules.
     indexed row in `SettingsSearchTarget` (or passes `searchItem:` to
     `SettingsChoiceRow`, whose parameter is required-nullable so a caller
     must decide). On first mount the target scrolls the row in (Reduce Motion
-    aware) and tints it for 2.5 s, once per scope; a target without `opt` also
-    answers a focus that has one. When no target takes the focus by the first
-    post-frame (a gated-off row is not built), the scope moves it to the
-    row's `gate`, then the gate's gate, then the `parent` section, and a gate
+    aware) and tints it for 2.5 s, once per scope; targets match `(item, opt)`
+    exactly. When no target takes the focus by the first post-frame, the scope
+    first drops an unmatched `opt` (landing on the host row), then, for a
+    gated-off row that is not built, moves it to the row's `gate`, then the gate's gate, then the `parent` section, and a gate
     landing shows the one-line live-region hint `settingsSearchGateHint`
     under the tinted row. Phone portrait pins the field at the bottom,
     everything else puts it on top. `settings_search_guard_test.dart` mounts

@@ -824,10 +824,9 @@ List<SettingsSearchHit> searchSettings(
 /// Hands the page's `focus` to its [SettingsSearchTarget]s, once: a row that
 /// mounts again later (a lazy list, a revisit of the page) never re-fires.
 ///
-/// A target matches `(item, opt)`: a target without `opt` also answers a
-/// focus that has one (the host row of a sheet option), a target with `opt`
-/// answers only that key. The first target to mount takes the focus, so a page
-/// registers either one host target or opt-keyed ones for an item, not both.
+/// A target matches `(item, opt)` exactly. When no target carries the focus's
+/// `opt` (a sheet option, an unknown key) the scope retries the same item
+/// without it, which lands on the host row.
 ///
 /// When no target takes the focus by the first post-frame (the row is gated
 /// off, so it is not built), the scope moves the focus to the row's `gate`,
@@ -887,6 +886,15 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
   void _fallBack() {
     final item = _item;
     if (!mounted || _consumed || item == null) return;
+    if (_opt != null) {
+      // No target carries this opt: land on the host row itself.
+      setState(() {
+        _opt = null;
+        _generation++;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fallBack());
+      return;
+    }
     final next = item.gate ?? item.parent;
     if (next == null) return;
     setState(() {
@@ -902,7 +910,7 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
 
   bool consume(SettingsSearchItem item, String? opt) {
     if (_consumed || _item != item) return false;
-    if (opt != null && opt != _opt) return false;
+    if (opt != _opt) return false;
     return _consumed = true;
   }
 

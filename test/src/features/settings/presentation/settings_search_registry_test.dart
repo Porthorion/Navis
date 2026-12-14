@@ -274,28 +274,37 @@ void main() {
       expect(_lit(tester, SettingsSearchItem.speedPitch), isFalse);
     });
 
-    testWidgets('opt picks one target of a family; a plain target takes any', (
+    testWidgets(
+      'opt is exact: the opt-keyed sibling lights, not a host above',
+      (tester) async {
+        const x = SettingsSearchItem.keyboardShortcuts;
+        final mounted = [(x, null), (x, 'a'), (x, 'k'), (x, 'c')];
+        await tester.pumpWidget(_page(focus: x, opt: 'k', mounted: mounted));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        expect(_lit(tester, x, 'k'), isTrue);
+        expect(_lit(tester, x), isFalse);
+        expect(_lit(tester, x, 'a'), isFalse);
+        expect(_lit(tester, x, 'c'), isFalse);
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    testWidgets('an unknown opt falls back to the host row, with no hint', (
       tester,
     ) async {
-      const host = SettingsSearchItem.keyboardShortcuts;
+      const x = SettingsSearchItem.keyboardShortcuts;
       await tester.pumpWidget(
-        _page(
-          focus: host,
-          opt: 'b',
-          mounted: [(host, 'a'), (host, 'b'), (host, 'c')],
-        ),
+        _page(focus: x, opt: 'nope', mounted: [(x, null), (x, 'k')]),
       );
       await tester.pump();
-      expect(_lit(tester, host, 'b'), isTrue);
-      expect(_lit(tester, host, 'a'), isFalse);
-      expect(_lit(tester, host, 'c'), isFalse);
-
-      // The host row of a sheet option has no opt of its own.
-      await tester.pumpWidget(
-        _page(focus: host, opt: '320 kbps', mounted: [(host, null)]),
-      );
       await tester.pump();
-      expect(_lit(tester, host), isTrue);
+      await tester.pump();
+      expect(_lit(tester, x), isTrue);
+      expect(_lit(tester, x, 'k'), isFalse);
+      expect(find.textContaining('Turn on'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('a cleared focus does not light a row that mounts later', (
