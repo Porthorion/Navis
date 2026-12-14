@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_editor_top_bar.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_fader_bank.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
