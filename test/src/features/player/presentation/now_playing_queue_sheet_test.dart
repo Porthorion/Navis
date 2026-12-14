@@ -989,7 +989,7 @@ void main() {
       await pumpSheet(tester, withHalf: true, withBlock: true);
       final spy = HapticsSpy.install(tester);
       NavisHaptics.prefs = const HapticsPrefs(enabled: false);
-      final s = sheet(tester)..dragStart();
+      sheet(tester).dragStart();
       await drive(tester, 0.95, px: 6);
       expect(await spy.take(tester), isEmpty);
     });
@@ -999,7 +999,7 @@ void main() {
     ) async {
       await pumpSheet(tester, hidden: true);
       final spy = HapticsSpy.install(tester);
-      final s = sheet(tester)..dragStart();
+      sheet(tester).dragStart();
       await drive(tester, 0.95, px: 6);
       expect(await spy.take(tester), isEmpty);
     });
@@ -1027,7 +1027,7 @@ void main() {
         reduceMotion: true,
       );
       final spy = HapticsSpy.install(tester);
-      final s = sheet(tester)..dragStart();
+      sheet(tester).dragStart();
       await drive(tester, 0.95, px: 6);
       expect(await spy.take(tester), ['tick', 'tick']);
     });
