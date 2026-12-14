@@ -43,10 +43,14 @@ List<int> nowPlayingUpNextIndexes({
 /// The panel's start content edge: header title and row cover art.
 const double nowPlayingUpNextStartGutter = 24;
 
+/// The header's end padding, outside the Queue button.
+const double nowPlayingUpNextHeaderEnd = 12;
+
 /// The rows' end inset: their duration ends where the header's chevron icon
-/// ends: the header's 12 dp end padding plus the Queue button's 16 dp own
-/// inset (Material's default button padding at text scale 1).
-const double nowPlayingUpNextEndGutter = 28;
+/// ends: [nowPlayingUpNextHeaderEnd] plus the Queue button's 16 dp own inset
+/// (Material's default button padding at text scale 1; it shrinks as the text
+/// scale grows, so the duration then sits a few dp inside the chevron).
+const double nowPlayingUpNextEndGutter = nowPlayingUpNextHeaderEnd + 16;
 
 /// Height of one peek row: a song row, or with [compact] (the phone peek) a
 /// 56 dp row of one title line, so two rows fit under the cover with insets.
@@ -403,7 +407,7 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
             child: Padding(
               padding: const EdgeInsetsDirectional.only(
                 start: nowPlayingUpNextStartGutter,
-                end: 12,
+                end: nowPlayingUpNextHeaderEnd,
               ),
               child: Row(
                 children: <Widget>[
