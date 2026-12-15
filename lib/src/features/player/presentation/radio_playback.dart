@@ -20,7 +20,11 @@ void toggleRadioStation(
 }) {
   final handler = ref.read(audioHandlerProvider);
   if (handler == null) {
-    unawaited(_retryAfterStartup(context, ref, station, isPlaying: isPlaying));
+    // Reserve the selection now so a song tapped during the wait wins.
+    final epoch = ref.read(queueProvider.notifier).reserveSelection();
+    unawaited(
+      _retryAfterStartup(context, ref, station, epoch, isPlaying: isPlaying),
+    );
     return;
   }
 
@@ -73,15 +77,18 @@ void toggleRadioStation(
 }
 
 /// A tap during startup waits for the bootstrap attempt (at most its
-/// deadline), then runs again; no handler by then shows the radio error.
+/// deadline), then runs again unless a later tap took the selection; no
+/// handler by then shows the radio error.
 Future<void> _retryAfterStartup(
   BuildContext context,
   WidgetRef ref,
-  InternetRadioStation station, {
+  InternetRadioStation station,
+  int epoch, {
   required bool isPlaying,
 }) async {
   await ref.read(audioBootstrapControllerProvider.notifier).settled();
   if (!context.mounted) return;
+  if (!ref.read(queueProvider.notifier).ownsSelection(epoch)) return;
   if (ref.read(audioHandlerProvider) == null) {
     showAppNotice(
       context,

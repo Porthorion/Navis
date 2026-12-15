@@ -88,6 +88,27 @@ void main() {
     });
   }
 
+  testWidgets('a short surface scrolls instead of overflowing', (tester) async {
+    tester.view
+      ..physicalSize = const Size(411 * 2, 400 * 2)
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await _openSheet(tester, _FakeRecoveryService());
+
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.text('Sign Out and Clear Local Data'),
+      100,
+      scrollable: find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Restart Navis'), findsOneWidget);
+    expect(find.text('Copy Details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Copy Details copies, tells the user and keeps the sheet open', (
     tester,
   ) async {

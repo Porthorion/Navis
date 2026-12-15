@@ -349,6 +349,56 @@ void main() {
       expect(handler.radio, ['r1']);
     });
 
+    testWidgets(
+      'radio tap then song tap during the wait: only the song plays',
+      (tester) async {
+        final container = makeContainer();
+        container.listen(queueProvider, (_, _) {});
+        await pumpTap(tester, container);
+
+        await tester.tap(find.text('Tap'));
+        await tester.pump();
+        final song = container.read(queueProvider.notifier).replace(['song']);
+        await tester.pump();
+
+        await tester.runAsync(() async {
+          initializer.complete(handler);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        await song;
+        await tester.pump(const Duration(milliseconds: 1));
+
+        expect(handler.radio, isEmpty);
+        expect(handler.replaced, [
+          ['song'],
+        ]);
+      },
+    );
+
+    testWidgets('song tap then radio tap during the wait: only the radio '
+        'plays', (tester) async {
+      final container = makeContainer();
+      container.listen(queueProvider, (_, _) {});
+      await pumpTap(tester, container);
+
+      final song = container.read(queueProvider.notifier).replace(['song']);
+      await tester.pump();
+      await tester.tap(find.text('Tap'));
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        initializer.complete(handler);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await song;
+      await tester.pump(const Duration(milliseconds: 1));
+
+      expect(handler.replaced, isEmpty);
+      expect(handler.radio, ['r1']);
+    });
+
     testWidgets('still unavailable after the deadline shows the radio error', (
       tester,
     ) async {
