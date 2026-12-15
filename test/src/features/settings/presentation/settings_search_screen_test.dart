@@ -37,6 +37,8 @@ Future<GoRouter> _pump(
   WidgetTester tester, {
   Size size = const Size(390, 844),
   bool desktop = false,
+  double textScale = 1,
+  TextDirection? direction,
   List<Override> overrides = const <Override>[],
 }) async {
   setAdaptiveTestViewport(tester, size);
@@ -57,16 +59,28 @@ Future<GoRouter> _pump(
       overrides: [..._overrides, ...overrides],
       child: MaterialApp.router(
         routerConfig: router,
-        builder: (context, child) => desktop
-            ? AdaptiveContextScope(
-                adaptiveContext: resolveAdaptiveContext(
-                  desktopRuntime: true,
-                  viewportSize: size,
-                  safePadding: EdgeInsets.zero,
-                ),
-                child: child!,
-              )
-            : child!,
+        builder: (context, child) {
+          var body = desktop
+              ? AdaptiveContextScope(
+                  adaptiveContext: resolveAdaptiveContext(
+                    desktopRuntime: true,
+                    viewportSize: size,
+                    safePadding: EdgeInsets.zero,
+                  ),
+                  child: child!,
+                )
+              : child!;
+          if (direction != null) {
+            body = Directionality(textDirection: direction, child: body);
+          }
+          return textScale == 1
+              ? body
+              : MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(textScale)),
+                  child: body,
+                );
+        },
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
       ),
@@ -181,7 +195,8 @@ void main() {
     expect(
       find.bySemanticsLabel(
         '${_l10n.playbackSettingsReplayGainModeLabel}, '
-        '${_l10n.settingsPlaybackTitle} › ${_l10n.playbackSettingsVolumeSectionTitle}',
+        '${_l10n.settingsPlaybackTitle} › ${_l10n.playbackSettingsVolumeSectionTitle}, '
+        '${_l10n.playbackSettingsReplayGainModeSmart}',
       ),
       findsOneWidget,
     );
@@ -196,6 +211,152 @@ void main() {
     );
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     handle.dispose();
+  });
+
+  group('result rows (SS1 P4a)', () {
+    final replayTitle = _l10n.playbackSettingsReplayGainModeLabel;
+    final current = _l10n.playbackSettingsReplayGainModeSmart;
+
+    Finder row(String title) =>
+        find.ancestor(of: find.text(title), matching: find.byType(ListTile));
+
+    testWidgets('one semantics node per result: label, hint, count', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester);
+      await _type(tester, 'loudness');
+      final node = tester.getSemantics(
+        find.bySemanticsLabel(RegExp('^${RegExp.escape(replayTitle)}, ')),
+      );
+      expect(node.hint, _l10n.settingsSearchOpensHint);
+      expect(node.label, endsWith(', $current'));
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel(_l10n.settingsSearchResultCount(1)),
+        ),
+        matchesSemantics(
+          label: _l10n.settingsSearchResultCount(1),
+          isLiveRegion: true,
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('an AppSettings row shows its value right-aligned', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, 'loudness');
+      final value = find.descendant(
+        of: row(replayTitle),
+        matching: find.text(current),
+      );
+      expect(value, findsOneWidget);
+      final tile = tester.getRect(row(replayTitle));
+      final v = tester.getRect(value);
+      final chevron = tester.getRect(
+        find.descendant(
+          of: row(replayTitle),
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+      );
+      expect(v.right, lessThanOrEqualTo(chevron.left));
+      expect(v.center.dx, greaterThan(tile.center.dx));
+    });
+
+    testWidgets('a generated entry has no value', (tester) async {
+      await _pump(tester, size: _desktopSize, desktop: true);
+      await _type(tester, _l10n.settingsDesktopShortcutsTitle);
+      expect(find.text(_l10n.settingsSearchValueOn), findsNothing);
+      expect(find.text(_l10n.settingsSearchValueOff), findsNothing);
+    });
+
+    testWidgets('the leading category icon is gone', (tester) async {
+      await _pump(tester);
+      await _type(tester, 'loudness');
+      expect(tester.widget<ListTile>(row(replayTitle)).leading, isNull);
+    });
+
+    testWidgets('the whole row, trailing included, is a 48 dp target', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, 'loudness');
+      expect(tester.getSize(row(replayTitle)).height, greaterThanOrEqualTo(48));
+      await tester.tap(
+        find.descendant(
+          of: row(replayTitle),
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('focus=replayGain'), findsOneWidget);
+    });
+
+    testWidgets('a concept hit bolds the typed words in the why-line', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, 'songs too quiet');
+      final why = find.byWidgetPredicate(
+        (w) =>
+            w is RichText &&
+            w.text.toPlainText() == _l10n.settingsSearchMatched('quiet'),
+      );
+      expect(why, findsOneWidget);
+      final bold = <String>[];
+      tester.widget<RichText>(why).text.visitChildren((span) {
+        if (span is TextSpan &&
+            (span.style?.fontWeight?.value ?? 0) >= 600 &&
+            span.text != null) {
+          bold.add(span.text!);
+        }
+        return true;
+      });
+      expect(bold.join(), 'quiet');
+    });
+
+    testWidgets('at 200 percent text the value moves into the subtitle', (
+      tester,
+    ) async {
+      await _pump(tester, textScale: 2);
+      await _type(tester, 'loudness');
+      expect(find.text(current), findsNothing);
+      expect(find.textContaining(' · $current'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a long breadcrumb keeps its first and last level at 320', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(320, 640), textScale: 2);
+      await _type(tester, SettingsSearchItem.themeMode.strings(_l10n).title);
+      final crumbs = SettingsSearchItem.themeMode.path(_l10n).split(' › ');
+      final first = crumbs.first;
+      final last = crumbs.last;
+      final texts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '')
+          .where((t) => t.contains('…'));
+      expect(texts, isNotEmpty);
+      expect(texts.first, startsWith(first));
+      expect(texts.first, contains(last));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('right-to-left puts the value and chevron on the left', (
+      tester,
+    ) async {
+      await _pump(tester, direction: TextDirection.rtl);
+      await _type(tester, 'loudness');
+      final tile = tester.getRect(row(replayTitle));
+      final value = tester.getRect(
+        find.descendant(of: row(replayTitle), matching: find.text(current)),
+      );
+      expect(value.center.dx, lessThan(tile.center.dx));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('field and results survive 200 percent text', (tester) async {

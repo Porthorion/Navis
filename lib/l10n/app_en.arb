@@ -243,6 +243,17 @@
       }
     }
   },
+  "settingsSearchMatched": "Matched “{words}”",
+  "@settingsSearchMatched": {
+    "placeholders": {
+      "words": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSearchValueOn": "On",
+  "settingsSearchValueOff": "Off",
+  "settingsSearchOpensHint": "Opens a list",
   "settingsUnavailableItemsSubtitle": "{count, plural, =1{1 item waiting for review} other{{count} items waiting for review}}",
   "@settingsUnavailableItemsSubtitle": {
     "placeholders": {

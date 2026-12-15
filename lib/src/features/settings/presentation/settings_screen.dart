@@ -9,6 +9,7 @@ import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
@@ -1014,9 +1015,10 @@ class _SettingsSearchResults extends StatelessWidget {
   }
 }
 
-/// One search result; the typed run of a substring hit is bold in the
-/// primary colour, fuzzy hits have none.
-class _ResultRow extends StatelessWidget {
+/// One search result: title, breadcrumb, accent why-line, and on the right
+/// the current value (AppSettings rows only) and a chevron. From text 1.3 the
+/// value moves into the breadcrumb line. The whole row is the 48 dp target.
+class _ResultRow extends ConsumerWidget {
   const new({required this.hit, required this.desktop, required this.onOpen});
 
   final SettingsSearchHit hit;
@@ -1024,67 +1026,175 @@ class _ResultRow extends StatelessWidget {
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
     final entry = hit.entry;
-    final path = entry.path ?? entry.subtitle;
-    final subtitle = path == null
+    final item = entry.item;
+    final settings = item == null ? null : ref.watch(appSettingsProvider).value;
+    final value = settings == null
         ? null
-        : hit.keyword == null
-        ? path
-        : '$path · ${hit.keyword}';
-    final icon = Icon(
-      entry.icon,
-      color: entry.item == null ? theme.colorScheme.primary : null,
+        : settingsSearchValue(item!, settings, l10n);
+    final path = entry.path ?? entry.subtitle;
+    final why = _whyLine(hit.why, l10n);
+    final valueInSubtitle = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
+    final suffix = <String>[
+      if (hit.why == null && hit.keyword != null) hit.keyword!,
+      if (valueInSubtitle && value != null) value,
+    ].join(' · ');
+    final subtitle = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (path != null)
+          _Breadcrumb(path: path, suffix: suffix.isEmpty ? null : suffix),
+        if (why != null)
+          Text.rich(
+            _boldRuns(
+              why.text,
+              why.ranges,
+              TextStyle(color: theme.colorScheme.primary),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
+      ],
     );
-    final semanticsLabel = <String>[entry.title, ?path].join(', ');
-    if (desktop) {
-      return Semantics(
-        label: semanticsLabel,
-        excludeSemantics: true,
-        button: true,
-        onTap: onOpen,
-        child: DesktopListRow(
-          leading: icon,
-          title: entry.title,
-          subtitle: subtitle,
-          trailing: const Icon(Icons.chevron_right),
-          onTap: onOpen,
-        ),
-      );
-    }
-    final highlight = hit.highlight;
-    final title = entry.title;
+    final trailing = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (value != null && !valueInSubtitle)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        const Icon(Icons.chevron_right),
+      ],
+    );
     return Semantics(
-      label: semanticsLabel,
+      label: <String>[entry.title, ?path, ?why?.text, ?value].join(', '),
+      hint: l10n.settingsSearchOpensHint,
       excludeSemantics: true,
       button: true,
       onTap: onOpen,
-      child: ListTile(
-        leading: icon,
-        title: highlight == null
-            ? Text(title)
-            : Text.rich(
-                TextSpan(
-                  children: <TextSpan>[
-                    TextSpan(text: title.substring(0, highlight.start)),
-                    TextSpan(
-                      text: title.substring(highlight.start, highlight.end),
-                      style: TextStyle(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    TextSpan(text: title.substring(highlight.end)),
-                  ],
-                ),
-              ),
-        subtitle: subtitle == null
-            ? null
-            : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onOpen,
+      child: desktop
+          ? DesktopListRow(
+              title: entry.title,
+              subtitleWidget: subtitle,
+              trailing: trailing,
+              onTap: onOpen,
+            )
+          : ListTile(
+              title: Text(entry.title),
+              subtitle: subtitle,
+              trailing: trailing,
+              onTap: onOpen,
+            ),
+    );
+  }
+}
+
+/// The accent line under a result: the typed words of an intent or concept
+/// hit ("Matched “too quiet”"), or the helper or option text that held them.
+/// Title and breadcrumb hits are already on screen, so they get no line.
+({String text, List<TextRange> ranges})? _whyLine(
+  SettingsSearchWhy? why,
+  AppLocalizations l10n,
+) {
+  if (why == null) return null;
+  switch (why.field) {
+    case SettingsMatchField.intent || SettingsMatchField.concept:
+      final words = why.typed.join(' ');
+      if (words.isEmpty) return null;
+      final text = l10n.settingsSearchMatched(words);
+      final start = text.indexOf(words);
+      return (
+        text: text,
+        ranges: <TextRange>[TextRange(start: start, end: start + words.length)],
+      );
+    case SettingsMatchField.helper || SettingsMatchField.option:
+      return (text: why.text, ranges: why.ranges);
+    case SettingsMatchField.title || SettingsMatchField.path:
+      return null;
+  }
+}
+
+/// [text] with each of [ranges] in bold, over [base].
+TextSpan _boldRuns(String text, List<TextRange> ranges, TextStyle base) {
+  final sorted = <TextRange>[
+    for (final r in ranges)
+      if (r.isValid && r.end <= text.length && !r.isCollapsed) r,
+  ]..sort((a, b) => a.start.compareTo(b.start));
+  final spans = <TextSpan>[];
+  var at = 0;
+  for (final r in sorted) {
+    if (r.start < at) continue;
+    if (r.start > at) spans.add(TextSpan(text: text.substring(at, r.start)));
+    spans.add(
+      TextSpan(
+        text: text.substring(r.start, r.end),
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
+    );
+    at = r.end;
+  }
+  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+  return TextSpan(style: base, children: spans);
+}
+
+/// The result's page path, two lines at most. When it would not fit, the
+/// middle levels collapse to `first › … › last`: the first and last level
+/// are never lost. [suffix] (a keyword or the value at large text) follows it.
+class _Breadcrumb extends StatelessWidget {
+  const new({required this.path, this.suffix});
+
+  final String path;
+  final String? suffix;
+
+  static final _sep = RegExp(r' [›‹] ');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    String render(String p) => suffix == null ? p : '$p · $suffix';
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        var shown = path;
+        final levels = path.split(_sep);
+        if (levels.length > 2) {
+          final painter = TextPainter(
+            text: TextSpan(text: render(path), style: style),
+            maxLines: 2,
+            textDirection: direction,
+            textScaler: scaler,
+          )..layout(maxWidth: constraints.maxWidth);
+          final overflow = painter.didExceedMaxLines;
+          painter.dispose();
+          if (overflow) {
+            final sep = path.contains(' ‹ ') ? ' ‹ ' : ' › ';
+            shown = '${levels.first}$sep…$sep${levels.last}';
+          }
+        }
+        return Text(
+          render(shown),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      },
     );
   }
 }

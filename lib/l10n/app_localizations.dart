@@ -1282,6 +1282,30 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 setting} other{{count} settings}}'**
   String settingsSearchResultCount(int count);
 
+  /// No description provided for @settingsSearchMatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Matched “{words}”'**
+  String settingsSearchMatched(String words);
+
+  /// No description provided for @settingsSearchValueOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get settingsSearchValueOn;
+
+  /// No description provided for @settingsSearchValueOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get settingsSearchValueOff;
+
+  /// No description provided for @settingsSearchOpensHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens a list'**
+  String get settingsSearchOpensHint;
+
   /// No description provided for @settingsUnavailableItemsSubtitle.
   ///
   /// In en, this message translates to:

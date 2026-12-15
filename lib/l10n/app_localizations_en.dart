@@ -702,6 +702,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String settingsSearchMatched(String words) {
+    return 'Matched “$words”';
+  }
+
+  @override
+  String get settingsSearchValueOn => 'On';
+
+  @override
+  String get settingsSearchValueOff => 'Off';
+
+  @override
+  String get settingsSearchOpensHint => 'Opens a list';
+
+  @override
   String settingsUnavailableItemsSubtitle(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
