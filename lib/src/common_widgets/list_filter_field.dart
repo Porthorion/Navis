@@ -18,6 +18,7 @@ class ListFilterField extends StatelessWidget {
     this.dense = false,
     this.alignWithContent = false,
     this.fieldKey,
+    this.focusNode,
     this.autofocus = false,
     this.closeAlways = false,
     this.pill = false,
@@ -50,6 +51,9 @@ class ListFilterField extends StatelessWidget {
   /// Keys the [TextField], so a parent that moves the field keeps its focus.
   final Key? fieldKey;
 
+  /// Lets a parent focus the field.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
     if (inDock || !alignWithContent || dense) return _field(context, 12);
@@ -73,6 +77,7 @@ class ListFilterField extends StatelessWidget {
       child: TextField(
         key: fieldKey,
         controller: controller,
+        focusNode: focusNode,
         autofocus: autofocus,
         onChanged: onChanged,
         onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),

@@ -2662,6 +2662,107 @@ void main() {
     },
   );
 
+  group('Ctrl+F in Settings', () {
+    Future<ProviderContainer> pumpDesktop(
+      WidgetTester tester,
+      Size size,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: _authenticatedShellOverrides(desktopRuntime: true),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    Future<void> ctrlF(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    final quickSearch = find.byKey(const ValueKey('desktopQuickSearchField'));
+    // The Settings search field, in the list or in the two-pane index.
+    final settingsField = find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is ListFilterField && w.hint == 'Search settings',
+        skipOffstage: false,
+      ),
+      matching: find.byType(EditableText, skipOffstage: false),
+      skipOffstage: false,
+    );
+    bool fieldFocused(WidgetTester tester) =>
+        tester.widget<EditableText>(settingsField).focusNode.hasFocus;
+
+    for (final (label, size) in <(String, Size)>[
+      ('two-pane', const Size(1280, 800)),
+      ('single-pane', const Size(900, 800)),
+    ]) {
+      testWidgets('focuses the Settings search field, $label', (tester) async {
+        final container = await pumpDesktop(tester, size);
+        container.read(appRouterProvider).go(AppRoutes.settings);
+        await tester.pumpAndSettle();
+        expect(settingsField, findsOneWidget);
+        expect(fieldFocused(tester), isFalse);
+
+        await ctrlF(tester);
+
+        expect(fieldFocused(tester), isTrue);
+        expect(quickSearch, findsNothing);
+      });
+    }
+
+    testWidgets('still opens quick search outside Settings', (tester) async {
+      final container = await pumpDesktop(tester, const Size(1280, 800));
+      container.read(appRouterProvider).go(AppRoutes.library);
+      await tester.pumpAndSettle();
+
+      await ctrlF(tester);
+
+      expect(quickSearch, findsOneWidget);
+    });
+
+    testWidgets('does nothing under a root route or a dialog', (tester) async {
+      final container = await pumpDesktop(tester, const Size(1280, 800));
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      final navigator = Navigator.of(
+        tester.element(find.byType(StatefulNavigationShell)),
+        rootNavigator: true,
+      );
+
+      navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('rootRouteProbe')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await ctrlF(tester);
+      expect(fieldFocused(tester), isFalse);
+      expect(quickSearch, findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+
+      showDialog<void>(
+        context: tester.element(find.byType(StatefulNavigationShell)),
+        builder: (_) => const AlertDialog(content: Text('dialogProbe')),
+      );
+      await tester.pumpAndSettle();
+      await ctrlF(tester);
+      expect(fieldFocused(tester), isFalse);
+      expect(quickSearch, findsNothing);
+    });
+  });
+
   testWidgets('720x405 Mini Player uses the dedicated desktop surface', (
     tester,
   ) async {

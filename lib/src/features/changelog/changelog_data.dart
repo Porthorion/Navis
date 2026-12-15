@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Settings search understands typos, plurals and related words, ignores filler words and matches several words across a setting\'s name, helper text and synonyms.',
         type: ChangelogEntryType.improvement,
       ),
