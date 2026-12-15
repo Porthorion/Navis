@@ -538,12 +538,16 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             fastSeek: navisFastSeekSupported(),
             mobileData: !isDesktopRuntime,
             customFolder: !ref.watch(downloadsInFilesAppProvider),
-            // Saved presets come from the controller the EQ screen reads.
-            savedEqPresets: ref.watch(
-              equalizerProvider.select(
-                (s) => s.asData?.value.presets ?? const <EqPreset>[],
-              ),
-            ),
+            // Saved presets come from the controller the EQ screen reads;
+            // it is not started where the Equalizer page is not listed.
+            savedEqPresets:
+                categories.any((c) => c.page == SettingsPage.equalizer)
+                ? ref.watch(
+                    equalizerProvider.select(
+                      (s) => s.asData?.value.presets ?? const <EqPreset>[],
+                    ),
+                  )
+                : const <EqPreset>[],
           ),
           lexicon: lexicon,
         );
