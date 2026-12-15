@@ -15005,7 +15005,7 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
     testWidgets(
-      'Escape on the EQ editor with unsaved changes shows the discard dialog',
+      'Escape on the inline EQ editor does nothing and keeps the draft',
       (tester) async {
         final container = await pumpSettings(
           tester,
@@ -15032,11 +15032,18 @@ void main() {
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(find.text(en.eqDiscardSessionTitle), findsOneWidget);
+        // Desktop edits inside the page: no dialog, no route to pop.
+        expect(find.text(en.eqDiscardSessionTitle), findsNothing);
         expect(find.byType(EqEditorScreen), findsOneWidget);
-        await tester.tap(find.text(en.eqKeepDraft));
-        await tester.pumpAndSettle();
-        expect(find.byType(EqEditorScreen), findsNothing);
+        expect(
+          container
+              .read(equalizerProvider)
+              .requireValue
+              .hasDraft(
+                container.read(equalizerProvider).requireValue.workspaceId,
+              ),
+          isTrue,
+        );
       },
     );
   });

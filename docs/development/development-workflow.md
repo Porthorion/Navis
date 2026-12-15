@@ -2799,10 +2799,12 @@ Clone-only `POST /v1/presentation/equalizer` operates mounted production control
 `selectBand`, `dragBand`/`cancelDrag` with zero-based band `index` and finite
 `dx`/`dy` in a 600×300 reference graph, `frequency`/`gain`/`q`/`preamp` with a text
 `value`, and `done`/`cancel`. `edit` and `apply` remain inline-editor aliases. `open`
-presses the Equalizer page's Edit / Resume Editing button (the editor is a full-window
-root route; a second `open` while the editor exists is refused); `close` runs the editor's
-Close handler, and when the dialog would ask, `value` `keep` or `discard` must answer it
-(a missing or unknown `value` is a 400, never a blocking dialog). The editing actions
+presses the Equalizer page's Edit / Resume Editing button (a full-window root route on
+phones and tablets, inside the preset card on desktop; a second `open` while the editor
+exists is refused); `close` runs the editor's Close handler. On the route, when the dialog
+would ask, `value` `keep` or `discard` must answer it (a missing or unknown `value` is a
+400, never a blocking dialog). Inline (desktop) there is no dialog: no `value` or `keep`
+leaves and keeps the draft, `discard` drops the whole draft. The editing actions
 need the editor open and report unavailable otherwise.
 `profileGraph` exercises 180 rendered updates in one canceled graph gesture and
 returns frame timing measurements; the sidecar driver supplies 32 active filters.

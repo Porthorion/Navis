@@ -25,6 +25,7 @@ class EqEditorTopBar extends StatelessWidget {
     required this.onDoneNumber,
     required this.onClose,
     required this.onDiscardDraft,
+    this.inline = false,
     super.key,
   });
 
@@ -51,16 +52,24 @@ class EqEditorTopBar extends StatelessWidget {
   /// Null hides the overflow menu that holds Discard Draft.
   final VoidCallback? onDiscardDraft;
 
+  /// Inside the desktop page card: no Close button (the card footer ends the
+  /// session), so the title starts at the edge.
+  final bool inline;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
-    final close = IconButton(
-      key: const ValueKey('eq-editor-close'),
-      tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-      onPressed: onClose,
-      icon: const Icon(Icons.close),
-    );
+    final close = inline
+        ? null
+        : IconButton(
+            key: const ValueKey('eq-editor-close'),
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          );
+    final closeWidth = inline ? 0 : 48;
+    final lead = inline ? 0.0 : 8.0;
     final title = Tooltip(
       message: name,
       child: Text(
@@ -89,7 +98,10 @@ class EqEditorTopBar extends StatelessWidget {
       onChanged: editingNumber ? null : onMode,
     );
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 4, end: 8),
+      padding: EdgeInsetsDirectional.only(
+        start: inline ? 0 : 4,
+        end: inline ? 0 : 8,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
@@ -152,7 +164,7 @@ class EqEditorTopBar extends StatelessWidget {
           final twoRows =
               scale > 1.3 ||
               width < 360 ||
-              !pickerFits(width - 48 - iconActions);
+              !pickerFits(width - closeWidth - iconActions);
           // The picker's own row when the actions leave it too little room.
           final threeRows =
               twoRows && !editingNumber && !pickerFits(width - 8 - iconActions);
@@ -161,7 +173,7 @@ class EqEditorTopBar extends StatelessWidget {
           final labelled =
               !twoRows &&
               width - menuWidth >= 380 * scale &&
-              width - 48 - labelledActions >= oneLine;
+              width - closeWidth - labelledActions >= oneLine;
           final actions = _actions(context, labelled: labelled);
           if (twoRows) {
             return Column(
@@ -169,7 +181,7 @@ class EqEditorTopBar extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    close,
+                    ?close,
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,7 +193,7 @@ class EqEditorTopBar extends StatelessWidget {
                 if (threeRows) ...[
                   Row(
                     children: [
-                      const SizedBox(width: 8),
+                      SizedBox(width: lead),
                       Expanded(
                         child: Align(
                           alignment: AlignmentDirectional.centerStart,
@@ -197,7 +209,7 @@ class EqEditorTopBar extends StatelessWidget {
                 ] else
                   Row(
                     children: [
-                      const SizedBox(width: 8),
+                      SizedBox(width: lead),
                       // The mode is locked while a number is typed: its room
                       // goes to Cancel and Done.
                       if (editingNumber)
@@ -226,14 +238,14 @@ class EqEditorTopBar extends StatelessWidget {
           }
           return Row(
             children: [
-              close,
+              ?close,
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      padding: EdgeInsetsDirectional.only(start: lead),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [?eyebrowText, title],

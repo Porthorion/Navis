@@ -47,8 +47,16 @@ enum _CloseChoice { keepEditing, keepDraft, discard }
 
 /// The curve editor: graph, band inspector, exact number entry, Undo/Redo and
 /// Save. Opened from the Equalizer page through `NavService.openEqualizerEditor`.
+///
+/// Inside the desktop Equalizer page (`onExit` set) it is the preset card's
+/// content instead of a route: no Scaffold or PopScope, a footer in place of
+/// Close/Save, and the session ends through [onExit].
 class EqEditorScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.onExit, super.key});
+
+  /// Ends an inline session; `refocus` puts focus back on the Edit button.
+  final void Function({required bool refocus})? onExit;
+
   @override
   ConsumerState<EqEditorScreen> createState() => EqEditorScreenState();
 }
@@ -81,6 +89,20 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   bool _openedHadDraft = false;
   bool _closing = false;
   bool _panelExpanded = false;
+  bool _exited = false;
+
+  /// Set around the editor's own preset switches (Save as New, the Advanced
+  /// copy, Discard) so the outside-switch exit does not fire for them.
+  bool _selfSwitch = false;
+
+  bool get _inline => widget.onExit != null;
+
+  /// Idempotent: a footer tap and a workspace change can race.
+  void _exit({required bool refocus}) {
+    if (_exited) return;
+    _exited = true;
+    widget.onExit!(refocus: refocus);
+  }
 
   void _snapshot(EqState value) {
     if (_opened != null) return;
@@ -156,6 +178,12 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     // Ends an in-flight drag first, so it counts as an edit and is persisted.
     await controller.flushEdits();
     if (!mounted) return;
+    if (_inline) {
+      // No dialog: leaving keeps the draft; only `discard` drops all of it.
+      if (answer == 'discard') await _discardDraft();
+      if (mounted) _exit(refocus: true);
+      return;
+    }
     final value = ref.read(equalizerProvider).asData?.value;
     if (value != null && _editedSinceOpen(value)) {
       final choice = switch (answer) {
@@ -180,6 +208,67 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     if (route == null || !route.isActive) return;
     navigator.popUntil((r) => r == route);
     navigator.pop();
+  }
+
+  Future<void> _discardDraft() async {
+    _selfSwitch = true;
+    try {
+      await controller.discardChanges();
+    } finally {
+      _selfSwitch = false;
+    }
+  }
+
+  /// The workspace changed under the editor (Now Playing quick EQ, diagnostics):
+  /// end the session and keep the old preset's draft. Leaves focus alone.
+  Future<void> _leaveForSwitch() async {
+    await cancelNumber();
+    await _owner.flushEdits();
+    if (mounted) _exit(refocus: false);
+  }
+
+  /// Footer Done/Save paths end any open number entry first.
+  Future<void> _settleForFooter() async {
+    if (_parameter != null) await cancelNumber();
+    await _owner.flushEdits();
+  }
+
+  Future<void> _footerDone() async {
+    await _settleForFooter();
+    if (mounted) _exit(refocus: true);
+  }
+
+  Future<void> _footerSave() async {
+    await _settleForFooter();
+    if (!mounted) return;
+    final ok = await controller.updatePreset();
+    if (ok && mounted) _exit(refocus: true);
+  }
+
+  Future<void> _footerSaveAs() async {
+    await _settleForFooter();
+    if (!mounted) return;
+    final before = ref.read(equalizerProvider).asData?.value.workspaceId;
+    final name = await eqPromptName(
+      context,
+      controller.suggestedName(
+        ref.read(equalizerProvider).requireValue.selected?.name ??
+            l10n.eqCustom,
+      ),
+    );
+    if (name == null || !mounted) return;
+    // An external switch during the prompt already ended the session (inline);
+    // the curve now is another preset's, so nothing may be saved under the name.
+    if (ref.read(equalizerProvider).asData?.value.workspaceId != before) return;
+    _selfSwitch = true;
+    try {
+      await controller.saveAs(name);
+    } finally {
+      _selfSwitch = false;
+    }
+    if (!mounted) return;
+    final after = ref.read(equalizerProvider).asData?.value.workspaceId;
+    if (after != null && after != before) _exit(refocus: true);
   }
 
   Future<_CloseChoice> _askClose() async =>
@@ -445,21 +534,23 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     await controller.cancelPreview(token);
   }
 
+  // `_owner`, not `controller`: a pointer still down when the editor leaves
+  // (the page closes under a drag) ends its session after unmount.
   void _beginGraph() {
     _graph.currentState?.settleWheel();
-    _graphToken = controller.beginGraphEdit();
+    _graphToken = _owner.beginGraphEdit();
   }
 
   void _updateGraph(EqConfiguration config) {
     final token = _graphToken;
-    if (token != null) controller.updateGraphEdit(token, config);
+    if (token != null) _owner.updateGraphEdit(token, config);
   }
 
   void _endGraph({bool cancel = false}) {
     final token = _graphToken;
     _graphToken = null;
     if (token != null) {
-      unawaited(controller.endGraphEdit(token, cancel: cancel));
+      unawaited(_owner.endGraphEdit(token, cancel: cancel));
     }
   }
 
@@ -476,6 +567,28 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     final async = ref.watch(equalizerProvider);
     final value = async.asData?.value;
     if (value != null) _snapshot(value);
+    if (_inline) {
+      ref.listen(equalizerProvider.select((a) => a.asData?.value.workspaceId), (
+        previous,
+        next,
+      ) {
+        if (next == null || next == previous || _selfSwitch || _exited) {
+          return;
+        }
+        unawaited(_leaveForSwitch());
+      });
+      // The switch restarts the preview under a number entry: close the entry
+      // visibly instead of letting Enter cancel silently.
+      ref.listen(
+        equalizerProvider.select((a) => a.asData?.value.configuration.enabled),
+        (previous, next) {
+          if (_parameter != null) unawaited(cancelNumber());
+        },
+      );
+      return value == null
+          ? const Center(child: CircularProgressIndicator())
+          : _inlineWorkspace(value);
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -567,6 +680,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     EqState value,
     BoxConstraints constraints, {
     required bool sideBySide,
+    bool inline = false,
   }) {
     final config = value.configuration;
     final editing = _parameter != null;
@@ -613,8 +727,9 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       onStep: _stepGain,
     );
     final panel = editing
-        ? _numberEditor(dense: constraints.maxHeight < 360)
+        ? _numberEditor(dense: inline || constraints.maxHeight < 360)
         : EqFaderPanel(
+            showStepper: !inline,
             configuration: config,
             selected: selected,
             onUpdateBand: _updateBand,
@@ -624,6 +739,20 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
             onEdit: editNumber,
             onEditAdvanced: () => unawaited(_advanced()),
           );
+    if (inline) {
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          strip,
+          hint,
+          SizedBox(height: 300 * math.min(scale, 1.3), child: bank),
+          const SizedBox(height: 8),
+          panel,
+        ],
+      );
+    }
     final short = constraints.maxHeight < 320;
     // The strip and hint stay while typing (the editor only disables the bank)
     // and give way to the bank in short panes, which includes a phone with the
@@ -684,6 +813,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
           value.application?.sampleRate ??
           48000,
       compact: compact || editing,
+      eagerPan: _inline,
       enabled: !editing,
       onSelect: selectBand,
       onBegin: _beginGraph,
@@ -699,10 +829,12 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     required bool showPreamp,
     bool wide = false,
     bool dock = false,
+    bool embedded = false,
   }) {
     final config = value.configuration;
     final selected = _selected(value);
     return EqBandInspector(
+      embedded: embedded,
       configuration: config,
       selected: selected,
       wide: wide,
@@ -879,10 +1011,109 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       EqMode.importedFixed,
   ];
 
+  /// The desktop page-card layout: top bar, notices, the editor, a footer.
+  Widget _inlineWorkspace(EqState value) {
+    final editing = _parameter != null;
+    return Column(
+      key: const ValueKey('eq-editor'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _topBar(value),
+        EqNotices(value),
+        const CastNextTrackHint(),
+        const SizedBox(height: 8),
+        if (_fader(value))
+          _faders(
+            value,
+            const BoxConstraints(),
+            sideBySide: false,
+            inline: true,
+          )
+        else
+          LayoutBuilder(
+            builder: (context, constraints) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: (constraints.maxWidth * .55).clamp(240.0, 340.0),
+                  child: _graphEditor(value, compact: false),
+                ),
+                const SizedBox(height: 8),
+                if (editing)
+                  _numberEditor(dense: true)
+                else
+                  _inspector(
+                    value,
+                    showPreamp: false,
+                    wide: true,
+                    embedded: true,
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 12),
+        _inlineFooter(value),
+      ],
+    );
+  }
+
+  Widget _inlineFooter(EqState value) {
+    final userPreset = value.selected?.builtIn == false;
+    final canSave = value.dirty && !value.pending;
+    return Row(
+      children: [
+        if (value.hasDraft(value.workspaceId))
+          TextButton(
+            key: const ValueKey('eq-inline-discard'),
+            onPressed: value.pending ? null : () => unawaited(_discard()),
+            child: Text(l10n.eqDiscard),
+          )
+        else
+          TextButton(
+            key: const ValueKey('eq-inline-done'),
+            onPressed: () => unawaited(_footerDone()),
+            child: Text(l10n.eqDone),
+          ),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: OverflowBar(
+              spacing: 8,
+              overflowSpacing: 8,
+              overflowAlignment: OverflowBarAlignment.end,
+              children: [
+                if (userPreset)
+                  FilledButton.tonal(
+                    key: const ValueKey('eq-save-as-new'),
+                    onPressed: canSave
+                        ? () => unawaited(_footerSaveAs())
+                        : null,
+                    child: Text(l10n.eqSaveAs),
+                  ),
+                FilledButton(
+                  key: const ValueKey('eq-save'),
+                  onPressed: !canSave
+                      ? null
+                      : () => unawaited(
+                          userPreset ? _footerSave() : _footerSaveAs(),
+                        ),
+                  child: Text(userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _topBar(EqState value) {
     final hasDraft = value.hasDraft(value.workspaceId);
     final userPreset = value.selected?.builtIn == false;
     return EqEditorTopBar(
+      inline: _inline,
       name: value.displayName(l10n.eqCustom),
       eyebrow: value.selected?.builtIn == true
           ? l10n.eqEditingCopyOf(value.displayName(l10n.eqCustom))
@@ -894,7 +1125,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       canRedo: controller.canRedo,
       onUndo: () => unawaited(controller.undo()),
       onRedo: () => unawaited(controller.redo()),
-      saveLabel: value.dirty
+      saveLabel: !_inline && value.dirty
           ? (userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs)
           : null,
       onSave: value.pending
@@ -908,7 +1139,8 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       onClose: () => unawaited(requestClose()),
       // A Resume Editing session with no new change never reaches the Close
       // dialog, so the old draft is discarded from here.
-      onDiscardDraft: hasDraft && !value.pending && !_editedSinceOpen(value)
+      onDiscardDraft:
+          !_inline && hasDraft && !value.pending && !_editedSinceOpen(value)
           ? _discard
           : null,
     );
@@ -959,19 +1191,28 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       controller.suggestedName(value.selected?.name ?? l10n.eqCustom),
     );
     if (name != null && mounted) {
-      await controller.saveAs(
-        name,
-        imported: EqPreset(
-          id: 'preview',
-          name: name,
-          configuration: value.configuration.copyWith(mode: EqMode.advanced),
-          source: value.selected?.source,
-        ),
-      );
+      _selfSwitch = true;
+      try {
+        await controller.saveAs(
+          name,
+          imported: EqPreset(
+            id: 'preview',
+            name: name,
+            configuration: value.configuration.copyWith(mode: EqMode.advanced),
+            source: value.selected?.source,
+          ),
+        );
+        // Inline, the copy is the session's new starting point.
+        if (_inline) _resnapshot();
+      } finally {
+        _selfSwitch = false;
+      }
     }
   }
 
   Future<void> _discard() async {
+    if (_inline && _parameter != null) await cancelNumber();
+    if (!mounted) return;
     final discard = await showConfirmDialog(
       context,
       title: l10n.eqDiscardChanges,
@@ -980,8 +1221,17 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       cancelLabel: l10n.eqCancel,
     );
     if (!discard || !mounted) return;
+    if (_inline) {
+      await _discardDraft();
+      if (mounted) _exit(refocus: true);
+      return;
+    }
     await controller.discardChanges();
     // The discarded draft is no longer the session's starting point.
+    _resnapshot();
+  }
+
+  void _resnapshot() {
     _opened = null;
     final value = ref.read(equalizerProvider).asData?.value;
     if (value != null) _snapshot(value);

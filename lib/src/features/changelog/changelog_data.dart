@@ -236,7 +236,8 @@ const List<ChangelogVersion> changelogs = [
         'Bands edit with vertical faders; Advanced keeps the graph and a band '
         'panel docked under it. Close, Back or Escape ask before throwing '
         'your changes away. On wide desktop and tablet screens the preset and '
-        'Output sit side by side.',
+        'Output sit side by side, and on desktop you edit in place inside the '
+        'preset card.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

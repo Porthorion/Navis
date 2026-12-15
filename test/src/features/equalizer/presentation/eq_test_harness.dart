@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,7 @@ Future<ProviderContainer> mount(
   double scale = 1,
   bool keyboard = false,
   bool dark = false,
+  DeviceGestureSettings? gestureSettings,
   EqConfiguration? configuration,
   ThemeData? theme,
   Widget? home,
@@ -77,6 +79,7 @@ Future<ProviderContainer> mount(
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
               textScaler: TextScaler.linear(scale),
+              gestureSettings: gestureSettings,
               viewInsets: EdgeInsets.only(bottom: keyboard ? 300 : 0),
             ),
             child: AdaptiveContextScope(
@@ -103,10 +106,12 @@ Future<ProviderContainer> mountView(
   Size size = const Size(390, 844),
   bool desktop = false,
   double scale = 1,
+  DeviceGestureSettings? gestureSettings,
   EqConfiguration? configuration,
   ThemeData? theme,
   Widget Function(Widget child)? wrap,
 }) => mount(
+  gestureSettings: gestureSettings,
   tester,
   wrap: wrap,
   theme: theme,
