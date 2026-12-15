@@ -48,6 +48,8 @@ import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_track_row.dart'
+    show QueueTrackRow;
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/theme/navis_density_scope.dart';
@@ -4038,6 +4040,22 @@ void main() {
           key.value.startsWith('nowPlayingUpNextRow-');
     });
     int visibleRows() => rowsAny.hitTestable().evaluate().length;
+    // The phone sheet's queue rows that fit on the screen (its list is always
+    // mounted, so rows below the edge exist but are not shown).
+    int sheetRowsOnScreen() => find
+        .byElementPredicate((e) {
+          final w = e.widget;
+          if (w is! QueueTrackRow || w.key is! ValueKey<(String, int)>) {
+            return false;
+          }
+          final box = e.renderObject;
+          if (box is! RenderBox || !box.hasSize) return false;
+          final view = WidgetsBinding.instance.platformDispatcher.views.first;
+          final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+          return bottom <= view.physicalSize.height / view.devicePixelRatio + 1;
+        })
+        .evaluate()
+        .length;
     Finder row(int i) => byKey('nowPlayingUpNextRow-$i');
     final header = find.text('Up Next');
     final queueButton = byKey('nowPlayingUpNextQueueButton');
@@ -4158,13 +4176,17 @@ void main() {
         expect(byKey('nowPlayingCoverFirstBand'), findsOneWidget);
         expect(find.byType(NowPlayingQueueSheet), findsOneWidget);
         expect(find.byType(NowPlayingUpNextPeek), findsNothing);
-        expect(header, findsNothing, reason: 'Hidden at rest');
+        // A tablet is not a phone form factor: the sheet's header is the
+        // tablet "Queue" one (the phone "Up Next" header is QU1 D's phone
+        // surface; the tablet redesign follows).
+        final tabletHeader = find.text('Queue');
+        expect(tabletHeader, findsNothing, reason: 'Hidden at rest');
         final s = tester.state<NowPlayingQueueSheetState>(
           find.byType(NowPlayingQueueSheet),
         );
         expect(s.showPeek(), isTrue);
         await tester.pumpAndSettle();
-        expect(header, findsOneWidget, reason: 'Peek');
+        expect(tabletHeader, findsOneWidget, reason: 'Peek');
       }, skip: !sqliteAvailable);
     }
 
@@ -4662,9 +4684,9 @@ void main() {
           ..dragEnd(0);
         await settleSheet(tester);
         expect(header, findsOneWidget);
-        expect(visibleRows(), 3);
+        expect(sheetRowsOnScreen(), 3);
         expect(
-          byKey('nowPlayingPeekCastStatus'),
+          byKey('castStatusLine'),
           casting ? findsOneWidget : findsNothing,
         );
         await expectLater(
@@ -4877,7 +4899,7 @@ void main() {
           ..dragEnd(0);
         await settleSheet(tester);
         expect(header, findsOneWidget);
-        expect(visibleRows(), 3);
+        expect(sheetRowsOnScreen(), 3);
         await expectLater(
           find.byType(NowPlayingScreen),
           matchesGoldenFile('goldens/$file.png'),
@@ -5037,7 +5059,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
           await tester.pump(const Duration(milliseconds: 100));
           await tester.pump(const Duration(milliseconds: 100));
-          expect(find.byType(QueueSheet), findsNothing);
+          // The sheet is always mounted: back at the Peek, not collapsed.
+          final sheet = tester.state<NowPlayingQueueSheetState>(
+            find.byType(NowPlayingQueueSheet),
+          );
+          expect(sheet.debugValue, closeTo(sheet.debugPeekValue, 0.01));
           expect(container.read(playerSheetExpandedProvider), isTrue);
           expect(container.read(queueOverlayVisibleProvider), isFalse);
         }, skip: !sqliteAvailable);

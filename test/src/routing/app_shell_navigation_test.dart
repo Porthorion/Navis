@@ -114,6 +114,8 @@ import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.d
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/queue_track_row.dart'
+    show QueueTrackRow;
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
@@ -15865,10 +15867,18 @@ void main() {
       of: find.byType(NowPlayingQueueSheet),
       matching: find.byKey(const ValueKey<String>('queueBottomBar')),
     );
-    final peekRows = find.byWidgetPredicate((w) {
-      final k = w.key;
-      return k is ValueKey<String> &&
-          k.value.startsWith('nowPlayingUpNextRow-');
+    // The sheet's queue rows that fit on the screen (QU1 D: the list is always
+    // mounted, so rows below the screen edge exist but are not "shown").
+    final peekRows = find.byElementPredicate((e) {
+      final w = e.widget;
+      if (w is! QueueTrackRow || w.key is! ValueKey<(String, int)>) {
+        return false;
+      }
+      final box = e.renderObject;
+      if (box is! RenderBox || !box.hasSize) return false;
+      final view = WidgetsBinding.instance.platformDispatcher.views.first;
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      return bottom <= view.physicalSize.height / view.devicePixelRatio + 1;
     });
     final seek = find.byKey(const ValueKey('nowPlayingSeekSlider'));
     final actionRow = find.byType(NowPlayingActionRow);
@@ -15876,9 +15886,7 @@ void main() {
     final queueAction = find.byKey(
       const ValueKey<String>('nowPlayingQueueAction'),
     );
-    final castStatus = find.byKey(
-      const ValueKey<String>('nowPlayingPeekCastStatus'),
-    );
+    final castStatus = find.byKey(const ValueKey<String>('castStatusLine'));
 
     Future<ProviderContainer> open(
       WidgetTester tester, {
@@ -16162,7 +16170,15 @@ void main() {
       await bounded(tester);
       expect(queueOpen(container), isFalse);
       expect(expanded(container), isTrue, reason: 'the player stays open');
-      expect(sheetRow, findsNothing);
+      // Always mounted now; the bar is just invisible and inert below full.
+      expect(
+        tester
+            .widget<Opacity>(
+              find.ancestor(of: sheetRow, matching: find.byType(Opacity)).first,
+            )
+            .opacity,
+        0,
+      );
     });
 
     testWidgets('queue-only with Now Playing collapsed keeps the overlay, '
@@ -16389,8 +16405,8 @@ void main() {
       expect(peekRows, findsNWidgets(3));
     });
 
-    testWidgets('the peek header keeps "Up Next" whole: the cast status gives '
-        'way, not the title', (tester) async {
+    testWidgets('the peek header keeps "Up Next" whole: the cast line sits '
+        'under it, never beside', (tester) async {
       await open(tester, casting: true);
       await peekFrom(tester, onActions(tester));
       expect(
@@ -16398,8 +16414,9 @@ void main() {
         isFalse,
       );
       expect(
-        tester.getRect(header).right,
-        lessThan(tester.getRect(castStatus).left),
+        tester.getRect(header).bottom,
+        lessThanOrEqualTo(tester.getRect(castStatus).top + 1),
+        reason: 'the cast line sits under the title',
       );
     });
 
