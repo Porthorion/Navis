@@ -47,6 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Keeps the field's focus when a rotation moves it (top <-> bottom).
   final _fieldKey = GlobalKey();
   final _resultsFocus = _searchResultsFocusNode();
+  final _searchFocus = FocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -55,6 +56,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _searchController.dispose();
     _scrollController.dispose();
     _resultsFocus.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -68,6 +70,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _clearSearch();
       _scrollToTop(context, _scrollController);
     });
+    ref.listen(
+      settingsSearchFocusRequestProvider,
+      (previous, next) => _searchFocus.requestFocus(),
+    );
     final l10n = AppLocalizations.of(context)!;
     final adaptiveContext = resolveAdaptiveContextFor(context);
     final adaptiveLayoutClass = adaptiveContext.adaptiveLayoutClass;
@@ -86,6 +92,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       controller: _searchController,
       fieldKey: _fieldKey,
       resultsFocus: _resultsFocus,
+      searchFocus: _searchFocus,
       desktopShell: desktopShell,
       inDock:
           !desktopShell &&
@@ -503,6 +510,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
   required TextEditingController controller,
   required GlobalKey fieldKey,
   required FocusNode resultsFocus,
+  required FocusNode searchFocus,
   required bool desktopShell,
   bool inDock = false,
   required VoidCallback onChanged,
@@ -606,6 +614,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
     child: EscapeClearsText(
       child: ListFilterField(
         fieldKey: fieldKey,
+        focusNode: searchFocus,
         controller: controller,
         hint: l10n.settingsSearchHint,
         onChanged: (_) => onChanged(),
@@ -824,6 +833,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
   final _searchController = TextEditingController();
   final _fieldKey = GlobalKey();
   final _resultsFocus = _searchResultsFocusNode();
+  final _searchFocus = FocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -832,6 +842,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
     _searchController.dispose();
     _scrollController.dispose();
     _resultsFocus.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -850,6 +861,10 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       _clearSearch();
       _scrollToTop(context, _scrollController);
     });
+    ref.listen(
+      settingsSearchFocusRequestProvider,
+      (previous, next) => _searchFocus.requestFocus(),
+    );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final adaptive = resolveAdaptiveContextFor(context);
@@ -863,6 +878,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       controller: _searchController,
       fieldKey: _fieldKey,
       resultsFocus: _resultsFocus,
+      searchFocus: _searchFocus,
       desktopShell: desktop,
       onChanged: () => setState(() {}),
       onClear: _clearSearch,

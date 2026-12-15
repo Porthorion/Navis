@@ -2118,7 +2118,10 @@ target-selection rules.
     "Nothing Matches" and the two `settingsSearchNoneSuggestions` chips (there
     is no Show All). A chip fills the field. On every layout a hardware-keyboard
     Enter in the field opens the first hit and Down moves focus to the first
-    result row (`_searchResultsFocusNode`). Ctrl+F stays the shell's.
+    result row (`_searchResultsFocusNode`). On desktop, Ctrl/Cmd+F
+    while the field is on screen (the Settings list root or the two-pane index)
+    focuses it through `settingsSearchFocusRequestProvider`; the shell's
+    `openQuickSearch` command routes it, behind the usual page-command guards.
     `settings_search_guard_test.dart` mounts
     every page (exhaustive switches over `SettingsPage`, `AppearancePage` and
     `IntegrationsPage`) and finds interactive controls by their semantics
