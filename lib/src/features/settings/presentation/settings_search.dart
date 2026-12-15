@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -119,6 +120,7 @@ enum SettingsSearchItem {
     availability: SettingsRowAvailability.casting,
   ),
   lyrics(SettingsPage.playback),
+  eqPreset(SettingsPage.equalizer),
   scrobbling(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
   rollingCache(SettingsPage.cache, kind: SettingsSearchKind.section),
@@ -312,7 +314,7 @@ enum SettingsSearchItem {
         title: l.playbackSettingsReplayGainModeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsReplayGain,
-        options: null,
+        options: [for (final (_, label) in replayGainModeOptions(l)) label],
         section: l.playbackSettingsVolumeSectionTitle,
       ),
       cachedPlayback => (
@@ -424,7 +426,7 @@ enum SettingsSearchItem {
         title: l.appearanceThemeModeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsThemeMode,
-        options: null,
+        options: [for (final (_, label) in themeModeOptions(l)) label],
         section: l.appearanceSectionTheme,
       ),
       colorScheme => (
@@ -685,6 +687,13 @@ enum SettingsSearchItem {
         title: l.playbackSettingsCrossfadeTypeLabel,
         helper: null,
         intents: null,
+        options: [for (final (_, label) in crossfadeTypeOptions(l)) label],
+        section: null,
+      ),
+      eqPreset => (
+        title: l.eqPresetLabel,
+        helper: null,
+        intents: null,
         options: null,
         section: null,
       ),
@@ -871,6 +880,12 @@ class SettingsSearchHit {
   /// The weakest field the query's words matched; null for a whole-query
   /// match (exact, prefix, contains or fuzzy on title, intents or path).
   final SettingsSearchWhy? why;
+
+  /// The `opt` to open the page with: the entry's own sub-key, or the label
+  /// of the sheet option the query matched (never an intent or concept word).
+  String? get opt =>
+      entry.opt ??
+      (why?.field == SettingsMatchField.option ? why!.text : null);
 }
 
 /// Per-language words of the matcher: filler words dropped from a query and
@@ -1499,18 +1514,24 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
     // DecoratedBox) and the accent is painted over the row, so neither
     // shifts the layout.
     final motion = MotionPolicy.of(context).tint;
-    final l = AppLocalizations.of(context)!;
     final hint = _hint;
     final chosen = _chosen;
-    final hintText = switch (hint) {
-      (gate: final gate?, :final row, device: _) => l.settingsSearchGateHint(
-        gate.strings(l).title,
-        row.strings(l).title,
-      ),
-      (gate: null, :final row, device: true) =>
-        l.settingsSearchChooseDeviceHint(row.strings(l).title),
-      _ => chosen == null ? null : l.settingsSearchChooseHint(chosen),
-    };
+    // Localizations are read only when a hint shows: a bare row needs none.
+    final l = hint == null && chosen == null
+        ? null
+        : AppLocalizations.of(context)!;
+    final hintText = l == null
+        ? null
+        : switch (hint) {
+            (gate: final gate?, :final row, device: _) =>
+              l.settingsSearchGateHint(
+                gate.strings(l).title,
+                row.strings(l).title,
+              ),
+            (gate: null, :final row, device: true) =>
+              l.settingsSearchChooseDeviceHint(row.strings(l).title),
+            _ => chosen == null ? null : l.settingsSearchChooseHint(chosen),
+          };
     Widget child = widget.child;
     if (hintText != null) {
       // One line under the lit row; it fades with the tint (instantly under

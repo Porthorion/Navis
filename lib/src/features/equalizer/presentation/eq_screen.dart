@@ -605,7 +605,14 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
             if (_editing)
               EqEditorScreen(key: _editorKey, onExit: _endEdit)
             else ...[
-              _selector(value),
+              // Search lands here with a preset id as `opt`: the row lights
+              // and says which preset to pick; nothing is applied.
+              SettingsSearchTarget(
+                item: SettingsSearchItem.eqPreset,
+                chooses: (opt) =>
+                    value.presets.where((p) => p.id == opt).firstOrNull?.name,
+                child: _selector(value),
+              ),
               const SizedBox(height: 12),
               MergeSemantics(
                 child: Row(

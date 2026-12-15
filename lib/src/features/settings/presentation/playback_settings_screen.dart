@@ -35,6 +35,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_entry.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 
@@ -347,14 +348,9 @@ class _PlaybackSettingsScreenState
                                         : l10n.playbackSettingsCrossfadeTypeNormalDescription,
                                     current: _crossfadeType,
                                     choices: <SettingsChoice<String>>[
-                                      SettingsChoice(
-                                        'normal',
-                                        l10n.playbackSettingsCrossfadeTypeNormal,
-                                      ),
-                                      SettingsChoice(
-                                        'smart',
-                                        l10n.playbackSettingsCrossfadeTypeSmart,
-                                      ),
+                                      for (final (value, label)
+                                          in crossfadeTypeOptions(l10n))
+                                        SettingsChoice(value, label),
                                     ],
                                     onChanged: (value) =>
                                         _edit(() => _crossfadeType = value),
@@ -374,7 +370,6 @@ class _PlaybackSettingsScreenState
                       _heading(
                         l10n.playbackSettingsVolumeSectionTitle,
                         first: threeColumns,
-                        item: SettingsSearchItem.replayGain,
                       ),
                       Padding(
                         padding: _rowPadding,
@@ -397,7 +392,7 @@ class _PlaybackSettingsScreenState
                         castNoReplayGain || _isSaving,
                         l10n.playbackSettingsReplayGainModeLabel,
                         SettingsChoiceRow<String>(
-                          searchItem: null,
+                          searchItem: SettingsSearchItem.replayGain,
                           keyPrefix: 'replay-gain-mode',
                           title: l10n.playbackSettingsReplayGainModeLabel,
                           subtitle: switch (_replayGainMode) {
@@ -412,22 +407,9 @@ class _PlaybackSettingsScreenState
                           },
                           current: _replayGainMode,
                           choices: <SettingsChoice<String>>[
-                            SettingsChoice(
-                              'off',
-                              l10n.playbackSettingsReplayGainModeOff,
-                            ),
-                            SettingsChoice(
-                              'smart',
-                              l10n.playbackSettingsReplayGainModeSmart,
-                            ),
-                            SettingsChoice(
-                              'track',
-                              l10n.playbackSettingsReplayGainModeTrack,
-                            ),
-                            SettingsChoice(
-                              'album',
-                              l10n.playbackSettingsReplayGainModeAlbum,
-                            ),
+                            for (final (value, label)
+                                in replayGainModeOptions(l10n))
+                              SettingsChoice(value, label),
                           ],
                           onChanged: (value) => _edit(() {
                             _replayGainMode = value;
