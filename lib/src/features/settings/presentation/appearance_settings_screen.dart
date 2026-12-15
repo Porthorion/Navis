@@ -964,6 +964,7 @@ class _AppearancePageBody extends ConsumerWidget {
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
 
     PreviewSection artSection({
+      required SettingsSearchItem item,
       required String label,
       required String sub,
       required Widget stage,
@@ -973,14 +974,22 @@ class _AppearancePageBody extends ConsumerWidget {
     }) => PreviewSection(
       label: label,
       stage: stage,
-      children: _artShapeRows(
-        context,
-        label: label,
-        sub: sub,
-        value: value,
-        includeCircle: includeCircle,
-        onChanged: onChanged,
-      ),
+      children: <Widget>[
+        SettingsSearchTarget(
+          item: item,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _artShapeRows(
+              context,
+              label: label,
+              sub: sub,
+              value: value,
+              includeCircle: includeCircle,
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ],
     );
 
     return <PreviewSection>[
@@ -988,12 +997,19 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceCornerStyleLabel,
         stage: const ShapesPreviewStage(),
         children: <Widget>[
-          ...options.buildAll(const <AppearanceOptionKind>[
-            AppearanceOptionKind.cornerStyle,
-          ]),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.cornerStyle,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: options.buildAll(const <AppearanceOptionKind>[
+                AppearanceOptionKind.cornerStyle,
+              ]),
+            ),
+          ),
         ],
       ),
       artSection(
+        item: SettingsSearchItem.nowPlayingArtShape,
         label: l10n.appearanceNpArtShapeLabel,
         sub: l10n.appearanceNpArtShapeSub,
         stage: const NowPlayingArtPreviewStage(),
@@ -1001,6 +1017,7 @@ class _AppearancePageBody extends ConsumerWidget {
         onChanged: dao.updateNowPlayingArtShape,
       ),
       artSection(
+        item: SettingsSearchItem.coverArtShape,
         label: l10n.appearanceCoverArtShapeSubLabel,
         sub: l10n.appearanceCoverArtShapeSub,
         stage: const ArtGridPreviewStage(),
@@ -1009,6 +1026,7 @@ class _AppearancePageBody extends ConsumerWidget {
         onChanged: dao.updateCoverArtShape,
       ),
       artSection(
+        item: SettingsSearchItem.artistCardShape,
         label: l10n.appearanceArtistCardShapeLabel,
         sub: l10n.appearanceArtistCardShapeSub,
         stage: const ArtGridPreviewStage(),
@@ -1019,9 +1037,15 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceFlatSurfacesLabel,
         stage: const FlatPreviewStage(),
         children: <Widget>[
-          ...options.buildAll(const <AppearanceOptionKind>[
-            AppearanceOptionKind.flatSurfaces,
-          ]),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.flatSurfaces,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: options.buildAll(const <AppearanceOptionKind>[
+                AppearanceOptionKind.flatSurfaces,
+              ]),
+            ),
+          ),
           const SizedBox(height: NavisSpace.xs),
         ],
       ),
