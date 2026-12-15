@@ -52,6 +52,10 @@ enum SettingsRowAvailability {
   /// the desktop runtime).
   mobileData,
 
+  /// The custom download folder's own controls: not on iOS, where the page
+  /// shows a static Files-app tile instead.
+  customFolder,
+
   /// Cast Devices and its options: only while casting is enabled.
   casting;
 
@@ -61,6 +65,7 @@ enum SettingsRowAvailability {
     bool casting = true,
     bool fastSeek = true,
     bool mobileData = true,
+    bool customFolder = true,
   }) => switch (this) {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
@@ -68,6 +73,7 @@ enum SettingsRowAvailability {
     SettingsRowAvailability.casting => casting,
     SettingsRowAvailability.fastSeek => fastSeek,
     SettingsRowAvailability.mobileData => mobileData,
+    SettingsRowAvailability.customFolder => customFolder,
   };
 }
 
@@ -175,16 +181,19 @@ enum SettingsSearchItem {
     SettingsPage.downloads,
     parent: downloadsAdvanced,
     gate: customFolder,
+    availability: SettingsRowAvailability.customFolder,
   ),
   rescanDownloads(
     SettingsPage.downloads,
     parent: downloadsAdvanced,
     gate: customFolder,
+    availability: SettingsRowAvailability.customFolder,
   ),
   manualMatching(
     SettingsPage.downloads,
     parent: downloadsAdvanced,
     gate: customFolder,
+    availability: SettingsRowAvailability.customFolder,
   ),
   removeAllDownloads(SettingsPage.downloads),
   scrobbling(SettingsPage.integrations),
@@ -306,7 +315,7 @@ enum SettingsSearchItem {
   /// Breadcrumb of the page levels above this row: Page › Sub-page ›
   /// parents › section. The separator is ‹ in right-to-left locales. Titles
   /// reuse the page and row strings, so a renamed row renames its path.
-  /// The breadcrumb; [leaf] adds one more crumb (a generated entry's name).
+  /// [leaf] adds one more crumb (a generated entry's name).
   String path(AppLocalizations l, {String? leaf}) {
     final sep = Bidi.isRtlLanguage(l.localeName) ? ' ‹ ' : ' › ';
     return <String>[..._crumbs(l), ?leaf].join(sep);
@@ -1113,6 +1122,8 @@ List<SettingsSearchEntry> settingsSearchEntries(
   bool casting = true,
   bool fastSeek = true,
   bool mobileData = true,
+  bool customFolder = true,
+  List<EqPreset> savedEqPresets = const <EqPreset>[],
 }) {
   final key = <Object?>[
     l.localeName,
@@ -1121,6 +1132,8 @@ List<SettingsSearchEntry> settingsSearchEntries(
     casting,
     fastSeek,
     mobileData,
+    customFolder,
+    for (final p in savedEqPresets) ...<Object?>[p.id, p.name],
     for (final c in categories) ...<Object?>[
       c.page,
       c.title,
@@ -1140,6 +1153,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
         casting: casting,
         fastSeek: fastSeek,
         mobileData: mobileData,
+        customFolder: customFolder,
       ))
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)
@@ -1155,11 +1169,10 @@ List<SettingsSearchEntry> settingsSearchEntries(
               options: strings.options,
             );
           }(),
-    // Built-in EQ presets: a hit lands on the Preset row and names the preset.
-    // ponytail: saved presets are not indexed; they need a provider read
-    // (eqRepositoryProvider) and the cache key below would carry their ids.
+    // EQ presets, built in and saved: a hit lands on the Preset row and names
+    // the preset. The cache key carries the saved presets' ids and names.
     if (categories.any((c) => c.page == SettingsPage.equalizer))
-      for (final preset in EqPreset.builtIns)
+      for (final preset in <EqPreset>[...EqPreset.builtIns, ...savedEqPresets])
         SettingsSearchEntry(
           title: preset.name,
           icon: categories

@@ -12,6 +12,8 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
+import 'package:navis/src/routing/desktop_layout.dart'
+    show debugDesktopRuntimeOverride;
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
@@ -758,25 +760,33 @@ void main() {
     }
   });
 
-  testWidgets('a focus on a Downloads Advanced row opens the group and finds '
-      'its target', (tester) async {
-    final database = createTestDatabase();
-    addTearDown(database.close);
-    final item = SettingsSearchItem.concurrentDownloads;
-    await _plain(false, (f) => DownloadSettingsScreen(focus: f))(
-      tester,
-      database,
-      item,
-    );
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is SettingsSearchTarget && w.item == item,
-      ),
-      findsOneWidget,
-    );
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(minutes: 1));
-  });
+  // Rows the page-wide loop above skips: built only for a focus (Advanced
+  // opens for a focus on one of its rows) or off the desktop runtime.
+  for (final (item, mobile) in [
+    (SettingsSearchItem.concurrentDownloads, false),
+    (SettingsSearchItem.customFolder, false),
+    (SettingsSearchItem.wifiOnlyDownloads, true),
+  ]) {
+    testWidgets('Downloads mounts the target of ${item.name}', (tester) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      debugDesktopRuntimeOverride = !mobile;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      await _plain(false, (f) => DownloadSettingsScreen(focus: f))(
+        tester,
+        database,
+        item,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is SettingsSearchTarget && w.item == item,
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    });
+  }
 
   testWidgets('an unwrapped row is caught even when its label is an entry '
       'title elsewhere', (tester) async {

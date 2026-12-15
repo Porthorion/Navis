@@ -14,6 +14,10 @@ import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
+import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart'
+    show downloadsInFilesAppProvider;
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart'
+    show EqPreset;
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -533,6 +537,13 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),
             mobileData: !isDesktopRuntime,
+            customFolder: !ref.watch(downloadsInFilesAppProvider),
+            // Saved presets come from the controller the EQ screen reads.
+            savedEqPresets: ref.watch(
+              equalizerProvider.select(
+                (s) => s.asData?.value.presets ?? const <EqPreset>[],
+              ),
+            ),
           ),
           lexicon: lexicon,
         );

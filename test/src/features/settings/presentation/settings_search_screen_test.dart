@@ -19,14 +19,18 @@ import 'package:navis/src/features/settings/presentation/settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_controller.dart'
+    show equalizerProvider;
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/fake_eq_controller.dart';
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
 final _overrides = [
+  equalizerProvider.overrideWith(FakeEqController.new),
   pendingSetupHighlightsProvider.overrideWithValue(const <SetupHighlight>{}),
   pendingUnavailableCountProvider.overrideWith((ref) => Stream.value(0)),
   appSettingsProvider.overrideWithValue(
