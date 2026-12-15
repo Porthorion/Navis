@@ -407,8 +407,9 @@ class _PlaybackSettingsScreenState
                           },
                           current: _replayGainMode,
                           choices: <SettingsChoice<String>>[
-                            for (final (value, label)
-                                in replayGainModeOptions(l10n))
+                            for (final (value, label) in replayGainModeOptions(
+                              l10n,
+                            ))
                               SettingsChoice(value, label),
                           ],
                           onChanged: (value) => _edit(() {

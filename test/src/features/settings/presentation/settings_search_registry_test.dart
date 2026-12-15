@@ -286,12 +286,7 @@ void main() {
           'hint, and ends with the tint', (tester) async {
         const x = SettingsSearchItem.replayGain;
         await tester.pumpWidget(
-          _page(
-            focus: x,
-            opt: 'Album',
-            mounted: [(x, null)],
-            choosing: {x},
-          ),
+          _page(focus: x, opt: 'Album', mounted: [(x, null)], choosing: {x}),
         );
         await settle(tester);
         expect(_lit(tester, x), isTrue);
@@ -327,12 +322,7 @@ void main() {
       ) async {
         const x = SettingsSearchItem.replayGain;
         await tester.pumpWidget(
-          _page(
-            focus: x,
-            opt: 'Nope',
-            mounted: [(x, null)],
-            choosing: {x},
-          ),
+          _page(focus: x, opt: 'Nope', mounted: [(x, null)], choosing: {x}),
         );
         await settle(tester);
         expect(_lit(tester, x), isTrue);

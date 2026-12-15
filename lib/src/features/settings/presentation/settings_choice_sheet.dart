@@ -210,8 +210,7 @@ class SettingsChoiceRow<T> extends StatelessWidget {
         ? shown
         : SettingsSearchTarget(
             item: searchItem!,
-            chooses: (opt) =>
-                choices.any((c) => c.label == opt) ? opt : null,
+            chooses: (opt) => choices.any((c) => c.label == opt) ? opt : null,
             child: shown,
           );
   }

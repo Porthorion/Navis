@@ -884,8 +884,7 @@ class SettingsSearchHit {
   /// The `opt` to open the page with: the entry's own sub-key, or the label
   /// of the sheet option the query matched (never an intent or concept word).
   String? get opt =>
-      entry.opt ??
-      (why?.field == SettingsMatchField.option ? why!.text : null);
+      entry.opt ?? (why?.field == SettingsMatchField.option ? why!.text : null);
 }
 
 /// Per-language words of the matcher: filler words dropped from a query and

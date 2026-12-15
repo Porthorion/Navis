@@ -377,7 +377,8 @@ final _unindexed = <String, Map<String, String>>{
   'equalizer': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
     'Automatic Headroom': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Configured frequency response': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Configured frequency response':
+        'unmigrated control, becomes an entry in SS1 P5b',
     'Edit Preset': 'unmigrated control, becomes an entry in SS1 P5b',
     'Reset to Flat': 'unmigrated control, becomes an entry in SS1 P5b',
   },
