@@ -115,10 +115,22 @@ Located in `lib/src/providers/app_providers.dart`:
     publication preserves active radio media-session metadata.
     An unavailable saved source retains the existing explicit
     Play fallback to recent/liked music.
-  - Five seconds after the overlay appears, its recovery panel offers Restart
-    Navis and Copy details alongside secondary cache reset and sign-out. The
-    playback recovery sheet offers the same two actions (Restart Navis on
-    Android only; Copy Details keeps the sheet open and shows the AppNotice).
+  - There is no startup splash and audio bootstrap never gates the UI: the app
+    opens straight to the router. `_StartupSessionHold` (`app.dart`) is a
+    plain `scaffoldBackgroundColor` cover that paints only while the session
+    phase is not unauthenticated AND the router is still on `/login` (the
+    router starts there until the session and first-run data resolve, and
+    `LoginScreen` has no loading branch). It latches off for the process once
+    the router leaves `/login` or the phase first resolves to unauthenticated,
+    so a sign-in from a signed-out cold start never paints it. Five seconds
+    after it appears (stuck credentials stay `loading`), a static-logo
+    recovery panel offers Restart Navis (Retry off Android), Copy details and
+    the two sign-out actions, with an inline confirmation for the wipe; there
+    is no cache reset there. `NavisApp.onAppReady` fires once, post-frame, when
+    the hold is gone and bootstrap is ready; it is the only producer of the
+    diagnostics `appReady`. The playback recovery sheet offers Restart Navis
+    (Android only) and Copy Details (the sheet stays open and shows the
+    AppNotice), plus the cache reset.
     Android restart uses MainActivity's device channel to launch a
     NEW_TASK|CLEAR_TASK activity and kill the old process. The same
     PlaybackRecoveryService owns clipboard copying; About's version row exposes
@@ -824,9 +836,10 @@ exhausted, each audio bootstrap retry invalidates the failed credential provider
 before hydration, bounded by the existing bootstrap cadence. Clone diagnostics
 also retry a failed backing credential load on the next read. The headless
 Android worker reports `transientFailure` with `retry: true`. Sync reads fail
-the attempt without changing authentication. The playback bootstrap overlay offers “Continue to
-sign in” only after the server config resolves to null; loading and error states
-keep the existing authenticated recovery actions.
+the attempt without changing authentication. Unreadable credentials stay in the
+loading session phase, so the startup session hold keeps covering `/login` and
+its recovery panel (restart, copy details, sign out) is the way out; the app
+never shows the sign-in form for a credential failure.
 
 Connection probes always start with token authentication, regardless of the
 reported API version. Only Subsonic code 41 (token authentication unsupported)
@@ -3441,7 +3454,7 @@ The release-notes Markdown subtree alone uses `MaterialUiCompatibilityBridge`
 with a legacy theme below it, because `flutter_markdown_plus` still requires
 framework Material types. Remove this scoped, deprecated compatibility utility
 when that dependency migrates. The desktop input boundary, presentation host,
-bootstrap overlay, theme seeds, OLED colors and router lifetime remain owned by
+startup session hold, theme seeds, OLED colors and router lifetime remain owned by
 Navis.
 
 ## Routing Structure
@@ -3593,7 +3606,7 @@ The effects, all wired in `app.dart` and `theme/dynamic_accent_provider.dart`
 and none of them stored: while active the app behaves as Reduce Motion with
 Dynamic Album Colour off. The builder's outermost layer is a
 `MediaQuery(disableAnimations: true)`, so every `MotionPolicy` below it,
-`_AppBootstrapOverlay` included, sees instant motion, and
+`_StartupSessionHold` included, sees instant motion, and
 `themeAnimationDuration` is zero. `dynamicAccentEnabledProvider` (the one
 reader behind the theme seed, the colour-style fade and the next-cover
 prefetch) follows the effective value, so the theme returns to the selected
@@ -4223,8 +4236,7 @@ auto-hide, peek strip, history controls or indicator animation: a tab switch
 is instant. Phone-form-factor and compact-wide rails keep their own widths.
 Under Reduce Motion the shell's own transitions are instant: rail and
 bottom-nav player slides and fades, the compact-wide inset, the bottom-nav
-reserve, the NavigationBar indicator, the desktop sidebar width/autohide and
-the startup ring and exit.
+reserve, the NavigationBar indicator, the desktop sidebar width/autohide.
 
 With auto-hide the layout always reserves the 72 px icon strip and
 `DesktopNavigationPresentationScope.iconsOnly` stays true. The rail is laid out

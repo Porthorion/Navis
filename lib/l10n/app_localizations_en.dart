@@ -3181,22 +3181,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get miniPlayerSkipNext => 'Skip to Next';
 
   @override
-  String get playbackBootstrapLoadingTitle => 'Preparing Playback';
-
-  @override
-  String get playbackBootstrapLoadingSubtitle =>
-      'Restoring your listening session…';
-
-  @override
   String get playbackBootstrapRecoveryTitle =>
-      'Playback Is Taking Longer Than Usual';
+      'Navis Is Taking Longer Than Usual';
 
   @override
   String get playbackBootstrapRecoverySubtitle =>
-      'You can restart Navis, recover local playback data, or continue without playback.';
-
-  @override
-  String get playbackBootstrapContinueToSignIn => 'Continue to Sign In';
+      'You can restart Navis, copy details, or sign out.';
 
   @override
   String get playbackRecoveryRestart => 'Restart Navis';

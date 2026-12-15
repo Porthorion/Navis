@@ -18,7 +18,6 @@ LIBRARY_FILTER_QUERY="${NAVIS_PRESENTATION_LIBRARY_FILTER_QUERY:-}"
 ARTIST_TOP_TRACKS_FIXTURE="${NAVIS_PRESENTATION_ARTIST_TOP_TRACKS_FIXTURE:-0}"
 ERROR_NOTICE="${NAVIS_PRESENTATION_ERROR_NOTICE:-0}"
 BOOTSTRAP_FAILURE_ATTEMPTS="${NAVIS_DIAGNOSTICS_AUDIO_BOOTSTRAP_FAIL_ATTEMPTS:-0}"
-BOOTSTRAP_RECOVERY="${NAVIS_PRESENTATION_BOOTSTRAP_RECOVERY:-0}"
 if [[ "$MODE" != "clone" ]] ||
    [[ ! "$ROUTE" =~ ^/ ]] ||
    [[ "$ROUTE" =~ ^// ]] ||
@@ -36,8 +35,6 @@ if [[ "$MODE" != "clone" ]] ||
    [[ ! "$ARTIST_TOP_TRACKS_FIXTURE" =~ ^(0|1)$ ]] ||
    [[ ! "$ERROR_NOTICE" =~ ^(0|1)$ ]] ||
    [[ ! "$BOOTSTRAP_FAILURE_ATTEMPTS" =~ ^[0-9]+$ ]] ||
-   [[ ! "$BOOTSTRAP_RECOVERY" =~ ^(0|1)$ ]] ||
-   [[ "$BOOTSTRAP_RECOVERY" == "1" && "$BOOTSTRAP_FAILURE_ATTEMPTS" -lt 4 ]] ||
    [[ "$SEARCH_PLAY_REMOTE" == "1" && "$SEARCH_FILTER" != "songs" ]] ||
    [[ "$FORCE_SEARCH_REMOTE_FAILURE" == "1" && "$ROUTE" != "/search" ]] ||
    [[ "$ARTIST_TOP_TRACKS_FIXTURE" == "1" && ! "$ROUTE" =~ ^/library/artists/[^/]+/top-tracks$ ]] ||
@@ -51,7 +48,6 @@ if [[ "$MODE" != "clone" ]] ||
   echo "Set NAVIS_PRESENTATION_RADIO_FILTER_QUERY only with /library?section=radio (up to 64 characters)." >&2
   echo "Set NAVIS_PRESENTATION_LIBRARY_FILTER_QUERY only with /library (up to 64 characters)." >&2
   echo "Set NAVIS_PRESENTATION_ARTIST_TOP_TRACKS_FIXTURE=1 only with an artist top-tracks route." >&2
-  echo "Set NAVIS_PRESENTATION_BOOTSTRAP_RECOVERY=1 with at least four injected bootstrap failures." >&2
   exit 64
 fi
 
@@ -376,6 +372,18 @@ if value.get("retryScheduled") is not True:
 PY
 }
 
+validate_bootstrap_usable() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+bootstrap = json.load(open(sys.argv[1], encoding="utf-8"))
+status = json.load(open(sys.argv[2], encoding="utf-8"))
+if bootstrap.get("handlerReady") is not False:
+    raise SystemExit(f"bootstrap unexpectedly became ready: {bootstrap}")
+if status.get("route") in (None, "", "/loading", "/login"):
+    raise SystemExit(f"app was not usable during bootstrap: {status}")
+PY
+}
+
 wait_for_presentation() {
   local output_file="$1"
   local deadline=$((SECONDS + 60))
@@ -557,15 +565,14 @@ run_capture() {
       echo "Timed out waiting for the scheduled playback bootstrap retry." >&2
       exit 70
     fi
-    if [[ "$BOOTSTRAP_RECOVERY" == "1" ]]; then
-      sleep 10
-      capture_window_screenshot "$prefix-bootstrap-recovery" "$prefix-bootstrap-recovery"
-      api POST /v1/presentation/playback-recovery '{"action":"retry"}' \
-        > "$OUTPUT_ROOT/$prefix-bootstrap-recovery-action.json"
-    else
-      sleep 1
-      capture_window_screenshot "$prefix-bootstrap-loading" "$prefix-bootstrap-loading"
-    fi
+    # Audio bootstrap never gates the UI: the app must already be usable.
+    sleep 1
+    api GET /v1/presentation/status > "$OUTPUT_ROOT/$prefix-bootstrap-usable-status.json"
+    # Re-read right after the route so handlerReady and route are paired.
+    api GET /v1/playback/bootstrap/status > "$OUTPUT_ROOT/$prefix-bootstrap-usable.json"
+    validate_bootstrap_usable "$OUTPUT_ROOT/$prefix-bootstrap-usable.json" \
+      "$OUTPUT_ROOT/$prefix-bootstrap-usable-status.json"
+    capture_window_screenshot "$prefix-bootstrap-usable" "$prefix-bootstrap-usable"
   fi
   wait_for_presentation "$OUTPUT_ROOT/$prefix-presentation-before.json"
   if [[ "$ROUTE" =~ ^/library/listenbrainz/ ]]; then
@@ -955,7 +962,6 @@ python3 - \
   "$([[ -n "$RADIO_FILTER_QUERY" ]] && echo 1 || echo 0)" \
   "$ARTIST_TOP_TRACKS_FIXTURE" \
   "$ERROR_NOTICE" \
-  "$BOOTSTRAP_RECOVERY" \
   "$LABEL" \
   "$REMOTE_SEEK" <<'PY'
 import json, sys
@@ -992,20 +998,18 @@ with open(sys.argv[1], "w", encoding="utf-8") as output:
              if sys.argv[11] == "1" else [])
           + (["POST /v1/presentation/notice"]
              if sys.argv[14] == "1" else [])
-          + (["POST /v1/presentation/playback-recovery"]
-             if sys.argv[15] == "1" else [])
           + (["GET /v1/cache/status"]
-             if sys.argv[16] == "cache-upgrade" else [])
+             if sys.argv[15] == "cache-upgrade" else [])
           + (["POST /v1/presentation/tooltip"]
-             if sys.argv[16] == "tooltip-semantics" else [])
+             if sys.argv[15] == "tooltip-semantics" else [])
           + (["POST /v1/presentation/library-action"]
-             if sys.argv[16] == "responsive-polish" else [])
+             if sys.argv[15] == "responsive-polish" else [])
           + (["POST /v1/presentation/search"] if sys.argv[6] == "1" else [])
           + ([
               "POST /v1/presentation/search/play",
               "POST /v1/presentation/player-overlay",
             ] if sys.argv[7] == "1" else [])
-          + (["POST /v1/playback/seek"] if sys.argv[17] == "1" else [])
+          + (["POST /v1/playback/seek"] if sys.argv[16] == "1" else [])
           + (["POST /v1/presentation/player-overlay"]
              if sys.argv[10] == "1" and sys.argv[7] != "1" else []),
         "screenshots": screenshots,
@@ -1013,7 +1017,7 @@ with open(sys.argv[1], "w", encoding="utf-8") as output:
         "logReview": "no-hard-fail-patterns",
         "qualityGate": sys.argv[3],
         "cleanRestart": "passed",
-        "remoteSeek": "passed" if sys.argv[17] == "1" else "not-run",
+        "remoteSeek": "passed" if sys.argv[16] == "1" else "not-run",
     }, output)
 PY
 

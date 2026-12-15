@@ -195,11 +195,13 @@ Use this quick matrix to classify failures:
 
 1. Bootstrap failure:
 - Symptoms: `Playback initialization failed`, `timed out after 5s`, bootstrap gate remains blocked.
-- Recovery: after ten seconds, use **Reset library cache and retry** (keeps
-  downloads and your session), **Sign out (keep local data)**, or **Sign out
-  and clear local data**. Before sign-in, choose **Continue to sign in**; a
-  later playback attempt will offer the same recovery actions if audio remains
-  unavailable.
+- Recovery: the app stays usable while audio starts. Playing during the
+  start-up window waits for it (up to five seconds), then opens the playback
+  recovery sheet: **Retry**, **Restart Navis** (Android), **Copy Details**,
+  **Reset library cache and retry** (keeps downloads and your session),
+  **Sign out (keep local data)** or **Sign out and clear local data**. If your
+  saved sign-in cannot be read at launch, a plain screen turns into a recovery
+  panel after five seconds with restart, copy details and the two sign-outs.
 - Checks:
   - run `flutter clean && flutter pub get`
   - reinstall app (`adb uninstall com.navis.app.navis`)
