@@ -143,49 +143,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Settings search lands on the preset field and applies nothing', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(390, 844));
-    final fake = FakeEqController(
-      initial: EqState(
-        configuration: EqConfiguration.flat(),
-        presets: [
-          EqPreset(
-            id: 'warm',
-            name: 'Warm',
-            configuration: EqConfiguration.flat(),
-          ),
-        ],
-      ),
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          audioHandlerProvider.overrideWithValue(null),
-          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
-          equalizerProvider.overrideWith(() => fake),
-        ],
-        child: MaterialApp(
-          theme: testTheme(),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const EqualizerScreen(
-            focus: SettingsSearchItem.eqPreset,
-            focusOpt: 'warm',
+  for (final (id, name) in <(String, String)>[
+    ('warm', 'Warm'),
+    ('builtin:flat', EqPreset.builtIns.first.name),
+  ])
+    testWidgets('Settings search lands on preset $id and applies nothing', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final fake = FakeEqController(
+        initial: EqState(
+          configuration: EqConfiguration.flat(),
+          presets: [
+            EqPreset(
+              id: 'warm',
+              name: 'Warm',
+              configuration: EqConfiguration.flat(),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            audioHandlerProvider.overrideWithValue(null),
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(() => fake),
+          ],
+          child: MaterialApp(
+            theme: testTheme(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: EqualizerScreen(
+              focus: SettingsSearchItem.eqPreset,
+              focusOpt: id,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    final l = lookupAppLocalizations(const Locale('en'));
-    expect(find.text(l.settingsSearchChooseHint('Warm')), findsOneWidget);
-    // The picker is not opened and no preset is selected for the user.
-    expect(find.text(l.eqChoosePreset), findsNothing);
-    expect(fake.calls, isEmpty);
-    await tester.pump(const Duration(seconds: 3));
-  });
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final l = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l.settingsSearchChooseHint(name)), findsOneWidget);
+      // The picker is not opened and no preset is selected for the user.
+      expect(find.text(l.eqChoosePreset), findsNothing);
+      expect(fake.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+    });
 
   testWidgets('unavailable backend has explanation and no editable controls', (
     tester,

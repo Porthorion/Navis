@@ -2094,7 +2094,7 @@ target-selection rules.
     (never an intent or concept word); the one `open()` in `settings_screen.dart`
     sends it on both the pane and the pushed route. A row that opens a choice
     sheet passes `chooses` to its target (`SettingsChoiceRow` does it from its
-    `choices`; the Equalizer preset field maps a preset id to its name), so an
+    `choices`; the Equalizer preset field maps a preset id, built-in or saved, to its name; Theme mode's intent words win over its option labels, so its hint appears only for queries that match an option label), so an
     `opt` it knows lands on the row with `settingsSearchChooseHint` ("Tap to
     choose X") and the sheet is never opened or a preset applied for the user.
     The option lists of ReplayGain, Cross-Fade mode and Theme mode live once

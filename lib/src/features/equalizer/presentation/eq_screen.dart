@@ -609,8 +609,10 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
               // and says which preset to pick; nothing is applied.
               SettingsSearchTarget(
                 item: SettingsSearchItem.eqPreset,
-                chooses: (opt) =>
-                    value.presets.where((p) => p.id == opt).firstOrNull?.name,
+                chooses: (opt) => value.allPresets
+                    .where((p) => p.id == opt)
+                    .firstOrNull
+                    ?.name,
                 child: _selector(value),
               ),
               const SizedBox(height: 12),
