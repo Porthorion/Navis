@@ -171,11 +171,19 @@ double nowPlayingPeekReserveCap(NowPlayingPhoneLayout layout) {
       math.max<double>(0, layout.artSize - NowPlayingPhoneLayout.artFloorMin);
 }
 
-/// The rows the queue list paints at the Peek: the songs after the current
-/// one (the current row and History join over the reveal), with those a
-/// repeat-all queue wraps to; the empty-queue line when none. At least one
-/// row; the stop caps it at 3.
-int nowPlayingPeekRows(PlaybackSnapshot playback, List<String> queueIds) {
+/// The rows the queue list paints at the Peek, as the list [context] shows.
+/// The phone list starts under the pinned current song (the current row and
+/// History join over the reveal): the songs after it, with those a repeat-all
+/// queue wraps to, or the "Nothing Up Next" line when none. The tablet list
+/// starts at the first song. At least one row; the stop caps it at 3.
+int nowPlayingPeekRows(
+  BuildContext context,
+  PlaybackSnapshot playback,
+  List<String> queueIds,
+) {
+  if (!nowPlayingQueueSheetPhoneList(context)) {
+    return math.max(1, queueIds.length);
+  }
   final playing = queuePlayingIndex(playback, queueIds);
   final current = playing != null && playing >= 0 && playing < queueIds.length
       ? playing
@@ -194,19 +202,23 @@ int nowPlayingPeekRows(PlaybackSnapshot playback, List<String> queueIds) {
 }
 
 /// The peek stop of a sheet that rests hidden: the largest of 3, 2 or 1 rows
-/// (at most [maxRows], what the queue has to show) whose panel takes at most
-/// half of the body and that the body can pay for ([fits] is told the
-/// reserve, the panel plus [nowPlayingUpNextRowGap], and says whether its
-/// cover or band stays above its floor). None fit: the header-only peek (0
-/// rows). `top` is the sheet's top there.
+/// (at most what the queue paints, [nowPlayingPeekRows] of [playback] and
+/// [queueIds]) whose panel takes at most half of the body and that the body
+/// can pay for ([fits] is told the reserve, the panel plus
+/// [nowPlayingUpNextRowGap], and says whether its cover or band stays above
+/// its floor). None fit: the header-only peek (0 rows). `top` is the sheet's
+/// top there.
 ({double top, int rows}) nowPlayingPeekStopFit(
   BuildContext context, {
   required double bodyHeight,
-  int maxRows = 3,
+  PlaybackSnapshot? playback,
+  List<String> queueIds = const <String>[],
   bool Function(double reserve)? fits,
 }) {
   double panel(int rows) => nowPlayingQueueSheetPeekHeight(context, rows);
-  var rows = math.min(3, maxRows);
+  var rows = playback == null
+      ? 3
+      : math.min(3, nowPlayingPeekRows(context, playback, queueIds));
   while (rows > 0 &&
       (panel(rows) > bodyHeight / 2 ||
           !(fits?.call(panel(rows) + nowPlayingUpNextRowGap) ?? true))) {

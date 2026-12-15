@@ -3609,7 +3609,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final peekStop = nowPlayingPeekStopFit(
           context,
           bodyHeight: constraints.maxHeight,
-          maxRows: nowPlayingPeekRows(playback, ref.watch(queueProvider)),
+          playback: playback,
+          queueIds: ref.watch(queueProvider),
           fits: reflowing == null
               ? null
               : widget.layout == _NpLayout.justTheMusic

@@ -175,7 +175,8 @@ void main() {
                 final stop = nowPlayingPeekStopFit(
                   context,
                   bodyHeight: body,
-                  maxRows: nowPlayingPeekRows(snapshot, ids),
+                  playback: snapshot,
+                  queueIds: ids,
                 );
                 return Stack(
                   children: <Widget>[
@@ -1674,6 +1675,80 @@ void main() {
         }
       });
     }
+
+    // The phone list's end of queue paints the "Nothing Up Next" line in the
+    // one row it reserves.
+    testWidgets('Peek at the end of a phone queue reserves its one line', (
+      tester,
+    ) async {
+      await pumpSheet(tester, length: 3, current: 2);
+      await toPeek(tester);
+      final top = tester
+          .widget<NowPlayingQueueSheet>(find.byType(NowPlayingQueueSheet))
+          .peekTop;
+      expect(
+        top,
+        844 -
+            nowPlayingQueueSheetPeekHeight(
+              tester.element(find.byType(QueueSheet)),
+              1,
+            ),
+      );
+      final line = tester.getRect(find.text('Nothing Up Next'));
+      expect(line.top, greaterThan(top));
+      expect(
+        line.bottom,
+        lessThanOrEqualTo(844 - nowPlayingUpNextPeekBottomPad),
+      );
+    });
+
+    // The tablet list paints from the first song: its rows do not depend on
+    // the playing position, so the stop is the same at every one (a track
+    // change never moves it).
+    for (final current in <int>[0, 10, 19]) {
+      testWidgets('tablet Peek reserves the 3 rows the list paints with track '
+          '${current + 1} of 20 playing', (tester) async {
+        await pumpSheet(
+          tester,
+          size: const Size(800, 1280),
+          length: 20,
+          current: current,
+        );
+        await toPeek(tester);
+        expect(
+          tester
+              .widget<NowPlayingQueueSheet>(find.byType(NowPlayingQueueSheet))
+              .peekTop,
+          1280 -
+              nowPlayingQueueSheetPeekHeight(
+                tester.element(find.byType(QueueSheet)),
+                3,
+              ),
+        );
+        final whole = sheetRows
+            .evaluate()
+            .where(
+              (e) =>
+                  rowAt(tester, tester.getRect(find.byWidget(e.widget)).center),
+            )
+            .length;
+        expect(whole, 3, reason: 'rows painted');
+      });
+    }
+
+    // The settle zone starts at one row of the list the sheet shows: a slow
+    // release between the phone row (56) and the tablet row (72) is Hidden.
+    testWidgets('a slow release under one tablet row settles Hidden', (
+      tester,
+    ) async {
+      await pumpSheet(tester, size: const Size(800, 1280), length: 20);
+      sheet(tester)
+        ..dragStart()
+        ..dragUpdate(-64)
+        ..dragEnd(0);
+      await settle(tester);
+      expect(sheet(tester).debugValue, 0);
+    });
 
     testWidgets('the band behind the status bar is the list\'s own surface '
         'colour', (tester) async {
