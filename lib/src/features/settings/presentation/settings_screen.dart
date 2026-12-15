@@ -6,7 +6,6 @@ import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
-import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
