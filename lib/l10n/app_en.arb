@@ -3995,5 +3995,10 @@
   "settingsSearchKeywordsRemoveAllDownloads": "delete downloads free up space remove offline songs clear",
   "settingsSearchKeywordsAutoHeadroom": "distortion clipping loud overload prevent volume boost",
   "settingsSearchKeywordsEqReset": "flat reset equalizer default undo bands",
-  "settingsSearchKeywordsEqEdit": "edit copy preset bands customize adjust equalizer"
+  "settingsSearchKeywordsEqEdit": "edit copy preset bands customize adjust equalizer",
+  "settingsSearchKeywordsCornerStyle": "rounded corners pill soft square sharp buttons cards chips shape",
+  "settingsSearchKeywordsNowPlayingArtShape": "now playing cover art shape square rounded circle player corners",
+  "settingsSearchKeywordsCoverArtShape": "square album art cover shape rounded grid carousel library covers corners",
+  "settingsSearchKeywordsArtistCardShape": "artist picture photo shape circle round square rounded grid carousel",
+  "settingsSearchKeywordsFlatSurfaces": "flat solid colors gradients shadows blur glow plain minimal"
 }

@@ -8685,4 +8685,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSearchKeywordsEqEdit =>
       'edit copy preset bands customize adjust equalizer';
+
+  @override
+  String get settingsSearchKeywordsCornerStyle =>
+      'rounded corners pill soft square sharp buttons cards chips shape';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingArtShape =>
+      'now playing cover art shape square rounded circle player corners';
+
+  @override
+  String get settingsSearchKeywordsCoverArtShape =>
+      'square album art cover shape rounded grid carousel library covers corners';
+
+  @override
+  String get settingsSearchKeywordsArtistCardShape =>
+      'artist picture photo shape circle round square rounded grid carousel';
+
+  @override
+  String get settingsSearchKeywordsFlatSurfaces =>
+      'flat solid colors gradients shadows blur glow plain minimal';
 }

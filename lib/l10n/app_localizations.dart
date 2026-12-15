@@ -13824,6 +13824,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'edit copy preset bands customize adjust equalizer'**
   String get settingsSearchKeywordsEqEdit;
+
+  /// No description provided for @settingsSearchKeywordsCornerStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'rounded corners pill soft square sharp buttons cards chips shape'**
+  String get settingsSearchKeywordsCornerStyle;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingArtShape.
+  ///
+  /// In en, this message translates to:
+  /// **'now playing cover art shape square rounded circle player corners'**
+  String get settingsSearchKeywordsNowPlayingArtShape;
+
+  /// No description provided for @settingsSearchKeywordsCoverArtShape.
+  ///
+  /// In en, this message translates to:
+  /// **'square album art cover shape rounded grid carousel library covers corners'**
+  String get settingsSearchKeywordsCoverArtShape;
+
+  /// No description provided for @settingsSearchKeywordsArtistCardShape.
+  ///
+  /// In en, this message translates to:
+  /// **'artist picture photo shape circle round square rounded grid carousel'**
+  String get settingsSearchKeywordsArtistCardShape;
+
+  /// No description provided for @settingsSearchKeywordsFlatSurfaces.
+  ///
+  /// In en, this message translates to:
+  /// **'flat solid colors gradients shadows blur glow plain minimal'**
+  String get settingsSearchKeywordsFlatSurfaces;
 }
 
 class _AppLocalizationsDelegate
