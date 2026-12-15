@@ -16,7 +16,10 @@ import 'package:navis/src/theme/motion_policy.dart';
 ///
 /// [centred] centres the card horizontally on the whole window and drops the
 /// tail. [fill] replaces the card colour; with an OLED palette the card has no
-/// shadow and keeps its hairline.
+/// shadow and keeps its hairline. [returnFocusToAnchor] hands keyboard focus
+/// back to the anchor's control on close, which a popover opened with the
+/// mouse otherwise leaves on the route scope; it is opt-in because a focused
+/// control changes how the shell treats the next Escape.
 Future<T?> showDesktopAnchoredPopover<T>({
   required BuildContext anchorContext,
   required WidgetBuilder builder,
@@ -24,6 +27,7 @@ Future<T?> showDesktopAnchoredPopover<T>({
   double maxHeight = 640,
   bool centred = false,
   Color? fill,
+  bool returnFocusToAnchor = false,
 }) {
   final navigator = Navigator.of(anchorContext, rootNavigator: true);
   final overlayBox = navigator.overlay?.context.findRenderObject();
@@ -161,7 +165,31 @@ Future<T?> showDesktopAnchoredPopover<T>({
   );
   // ponytail: tailPointsDown is left to the GC, not disposed: the exit
   // animation can still relayout (and write it) after the route completes.
-  return result;
+  if (!returnFocusToAnchor) return result;
+  return result.whenComplete(() {
+    if (anchorContext.mounted) _returnFocusToAnchor(anchorContext);
+  });
+}
+
+/// When the route already restored focus (opened by keyboard) this does
+/// nothing; after a mouse open it focuses the anchor's own control.
+void _returnFocusToAnchor(BuildContext anchorContext) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!anchorContext.mounted) return;
+    final current = FocusManager.instance.primaryFocus;
+    if (current != null && current is! FocusScopeNode) return;
+    for (final node in FocusScope.of(anchorContext).traversalDescendants) {
+      var inside = false;
+      node.context?.visitAncestorElements((e) {
+        inside = identical(e, anchorContext);
+        return !inside;
+      });
+      if (inside) {
+        node.requestFocus();
+        return;
+      }
+    }
+  });
 }
 
 enum _PopoverSlot { card, tail }
