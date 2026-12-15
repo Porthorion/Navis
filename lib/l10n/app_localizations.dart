@@ -1261,26 +1261,62 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchNoResultsTitle.
   ///
   /// In en, this message translates to:
-  /// **'No Settings Match “{query}”'**
+  /// **'Nothing Matches “{query}”'**
   String settingsSearchNoResultsTitle(String query);
 
   /// No description provided for @settingsSearchNoResultsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Try a different word, or browse all settings.'**
+  /// **'Try describing what you want to change.'**
   String get settingsSearchNoResultsSubtitle;
 
-  /// No description provided for @settingsSearchShowAll.
+  /// No description provided for @settingsSearchTryTitle.
   ///
   /// In en, this message translates to:
-  /// **'Show All Settings'**
-  String get settingsSearchShowAll;
+  /// **'Try Searching For'**
+  String get settingsSearchTryTitle;
+
+  /// The six chips of the empty Settings search, separated by |. Each is a phrase that finds a setting; a tap fills the field.
+  ///
+  /// In en, this message translates to:
+  /// **'Make Songs Louder|Use Less Mobile Data|Dark Mode|Clear Cache|Fade Between Songs|Stop Volume Jumps'**
+  String get settingsSearchSuggestions;
+
+  /// The two chips under a Settings search with no match, separated by |.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark Mode|Album Colors'**
+  String get settingsSearchNoneSuggestions;
 
   /// No description provided for @settingsSearchResultCount.
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 setting} other{{count} settings}}'**
   String settingsSearchResultCount(int count);
+
+  /// No description provided for @settingsSearchMatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Matched “{words}”'**
+  String settingsSearchMatched(String words);
+
+  /// No description provided for @settingsSearchValueOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get settingsSearchValueOn;
+
+  /// No description provided for @settingsSearchValueOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get settingsSearchValueOff;
+
+  /// No description provided for @settingsSearchOpensHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens a list'**
+  String get settingsSearchOpensHint;
 
   /// No description provided for @settingsUnavailableItemsSubtitle.
   ///

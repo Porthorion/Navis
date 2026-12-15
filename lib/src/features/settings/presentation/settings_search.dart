@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
@@ -847,13 +848,54 @@ class SettingsSearchEntry {
   final String? opt;
 }
 
+/// The current value a result shows, for rows backed by [AppSettingsModel];
+/// null for everything else (generated entries, sheets with dynamic labels).
+/// Results never toggle: the value is read-only and the row opens its page.
+/// It is the effective state: null while the row is gated away (crossfade
+/// off for the type row) or locked by the active cast receiver.
+// ponytail: a short list of rows whose value is one stored field; add a row
+// when its label already exists on the page.
+String? settingsSearchValue(
+  SettingsSearchItem item,
+  AppSettingsModel s,
+  AppLocalizations l, {
+  bool castNoCrossfade = false,
+  bool castNoReplayGain = false,
+}) {
+  String onOff({required bool on}) =>
+      on ? l.settingsSearchValueOn : l.settingsSearchValueOff;
+  String? label(List<(String, String)> options, String value) =>
+      options.where((o) => o.$1 == value).map((o) => o.$2).firstOrNull;
+  return switch (item) {
+    SettingsSearchItem.replayGain =>
+      castNoReplayGain
+          ? null
+          : label(replayGainModeOptions(l), s.replayGainMode),
+    SettingsSearchItem.themeMode => label(themeModeOptions(l), s.themeMode),
+    SettingsSearchItem.crossfadeEnable =>
+      castNoCrossfade ? null : onOff(on: s.crossfadeEnabled),
+    SettingsSearchItem.crossfadeMode =>
+      castNoCrossfade || !s.crossfadeEnabled
+          ? null
+          : label(crossfadeTypeOptions(l), s.crossfadeType),
+    SettingsSearchItem.cachedPlayback => onOff(on: s.cachedPlaybackFirst),
+    SettingsSearchItem.prefetchNext => onOff(on: s.prefetchNextOnMobileData),
+    _ => null,
+  };
+}
+
 /// Which field of an entry a token matched. Declared in tier order: a lower
 /// tier is a stronger hit.
 enum SettingsMatchField { title, intent, concept, helper, option, path }
 
 /// Why an entry matched, for the result's why-line (rendered in SS1 P4).
 class SettingsSearchWhy {
-  const new(this.field, this.text, this.ranges);
+  const new(
+    this.field,
+    this.text,
+    this.ranges, [
+    this.typed = const <String>[],
+  ]);
 
   final SettingsMatchField field;
 
@@ -863,19 +905,20 @@ class SettingsSearchWhy {
 
   /// Where the typed words sit in [text] (empty for compound matches).
   final List<TextRange> ranges;
+
+  /// The typed words (filler dropped) that landed in [field]; the why-line of
+  /// an intent or concept hit quotes these, since [text] is the related word.
+  final List<String> typed;
 }
 
 class SettingsSearchHit {
-  const new(this.entry, this.score, {this.keyword, this.highlight, this.why});
+  const new(this.entry, this.score, {this.keyword, this.why});
 
   final SettingsSearchEntry entry;
   final int score;
 
   /// The synonym a keyword-only hit matched, shown after the path.
   final String? keyword;
-
-  /// The typed run inside the title for a substring hit.
-  final TextRange? highlight;
 
   /// The weakest field the query's words matched; null for a whole-query
   /// match (exact, prefix, contains or fuzzy on title, intents or path).
@@ -1102,6 +1145,7 @@ typedef _TokenHit = ({
   SettingsMatchField field,
   _Field source,
   _Word? word,
+  String typed,
 });
 
 /// The best way [q] matches [f], or null: a direct hit in the title, intents,
@@ -1116,7 +1160,13 @@ _TokenHit? _bestHit(String q, _Fields f, List<String> related) {
       if (m == null) continue;
       final cost = _tierWeight[field]! + m.quality;
       if (best == null || cost < best!.cost) {
-        best = (cost: cost, field: field, source: source, word: m.word);
+        best = (
+          cost: cost,
+          field: field,
+          source: source,
+          word: m.word,
+          typed: q,
+        );
       }
     }
   }
@@ -1216,9 +1266,8 @@ List<SettingsSearchHit> searchSettings(
     if (whole == null && crossScore == null) continue;
     final useCross =
         crossScore != null && (whole == null || crossScore < whole);
-    final why = useCross ? _why(tokenHits) : null;
+    final why = useCross ? _why(tokenHits, normalized.split(' ')) : null;
     final score = useCross ? crossScore : whole!;
-    final start = entry.title.toLowerCase().indexOf(query.trim().toLowerCase());
     hits.add(
       SettingsSearchHit(
         entry,
@@ -1232,9 +1281,6 @@ List<SettingsSearchHit> searchSettings(
                 .firstOrNull,
           _ => null,
         },
-        highlight: !useCross && start >= 0 && (f.title.contains(normalized))
-            ? TextRange(start: start, end: start + query.trim().length)
-            : null,
         why: why,
       ),
     );
@@ -1249,6 +1295,14 @@ List<SettingsSearchHit> searchSettings(
     return byDepth != 0 ? byDepth : order[a]! - order[b]!;
   });
   return hits;
+}
+
+/// Whether [query] is only filler words of [lexicon] ("how do i"). Such a
+/// query finds nothing by design, so the screen suggests instead of saying
+/// that nothing matched.
+bool settingsQueryIsFiller(String query, SettingsSearchLexicon lexicon) {
+  final words = normalizeSearchText(query).split(' ');
+  return words.length > 1 && words.every(lexicon.stopWords.contains);
 }
 
 /// The other words of [word]'s concept group (empty if it has none).
@@ -1266,8 +1320,10 @@ List<String> _relatedWords(String word, SettingsSearchLexicon lexicon) {
 }
 
 /// The why-line of a cross-field hit: its weakest field, with the words of
-/// every token that landed in that same text.
-SettingsSearchWhy _why(List<_TokenHit> hits) {
+/// every token that landed in that same text. The typed words are the span of
+/// [query] from the first to the last of them, so filler between two matched
+/// words stays in the quote.
+SettingsSearchWhy _why(List<_TokenHit> hits, List<String> query) {
   final worst = hits.reduce((a, b) => b.cost > a.cost ? b : a);
   final intent =
       worst.field == SettingsMatchField.intent ||
@@ -1281,7 +1337,17 @@ SettingsSearchWhy _why(List<_TokenHit> hits) {
             for (final h in hits)
               if (h.source == worst.source && h.word != null) h.word!.range,
           ],
+    _typedSpan(query, [
+      for (final h in hits)
+        if (h.field == worst.field) h.typed,
+    ]),
   );
+}
+
+List<String> _typedSpan(List<String> query, List<String> typed) {
+  final from = query.indexOf(typed.first);
+  final to = query.lastIndexOf(typed.last);
+  return from >= 0 && to >= from ? query.sublist(from, to + 1) : typed;
 }
 
 typedef _LandingHint = ({

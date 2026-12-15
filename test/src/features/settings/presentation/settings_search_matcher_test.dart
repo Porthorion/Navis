@@ -196,6 +196,29 @@ void main() {
     expect(helper.why!.text.substring(range.start, range.end), 'whole');
   });
 
+  test('the typed span keeps filler between matched words (SS1 P4b)', () {
+    final quiet = searchSettings(
+      'songs too quiet',
+      _phone(),
+      lexicon: _lexicon,
+    ).first;
+    expect(quiet.why?.typed, ['quiet']);
+    final span = searchSettings(
+      'whole and list',
+      _phone(),
+      lexicon: _lexicon,
+    ).firstWhere((h) => h.entry.item == SettingsSearchItem.albumQueue);
+    expect(span.why?.field, SettingsMatchField.helper);
+    expect(span.why?.typed, ['whole', 'and', 'list']);
+  });
+
+  test('a filler-only query is told apart from a no-match one', () {
+    expect(settingsQueryIsFiller('how do i', _lexicon), isTrue);
+    expect(settingsQueryIsFiller('song', _lexicon), isFalse);
+    expect(settingsQueryIsFiller('zzqxj', _lexicon), isFalse);
+    expect(settingsQueryIsFiller('', _lexicon), isFalse);
+  });
+
   test('shortcut keywords find the shortcuts row', () {
     final es = settingsSearchEntries(
       [_cat(SettingsPage.desktop, _l10n.desktopSettingsTitle)],

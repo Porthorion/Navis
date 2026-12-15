@@ -6,9 +6,9 @@ import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
-import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
@@ -41,6 +41,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _searchController = TextEditingController();
   // Keeps the field's focus when a rotation moves it (top <-> bottom).
   final _fieldKey = GlobalKey();
+  final _resultsFocus = _searchResultsFocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -48,6 +49,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void dispose() {
     _searchController.dispose();
     _scrollController.dispose();
+    _resultsFocus.dispose();
     super.dispose();
   }
 
@@ -78,6 +80,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       groups: groups,
       controller: _searchController,
       fieldKey: _fieldKey,
+      resultsFocus: _resultsFocus,
       desktopShell: desktopShell,
       inDock:
           !desktopShell &&
@@ -475,6 +478,14 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   };
 }
 
+/// The node that groups the result rows, so Down from the field can reach the
+/// first of them. It takes no focus itself and is skipped by Tab.
+FocusNode _searchResultsFocusNode() => FocusNode(
+  debugLabel: 'settings search results',
+  canRequestFocus: false,
+  skipTraversal: true,
+);
+
 /// The search field, its results and whether a query is typed, shared by the
 /// Settings list and the two-pane index. In the list a result opens by
 /// pushing, so the query is still there on back; in the pane it replaces the
@@ -486,6 +497,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   required Map<String, List<_SettingsEntry>> groups,
   required TextEditingController controller,
   required GlobalKey fieldKey,
+  required FocusNode resultsFocus,
   required bool desktopShell,
   bool inDock = false,
   required VoidCallback onChanged,
@@ -507,6 +519,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             keywords: settingsCategoryKeywords(entry.page, l10n),
           ),
   ];
+  final lexicon = SettingsSearchLexicon.of(l10n);
   final hits = !searching
       ? const <SettingsSearchHit>[]
       : searchSettings(
@@ -518,7 +531,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
           ),
-          lexicon: SettingsSearchLexicon.of(l10n),
+          lexicon: lexicon,
         );
   final inPane = settingsInPane(context);
   void open(SettingsSearchHit hit) {
@@ -555,13 +568,20 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         onClear();
         return KeyEventResult.handled;
       }
-      // Enter opening the first result stays desktop-only.
+      // Enter opens the first result and Down moves to it: a key event comes
+      // from a hardware keyboard, on every layout.
       if (searching &&
-          desktopShell &&
           event.logicalKey == LogicalKeyboardKey.enter &&
           hits.isNotEmpty) {
         open(hits.first);
         return KeyEventResult.handled;
+      }
+      if (searching && event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        final first = resultsFocus.traversalDescendants.firstOrNull;
+        if (first != null) {
+          first.requestFocus();
+          return KeyEventResult.handled;
+        }
       }
       return KeyEventResult.ignored;
     },
@@ -582,8 +602,16 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
     hits: hits,
     query: query,
     desktop: desktopShell,
+    filler: settingsQueryIsFiller(query, lexicon),
+    focus: resultsFocus,
     onOpen: open,
-    onClear: onClear,
+    onPick: (text) {
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      onChanged();
+    },
   );
   return (field: field, results: results, searching: searching);
 }
@@ -777,6 +805,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
   final _scrollController = ScrollController();
   final _searchController = TextEditingController();
   final _fieldKey = GlobalKey();
+  final _resultsFocus = _searchResultsFocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -784,6 +813,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
   void dispose() {
     _searchController.dispose();
     _scrollController.dispose();
+    _resultsFocus.dispose();
     super.dispose();
   }
 
@@ -814,6 +844,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       groups: groups,
       controller: _searchController,
       fieldKey: _fieldKey,
+      resultsFocus: _resultsFocus,
       desktopShell: desktop,
       onChanged: () => setState(() {}),
       onClear: _clearSearch,
@@ -950,42 +981,46 @@ class _IndexRow extends StatelessWidget {
   }
 }
 
-/// The count line, rows and empty state that replace the group list while a
-/// query is typed. Hosts pass [onOpen] to decide what a result does.
+/// The count line, rows and empty states that replace the group list while a
+/// query is typed. Hosts pass [onOpen] to decide what a result does and
+/// [onPick] to fill the field from a suggestion chip.
 class _SettingsSearchResults extends StatelessWidget {
   const new({
     required this.hits,
     required this.query,
     required this.desktop,
+    required this.filler,
+    required this.focus,
     required this.onOpen,
-    required this.onClear,
+    required this.onPick,
   });
 
   final List<SettingsSearchHit> hits;
   final String query;
   final bool desktop;
+
+  /// The query is only filler words: suggest instead of "nothing matches".
+  final bool filler;
+  final FocusNode focus;
   final ValueChanged<SettingsSearchHit> onOpen;
-  final VoidCallback onClear;
+  final ValueChanged<String> onPick;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     if (hits.isEmpty) {
-      return SizedBox(
-        height: 360,
-        child: Semantics(
-          liveRegion: true,
-          child: EmptyState(
-            icon: Icons.search,
-            title: l10n.settingsSearchNoResultsTitle(query),
-            subtitle: l10n.settingsSearchNoResultsSubtitle,
-            action: TextButton(
-              onPressed: onClear,
-              child: Text(l10n.settingsSearchShowAll),
-            ),
-          ),
-        ),
+      return _SettingsSearchSuggestions(
+        title: filler
+            ? l10n.settingsSearchTryTitle
+            : l10n.settingsSearchNoResultsTitle(query),
+        subtitle: filler ? null : l10n.settingsSearchNoResultsSubtitle,
+        chips:
+            (filler
+                    ? l10n.settingsSearchSuggestions
+                    : l10n.settingsSearchNoneSuggestions)
+                .split('|'),
+        onPick: onPick,
       );
     }
     // One list child, so the rows keep their own semantics nodes.
@@ -1006,17 +1041,102 @@ class _SettingsSearchResults extends StatelessWidget {
               ),
             ),
           ),
-          for (final hit in hits)
-            _ResultRow(hit: hit, desktop: desktop, onOpen: () => onOpen(hit)),
+          Focus(
+            focusNode: focus,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (final hit in hits)
+                  _ResultRow(
+                    hit: hit,
+                    desktop: desktop,
+                    onOpen: () => onOpen(hit),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// One search result; the typed run of a substring hit is bold in the
-/// primary colour, fuzzy hits have none.
-class _ResultRow extends StatelessWidget {
+/// A plain line (and optional hint) over centred suggestion chips: the empty
+/// state ("Try Searching For") and the none state ("Nothing Matches “x”").
+/// A chip is the phrase it fills the field with.
+class _SettingsSearchSuggestions extends StatelessWidget {
+  const new({
+    required this.title,
+    required this.subtitle,
+    required this.chips,
+    required this.onPick,
+  });
+
+  final String title;
+  final String? subtitle;
+  final List<String> chips;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      explicitChildNodes: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 32, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                style: subtitle == null
+                    ? theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      )
+                    : theme.textTheme.titleMedium,
+              ),
+            ),
+            if (subtitle != null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                subtitle!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final chip in chips)
+                  ActionChip(
+                    label: Text(chip),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 12,
+                    ),
+                    onPressed: () => onPick(chip),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One search result: title, breadcrumb, accent why-line, and on the right
+/// the current value (AppSettings rows only) and a chevron. From text 1.3 the
+/// value moves into the breadcrumb line. The whole row is the 48 dp target.
+class _ResultRow extends ConsumerWidget {
   const new({required this.hit, required this.desktop, required this.onOpen});
 
   final SettingsSearchHit hit;
@@ -1024,67 +1144,208 @@ class _ResultRow extends StatelessWidget {
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
     final entry = hit.entry;
-    final path = entry.path ?? entry.subtitle;
-    final subtitle = path == null
+    final item = entry.item;
+    final settings = item == null ? null : ref.watch(appSettingsProvider).value;
+    final value = settings == null
         ? null
-        : hit.keyword == null
-        ? path
-        : '$path · ${hit.keyword}';
-    final icon = Icon(
-      entry.icon,
-      color: entry.item == null ? theme.colorScheme.primary : null,
+        : settingsSearchValue(
+            item!,
+            settings,
+            l10n,
+            castNoCrossfade: ref.watch(
+              castFeatureUnavailableProvider(CastFeature.crossfade),
+            ),
+            castNoReplayGain: ref.watch(
+              castFeatureUnavailableProvider(CastFeature.replayGain),
+            ),
+          );
+    final path = entry.path ?? entry.subtitle;
+    final why = _whyLine(hit.why, l10n);
+    final valueInSubtitle = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
+    final suffix = <String>[
+      if (hit.why == null && hit.keyword != null) hit.keyword!,
+      if (valueInSubtitle && value != null) value,
+    ].join(' · ');
+    final subtitle = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (path != null)
+          _Breadcrumb(path: path, suffix: suffix.isEmpty ? null : suffix),
+        if (why != null)
+          Text.rich(
+            _boldRuns(
+              why.text,
+              why.ranges,
+              TextStyle(color: theme.colorScheme.primary),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
+      ],
     );
-    final semanticsLabel = <String>[entry.title, ?path].join(', ');
-    if (desktop) {
-      return Semantics(
-        label: semanticsLabel,
-        excludeSemantics: true,
-        button: true,
-        onTap: onOpen,
-        child: DesktopListRow(
-          leading: icon,
-          title: entry.title,
-          subtitle: subtitle,
-          trailing: const Icon(Icons.chevron_right),
-          onTap: onOpen,
-        ),
-      );
-    }
-    final highlight = hit.highlight;
-    final title = entry.title;
+    // A row whose landing is a choice list shows the list icon.
+    final opensList =
+        (entry.options?.isNotEmpty ?? false) ||
+        hit.why?.field == SettingsMatchField.option;
+    final trailing = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (value != null && !valueInSubtitle)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        Icon(opensList ? Icons.list : Icons.chevron_right),
+      ],
+    );
     return Semantics(
-      label: semanticsLabel,
+      label: <String>[entry.title, ?path, ?why?.text, ?value].join(', '),
+      hint: l10n.settingsSearchOpensHint,
       excludeSemantics: true,
       button: true,
       onTap: onOpen,
-      child: ListTile(
-        leading: icon,
-        title: highlight == null
-            ? Text(title)
-            : Text.rich(
-                TextSpan(
-                  children: <TextSpan>[
-                    TextSpan(text: title.substring(0, highlight.start)),
-                    TextSpan(
-                      text: title.substring(highlight.start, highlight.end),
-                      style: TextStyle(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    TextSpan(text: title.substring(highlight.end)),
-                  ],
-                ),
-              ),
-        subtitle: subtitle == null
-            ? null
-            : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onOpen,
+      child: desktop
+          ? DesktopListRow(
+              title: entry.title,
+              subtitleWidget: subtitle,
+              trailing: trailing,
+              onTap: onOpen,
+            )
+          : ListTile(
+              title: Text(entry.title),
+              subtitle: subtitle,
+              trailing: trailing,
+              onTap: onOpen,
+            ),
+    );
+  }
+}
+
+/// The accent line under a result: the typed words of an intent or concept
+/// hit ("Matched “too quiet”"), or the helper or option text that held them.
+/// Title and breadcrumb hits are already on screen, so they get no line.
+({String text, List<TextRange> ranges})? _whyLine(
+  SettingsSearchWhy? why,
+  AppLocalizations l10n,
+) {
+  if (why == null) return null;
+  switch (why.field) {
+    case SettingsMatchField.intent || SettingsMatchField.concept:
+      final words = why.typed.join(' ');
+      if (words.isEmpty) return null;
+      final text = l10n.settingsSearchMatched(words);
+      final start = text.indexOf(words);
+      return (
+        text: text,
+        ranges: <TextRange>[TextRange(start: start, end: start + words.length)],
+      );
+    case SettingsMatchField.helper || SettingsMatchField.option:
+      return (text: why.text, ranges: why.ranges);
+    case SettingsMatchField.title || SettingsMatchField.path:
+      return null;
+  }
+}
+
+/// [text] with each of [ranges] in bold, over [base].
+TextSpan _boldRuns(String text, List<TextRange> ranges, TextStyle base) {
+  final sorted = <TextRange>[
+    for (final r in ranges)
+      if (r.isValid && r.end <= text.length && !r.isCollapsed) r,
+  ]..sort((a, b) => a.start.compareTo(b.start));
+  final spans = <TextSpan>[];
+  var at = 0;
+  for (final r in sorted) {
+    if (r.start < at) continue;
+    if (r.start > at) spans.add(TextSpan(text: text.substring(at, r.start)));
+    spans.add(
+      TextSpan(
+        text: text.substring(r.start, r.end),
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
+    );
+    at = r.end;
+  }
+  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+  return TextSpan(style: base, children: spans);
+}
+
+/// The result's page path, two lines at most. When it would not fit, the
+/// middle levels collapse to `first › … › last`: the first and last level
+/// are never lost. [suffix] (a keyword or the value at large text) follows it.
+class _Breadcrumb extends StatelessWidget {
+  const new({required this.path, this.suffix});
+
+  final String path;
+  final String? suffix;
+
+  static final _sep = RegExp(' [›‹] ');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    String render(String p) => suffix == null ? p : '$p · $suffix';
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        bool exceeds(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            maxLines: 2,
+            textDirection: direction,
+            textScaler: scaler,
+          )..layout(maxWidth: constraints.maxWidth);
+          final overflow = painter.didExceedMaxLines;
+          painter.dispose();
+          return overflow;
+        }
+
+        var shown = path;
+        final levels = path.split(_sep);
+        if (levels.length > 2 && exceeds(render(path))) {
+          final sep = path.contains(' ‹ ') ? ' ‹ ' : ' › ';
+          shown = '${levels.first}$sep…$sep${levels.last}';
+        }
+        // The value is never ellipsized: when it still does not fit after the
+        // collapse it wraps onto its own line below the path.
+        if (suffix != null && exceeds(render(shown))) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                shown,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+              Text(suffix!, style: style),
+            ],
+          );
+        }
+        return Text(
+          render(shown),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      },
     );
   }
 }

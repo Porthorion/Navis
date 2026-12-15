@@ -2103,7 +2103,23 @@ target-selection rules.
     with `settingsSearchChooseDeviceHint`; a gate hint wins over a choose hint.
     All three hints share the target's 2.5 s fade (instant under Reduce
     Motion). Phone portrait pins the field at the bottom,
-    everything else puts it on top. `settings_search_guard_test.dart` mounts
+    everything else puts it on top. A result row (`_ResultRow`) is one
+    semantics node ("title, path, why, value", hint `settingsSearchOpensHint`)
+    with the title, the breadcrumb (two lines; when it overflows,
+    `first › … › last`), an accent why-line only for intent, concept, helper
+    and option hits (the typed words from the first to the last matched one,
+    filler between them kept; title and path hits are already on screen) and,
+    on the right, the value of rows `settingsSearchValue` knows (stored
+    `AppSettingsModel` fields only; results never toggle) with a chevron, or
+    the list icon for a row that opens a choice sheet. From text 1.3 the value
+    moves into the breadcrumb line. A query of filler words only
+    (`settingsQueryIsFiller`) shows the empty state ("Try Searching For" and
+    the six `settingsSearchSuggestions` chips); a query with no match shows
+    "Nothing Matches" and the two `settingsSearchNoneSuggestions` chips (there
+    is no Show All). A chip fills the field. On every layout a hardware-keyboard
+    Enter in the field opens the first hit and Down moves focus to the first
+    result row (`_searchResultsFocusNode`). Ctrl+F stays the shell's.
+    `settings_search_guard_test.dart` mounts
     every page (exhaustive switches over `SettingsPage`, `AppearancePage` and
     `IntegrationsPage`) and finds interactive controls by their semantics
     (tap, toggle, increase or decrease, checked state; app bar excluded): a

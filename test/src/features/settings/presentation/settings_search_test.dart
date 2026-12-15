@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -194,12 +195,75 @@ void main() {
     expect(searchSettings('...', _entries(_phone)), isEmpty);
   });
 
-  test('a substring hit highlights the typed run', () {
-    final hit = searchSettings(
-      'gain',
-      _entries(_phone),
-    ).firstWhere((h) => h.entry.item == SettingsSearchItem.replayGain);
-    expect(hit.highlight, const TextRange(start: 6, end: 10));
+  test('settingsSearchValue reads AppSettings rows only', () {
+    const defaults = AppSettingsModel.defaults();
+    final on = defaults.copyWith(crossfadeEnabled: true);
+    expect(
+      settingsSearchValue(SettingsSearchItem.replayGain, defaults, _l10n),
+      _l10n.playbackSettingsReplayGainModeSmart,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.crossfadeEnable, on, _l10n),
+      _l10n.settingsSearchValueOn,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.crossfadeEnable, defaults, _l10n),
+      _l10n.settingsSearchValueOff,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.shortcutPlayPause, on, _l10n),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.keyboardShortcuts, on, _l10n),
+      isNull,
+    );
+  });
+
+  test('settingsSearchValue shows the effective state, not the stored one', () {
+    const defaults = AppSettingsModel.defaults();
+    final on = defaults.copyWith(crossfadeEnabled: true);
+    // Crossfade off: the type row is gated away, so it has no value.
+    expect(
+      settingsSearchValue(SettingsSearchItem.crossfadeMode, defaults, _l10n),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.crossfadeMode, on, _l10n),
+      isNotNull,
+    );
+    // Casting locks crossfade and ReplayGain: no value to read or change.
+    expect(
+      settingsSearchValue(
+        SettingsSearchItem.crossfadeEnable,
+        on,
+        _l10n,
+        castNoCrossfade: true,
+      ),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(
+        SettingsSearchItem.crossfadeMode,
+        on,
+        _l10n,
+        castNoCrossfade: true,
+      ),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(
+        SettingsSearchItem.replayGain,
+        defaults,
+        _l10n,
+        castNoReplayGain: true,
+      ),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.replayGain, defaults, _l10n),
+      isNotNull,
+    );
   });
 
   test('quick search and go to library find the Keyboard shortcuts row', () {
