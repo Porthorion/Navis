@@ -71,9 +71,17 @@ double nowPlayingUpNextRowHeight(
 double nowPlayingQueueHeaderHeight(BuildContext context) {
   final theme = Theme.of(context).textTheme;
   final scaler = MediaQuery.textScalerOf(context);
-  double line(TextStyle? style, double fallback) =>
+  double line(TextStyle? style, double fallback, TextScaler scaler) =>
       scaler.scale(style?.fontSize ?? fallback) * (style?.height ?? 1.25);
-  return math.max(48, line(theme.titleLarge, 22) + line(theme.bodySmall, 12));
+  return math.max(
+    48,
+    line(theme.titleLarge, 22, scaler) +
+        line(
+          theme.bodySmall,
+          12,
+          scaler.clamp(maxScaleFactor: castStatusMaxTextScale),
+        ),
+  );
 }
 
 /// Height of the peek for [rows] rows: top pad, header, rows, bottom pad.

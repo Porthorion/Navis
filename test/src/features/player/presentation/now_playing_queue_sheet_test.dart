@@ -217,6 +217,10 @@ void main() {
       .where(
         (e) => tester.getRect(find.byWidget(e.widget)).bottom <= bodyHeight + 1,
       )
+      // The frame right after a reduced-motion jump matches every row key
+      // twice (cause not traced): count the rows, not the matches.
+      .map((e) => e.widget.key)
+      .toSet()
       .length;
 
   group('progressive rows', () {

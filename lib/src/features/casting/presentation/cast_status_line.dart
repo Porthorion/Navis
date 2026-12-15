@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 
+/// The "Playing on" line under a header title stops growing at this text
+/// scale (secondary text, like the queue position beside it), so a two-line
+/// header stays within the room a short phone body has for it.
+const double castStatusMaxTextScale = 1.3;
+
 /// A header title that gains a "Playing on {device}" subtitle while casting;
 /// while playback is local (or the flag is off) it is the plain [Text].
 class CastTitleWithStatus extends ConsumerWidget {
@@ -13,7 +18,14 @@ class CastTitleWithStatus extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final text = Text(title, style: titleStyle);
+    // One line, so the header is as tall as its reserve
+    // (`nowPlayingQueueHeaderHeight`) at any text scale.
+    final text = Text(
+      title,
+      style: titleStyle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     final device = ref.watch(castActiveDeviceNameProvider);
     if (device == null) return text;
     return Column(
@@ -21,9 +33,12 @@ class CastTitleWithStatus extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         text,
-        CastStatusLine(
-          device: device,
-          textKey: const ValueKey<String>('castStatusLine'),
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: castStatusMaxTextScale,
+          child: CastStatusLine(
+            device: device,
+            textKey: const ValueKey<String>('castStatusLine'),
+          ),
         ),
       ],
     );
