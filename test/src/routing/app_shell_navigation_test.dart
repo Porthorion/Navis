@@ -16096,7 +16096,7 @@ void main() {
     testWidgets('a plain tap on the action row cast button opens the picker '
         'with the relay attached', (tester) async {
       await open(tester, casting: true);
-      await tester.tap(find.byTooltip('Cast to Device'));
+      await tester.tap(find.byTooltip('Casting to Living Room TV'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(
         find.byKey(const ValueKey<String>('castDevicePicker')),
