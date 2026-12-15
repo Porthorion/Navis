@@ -708,12 +708,10 @@ void main() {
         final expected = nowPlayingQueueRevealRows(
           context,
           visibleHeight: visible - shift,
-          min: 1,
         );
         final naive = nowPlayingQueueRevealRows(
           context,
           visibleHeight: visible,
-          min: 1,
         );
         if (expected != naive) discriminated++;
         expect(builtRows, findsNWidgets(expected), reason: 'p = $p');

@@ -759,7 +759,6 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                 context,
                 visibleHeight:
                     widget.bodyHeight - (1 - progress) * _range - stripShift,
-                min: 1,
               );
               final panelHeight = nowPlayingUpNextPeekHeight(
                 context,

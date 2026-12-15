@@ -961,6 +961,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 /// LY1: the room between the lyrics band and the title block below it.
 const double _lyricsBandGap = 12;
 
+/// Just the Music's phone controls beyond the shared blocks: the 20, 28 and
+/// 10 dp between its title, seek bar, transport and icon row, plus what its
+/// quiet transport and row take over the shared estimate (measured 61 dp at
+/// 320x568, text 1.0 and 2.0).
+///
+/// ponytail: an estimate; measure the controls' box if a text scale or a tier
+/// overflows it.
+const double _jtmControlGaps = 20 + 28 + 10 + 64;
+
 /// The strip above the Now Playing body: the drag handle, the cast entry at
 /// the end and (on the rail host) room for the chevron at the start. It is
 /// only as tall as the handle unless one of them needs the room.
@@ -3493,42 +3502,46 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           });
         }
 
-        // The peek stop: its panel covers whatever of the action row,
-        // transport and seek bar sits under its top (by geometry: a short
-        // phone peeks a single row and leaves the transport clear). What it
-        // covers leaves semantics and focus from then on.
+        // The peek stop. The body re-flows around its panel (Classic's cover
+        // shrinks, Cover First's band shrinks and its controls rise, Just the
+        // Music's content recentres), so the panel never covers the controls.
+        // Its rows are what the body can pay for, down to a header only.
+        final reflowing = phoneLayout;
         final peekStop = nowPlayingPeekStopFit(
           context,
           bodyHeight: constraints.maxHeight,
+          fits: reflowing == null
+              ? null
+              : widget.layout == _NpLayout.justTheMusic
+              // Its controls (title, seek bar, transport and icon row with
+              // their fixed gaps) must keep their room; the cover may hide.
+              ? (reserve) =>
+                    constraints.maxHeight -
+                        (reflowing.titleBlock +
+                            reflowing.seekBlock +
+                            reflowing.transportBlock +
+                            reflowing.actionBlock +
+                            _jtmControlGaps) -
+                        reserve >=
+                    0
+              : coverFirst != null
+              ? (reserve) =>
+                    constraints.maxHeight -
+                        reflowing.titleBlock -
+                        reflowing.lowerHeight -
+                        reserve >=
+                    NowPlayingPhoneLayout.artFloorMin
+              : (reserve) =>
+                    nowPlayingPeekReflow(reflowing, reserve).artSize >=
+                    NowPlayingPhoneLayout.artFloorMin,
         );
         // The sheet's own coordinates start at the full-bleed top.
         final peekTop = peekStop.top + topShift;
-        bool underPeek(GlobalKey key) {
-          final box = key.currentContext?.findRenderObject();
-          final sheet = _upNextSheetKey.currentContext?.findRenderObject();
-          if (box is! RenderBox || sheet is! RenderBox) return false;
-          if (!box.attached || !box.hasSize) return false;
-          final centre = box.localToGlobal(
-            box.size.center(Offset.zero),
-            ancestor: sheet,
-          );
-          return centre.dy >= peekTop;
-        }
-
-        Widget? coveredAtPeek(Widget? child, GlobalKey key) =>
-            child == null || !hostsQueueSheet
-            ? child
-            : ValueListenableBuilder<double>(
-                valueListenable: _peekProgress,
-                child: child,
-                builder: (_, t, child) {
-                  final covered = t >= 0.5 && underPeek(key);
-                  return ExcludeFocus(
-                    excluding: covered,
-                    child: ExcludeSemantics(excluding: covered, child: child),
-                  );
-                },
-              );
+        // What the panel takes of the body at the Peek (its height and the
+        // gap above it); the drag scales it by the sheet's progress.
+        final peekReserve =
+            nowPlayingUpNextPeekHeight(context, peekStop.rows, compact: true) +
+            nowPlayingUpNextRowGap;
 
         // The one way a phone body hosts the sheet: [body] under it, a pull
         // from [claimRegions] raising it to the peek (3, 2 or 1 rows) and on
@@ -3794,13 +3807,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                           alignment: Alignment.topCenter,
                                           minHeight: 0,
                                           maxHeight: double.infinity,
-                                          child: coveredAtPeek(
-                                            KeyedSubtree(
-                                              key: _titleKey,
-                                              child: trackInfoSwitcher,
-                                            ),
-                                            _titleKey,
-                                          )!,
+                                          child: KeyedSubtree(
+                                            key: _titleKey,
+                                            child: trackInfoSwitcher,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -3814,25 +3824,19 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                   SizedBox(height: p.afterInfo),
                                   ?entrance(
                                     NowPlayingEntranceGroup.meta,
-                                    coveredAtPeek(
-                                      seekBar == null
-                                          ? null
-                                          : KeyedSubtree(
-                                              key: _seekKey,
-                                              child: seekBar,
-                                            ),
-                                      _seekKey,
-                                    ),
+                                    seekBar == null
+                                        ? null
+                                        : KeyedSubtree(
+                                            key: _seekKey,
+                                            child: seekBar,
+                                          ),
                                   ),
                                   SizedBox(height: p.afterSeek),
                                   ?entrance(
                                     NowPlayingEntranceGroup.transport,
-                                    coveredAtPeek(
-                                      KeyedSubtree(
-                                        key: _transportKey,
-                                        child: transportControls,
-                                      ),
-                                      _transportKey,
+                                    KeyedSubtree(
+                                      key: _transportKey,
+                                      child: transportControls,
                                     ),
                                   ),
                                   SizedBox(height: p.afterTransport),
@@ -3842,15 +3846,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                             // Full width, like the transport's outer buttons.
                             ?entrance(
                               NowPlayingEntranceGroup.actions,
-                              coveredAtPeek(
-                                actionRow == null
-                                    ? null
-                                    : KeyedSubtree(
-                                        key: _actionsKey,
-                                        child: actionRow,
-                                      ),
-                                _actionsKey,
-                              ),
+                              actionRow == null
+                                  ? null
+                                  : KeyedSubtree(
+                                      key: _actionsKey,
+                                      child: actionRow,
+                                    ),
                             ),
                             SizedBox(height: p.bottom),
                           ],
@@ -3862,6 +3863,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               delegate: _CoverFirstStackDelegate(
                 tablet: tablet,
                 column: tablet ? column : constraints.maxWidth,
+                bottomReserve: hostsQueueSheet && !tablet
+                    ? (progress: _peekProgress, full: peekReserve)
+                    : null,
               ),
               children: <Widget>[
                 LayoutId(
@@ -4027,7 +4031,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             // hidden under 80.
             const m = NowPlayingPhoneLayout.contentMargin;
             const inset = EdgeInsets.symmetric(horizontal: m);
-            quiet = Column(
+            final phoneColumn = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Expanded(
@@ -4075,31 +4079,19 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     children: <Widget>[
                       ?entrance(
                         NowPlayingEntranceGroup.meta,
-                        coveredAtPeek(
-                          KeyedSubtree(key: _titleKey, child: quietTitle),
-                          _titleKey,
-                        ),
+                        KeyedSubtree(key: _titleKey, child: quietTitle),
                       ),
                       const SizedBox(height: 20),
                       ?entrance(
                         NowPlayingEntranceGroup.meta,
-                        coveredAtPeek(
-                          seekBar == null
-                              ? null
-                              : KeyedSubtree(key: _seekKey, child: seekBar),
-                          _seekKey,
-                        ),
+                        seekBar == null
+                            ? null
+                            : KeyedSubtree(key: _seekKey, child: seekBar),
                       ),
                       SizedBox(height: isRadio ? 24 : 28),
                       ?entrance(
                         NowPlayingEntranceGroup.transport,
-                        coveredAtPeek(
-                          KeyedSubtree(
-                            key: _transportKey,
-                            child: quietTransport,
-                          ),
-                          _transportKey,
-                        ),
+                        KeyedSubtree(key: _transportKey, child: quietTransport),
                       ),
                       const SizedBox(height: 10),
                     ],
@@ -4107,13 +4099,22 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 ),
                 ?entrance(
                   NowPlayingEntranceGroup.actions,
-                  coveredAtPeek(
-                    KeyedSubtree(key: _actionsKey, child: quietRow),
-                    _actionsKey,
-                  ),
+                  KeyedSubtree(key: _actionsKey, child: quietRow),
                 ),
               ],
             );
+            // The Peek lifts the whole column by what its panel takes; the
+            // cover recentres in the room that is left.
+            quiet = hostsQueueSheet
+                ? ValueListenableBuilder<double>(
+                    valueListenable: _peekProgress,
+                    child: phoneColumn,
+                    builder: (context, t, child) => Padding(
+                      padding: EdgeInsets.only(bottom: peekReserve * t),
+                      child: child,
+                    ),
+                  )
+                : phoneColumn;
           } else {
             const margin = nowPlayingWideMargin;
             const pad = nowPlayingWideVerticalPad;
@@ -4168,15 +4169,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         }
 
         if (phoneLayout != null) {
-          final column = _PhoneNowPlayingColumn(
-            layout: phoneLayout,
+          // [l] is the rest layout, or the Peek's re-flow of it.
+          Widget column(NowPlayingPhoneLayout l) => _PhoneNowPlayingColumn(
+            layout: l,
             art: entrance(
               NowPlayingEntranceGroup.cover,
-              SizedBox(
-                width: phoneLayout.artSize,
-                height: phoneLayout.artSize,
-                child: artOrLyrics,
-              ),
+              SizedBox(width: l.artSize, height: l.artSize, child: artOrLyrics),
             )!,
             titleBlock: entrance(
               NowPlayingEntranceGroup.meta,
@@ -4184,36 +4182,37 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             )!,
             info: entrance(
               NowPlayingEntranceGroup.meta,
-              phoneLayout.showInfo ? infoPanel : null,
+              l.showInfo ? infoPanel : null,
             ),
             seek: entrance(
               NowPlayingEntranceGroup.meta,
-              coveredAtPeek(
-                seekBar == null
-                    ? null
-                    : KeyedSubtree(key: _seekKey, child: seekBar),
-                _seekKey,
-              ),
+              seekBar == null
+                  ? null
+                  : KeyedSubtree(key: _seekKey, child: seekBar),
             ),
             transport: entrance(
               NowPlayingEntranceGroup.transport,
-              coveredAtPeek(transportControls, _transportKey),
+              transportControls,
             )!,
-            actions: entrance(
-              NowPlayingEntranceGroup.actions,
-              coveredAtPeek(actionRow, _actionsKey),
-            ),
+            actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
             lyricsBand: lyricsBandLayer,
             // Always keyed (lyrics toggling must not remount them).
             transportKey: _transportKey,
             actionsKey: _actionsKey,
           );
+          // Geometry only per drag frame: the same children, the cover keeps
+          // its image (only its box shrinks).
           return hostsQueueSheet
               ? withQueueSheet(
-                  column,
+                  ValueListenableBuilder<double>(
+                    valueListenable: _peekProgress,
+                    builder: (context, t, child) => column(
+                      nowPlayingPeekReflow(phoneLayout, peekReserve * t),
+                    ),
+                  ),
                   claimRegions: <GlobalKey>[_transportKey, _actionsKey],
                 )
-              : column;
+              : column(phoneLayout);
         }
 
         if (classicWide) {

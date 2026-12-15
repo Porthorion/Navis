@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -3993,8 +3994,10 @@ void main() {
     );
     // The playing song; every other row is 'Track song-N' by 'Row Artist', and
     // song-4 has no duration.
+    var externalPlaying = false;
+    setUp(() => externalPlaying = false);
     SongsTableData songFor(String id) => id == 'song-2'
-        ? const SongsTableData(
+        ? SongsTableData(
             id: 'song-2',
             title: 'Midnight Drive',
             artistName: 'The Night Owls',
@@ -4003,7 +4006,7 @@ void main() {
             bitRate: 900,
             duration: 210,
             isProvisional: false,
-            isExternal: false,
+            isExternal: externalPlaying,
           )
         : SongsTableData(
             id: id,
@@ -4673,6 +4676,153 @@ void main() {
         );
       }, skip: !sqliteAvailable);
     }
+
+    // QU1 E: the Peek re-flows the body around its panel instead of covering
+    // the transport or the icon row.
+    group('QU1 E peek re-flow', () {
+      final peekPanel = find.byType(NowPlayingUpNextPeek);
+
+      Future<void> toPeek(WidgetTester tester) async {
+        tester.state<NowPlayingQueueSheetState>(
+            find.byType(NowPlayingQueueSheet),
+          )
+          ..dragStart()
+          ..dragUpdate(-300)
+          ..dragEnd(0);
+        await settleSheet(tester);
+      }
+
+      Rect rectOf(Element e) {
+        final box = e.renderObject! as RenderBox;
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
+
+      // The lowest control that is not part of the peek panel: the icon row
+      // (or the transport, on a body without one).
+      double controlsBottom(WidgetTester tester) {
+        final inPeek = <Element>{
+          ...find
+              .descendant(of: peekPanel, matching: find.byType(IconButton))
+              .evaluate(),
+        };
+        var bottom = 0.0;
+        for (final e in find.byType(IconButton).evaluate()) {
+          if (inPeek.contains(e)) continue;
+          bottom = math.max(bottom, rectOf(e).bottom);
+        }
+        return bottom;
+      }
+
+      for (final layout in const <String>[
+        'classic',
+        'coverFirst',
+        'justTheMusic',
+      ]) {
+        for (final (size, scale, casting, external)
+            in <(Size, double, bool, bool)>[
+              (const Size(390, 844), 1, false, false),
+              (const Size(390, 844), 1, true, false),
+              (const Size(390, 844), 1, false, true),
+              (const Size(390, 844), 2, false, false),
+              (const Size(320, 640), 1, false, false),
+              (const Size(320, 568), 1, false, false),
+              (const Size(320, 568), 2, false, false),
+            ]) {
+          testWidgets('$layout ${size.width.toInt()}x${size.height.toInt()} '
+              'text $scale${casting ? ' casting' : ''}'
+              '${external ? ' external' : ''}: the peek sits below the '
+              'controls, which stay hittable and in semantics', (tester) async {
+            final handle = tester.ensureSemantics();
+            externalPlaying = external;
+            await pump(
+              tester,
+              size,
+              layout: layout,
+              cast: casting,
+              casting: casting,
+              textScaler: TextScaler.linear(scale),
+            );
+            final restPlay = tester.getRect(play);
+            await toPeek(tester);
+            expect(peekPanel, findsOneWidget);
+            final peekTop = tester.getRect(peekPanel).top;
+            expect(
+              controlsBottom(tester),
+              lessThanOrEqualTo(peekTop + 0.5),
+              reason: 'the icon row ends above the peek',
+            );
+            expect(
+              tester.getRect(play).bottom,
+              lessThanOrEqualTo(peekTop + 0.5),
+            );
+            expect(play.hitTestable(), findsOneWidget);
+            expect(tester.getSemantics(play), isNotNull);
+            expect(
+              tester.getRect(play).center.dy,
+              lessThanOrEqualTo(restPlay.center.dy),
+              reason: 'the controls only rise',
+            );
+            expect(tester.takeException(), isNull);
+            handle.dispose();
+          }, skip: !sqliteAvailable);
+        }
+      }
+
+      testWidgets('reserve 0 is the rest geometry', (tester) async {
+        final layout = NowPlayingPhoneLayout.compute(
+          width: 390,
+          height: 760,
+          textScaler: TextScaler.noScaling,
+          isRadio: false,
+          isExternalSource: false,
+        );
+        expect(identical(nowPlayingPeekReflow(layout, 0), layout), isTrue);
+        final peek = nowPlayingPeekReflow(layout, 250);
+        expect(peek.artSize, lessThan(layout.artSize));
+        expect(peek.bottom, 250);
+        // Every dp the panel takes is paid by the cover and the gaps.
+        expect(
+          peek.upperHeight + peek.lowerHeight,
+          closeTo(layout.upperHeight + layout.lowerHeight, 0.01),
+        );
+      });
+
+      testWidgets('Cover First: the artwork still fills behind the panel', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), layout: 'coverFirst');
+        final rest = tester.getRect(byKey('nowPlayingCoverFirstBand'));
+        await toPeek(tester);
+        final band = tester.getRect(byKey('nowPlayingCoverFirstBand'));
+        expect(band.top, 0);
+        expect(band.width, 390);
+        expect(band.height, lessThan(rest.height));
+        expect(
+          band.bottom,
+          greaterThan(tester.getRect(byKey('nowPlayingTrackInfoSwitcher')).top),
+          reason: 'the band runs under the controls',
+        );
+        expect(band.height, greaterThanOrEqualTo(120));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Classic: the cover shrinks to the peek and returns', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), layout: 'classic');
+        final rest = coverHeight(tester);
+        await toPeek(tester);
+        expect(coverHeight(tester), lessThan(rest));
+        expect(
+          coverHeight(tester),
+          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+        );
+        tester
+            .state<NowPlayingQueueSheetState>(find.byType(NowPlayingQueueSheet))
+            .collapsePeek();
+        await settleSheet(tester);
+        expect(coverHeight(tester), closeTo(rest, 0.01));
+      }, skip: !sqliteAvailable);
+    });
 
     // QP1 P2b-2: Cover First and Just the Music host it the same way.
     for (final (layout, file) in const <(String, String)>[

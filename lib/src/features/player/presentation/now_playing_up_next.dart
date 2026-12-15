@@ -75,51 +75,22 @@ double nowPlayingUpNextPeekHeight(
 /// The gap between the action row and the phone peek's top.
 const double nowPlayingUpNextRowGap = 14;
 
-/// How many rows the phone peek gets and the layout that leaves room for it.
-///
-/// [layout] is computed at the full body height ([bodyHeight]; so the tier and
-/// the album line do not change). The peek and the [nowPlayingUpNextRowGap]
-/// above it are paid from the slack first (every gap down to its minimum, the
-/// cover-side gaps first) and only then from the cover, so a normal phone
-/// rests on a large cover. Rows drop 2, 1, 0 while the cover would fall under
-/// [NowPlayingPhoneLayout.artFloorMin]; a body under 700 dp, or one that
-/// already scales its upper part, gets the header-only peek (it still opens
-/// the queue) and drops the info line.
-({int rows, NowPlayingPhoneLayout layout}) nowPlayingUpNextPhoneFit(
-  BuildContext context,
-  NowPlayingPhoneLayout layout, {
-  required double bodyHeight,
-}) {
-  if (!layout.scalesUpper && bodyHeight >= 700) {
-    for (final n in const <int>[2, 1]) {
-      final fit = _slackFirst(
+/// [layout] after a Peek panel took [reserve] dp of the body (its height plus
+/// [nowPlayingUpNextRowGap]): the action row ends [reserve] above the body's
+/// bottom, so the panel never covers the controls. The room comes from the
+/// slack and the gaps first, then from the cover ([_slackFirst]). Identity while
+/// [reserve] fits the layout's own bottom gap, so the rest geometry (and its
+/// goldens) never change.
+NowPlayingPhoneLayout nowPlayingPeekReflow(
+  NowPlayingPhoneLayout layout,
+  double reserve,
+) => reserve <= layout.bottom
+    ? layout
+    : _withArt(
         layout,
-        nowPlayingUpNextPeekHeight(context, n, compact: true) +
-            nowPlayingUpNextRowGap -
-            layout.bottom,
+        _slackFirst(layout, reserve - layout.bottom),
+        bottom: reserve,
       );
-      if (fit.art >= NowPlayingPhoneLayout.artFloorMin) {
-        return (rows: n, layout: _withArt(layout, fit));
-      }
-    }
-  }
-  return (
-    rows: 0,
-    layout: _withArt(
-      layout,
-      _slackFirst(
-        layout,
-        nowPlayingUpNextPeekHeight(context, 0, compact: true) +
-            nowPlayingUpNextRowGap -
-            layout.bottom -
-            layout.infoBlock -
-            layout.afterInfo,
-        dropInfo: true,
-      ),
-      headerOnly: true,
-    ),
-  );
-}
 
 /// NPW1 P3a: where the What's Next sheet rests at its half stop: [top] is the
 /// sheet's top, [rows] the upcoming rows it shows (the last one touches the
@@ -145,31 +116,31 @@ int nowPlayingQueueRevealRows(
 }
 
 /// The peek stop of a sheet that rests hidden: the largest of 3, 2 or 1 rows
-/// whose panel takes at most half of the body. `top` is the sheet's top
-/// there (pass it as `halfTop`, with `halfRows: rows`, and no half block).
+/// whose panel takes at most half of the body and that the body can pay for
+/// ([fits] is told the reserve, the panel plus [nowPlayingUpNextRowGap], and
+/// says whether its cover or band stays above its floor). None fit: the
+/// header-only peek (0 rows). `top` is the sheet's top there.
 NowPlayingUpNextHalf nowPlayingPeekStopFit(
   BuildContext context, {
   required double bodyHeight,
+  bool Function(double reserve)? fits,
 }) {
+  double panel(int rows) =>
+      nowPlayingUpNextPeekHeight(context, rows, compact: true);
   var rows = 3;
-  while (rows > 1 &&
-      nowPlayingUpNextPeekHeight(context, rows, compact: true) >
-          bodyHeight / 2) {
+  while (rows > 0 &&
+      (panel(rows) > bodyHeight / 2 ||
+          !(fits?.call(panel(rows) + nowPlayingUpNextRowGap) ?? true))) {
     rows--;
   }
-  return (
-    top: bodyHeight - nowPlayingUpNextPeekHeight(context, rows, compact: true),
-    rows: rows,
-    slack: 0,
-  );
+  return (top: bodyHeight - panel(rows), rows: rows, slack: 0);
 }
 
 /// [layout]'s gaps and cover after taking [need] dp, in this order: the
 /// slack that sat above and under the cover, then the control gaps down to
 /// their range minima, then the cover. The cover-side gaps keep their regular
 /// size, so the cover never sits tight against the top. A negative [need]
-/// leaves the cover as it was (the room gathers above it). With [dropInfo]
-/// the info gap is not cut: the caller already credits it in [need].
+/// leaves the cover as it was (the room gathers above it).
 ({
   double art,
   double aboveArt,
@@ -179,11 +150,7 @@ NowPlayingUpNextHalf nowPlayingPeekStopFit(
   double afterSeek,
   double afterTransport,
 })
-_slackFirst(
-  NowPlayingPhoneLayout layout,
-  double need, {
-  bool dropInfo = false,
-}) {
+_slackFirst(NowPlayingPhoneLayout layout, double need) {
   var left = need;
   double take(double gap, double min) {
     if (left <= 0) return gap;
@@ -203,12 +170,10 @@ _slackFirst(
     layout.afterTitle,
     NowPlayingPhoneLayout.afterTitleRange.$1,
   );
-  final afterInfo = dropInfo
-      ? layout.afterInfo
-      : take(
-          layout.afterInfo,
-          layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
-        );
+  final afterInfo = take(
+    layout.afterInfo,
+    layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
+  );
   final afterSeek = take(
     layout.afterSeek,
     NowPlayingPhoneLayout.afterSeekRange.$1,
@@ -218,7 +183,7 @@ _slackFirst(
     NowPlayingPhoneLayout.afterTransportRange.$1,
   );
   return (
-    art: math.min(layout.artSize, layout.artSize - left),
+    art: math.max<double>(0, math.min(layout.artSize, layout.artSize - left)),
     aboveArt: aboveArt,
     artToTitle: artToTitle,
     afterTitle: afterTitle,
@@ -240,7 +205,7 @@ NowPlayingPhoneLayout _withArt(
     double afterTransport,
   })
   fit, {
-  bool headerOnly = false,
+  required double bottom,
 }) => NowPlayingPhoneLayout(
   tier: l.tier,
   artSize: fit.art,
@@ -248,7 +213,7 @@ NowPlayingPhoneLayout _withArt(
   t: l.t,
   slack: l.slack,
   scalesUpper: l.scalesUpper,
-  showInfo: l.showInfo && !headerOnly,
+  showInfo: l.showInfo,
   foldAlbum: l.foldAlbum,
   largeTransport: l.largeTransport,
   titleSize: l.titleSize,
@@ -257,17 +222,17 @@ NowPlayingPhoneLayout _withArt(
   titleGap: l.titleGap,
   albumGap: l.albumGap,
   titleBlock: l.titleBlock,
-  infoBlock: headerOnly ? 0 : l.infoBlock,
+  infoBlock: l.infoBlock,
   seekBlock: l.seekBlock,
   transportBlock: l.transportBlock,
   actionBlock: l.actionBlock,
   aboveArt: fit.aboveArt,
   artToTitle: fit.artToTitle,
   afterTitle: fit.afterTitle,
-  afterInfo: headerOnly ? 0 : fit.afterInfo,
+  afterInfo: fit.afterInfo,
   afterSeek: fit.afterSeek,
   afterTransport: fit.afterTransport,
-  bottom: nowPlayingUpNextRowGap,
+  bottom: bottom,
 );
 
 /// The Up Next panel under the Now Playing controls: a header with a Queue
