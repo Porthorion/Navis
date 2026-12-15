@@ -981,6 +981,47 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
+    testWidgets('Undo during a live wheel keeps the wheel its own entry', (
+      tester,
+    ) async {
+      final container = await _page(tester, config: tenBand);
+      await _open(tester);
+      await _drag(tester, 3, -60);
+      final dragged = _gain(container, 3);
+      await wheel(tester, _key('eq-fader-1'), -100);
+      expect(_gain(container, 1), 1.0);
+      await keys(tester, LogicalKeyboardKey.keyZ, control: true);
+      expect(_gain(container, 1), 0);
+      expect(_gain(container, 3), dragged);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an arrow step during a live wheel is not dropped', (
+      tester,
+    ) async {
+      final container = await _page(tester, config: tenBand);
+      await _open(tester);
+      await tester.tap(_key('eq-fader-1'));
+      await tester.pumpAndSettle();
+      await wheel(tester, _key('eq-fader-1'), -100);
+      await keys(tester, LogicalKeyboardKey.arrowUp);
+      expect(_gain(container, 1), 1.5);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('shortcuts work again after a typed number commits', (
+      tester,
+    ) async {
+      final container = await _page(tester, config: tenBand);
+      await _open(tester);
+      await tester.tap(_key('eq-fader-value-4'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('eq-edit-gain'), '4.5');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(_gain(container, 4), 4.5);
+      await keys(tester, LogicalKeyboardKey.keyZ, control: true);
+      expect(_gain(container, 4), 0);
+    }, skip: !sqliteAvailable);
+
     testWidgets('PageUp and PageDown move a focused fader by 3 dB', (
       tester,
     ) async {

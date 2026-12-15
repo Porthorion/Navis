@@ -73,6 +73,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   String? _bandIdentity;
   final _graph = GlobalKey<EqGraphEditorState>();
   final _faderBank = GlobalKey<EqFaderBankState>();
+  final _shortcutFocus = FocusNode(debugLabel: 'eq-inline-shortcuts');
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   String? _parameter;
@@ -137,6 +138,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     unawaited(_owner.flushEdits());
     _input.dispose();
     _inputFocus.dispose();
+    _shortcutFocus.dispose();
     super.dispose();
   }
 
@@ -353,6 +355,8 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// One ±[delta] dB step of the band as a single undo entry (the graph's
   /// `_step` pattern): the −/+ buttons, the keyboard and screen readers.
   void _stepGain(int index, double delta) {
+    // A resting wheel session commits first (its token would read as a drag).
+    _faderBank.currentState?.settleWheel();
     // Not while a pointer drag owns the session or a number is being typed.
     if (_parameter != null || _dragLive) return;
     final config = ref.read(equalizerProvider).requireValue.configuration;
@@ -381,6 +385,18 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     _stepGain(index, up ? .5 : -.5);
     await controller.flushEdits();
     return true;
+  }
+
+  // Undo and Redo first commit a wheel session that is still waiting to rest,
+  // so its edit is its own undo entry.
+  Future<void> _undo() {
+    _faderBank.currentState?.settleWheel();
+    return controller.undo();
+  }
+
+  Future<void> _redo() {
+    _faderBank.currentState?.settleWheel();
+    return controller.redo();
   }
 
   Future<void> flushGraphEdits() => controller.flushEdits();
@@ -518,6 +534,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       return;
     }
     _inputFocus.unfocus();
+    if (_inline) _shortcutFocus.requestFocus();
     setState(() {
       _parameter = null;
       _numberPreview = null;
@@ -530,6 +547,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     if (_parameter == null) return;
     final token = _numberToken!;
     _inputFocus.unfocus();
+    if (_inline && mounted) _shortcutFocus.requestFocus();
     if (mounted) {
       setState(() {
         _parameter = null;
@@ -1034,7 +1052,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     final userPreset = value.selected?.builtIn == false;
     final canSave = value.dirty && !value.pending;
     void redo() {
-      if (controller.canRedo) unawaited(controller.redo());
+      if (controller.canRedo) unawaited(_redo());
     }
 
     // No bindings while a number is typed: the field's own text undo wins.
@@ -1043,18 +1061,27 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
           ? const {}
           : {
               key(LogicalKeyboardKey.keyZ): () {
-                if (controller.canUndo) unawaited(controller.undo());
+                if (controller.canUndo) unawaited(_undo());
               },
               key(LogicalKeyboardKey.keyZ, shift: true): redo,
               if (!apple)
                 const SingleActivator(LogicalKeyboardKey.keyY, control: true):
                     redo,
-              key(LogicalKeyboardKey.keyS): () {
+              SingleActivator(
+                LogicalKeyboardKey.keyS,
+                control: !apple,
+                meta: apple,
+                includeRepeats: false,
+              ): () {
                 if (!canSave) return;
                 unawaited(userPreset ? _footerSave() : _footerSaveAs());
               },
             },
-      child: Focus(autofocus: true, child: _inlineColumn(value)),
+      child: Focus(
+        focusNode: _shortcutFocus,
+        autofocus: true,
+        child: _inlineColumn(value),
+      ),
     );
   }
 
@@ -1185,8 +1212,8 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       onMode: (mode) => unawaited(controller.changeMode(mode)),
       canUndo: controller.canUndo,
       canRedo: controller.canRedo,
-      onUndo: () => unawaited(controller.undo()),
-      onRedo: () => unawaited(controller.redo()),
+      onUndo: () => unawaited(_undo()),
+      onRedo: () => unawaited(_redo()),
       saveLabel: !_inline && value.dirty
           ? (userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs)
           : null,

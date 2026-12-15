@@ -192,32 +192,34 @@ void main() {
     expect(output.width, 400);
   }, skip: !sqliteAvailable);
 
-  testWidgets('tablets: 1280x800 and 800x1280 two columns, 700 one; phones same', (
-    tester,
-  ) async {
-    await _view(tester, const Size(1280, 800), desktop: false);
-    _expectTwoColumns(tester);
-    await _view(tester, const Size(800, 1280), desktop: false);
-    _expectTwoColumns(tester);
-    await _view(tester, const Size(700, 1280), desktop: false);
-    _expectOneColumn(tester);
-    // Phone landscape and portrait: no Output card, today's layout.
-    for (final size in const [Size(915, 412), Size(390, 844)]) {
-      await _view(tester, size, desktop: false);
-      expect(_outputCard, findsNothing, reason: '$size');
-      expect(find.byType(EqOutputSection), findsOneWidget);
-      expect(
-        tester.getSize(find.byKey(const ValueKey('eq-curve'))).height,
-        200,
-      );
-      // Full-width Edit under a centred summary, as before.
-      expect(
-        tester.getSize(_edit).width,
-        tester.getSize(_picker).width,
-        reason: '$size',
-      );
-    }
-  }, skip: !sqliteAvailable);
+  testWidgets(
+    'tablets: 1280x800 and 800x1280 two columns, 700 one; phones same',
+    (tester) async {
+      await _view(tester, const Size(1280, 800), desktop: false);
+      _expectTwoColumns(tester);
+      await _view(tester, const Size(800, 1280), desktop: false);
+      _expectTwoColumns(tester);
+      await _view(tester, const Size(700, 1280), desktop: false);
+      _expectOneColumn(tester);
+      // Phone landscape and portrait: no Output card, today's layout.
+      for (final size in const [Size(915, 412), Size(390, 844)]) {
+        await _view(tester, size, desktop: false);
+        expect(_outputCard, findsNothing, reason: '$size');
+        expect(find.byType(EqOutputSection), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(const ValueKey('eq-curve'))).height,
+          200,
+        );
+        // Full-width Edit under a centred summary, as before.
+        expect(
+          tester.getSize(_edit).width,
+          tester.getSize(_picker).width,
+          reason: '$size',
+        );
+      }
+    },
+    skip: !sqliteAvailable,
+  );
 
   testWidgets(
     'text 2.0 at 952: one column, full-width Edit under the summary',
