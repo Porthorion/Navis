@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assert ./tool/dev_app.sh linux-icon installs a GLib-resolvable desktop
-# launcher. Uses an isolated HOME so it never touches the caller's files.
+# launcher, and that the Navis Dev identity never reaches the stable launcher or
+# desktop entry. Uses an isolated HOME so it never touches the caller's files.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +22,8 @@ export HOME="${tmp_home}"
 unset XDG_DATA_HOME XDG_CACHE_HOME XDG_CONFIG_HOME XDG_STATE_HOME
 
 cd "${REPO_ROOT}"
-"${SCRIPT_DIR}/dev_app.sh" linux-icon >/dev/null
+# The stable launcher installer ignores a dev identity exported by the caller.
+NAVIS_APP_ID_SUFFIX=.dev NAVIS_APP_NAME='Navis Dev' "${SCRIPT_DIR}/dev_app.sh" linux-icon >/dev/null
 
 launcher="${tmp_home}/.local/bin/navis"
 desktop="${tmp_home}/.local/share/applications/com.navis.app.navis.desktop"
@@ -90,5 +92,34 @@ if executable != launcher:
     raise SystemExit(f"GIO executable {executable!r} != launcher {launcher!r}")
 PY
 fi
+
+# A fake flutter records the identity env each dev_app.sh mode builds with.
+fake_bin="${tmp_home}/fake-bin"
+mkdir -p "${fake_bin}"
+cat >"${fake_bin}/flutter" <<'FAKE'
+#!/usr/bin/env bash
+printf 'suffix=[%s] name=[%s] args=%s\n' "${NAVIS_APP_ID_SUFFIX-unset}" "${NAVIS_APP_NAME-unset}" "$*" >>"${FAKE_FLUTTER_LOG}"
+FAKE
+chmod +x "${fake_bin}/flutter"
+export FAKE_FLUTTER_LOG="${tmp_home}/flutter.log"
+
+# linux-release builds and installs the stable app: empty suffix, stable files.
+rm -f "${launcher}" "${desktop}" "${FAKE_FLUTTER_LOG}"
+PATH="${fake_bin}:${PATH}" NAVIS_APP_ID_SUFFIX=.dev NAVIS_APP_NAME='Navis Dev' \
+  "${SCRIPT_DIR}/dev_app.sh" linux-release >/dev/null
+grep -q '^suffix=\[\] name=\[Navis\] args=build linux --release' "${FAKE_FLUTTER_LOG}" ||
+  fail "linux-release saw a dev identity: $(cat "${FAKE_FLUTTER_LOG}")"
+[[ -x "${launcher}" && -f "${desktop}" ]] || fail "linux-release did not install the stable launcher"
+
+# linux with the default (dev) identity runs Navis Dev and installs nothing.
+rm -rf "${tmp_home}/.local"
+rm -f "${FAKE_FLUTTER_LOG}"
+PATH="${fake_bin}:${PATH}" "${SCRIPT_DIR}/dev_app.sh" linux >/dev/null
+grep -q '^suffix=\[\.dev\] name=\[Navis Dev\] args=run -d linux' "${FAKE_FLUTTER_LOG}" ||
+  fail "linux did not run with the dev identity: $(cat "${FAKE_FLUTTER_LOG}")"
+[[ ! -e "${launcher}" && ! -e "${desktop}" ]] ||
+  fail "linux with a dev identity installed the stable launcher or desktop entry"
+[[ -z "$(find "${tmp_home}/.local" -type f 2>/dev/null)" ]] ||
+  fail "linux with a dev identity wrote user files: $(find "${tmp_home}/.local" -type f)"
 
 echo "linux_desktop_entry_test: ok"

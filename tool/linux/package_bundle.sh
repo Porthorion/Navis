@@ -4,7 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mode="${1:?bundle|deb|rpm|all}"; version="${2:?vX.Y.Z}"; prefix="${3:-navis}"
 [[ "${mode}" =~ ^(bundle|deb|rpm|all)$ && "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "${prefix}" =~ ^navis(-dev)?$ ]] || exit 1
-bundle="${repo}/build/linux/x64/release/bundle"
+bundle="${NAVIS_LINUX_BUNDLE_DIR:-${repo}/build/linux/x64/release/bundle}"
 [[ -x "${bundle}/navis" && -f "${bundle}/lib/libapp.so" && -f "${bundle}/lib/libmpv.so.2" ]] || { echo 'Incomplete release bundle' >&2; exit 1; }
 mkdir -p "${bundle}/data/licenses"
 rm -f "${bundle}/data/licenses/LicenseRef-Navis.txt"

@@ -88,6 +88,7 @@ run_step "rescan harness filter read" python3 -m unittest tool.rescan_snapshot_d
 run_step "sync diagnostics action attribution" python3 -m unittest tool.sync_diagnostics_action_test
 run_step "libmpv Windows download fallback" run_cmake_script tool/libmpv_download_test.cmake
 run_step "libmpv Linux bundle" run_cmake_script tool/libmpv_bundle_test.cmake
+run_step "Linux app identity" run_cmake_script tool/linux_identity_test.cmake
 run_step "format check" ./tool/dart_format.sh --check
 run_step "code generation" dart run build_runner build
 run_step "analyze" flutter analyze --no-fatal-infos
