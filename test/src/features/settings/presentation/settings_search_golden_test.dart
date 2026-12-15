@@ -187,9 +187,9 @@ List<SettingsSearchEntry> _entries({required bool desktop}) {
   ];
 }
 
-// Baselines (SS1 P2): of the 21 rows whose entry exists, 21 pass; before the
+// Baselines (SS1 P2): of the 22 rows whose entry exists, 22 pass; before the
 // matcher 8 of 56 passed (kind A 4/14, dev 92c27aa70). P5 adds the other 35
-// rows' entries; its end must keep 0.9 and 1.0 over all 56.
+// rows' entries; its end must keep 0.9 and 1.0 over all 57.
 const _baselineAll = 0.9;
 const _baselineExact = 1.0;
 
