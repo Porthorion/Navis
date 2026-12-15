@@ -680,15 +680,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String settingsSearchNoResultsTitle(String query) {
-    return 'No Settings Match “$query”';
+    return 'Nothing Matches “$query”';
   }
 
   @override
   String get settingsSearchNoResultsSubtitle =>
-      'Try a different word, or browse all settings.';
+      'Try describing what you want to change.';
 
   @override
-  String get settingsSearchShowAll => 'Show All Settings';
+  String get settingsSearchTryTitle => 'Try Searching For';
+
+  @override
+  String get settingsSearchSuggestions =>
+      'Make Songs Louder|Use Less Mobile Data|Dark Mode|Clear Cache|Fade Between Songs|Stop Volume Jumps';
+
+  @override
+  String get settingsSearchNoneSuggestions => 'Dark Mode|Album Colors';
 
   @override
   String settingsSearchResultCount(int count) {

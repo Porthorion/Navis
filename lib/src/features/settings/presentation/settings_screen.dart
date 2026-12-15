@@ -42,6 +42,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _searchController = TextEditingController();
   // Keeps the field's focus when a rotation moves it (top <-> bottom).
   final _fieldKey = GlobalKey();
+  final _resultsFocus = _searchResultsFocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -49,6 +50,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void dispose() {
     _searchController.dispose();
     _scrollController.dispose();
+    _resultsFocus.dispose();
     super.dispose();
   }
 
@@ -79,6 +81,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       groups: groups,
       controller: _searchController,
       fieldKey: _fieldKey,
+      resultsFocus: _resultsFocus,
       desktopShell: desktopShell,
       inDock:
           !desktopShell &&
@@ -476,6 +479,14 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   };
 }
 
+/// The node that groups the result rows, so Down from the field can reach the
+/// first of them. It takes no focus itself and is skipped by Tab.
+FocusNode _searchResultsFocusNode() => FocusNode(
+  debugLabel: 'settings search results',
+  canRequestFocus: false,
+  skipTraversal: true,
+);
+
 /// The search field, its results and whether a query is typed, shared by the
 /// Settings list and the two-pane index. In the list a result opens by
 /// pushing, so the query is still there on back; in the pane it replaces the
@@ -487,6 +498,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   required Map<String, List<_SettingsEntry>> groups,
   required TextEditingController controller,
   required GlobalKey fieldKey,
+  required FocusNode resultsFocus,
   required bool desktopShell,
   bool inDock = false,
   required VoidCallback onChanged,
@@ -508,6 +520,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             keywords: settingsCategoryKeywords(entry.page, l10n),
           ),
   ];
+  final lexicon = SettingsSearchLexicon.of(l10n);
   final hits = !searching
       ? const <SettingsSearchHit>[]
       : searchSettings(
@@ -519,7 +532,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
           ),
-          lexicon: SettingsSearchLexicon.of(l10n),
+          lexicon: lexicon,
         );
   final inPane = settingsInPane(context);
   void open(SettingsSearchHit hit) {
@@ -556,13 +569,20 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         onClear();
         return KeyEventResult.handled;
       }
-      // Enter opening the first result stays desktop-only.
+      // Enter opens the first result and Down moves to it: a key event comes
+      // from a hardware keyboard, on every layout.
       if (searching &&
-          desktopShell &&
           event.logicalKey == LogicalKeyboardKey.enter &&
           hits.isNotEmpty) {
         open(hits.first);
         return KeyEventResult.handled;
+      }
+      if (searching && event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        final first = resultsFocus.traversalDescendants.firstOrNull;
+        if (first != null) {
+          first.requestFocus();
+          return KeyEventResult.handled;
+        }
       }
       return KeyEventResult.ignored;
     },
@@ -583,8 +603,16 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
     hits: hits,
     query: query,
     desktop: desktopShell,
+    filler: settingsQueryIsFiller(query, lexicon),
+    focus: resultsFocus,
     onOpen: open,
-    onClear: onClear,
+    onPick: (text) {
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      onChanged();
+    },
   );
   return (field: field, results: results, searching: searching);
 }
@@ -778,6 +806,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
   final _scrollController = ScrollController();
   final _searchController = TextEditingController();
   final _fieldKey = GlobalKey();
+  final _resultsFocus = _searchResultsFocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -785,6 +814,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
   void dispose() {
     _searchController.dispose();
     _scrollController.dispose();
+    _resultsFocus.dispose();
     super.dispose();
   }
 
@@ -815,6 +845,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       groups: groups,
       controller: _searchController,
       fieldKey: _fieldKey,
+      resultsFocus: _resultsFocus,
       desktopShell: desktop,
       onChanged: () => setState(() {}),
       onClear: _clearSearch,
@@ -951,42 +982,46 @@ class _IndexRow extends StatelessWidget {
   }
 }
 
-/// The count line, rows and empty state that replace the group list while a
-/// query is typed. Hosts pass [onOpen] to decide what a result does.
+/// The count line, rows and empty states that replace the group list while a
+/// query is typed. Hosts pass [onOpen] to decide what a result does and
+/// [onPick] to fill the field from a suggestion chip.
 class _SettingsSearchResults extends StatelessWidget {
   const new({
     required this.hits,
     required this.query,
     required this.desktop,
+    required this.filler,
+    required this.focus,
     required this.onOpen,
-    required this.onClear,
+    required this.onPick,
   });
 
   final List<SettingsSearchHit> hits;
   final String query;
   final bool desktop;
+
+  /// The query is only filler words: suggest instead of "nothing matches".
+  final bool filler;
+  final FocusNode focus;
   final ValueChanged<SettingsSearchHit> onOpen;
-  final VoidCallback onClear;
+  final ValueChanged<String> onPick;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     if (hits.isEmpty) {
-      return SizedBox(
-        height: 360,
-        child: Semantics(
-          liveRegion: true,
-          child: EmptyState(
-            icon: Icons.search,
-            title: l10n.settingsSearchNoResultsTitle(query),
-            subtitle: l10n.settingsSearchNoResultsSubtitle,
-            action: TextButton(
-              onPressed: onClear,
-              child: Text(l10n.settingsSearchShowAll),
-            ),
-          ),
-        ),
+      return _SettingsSearchSuggestions(
+        title: filler
+            ? l10n.settingsSearchTryTitle
+            : l10n.settingsSearchNoResultsTitle(query),
+        subtitle: filler ? null : l10n.settingsSearchNoResultsSubtitle,
+        chips:
+            (filler
+                    ? l10n.settingsSearchSuggestions
+                    : l10n.settingsSearchNoneSuggestions)
+                .split('|'),
+        onPick: onPick,
       );
     }
     // One list child, so the rows keep their own semantics nodes.
@@ -1007,9 +1042,93 @@ class _SettingsSearchResults extends StatelessWidget {
               ),
             ),
           ),
-          for (final hit in hits)
-            _ResultRow(hit: hit, desktop: desktop, onOpen: () => onOpen(hit)),
+          Focus(
+            focusNode: focus,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (final hit in hits)
+                  _ResultRow(
+                    hit: hit,
+                    desktop: desktop,
+                    onOpen: () => onOpen(hit),
+                  ),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// A plain line (and optional hint) over centred suggestion chips: the empty
+/// state ("Try Searching For") and the none state ("Nothing Matches “x”").
+/// A chip is the phrase it fills the field with.
+class _SettingsSearchSuggestions extends StatelessWidget {
+  const new({
+    required this.title,
+    required this.subtitle,
+    required this.chips,
+    required this.onPick,
+  });
+
+  final String title;
+  final String? subtitle;
+  final List<String> chips;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      explicitChildNodes: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 32, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                style: subtitle == null
+                    ? theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      )
+                    : theme.textTheme.titleMedium,
+              ),
+            ),
+            if (subtitle != null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                subtitle!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final chip in chips)
+                  ActionChip(
+                    label: Text(chip),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 12,
+                    ),
+                    onPressed: () => onPick(chip),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1061,6 +1180,10 @@ class _ResultRow extends ConsumerWidget {
           ),
       ],
     );
+    // A row whose landing is a choice list shows the list icon.
+    final opensList =
+        (entry.options?.isNotEmpty ?? false) ||
+        hit.why?.field == SettingsMatchField.option;
     final trailing = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -1076,7 +1199,7 @@ class _ResultRow extends ConsumerWidget {
               ),
             ),
           ),
-        const Icon(Icons.chevron_right),
+        Icon(opensList ? Icons.list : Icons.chevron_right),
       ],
     );
     return Semantics(

@@ -1261,7 +1261,7 @@ List<SettingsSearchHit> searchSettings(
     if (whole == null && crossScore == null) continue;
     final useCross =
         crossScore != null && (whole == null || crossScore < whole);
-    final why = useCross ? _why(tokenHits) : null;
+    final why = useCross ? _why(tokenHits, normalized.split(' ')) : null;
     final score = useCross ? crossScore : whole!;
     hits.add(
       SettingsSearchHit(
@@ -1292,6 +1292,14 @@ List<SettingsSearchHit> searchSettings(
   return hits;
 }
 
+/// Whether [query] is only filler words of [lexicon] ("how do i"). Such a
+/// query finds nothing by design, so the screen suggests instead of saying
+/// that nothing matched.
+bool settingsQueryIsFiller(String query, SettingsSearchLexicon lexicon) {
+  final words = normalizeSearchText(query).split(' ');
+  return words.length > 1 && words.every(lexicon.stopWords.contains);
+}
+
 /// The other words of [word]'s concept group (empty if it has none).
 List<String> _relatedWords(String word, SettingsSearchLexicon lexicon) {
   final stem = _stem(word);
@@ -1307,8 +1315,10 @@ List<String> _relatedWords(String word, SettingsSearchLexicon lexicon) {
 }
 
 /// The why-line of a cross-field hit: its weakest field, with the words of
-/// every token that landed in that same text.
-SettingsSearchWhy _why(List<_TokenHit> hits) {
+/// every token that landed in that same text. The typed words are the span of
+/// [query] from the first to the last of them, so filler between two matched
+/// words stays in the quote.
+SettingsSearchWhy _why(List<_TokenHit> hits, List<String> query) {
   final worst = hits.reduce((a, b) => b.cost > a.cost ? b : a);
   final intent =
       worst.field == SettingsMatchField.intent ||
@@ -1322,11 +1332,17 @@ SettingsSearchWhy _why(List<_TokenHit> hits) {
             for (final h in hits)
               if (h.source == worst.source && h.word != null) h.word!.range,
           ],
-    <String>[
+    _typedSpan(query, [
       for (final h in hits)
         if (h.field == worst.field) h.typed,
-    ],
+    ]),
   );
+}
+
+List<String> _typedSpan(List<String> query, List<String> typed) {
+  final from = query.indexOf(typed.first);
+  final to = query.lastIndexOf(typed.last);
+  return from >= 0 && to >= from ? query.sublist(from, to + 1) : typed;
 }
 
 typedef _LandingHint = ({
