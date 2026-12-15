@@ -11,7 +11,7 @@ version="v$(sed -n 's/^version: \([^+]*\).*/\1/p' "${repo}/pubspec.yaml")"
 prefix=navis
 build=true
 build_mode=release
-bundle_dir="${repo}/build/linux/x64/release/bundle"
+bundle_dir=""
 args=()
 mounts=()
 archive_source_list=""
@@ -30,10 +30,10 @@ for arg in "$@"; do
       args+=("--dart-define-from-file=${file}") ;;
     --build-name=*|--build-number=*|--split-debug-info=*|--dart-define=*) args+=("${arg}") ;;
     -h|--help)
-      echo 'Usage: tool/linux/build_in_container.sh [--package=bundle|deb|rpm|all] [--package-only] [--build-mode=release|profile] [--bundle-dir=build/<dir>] [--build-name=X.Y.Z] [--build-number=N] [--version=vX.Y.Z] [--asset-prefix=navis|navis-dev] [--dart-define=KEY=VALUE]'
+      echo 'Usage: tool/linux/build_in_container.sh [--package=bundle|deb|rpm|all] [--package-only] [--build-mode=release|profile] [--bundle-dir=build/dev-releases/<dir>] [--build-name=X.Y.Z] [--build-number=N] [--version=vX.Y.Z] [--asset-prefix=navis|navis-dev] [--dart-define=KEY=VALUE]'
       echo 'Local only; defaults: all packages, pubspec version, stable, 6 GiB, 2 CPUs.'
       echo 'NAVIS_APP_ID_SUFFIX/NAVIS_APP_NAME in the environment pick the Linux app identity (empty: stable Navis).'
-      echo '--bundle-dir (repo-relative, under build/) keeps a sidecar bundle out of the default build/linux/x64/release/bundle.'
+      echo '--bundle-dir (repo-relative, under build/dev-releases/) keeps a sidecar bundle out of the stable build/linux/x64/release/bundle, which navis-dev builds never use (default build/dev-releases/linux-bundle).'
       exit 0 ;;
     --*) echo "Unsupported release option: ${arg}" >&2; exit 1 ;;
     *) echo "Unexpected argument: ${arg}" >&2; exit 1 ;;
@@ -44,8 +44,13 @@ done
 [[ "${prefix}" == navis-dev || -z "${NAVIS_APP_ID_SUFFIX:-}" ]] || { echo "NAVIS_APP_ID_SUFFIX='${NAVIS_APP_ID_SUFFIX}' is set but --asset-prefix=navis builds the stable app; unset it" >&2; exit 1; }
 [[ "${prefix}" == navis || -n "${NAVIS_APP_ID_SUFFIX:-}" ]] || { echo '--asset-prefix=navis-dev needs NAVIS_APP_ID_SUFFIX (e.g. .dev)' >&2; exit 1; }
 [[ "${build_mode}" =~ ^(release|profile)$ ]] || { echo 'Invalid build mode' >&2; exit 1; }
-# container_entry.sh rm -rf's the bundle dir, so it must be a dir of its own under build/.
-[[ "${bundle_dir}" == "${repo}"/build/?* && "${bundle_dir}" != "${repo}/build/linux" && "${bundle_dir}" != "${repo}/build/linux/x64" && "${bundle_dir}" != "${repo}/build/linux/x64/release" ]] || { echo 'Invalid --bundle-dir (must be a dedicated directory under build/)' >&2; exit 1; }
+# Navis Dev never builds into the stable bundle dir (the stable launcher execs it).
+if [[ -z "${bundle_dir}" ]]; then
+  if [[ "${prefix}" == navis-dev ]]; then bundle_dir="${repo}/build/dev-releases/linux-bundle"; else bundle_dir="${repo}/build/linux/x64/release/bundle"; fi
+fi
+# container_entry.sh rm -rf's the bundle dir: only the stable default or a dir of its own under build/dev-releases/.
+[[ "${bundle_dir}" == "${repo}/build/linux/x64/release/bundle" || "${bundle_dir}" == "${repo}"/build/dev-releases/?* ]] || { echo 'Invalid --bundle-dir (must be a dedicated directory under build/dev-releases/)' >&2; exit 1; }
+[[ "${prefix}" == navis-dev && "${bundle_dir}" == "${repo}/build/linux/x64/release/bundle" ]] && { echo '--asset-prefix=navis-dev must not build into the stable bundle dir' >&2; exit 1; }
 [[ "${cpus}" =~ ^[1-9][0-9]*$ ]] || { echo 'NAVIS_LINUX_CPUS must be a positive integer' >&2; exit 1; }
 [[ "$(uname -m)" == x86_64 ]] || { echo 'Linux release builder requires x86_64' >&2; exit 1; }
 # Serialize image construction and builds, including invocations in other worktrees.

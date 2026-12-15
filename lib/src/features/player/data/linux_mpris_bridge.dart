@@ -28,11 +28,15 @@ class LinuxMprisBridge {
     bool Function()? isLinuxRuntime,
     DBusClient Function()? createClient,
     String? Function()? applicationId,
-  }) : _applicationId = applicationId ?? linuxRuntimeApplicationId,
+  }) : _applicationId = applicationId ?? defaultApplicationId,
        _isLinuxRuntime = isLinuxRuntime ?? _defaultIsLinuxRuntime,
        _createClient = createClient ?? DBusClient.session {
     unawaited(_initialize());
   }
+
+  /// Where the app id comes from when none is injected: the runtime GApplication.
+  @visibleForTesting
+  static String? Function() defaultApplicationId = linuxRuntimeApplicationId;
 
   final NavisPlaybackHandler _handler;
   final bool Function() _isLinuxRuntime;

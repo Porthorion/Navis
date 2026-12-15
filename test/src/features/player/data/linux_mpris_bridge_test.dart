@@ -7,6 +7,7 @@ import 'package:navis/src/features/player/data/linux_mpris_bridge.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/utils/linux_runtime_app_id.dart';
 
 void main() {
   late _Handler handler;
@@ -111,6 +112,22 @@ void main() {
       'SupportedUriSchemes': DBusArray.string([]),
       'SupportedMimeTypes': DBusArray.string([]),
     });
+  });
+
+  test('without an injected id the bridge reads the runtime app id', () async {
+    final original = LinuxMprisBridge.defaultApplicationId;
+    expect(original, same(linuxRuntimeApplicationId));
+    addTearDown(() => LinuxMprisBridge.defaultApplicationId = original);
+    LinuxMprisBridge.defaultApplicationId = () => 'com.navis.app.navis.dev';
+    final names = <String>[];
+    final devBridge = LinuxMprisBridge(
+      handler: _Handler(),
+      isLinuxRuntime: () => true,
+      createClient: () => _Client(onRequestName: names.add),
+    );
+    addTearDown(devBridge.dispose);
+    await pumpEventQueue();
+    expect(names, ['org.mpris.MediaPlayer2.navis_dev']);
   });
 
   test(

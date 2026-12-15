@@ -18,6 +18,7 @@ void main() {
     Future<File> Function(File, String)? rename,
     Future<File> Function(File, String)? copy,
     Future<void> Function(File)? delete,
+    String? appId,
   }) => resolveDatabaseFile(
     useSupportDirectory: useSupportDirectory,
     readApplicationDocumentsDirectory: () async => documents,
@@ -25,6 +26,7 @@ void main() {
     renameFile: rename,
     copyFile: copy,
     deleteFile: delete,
+    readApplicationId: () => appId,
   );
   setUp(() async {
     root = await Directory.systemTemp.createTemp('navis-db-location-');
@@ -39,6 +41,26 @@ void main() {
     expect(support.existsSync(), isTrue);
     expect(newFile('').existsSync(), isFalse);
   });
+  test('a sidecar app id never adopts the legacy documents database', () async {
+    oldFile('').writeAsStringSync('stable db');
+    oldFile('-wal').writeAsStringSync('stable wal');
+    final file = await resolve(appId: 'com.navis.app.navis.dev');
+    expect(file.path, newFile('').path);
+    expect(support.existsSync(), isTrue);
+    expect(oldFile('').readAsStringSync(), 'stable db');
+    expect(oldFile('-wal').readAsStringSync(), 'stable wal');
+    expect(newFile('').existsSync(), isFalse);
+    expect(newFile('-wal').existsSync(), isFalse);
+  });
+
+  test('the stock app id still adopts the legacy documents database', () async {
+    oldFile('').writeAsStringSync('stable db');
+    final file = await resolve(appId: 'com.navis.app.navis');
+    expect(file.path, newFile('').path);
+    expect(newFile('').readAsStringSync(), 'stable db');
+    expect(oldFile('').existsSync(), isFalse);
+  });
+
   test('only Android keeps the database in documents by default', () {
     expect(databaseUsesSupportDirectory('ios'), isTrue);
     expect(databaseUsesSupportDirectory('macos'), isTrue);

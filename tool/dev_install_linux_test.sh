@@ -125,6 +125,9 @@ rg -Fq 'not a Navis Dev bundle' "${tmp}/out.log" || fail 'stable bundle accepted
 mkdir -p "${l}/share/navis-dev"; printf 'foreign' > "${l}/share/navis-dev/file"
 refused "${install_sh}" "${tmp}/Navis-Dev-1.5.0-10502-linux.tar.gz"
 [[ "$(cat "${l}/share/navis-dev/file")" == foreign ]] || fail 'foreign navis-dev dir was replaced'
+"${install_sh}" --uninstall > "${tmp}/out.log" 2>&1 && fail 'uninstall removed a foreign navis-dev dir'
+rg -Fq 'is not a Navis Dev bundle' "${tmp}/out.log" || fail 'uninstall did not say why it refused'
+[[ "$(cat "${l}/share/navis-dev/file")" == foreign ]] || fail 'uninstall deleted a foreign navis-dev dir'
 rm -rf "${l}/share/navis-dev"
 ln -s /bin/true "${l}/bin/navis-dev"
 refused "${install_sh}" "${tmp}/Navis-Dev-1.5.0-10502-linux.tar.gz"

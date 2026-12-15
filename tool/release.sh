@@ -884,6 +884,7 @@ if [[ "${BUILD_LINUX}" == "true" ]]; then
     if [[ -n "${FLATPAK_ID:-}" ]]; then
       /usr/bin/flatpak-spawn --host --env=NAVIS_FLUTTER_SDK="${NAVIS_FLUTTER_SDK}" \
         --env=NAVIS_DEB_MAINTAINER="${NAVIS_DEB_MAINTAINER}" \
+        --env=NAVIS_APP_ID_SUFFIX="${NAVIS_APP_ID_SUFFIX:-}" --env=NAVIS_APP_NAME="${NAVIS_APP_NAME:-}" \
         -- "${SCRIPT_DIR}/linux/build_in_container.sh" "${linux_args[@]}"
     else
       "${SCRIPT_DIR}/linux/build_in_container.sh" "${linux_args[@]}"

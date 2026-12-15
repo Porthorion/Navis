@@ -33,10 +33,11 @@ void main() {
     );
   });
 
-  test('multi-part suffixes join with underscores', () {
-    final identity = MprisIdentity.forAppId('com.navis.app.navis.dev.two');
-    expect(identity.busName, 'org.mpris.MediaPlayer2.navis_dev_two');
-    expect(identity.identity, 'Navis Dev Two');
+  test('underscores in the suffix are accepted like CMake does', () {
+    final identity = MprisIdentity.forAppId('com.navis.app.navis.dev_x');
+    expect(identity.busName, 'org.mpris.MediaPlayer2.navis_dev_x');
+    expect(identity.identity, 'Navis Dev X');
+    expect(identity.desktopEntry, 'com.navis.app.navis.dev_x');
   });
 
   test('unrecognised or unsafe ids fall back to the default identity', () {
@@ -47,6 +48,10 @@ void main() {
       'com.navis.app.navis.Dev',
       'com.navis.app.navis.dev;rm',
       'com.navis.app.navisdev',
+      // CMake rejects these suffixes, so no build carries them.
+      'com.navis.app.navis.dev.two',
+      'com.navis.app.navis.1dev',
+      'com.navis.app.navis._dev',
     ]) {
       expect(
         MprisIdentity.forAppId(id).busName,

@@ -2,7 +2,9 @@
 /// `NAVIS_APP_ID_SUFFIX` build such as `com.navis.app.navis.dev`.
 const _defaultAppId = 'com.navis.app.navis';
 const _busPrefix = 'org.mpris.MediaPlayer2.';
-final _suffixPattern = RegExp(r'^(\.[a-z0-9]+)+$');
+
+/// Same grammar as the suffix check in `linux/CMakeLists.txt`.
+final _suffixPattern = RegExp(r'^\.[a-z][a-z0-9_]*$');
 
 /// What this install announces on the MPRIS bus.
 class MprisIdentity {
@@ -17,7 +19,7 @@ class MprisIdentity {
     if (!_suffixPattern.hasMatch(suffix)) {
       return const MprisIdentity('navis', 'Navis', null);
     }
-    final words = suffix.substring(1).split('.');
+    final words = suffix.substring(1).split('_');
     return MprisIdentity(
       'navis_${words.join('_')}',
       'Navis ${words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ')}',

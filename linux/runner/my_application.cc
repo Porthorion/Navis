@@ -1,4 +1,7 @@
 #include "my_application.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -214,10 +217,30 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {}
 
-// A sidecar app id (Navis Dev) must not share the stable app's data or temp
-// files. path_provider falls back to $XDG_DATA_HOME/<exe name> when that dir
-// exists, and the exe is "navis" in both, so a dev launch would open the stable
-// install's database unless $XDG_DATA_HOME/<app id> exists first. Temp files
+// Creates [dir] (leaf mode 0700, missing parents 0755) or exits: a sidecar must
+// never fall back to the stable app's shared dirs. With [strict] the leaf must
+// be a real directory owned by this user, not a symlink (shared /tmp).
+static void make_private_dir_or_exit(const gchar* dir, bool strict) {
+  g_autofree gchar* parent = g_path_get_dirname(dir);
+  struct stat st;
+  if (g_mkdir_with_parents(parent, 0755) != 0 ||
+      (g_mkdir(dir, 0700) != 0 && errno != EEXIST) ||
+      (strict ? lstat(dir, &st) : stat(dir, &st)) != 0 ||
+      !S_ISDIR(st.st_mode) || (strict && st.st_uid != geteuid())) {
+    fprintf(stderr,
+            "%s: cannot use %s as a private directory (missing, not a "
+            "directory, a symlink or not owned by you); refusing to start "
+            "instead of sharing the Navis dirs.\n",
+            APPLICATION_ID, dir);
+    exit(EXIT_FAILURE);
+  }
+}
+
+// A sidecar app id (Navis Dev) must not share the stable app's data, cache or
+// temp files. path_provider falls back to $XDG_DATA_HOME/<exe name> (and the
+// cache twin) when that dir exists, and the exe is "navis" in both, so a dev
+// launch would open the stable install's database unless
+// $XDG_DATA_HOME/<app id> and $XDG_CACHE_HOME/<app id> exist first. Temp files
 // (rolling cache, update staging) are swept by path, so give each id its own
 // $TMPDIR/<app id>. The stable id is left untouched.
 static void isolate_sidecar_dirs() {
@@ -226,7 +249,10 @@ static void isolate_sidecar_dirs() {
   }
   g_autofree gchar* data_dir =
       g_build_filename(g_get_user_data_dir(), APPLICATION_ID, nullptr);
-  g_mkdir_with_parents(data_dir, 0700);
+  make_private_dir_or_exit(data_dir, false);
+  g_autofree gchar* cache_dir =
+      g_build_filename(g_get_user_cache_dir(), APPLICATION_ID, nullptr);
+  make_private_dir_or_exit(cache_dir, false);
 
   // A relaunch (self-update) inherits TMPDIR; do not nest it a level deeper.
   g_autofree gchar* tmp_base = g_path_get_basename(g_get_tmp_dir());
@@ -235,14 +261,8 @@ static void isolate_sidecar_dirs() {
   }
   g_autofree gchar* tmp_dir =
       g_build_filename(g_get_tmp_dir(), APPLICATION_ID, nullptr);
-  struct stat st;
-  if (g_mkdir_with_parents(tmp_dir, 0700) == 0 && lstat(tmp_dir, &st) == 0 &&
-      S_ISDIR(st.st_mode) && st.st_uid == geteuid()) {
-    g_setenv("TMPDIR", tmp_dir, TRUE);
-  } else {
-    g_warning("Temp dir %s is not usable; sharing %s with other apps", tmp_dir,
-              g_get_tmp_dir());
-  }
+  make_private_dir_or_exit(tmp_dir, true);
+  g_setenv("TMPDIR", tmp_dir, TRUE);
 }
 
 MyApplication* my_application_new() {

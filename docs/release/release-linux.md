@@ -58,9 +58,11 @@ Diagnostics can explicitly select `--build-mode=profile` (the diagnostics API
 rejects release mode), with `--build-name` and `--build-number` forwarded to
 Flutter so the running app version matches the package under test. Both modes
 stage the selected bundle under `build/linux/x64/release/bundle` for packaging.
-`--bundle-dir=build/<dir>` (repo-relative, a dedicated directory) stages and
+`--bundle-dir=build/dev-releases/<dir>` (repo-relative, a dedicated directory) stages and
 packages the bundle there instead, so a sidecar build never replaces the stable
-launcher's bundle. `dev_app.sh linux-bundle` uses it for the Navis Dev bundle
+launcher's bundle; `--asset-prefix=navis-dev` defaults to `build/dev-releases/linux-bundle`
+and refuses the stable path. The SSH builder and the flatpak path forward
+`NAVIS_APP_ID_SUFFIX`/`NAVIS_APP_NAME`. `dev_app.sh linux-bundle` uses it for the Navis Dev bundle
 (`NAVIS_APP_ID_SUFFIX=.dev`, `--asset-prefix=navis-dev`), and
 `dev_release.sh` publishes that tarball (see [release-r2.md](release-r2.md)).
 Do not statically link libmpv: `lib/libmpv.so.2` remains replaceable.

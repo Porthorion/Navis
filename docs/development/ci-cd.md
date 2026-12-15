@@ -121,7 +121,8 @@ Checks performed (in order, fail-fast):
 1. `/tmp` disk-space preflight
 2. Flutter test-log guard fixtures (`tool/check_test_log_test.sh`), test shard
    assignment (`tool/test_shards_test.sh`) and Linux
-   desktop-entry installer (`tool/linux_desktop_entry_test.sh`), and, on Linux, the Navis Dev
+   desktop-entry installer (`tool/linux_desktop_entry_test.sh`, which also covers the container and
+   SSH build identity guards), the runner's sidecar dir isolation (`tool/linux_runner_dirs_test.sh`), and, on Linux, the Navis Dev
    installer (`tool/dev_install_linux_test.sh`, isolated `HOME`, fake curl)
 3. Native equalizer response/PCM (Android JVM and the Darwin C DSP, which needs
    a C compiler and is skipped with a message without one) and progressive HTTP

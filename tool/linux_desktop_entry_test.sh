@@ -122,4 +122,62 @@ grep -q '^suffix=\[\.dev\] name=\[Navis Dev\] args=run -d linux' "${FAKE_FLUTTER
 [[ -z "$(find "${tmp_home}/.local" -type f 2>/dev/null)" ]] ||
   fail "linux with a dev identity wrote user files: $(find "${tmp_home}/.local" -type f)"
 
+# build_in_container.sh: dev builds default to their own bundle dir, never the
+# stable launcher's; --bundle-dir is confined; the identity guards hold. A fake
+# docker records the run, so nothing is built.
+if [[ "$(uname -m)" == x86_64 ]]; then
+  cr="${tmp_home}/container-repo"
+  mkdir -p "${cr}/tool/linux" "${fake_bin}"
+  cp "${SCRIPT_DIR}/linux/build_in_container.sh" "${cr}/tool/linux/"
+  printf 'version: 1.5.0+1\n' >"${cr}/pubspec.yaml"
+  git -C "${cr}" init -q
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"${FAKE_DOCKER_LOG}"\n' >"${fake_bin}/docker"
+  chmod +x "${fake_bin}/docker"
+  export FAKE_DOCKER_LOG="${tmp_home}/docker.log"
+  container() { # [ENV=VAL ...] -- ARGS: runs the script; its stderr lands in container.err
+    local envs=()
+    while [[ $1 != -- ]]; do envs+=("$1"); shift; done
+    shift
+    : >"${FAKE_DOCKER_LOG}"
+    PATH="${fake_bin}:${PATH}" env -u NAVIS_APP_ID_SUFFIX -u NAVIS_APP_NAME ${envs[@]+"${envs[@]}"} \
+      "${cr}/tool/linux/build_in_container.sh" "$@" >/dev/null 2>"${tmp_home}/container.err"
+  }
+  container NAVIS_APP_ID_SUFFIX=.dev -- --package=bundle --asset-prefix=navis-dev ||
+    fail "dev container build failed: $(cat "${tmp_home}/container.err")"
+  grep -q "NAVIS_LINUX_BUNDLE_DIR=${cr}/build/dev-releases/linux-bundle " "${FAKE_DOCKER_LOG}" ||
+    fail "navis-dev did not default to build/dev-releases/linux-bundle: $(cat "${FAKE_DOCKER_LOG}")"
+  container -- --package=bundle || fail "stable container build failed: $(cat "${tmp_home}/container.err")"
+  grep -q "NAVIS_LINUX_BUNDLE_DIR=${cr}/build/linux/x64/release/bundle " "${FAKE_DOCKER_LOG}" ||
+    fail "stable default bundle dir changed"
+  for bad in build/linux/x64/release/bundle build/dev-releases build/symbols build/linux ../outside /tmp/x; do
+    ! container NAVIS_APP_ID_SUFFIX=.dev -- --package=bundle --asset-prefix=navis-dev "--bundle-dir=${bad}" ||
+      fail "--bundle-dir=${bad} was accepted"
+    [[ ! -s ${FAKE_DOCKER_LOG} ]] || fail "--bundle-dir=${bad} reached docker"
+  done
+  container NAVIS_APP_ID_SUFFIX=.dev -- --package=bundle --asset-prefix=navis-dev --bundle-dir=build/dev-releases/other ||
+    fail "a dir under build/dev-releases was refused"
+  ! container -- --package=bundle --asset-prefix=navis-dev || fail 'navis-dev without a suffix was accepted'
+  grep -q 'needs NAVIS_APP_ID_SUFFIX' "${tmp_home}/container.err" || fail 'missing-suffix guard message changed'
+  ! container NAVIS_APP_ID_SUFFIX=.dev -- --package=bundle || fail 'stable with a suffix was accepted'
+fi
+
+# The remote Linux leg hands the Navis Dev identity to the remote container build.
+rr="${tmp_home}/remote-repo"
+mkdir -p "${rr}"
+git -C "${rr}" init -q
+printf 'x\n' >"${rr}/f"
+git -C "${rr}" add f
+for tool in ssh scp; do
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"${FAKE_SSH_LOG}"\n' >"${fake_bin}/${tool}"
+  chmod +x "${fake_bin}/${tool}"
+done
+export FAKE_SSH_LOG="${tmp_home}/ssh.log"
+: >"${FAKE_SSH_LOG}"
+PATH="${fake_bin}:${PATH}" NAVIS_APP_ID_SUFFIX=.dev NAVIS_APP_NAME='Navis Dev' \
+  "${SCRIPT_DIR}/remote_build_linux.sh" --ssh=builder --version=v1.0.0 --asset-prefix=navis-dev \
+  --channel=dev --repo-root="${rr}" >/dev/null 2>&1 || true
+grep -Fq "'.dev' 'Navis Dev'" "${FAKE_SSH_LOG}" || fail "remote leg did not forward the Navis Dev identity: $(cat "${FAKE_SSH_LOG}")"
+! PATH="${fake_bin}:${PATH}" NAVIS_APP_ID_SUFFIX='.dev;x' "${SCRIPT_DIR}/remote_build_linux.sh" \
+  --ssh=builder --version=v1.0.0 --repo-root="${rr}" >/dev/null 2>&1 || fail 'remote leg accepted a hostile suffix'
+
 echo "linux_desktop_entry_test: ok"
