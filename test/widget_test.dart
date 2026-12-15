@@ -11,6 +11,7 @@ import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:navis/src/features/performance/data/performance_channel.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
@@ -88,6 +89,42 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
     signOutWipeLocalData = wipeLocalData;
   }
 }
+
+/// A session phase tests move by hand; [initial] seeds the next build.
+class _PhaseNotifier extends Notifier<SessionRoutePhase> {
+  static SessionRoutePhase initial = SessionRoutePhase.loading;
+  static final provider = NotifierProvider<_PhaseNotifier, SessionRoutePhase>(
+    _PhaseNotifier.new,
+  );
+
+  @override
+  SessionRoutePhase build() => initial;
+
+  // ignore: use_setters_to_change_properties, a Notifier cannot expose a setter.
+  void set(SessionRoutePhase value) => state = value;
+}
+
+class _Probe extends StatelessWidget {
+  const new(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: ElevatedButton(onPressed: () {}, child: Text(label)),
+    ),
+  );
+}
+
+/// A router with a sign-in route and a home route, standing in for the app's.
+GoRouter _probeRouter(String initialLocation) => GoRouter(
+  initialLocation: initialLocation,
+  routes: [
+    GoRoute(path: '/', builder: (_, _) => const _Probe('home')),
+    GoRoute(path: '/login', builder: (_, _) => const _Probe('login form')),
+  ],
+);
 
 void main() {
   testWidgets(
@@ -479,142 +516,220 @@ void main() {
     },
   );
 
-  for (final reduce in [true, false]) {
-    testWidgets(
-      'the startup overlay ${reduce ? "exits at once under Reduce "
-                "Motion" : "plays the ring and exit animation"}',
-      (tester) async {
+  group('startup session hold', () {
+    const holdKey = ValueKey<String>('startup-session-hold');
+    const signedIn = AsyncData<ServerConfigModel?>(
+      ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      ),
+    );
+
+    Future<void> pumpStartup(
+      WidgetTester tester, {
+      required GoRouter router,
+      required SessionRoutePhase phase,
+      AsyncValue<ServerConfigModel?> config = signedIn,
+      AudioBootstrapState bootstrap = const AudioBootstrapState(
+        status: AudioBootstrapStatus.ready,
+      ),
+      PlaybackRecoveryService? recovery,
+      VoidCallback? onAppReady,
+    }) async {
+      _PhaseNotifier.initial = phase;
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _noDbOverrides(
+            extras: [
+              serverConfigStateProvider.overrideWithValue(config),
+              sessionRoutePhaseProvider.overrideWith(
+                (ref) => ref.watch(_PhaseNotifier.provider),
+              ),
+              appRouterProvider.overrideWithValue(router),
+              if (recovery != null)
+                playbackRecoveryServiceProvider.overrideWithValue(recovery),
+              audioBootstrapControllerProvider.overrideWith(
+                () => _StaticAudioBootstrapController(state: bootstrap),
+              ),
+            ],
+          ),
+          child: NavisApp(
+            requirePlaybackBootstrap: true,
+            splashFactory: NoSplash.splashFactory,
+            onAppReady: onAppReady,
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    ProviderContainer containerOf(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+
+    Finder probe(String label) => find.text(label).hitTestable();
+
+    for (final reduce in [true, false]) {
+      testWidgets('signed in: the app shows at once and onAppReady fires once '
+          '(Reduce Motion: $reduce)', (tester) async {
         tester.platformDispatcher.accessibilityFeaturesTestValue =
             FakeAccessibilityFeatures(disableAnimations: reduce);
         addTearDown(
           tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
         );
-        var dismissed = 0;
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: _noDbOverrides(
-              extras: [
-                serverConfigStateProvider.overrideWithValue(
-                  const AsyncData(null),
-                ),
-                audioBootstrapControllerProvider.overrideWith(
-                  () => _StaticAudioBootstrapController(
-                    state: const AudioBootstrapState(
-                      status: AudioBootstrapStatus.ready,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            child: NavisApp(
-              requirePlaybackBootstrap: true,
-              splashFactory: NoSplash.splashFactory,
-              onBootstrapOverlayDismissed: () => dismissed++,
-            ),
-          ),
+        var ready = 0;
+        await pumpStartup(
+          tester,
+          router: _probeRouter('/'),
+          phase: SessionRoutePhase.ready,
+          onAppReady: () => ready++,
         );
         await tester.pump();
+        expect(probe('home'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('bootstrap-logo')),
+          findsNothing,
+        );
+        expect(find.byKey(holdKey), findsNothing);
+        expect(ready, 1);
+        await tester.pump(const Duration(seconds: 2));
+        expect(ready, 1);
+      });
+    }
+
+    for (final bootstrap in <AudioBootstrapState>[
+      const AudioBootstrapState.initializing(),
+      const AudioBootstrapState.failed('failed'),
+    ]) {
+      testWidgets('the app is usable while playback bootstrap is '
+          '${bootstrap.status.name}', (tester) async {
+        var ready = 0;
+        await pumpStartup(
+          tester,
+          router: _probeRouter('/'),
+          phase: SessionRoutePhase.ready,
+          bootstrap: bootstrap,
+          onAppReady: () => ready++,
+        );
         await tester.pump();
-        await tester.pump();
-        if (reduce) {
-          expect(dismissed, 1);
-        } else {
-          expect(dismissed, 0);
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(dismissed, 0);
-          // The 260 ms hold is a timer, so frames stop in between.
-          for (var i = 0; i < 20; i++) {
-            await tester.pump(const Duration(milliseconds: 100));
-          }
-          expect(dismissed, 1);
-        }
-      },
-    );
-  }
+        expect(probe('home'), findsOneWidget);
+        expect(find.text('Preparing Playback'), findsNothing);
+        expect(ready, 0);
+        await tester.pump(const Duration(seconds: 6));
+        expect(find.text('Restart Navis'), findsNothing);
+        expect(find.byKey(holdKey), findsNothing);
+      });
+    }
 
-  testWidgets('shows playback bootstrap loading gate when required', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: _noDbOverrides(
-          extras: [
-            serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
-            audioBootstrapControllerProvider.overrideWith(
-              () => _StaticAudioBootstrapController(
-                state: const AudioBootstrapState.initializing(),
-              ),
-            ),
-          ],
-        ),
-        child: const NavisApp(
-          requirePlaybackBootstrap: true,
-          splashFactory: NoSplash.splashFactory,
-        ),
-      ),
-    );
-    await tester.pump();
+    testWidgets('a loading session is covered by a plain hold, not the form', (
+      tester,
+    ) async {
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+      );
+      expect(find.byKey(holdKey), findsOneWidget);
+      expect(probe('login form'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('bootstrap-logo')),
+        findsNothing,
+      );
+      expect(find.text('Preparing Playback'), findsNothing);
+    });
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(
-      tester.getCenter(find.byKey(const ValueKey<String>('bootstrap-logo'))),
-      tester.getCenter(find.byType(CircularProgressIndicator)),
-    );
-  });
+    testWidgets('Reduce Motion: the hold animates nothing', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(holdKey), findsOneWidget);
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
 
-  testWidgets('keeps showing the loading gate when playback bootstrap fails', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: _noDbOverrides(
-          extras: [
-            serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
-            audioBootstrapControllerProvider.overrideWith(
-              () => _StaticAudioBootstrapController(
-                state: const AudioBootstrapState.failed('failed'),
-              ),
-            ),
-          ],
-        ),
-        child: const NavisApp(
-          requirePlaybackBootstrap: true,
-          splashFactory: NoSplash.splashFactory,
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('Preparing Playback'), findsOneWidget);
-    expect(find.text('Restoring your listening session…'), findsOneWidget);
-    expect(find.text('Playback initialization failed'), findsNothing);
-    expect(find.text('Retry playback startup'), findsNothing);
-  });
-
-  testWidgets(
-    'shows recovery actions exactly five seconds after the overlay appears',
-    (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: _noDbOverrides(
-            extras: [
-              serverConfigStateProvider.overrideWithValue(
-                const AsyncData(null),
-              ),
-              audioBootstrapControllerProvider.overrideWith(
-                () => _StaticAudioBootstrapController(
-                  state: const AudioBootstrapState.failed('failed'),
-                ),
-              ),
-            ],
-          ),
-          child: const NavisApp(
-            requirePlaybackBootstrap: true,
-            splashFactory: NoSplash.splashFactory,
-          ),
-        ),
+    testWidgets('a ready session still on /login (routing data pending) is '
+        'covered until the router leaves /login', (tester) async {
+      var ready = 0;
+      final router = _probeRouter('/login');
+      await pumpStartup(
+        tester,
+        router: router,
+        phase: SessionRoutePhase.ready,
+        onAppReady: () => ready++,
       );
       await tester.pump();
+      expect(find.byKey(holdKey), findsOneWidget);
+      expect(probe('login form'), findsNothing);
+      expect(ready, 0);
+
+      router.go('/');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('home'), findsOneWidget);
+      expect(ready, 1);
+
+      // The hold never comes back once dismissed.
+      router.go('/login');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('login form'), findsOneWidget);
+      expect(ready, 1);
+    });
+
+    testWidgets('signed out: the login form shows at once', (tester) async {
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.unauthenticated,
+        config: const AsyncData(null),
+      );
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('login form'), findsOneWidget);
+    });
+
+    testWidgets('signed out cold start, then sign in: the hold never paints', (
+      tester,
+    ) async {
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.unauthenticated,
+        config: const AsyncData(null),
+      );
+      final phase = containerOf(tester).read(_PhaseNotifier.provider.notifier);
+      phase.set(SessionRoutePhase.loading);
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('login form'), findsOneWidget);
+      phase.set(SessionRoutePhase.ready);
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('login form'), findsOneWidget);
+    });
+
+    testWidgets('shows recovery actions exactly five seconds after the hold '
+        'appears', (tester) async {
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: AsyncError(const CredentialReadException(), StackTrace.empty),
+      );
       expect(find.text('Continue to Sign In'), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 4999));
@@ -623,43 +738,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1));
       expect(find.text('Restart Navis'), findsOneWidget);
       expect(find.text('Copy Details'), findsOneWidget);
-      expect(find.text('Continue to Sign In'), findsOneWidget);
+      expect(find.text('Navis Is Taking Longer Than Usual'), findsOneWidget);
+      expect(find.text('Continue to Sign In'), findsNothing);
+      expect(find.text('Reset Library Cache and Retry'), findsNothing);
+    });
 
-      await tester.tap(find.text('Continue to Sign In'));
-      await tester.pump();
-      expect(
-        find.text('Connect to your Subsonic or Navidrome server.'),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets(
-    'recovery panel restarts and copies through its existing service',
-    (tester) async {
+    testWidgets('recovery panel restarts and copies through its existing '
+        'service', (tester) async {
       final recovery = _FakePlaybackRecoveryService();
       await tester.binding.setSurfaceSize(const Size(360, 640));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: _noDbOverrides(
-            extras: [
-              serverConfigStateProvider.overrideWithValue(
-                const AsyncData(null),
-              ),
-              playbackRecoveryServiceProvider.overrideWithValue(recovery),
-              audioBootstrapControllerProvider.overrideWith(
-                () => _StaticAudioBootstrapController(
-                  state: const AudioBootstrapState.initializing(),
-                ),
-              ),
-            ],
-          ),
-          child: const NavisApp(
-            requirePlaybackBootstrap: true,
-            splashFactory: NoSplash.splashFactory,
-          ),
-        ),
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+        recovery: recovery,
       );
       await tester.pump(const Duration(seconds: 5));
       await tester.tap(find.text('Restart Navis'));
@@ -670,98 +764,96 @@ void main() {
       expect(recovery.copyCalls, 1);
       expect(find.text('Startup details copied'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    },
-  );
+    });
 
-  for (final serverConfig in <AsyncValue<ServerConfigModel?>>[
-    const AsyncLoading(),
-    AsyncError(const CredentialReadException(), StackTrace.empty),
-  ]) {
-    testWidgets(
-      'startup recovery preserves an unknown session: $serverConfig',
-      (tester) async {
-        final router = GoRouter(
-          routes: [
-            GoRoute(path: '/', builder: (_, _) => const SizedBox.shrink()),
-          ],
+    for (final serverConfig in <AsyncValue<ServerConfigModel?>>[
+      const AsyncLoading(),
+      AsyncError(const CredentialReadException(), StackTrace.empty),
+    ]) {
+      testWidgets('a stuck session keeps its hold and offers sign out, not '
+          'a cache reset: $serverConfig', (tester) async {
+        await pumpStartup(
+          tester,
+          router: _probeRouter('/login'),
+          phase: SessionRoutePhase.loading,
+          config: serverConfig,
         );
-        addTearDown(router.dispose);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: _noDbOverrides(
-              extras: [
-                serverConfigStateProvider.overrideWithValue(serverConfig),
-                appRouterProvider.overrideWithValue(router),
-                audioBootstrapControllerProvider.overrideWith(
-                  () => _StaticAudioBootstrapController(
-                    state: const AudioBootstrapState.failed('failed'),
-                  ),
-                ),
-              ],
-            ),
-            child: const NavisApp(
-              requirePlaybackBootstrap: true,
-              splashFactory: NoSplash.splashFactory,
-            ),
-          ),
-        );
-        await tester.pump(const Duration(seconds: 10));
+        await tester.pump(const Duration(seconds: 5));
 
+        expect(find.byKey(holdKey), findsOneWidget);
+        expect(probe('login form'), findsNothing);
         expect(find.text('Continue to Sign In'), findsNothing);
-        expect(find.text('Reset Library Cache and Retry'), findsOneWidget);
+        expect(find.text('Reset Library Cache and Retry'), findsNothing);
+        expect(find.text('Reset Cache'), findsNothing);
         expect(find.text('Sign Out (Keep Local Data)'), findsOneWidget);
         expect(find.text('Sign Out and Clear Local Data'), findsOneWidget);
-      },
-    );
-  }
+      });
+    }
 
-  testWidgets(
-    'shows authenticated startup recovery actions after ten seconds',
-    (tester) async {
-      final recovery = _FakePlaybackRecoveryService();
-      final router = GoRouter(
-        initialLocation: '/',
-        routes: [
-          GoRoute(path: '/', builder: (_, _) => const SizedBox.shrink()),
-        ],
+    testWidgets('shows signed-in startup recovery actions after five seconds', (
+      tester,
+    ) async {
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
       );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: _noDbOverrides(
-            extras: [
-              serverConfigStateProvider.overrideWithValue(
-                const AsyncData(
-                  ServerConfigModel(
-                    url: 'https://example.com',
-                    username: 'alice',
-                    password: 'secret',
-                    apiVersion: '1.16.1',
-                  ),
-                ),
-              ),
-              playbackRecoveryServiceProvider.overrideWithValue(recovery),
-              appRouterProvider.overrideWithValue(router),
-              audioBootstrapControllerProvider.overrideWith(
-                () => _StaticAudioBootstrapController(
-                  state: const AudioBootstrapState.failed('failed'),
-                ),
-              ),
-            ],
-          ),
-          child: const NavisApp(
-            requirePlaybackBootstrap: true,
-            splashFactory: NoSplash.splashFactory,
-          ),
-        ),
-      );
-      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 5));
 
-      expect(find.text('Reset Library Cache and Retry'), findsOneWidget);
+      expect(find.text('Reset Library Cache and Retry'), findsNothing);
       expect(find.text('Sign Out (Keep Local Data)'), findsOneWidget);
       expect(find.text('Sign Out and Clear Local Data'), findsOneWidget);
-    },
-  );
+    });
+
+    testWidgets('wiping sign-out asks for confirmation first', (tester) async {
+      final recovery = _FakePlaybackRecoveryService();
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        recovery: recovery,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.text('Sign Out and Clear Local Data'));
+      await tester.pump();
+      expect(find.text('Clear Local Data'), findsOneWidget);
+      expect(recovery.signOutWipeLocalData, isNull);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(find.text('Clear Local Data'), findsNothing);
+      expect(find.text('Sign Out and Clear Local Data'), findsOneWidget);
+
+      await tester.tap(find.text('Sign Out and Clear Local Data'));
+      await tester.pump();
+      await tester.tap(find.text('Clear Local Data'));
+      await tester.pump();
+      expect(recovery.signOutWipeLocalData, isTrue);
+    });
+
+    testWidgets('signing out from the panel lands on the login form', (
+      tester,
+    ) async {
+      final recovery = _FakePlaybackRecoveryService();
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        recovery: recovery,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.text('Sign Out (Keep Local Data)'));
+      await tester.pump();
+      expect(recovery.signOutWipeLocalData, isFalse);
+
+      containerOf(tester)
+          .read(_PhaseNotifier.provider.notifier)
+          .set(SessionRoutePhase.unauthenticated);
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('login form'), findsOneWidget);
+    });
+  });
 
   testWidgets('the app root pushes haptics choices into NavisHaptics and '
       'keeps them through a stream error', (tester) async {
@@ -853,7 +945,7 @@ void main() {
     });
 
     testWidgets('toggling keeps the app subtree mounted', (tester) async {
-      var dismissed = 0;
+      var ready = 0;
       await tester.pumpWidget(
         ProviderScope(
           overrides: _noDbOverrides(
@@ -878,18 +970,16 @@ void main() {
           child: NavisApp(
             requirePlaybackBootstrap: true,
             splashFactory: NoSplash.splashFactory,
-            onBootstrapOverlayDismissed: () => dismissed++,
+            onAppReady: () => ready++,
           ),
         ),
       );
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(dismissed, 1);
-      final overlay = find.byWidgetPredicate(
-        (w) => w.runtimeType.toString() == '_AppBootstrapOverlay',
-      );
-      final before = tester.state(overlay);
+      expect(ready, 1);
+      final navigator = find.byType(Navigator).first;
+      final before = tester.state(navigator);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(MaterialApp)),
       );
@@ -899,8 +989,8 @@ void main() {
       container.read(active.notifier).set(false);
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(tester.state(overlay), same(before));
-      expect(dismissed, 1);
+      expect(tester.state(find.byType(Navigator).first), same(before));
+      expect(ready, 1);
     });
 
     testWidgets('caps the refresh rate on Android only, on change', (

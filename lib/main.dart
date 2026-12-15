@@ -154,7 +154,7 @@ Future<void> _runNavis() async {
       child: NavisApp(
         requirePlaybackBootstrap: true,
         schedulePlaybackBootstrap: false,
-        onBootstrapOverlayDismissed: diagnosticsPresentation?.markAppReady,
+        onAppReady: diagnosticsPresentation?.markAppReady,
       ),
     );
     runApp(diagnosticsPresentation?.wrap(app) ?? app);

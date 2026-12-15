@@ -139,7 +139,7 @@ final sessionRoutePhaseProvider = Provider<SessionRoutePhase>((ref) {
   }
   if (config.hasError && !config.hasValue) {
     // Unreadable credentials are unavailable, not absent. Routing must not
-    // infer sign-out from an error, matching the bootstrap overlay.
+    // infer sign-out from an error, matching the startup session hold.
     return SessionRoutePhase.loading;
   }
   if (config.asData?.value == null) {

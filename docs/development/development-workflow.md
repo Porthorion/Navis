@@ -1392,14 +1392,10 @@ To validate seamless playback startup recovery, set
 `NAVIS_DIAGNOSTICS_AUDIO_BOOTSTRAP_FAIL_ATTEMPTS=2` for the same clone-only
 presentation command. The launcher injects two failures before audio-handler
 construction, asserts the authenticated bootstrap status reports a scheduled
-retry, captures the still-loading gate, then verifies normal post-bootstrap
-presentation after recovery.
-
-To validate the user recovery controls, inject four failures and set
-`NAVIS_PRESENTATION_BOOTSTRAP_RECOVERY=1`. The launcher waits past the
-ten-second threshold, captures the startup-recovery UI, drives its production
-retry controller through `POST /v1/presentation/playback-recovery`, and then
-verifies normal presentation after the fresh bootstrap attempt.
+retry, asserts the route is not `/login` while the handler is still not ready,
+captures the usable app (`bootstrap-usable`), then verifies normal
+post-bootstrap presentation after recovery. The startup recovery panel is
+covered by the API action and the widget tests, not by this script.
 
 For `/library/listenbrainz/<sourcePatch>` routes, the script enables a
 clone-only cached-playlist presentation override through the authenticated
@@ -2518,11 +2514,11 @@ Clone-only `POST /v1/presentation/playback-recovery` accepts `restart` and
 HTTP connection can close when the old process exits. Verify the new PID,
 MainActivity task and fresh authenticated handshake instead of requiring the
 old process to return HTTP 200. Copy uses the same clipboard action as the UI.
-App-owned screenshots can capture the overlay before presentation readiness.
+App-owned screenshots can capture the app before presentation readiness.
 
 An isolated profile may define `NAVIS_DIAGNOSTICS_AUDIO_BOOTSTRAP_NEVER_READY=true`
-to hold the existing bootstrap attempt gate. The overlay offers recovery five
-seconds after appearing. The fault remains enabled after a process restart;
+to hold the existing bootstrap attempt gate. The app stays browsable; a play
+tap opens the playback recovery sheet within five seconds. The fault remains enabled after a process restart;
 remove the define to verify ordinary readiness again. For deterministic slow
 saved-stream reproduction, a clone sidecar may define
 `NAVIS_DIAGNOSTICS_STREAM_SOURCE_DELAY_MS=12000`. Only remote source resolution

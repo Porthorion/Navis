@@ -4947,35 +4947,17 @@ abstract class AppLocalizations {
   /// **'Skip to Next'**
   String get miniPlayerSkipNext;
 
-  /// No description provided for @playbackBootstrapLoadingTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Preparing Playback'**
-  String get playbackBootstrapLoadingTitle;
-
-  /// No description provided for @playbackBootstrapLoadingSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Restoring your listening session…'**
-  String get playbackBootstrapLoadingSubtitle;
-
   /// No description provided for @playbackBootstrapRecoveryTitle.
   ///
   /// In en, this message translates to:
-  /// **'Playback Is Taking Longer Than Usual'**
+  /// **'Navis Is Taking Longer Than Usual'**
   String get playbackBootstrapRecoveryTitle;
 
   /// No description provided for @playbackBootstrapRecoverySubtitle.
   ///
   /// In en, this message translates to:
-  /// **'You can restart Navis, recover local playback data, or continue without playback.'**
+  /// **'You can restart Navis, copy details, or sign out.'**
   String get playbackBootstrapRecoverySubtitle;
-
-  /// No description provided for @playbackBootstrapContinueToSignIn.
-  ///
-  /// In en, this message translates to:
-  /// **'Continue to Sign In'**
-  String get playbackBootstrapContinueToSignIn;
 
   /// No description provided for @playbackRecoveryRestart.
   ///

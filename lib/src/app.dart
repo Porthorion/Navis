@@ -2,15 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
-import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
@@ -18,12 +19,12 @@ import 'package:navis/src/features/settings/domain/auto_theme.dart';
 import 'package:navis/src/features/settings/presentation/auto_looks_coordinator.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_presentation_host.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
-import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/corner_style_provider.dart';
@@ -38,14 +39,14 @@ class NavisApp extends ConsumerStatefulWidget {
     this.requirePlaybackBootstrap = false,
     this.schedulePlaybackBootstrap = true,
     this.splashFactory,
-    this.onBootstrapOverlayDismissed,
+    this.onAppReady,
     this.debugTextDirection,
   });
 
   final bool requirePlaybackBootstrap;
   final bool schedulePlaybackBootstrap;
   final InteractiveInkFeatureFactory? splashFactory;
-  final VoidCallback? onBootstrapOverlayDismissed;
+  final VoidCallback? onAppReady;
 
   /// Forces a layout direction for tests: the app ships English only, so no
   /// locale is right-to-left.
@@ -243,8 +244,8 @@ class _NavisAppState extends ConsumerState<NavisApp>
           child: content,
         );
         if (widget.requirePlaybackBootstrap) {
-          content = _AppBootstrapOverlay(
-            onDismissed: widget.onBootstrapOverlayDismissed,
+          content = _StartupSessionHold(
+            onAppReady: widget.onAppReady,
             child: content,
           );
         }
@@ -254,8 +255,8 @@ class _NavisAppState extends ConsumerState<NavisApp>
           value: navisSystemBarStyle(brightness),
           child: content,
         );
-        // Outermost, so every MotionPolicy below (the bootstrap overlay
-        // included) sees Performance Mode as Reduce Motion.
+        // Outermost, so every MotionPolicy below sees Performance Mode as
+        // Reduce Motion.
         // Always wrapped: a conditional wrapper would change the element
         // type on toggle and remount the whole app subtree.
         final mq = MediaQuery.of(context);
@@ -312,109 +313,70 @@ class _DesktopActivationShortcutManager extends ShortcutManager {
 }
 
 // ---------------------------------------------------------------------------
-// Bootstrap splash overlay — shown on app start while the audio engine
-// initialises.  Rendered on top of the fully-themed MaterialApp.router so it
-// inherits the user's chosen theme automatically.
+// Startup session hold: a plain cover over the router while a signed-in (or
+// not yet known) session would otherwise show the sign-in form, because the
+// router starts at /login until the session and first-run data resolve. It
+// is not tied to audio bootstrap, which never gates the UI. Credentials that
+// cannot be read stay "loading", so after 5 s the hold offers recovery
+// instead of looking like a sign-out.
 // ---------------------------------------------------------------------------
 
-class _AppBootstrapOverlay extends ConsumerStatefulWidget {
-  const new({required this.child, this.onDismissed});
+class _StartupSessionHold extends ConsumerStatefulWidget {
+  const new({required this.child, this.onAppReady});
 
   final Widget child;
-  final VoidCallback? onDismissed;
+
+  /// Fires once, post-frame, when the hold is gone and bootstrap is ready.
+  final VoidCallback? onAppReady;
 
   @override
-  ConsumerState<_AppBootstrapOverlay> createState() =>
-      _AppBootstrapOverlayState();
+  ConsumerState<_StartupSessionHold> createState() =>
+      _StartupSessionHoldState();
 }
 
-class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
-    with TickerProviderStateMixin {
-  late final AnimationController _ringController;
-  late final AnimationController _exitController;
-  late final Animation<double> _ringFill;
-  late final Animation<double> _exit;
-
-  bool _overlayDismissed = false;
-  bool _completionTriggered = false;
+class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
+  /// Latched for the process once the hold is not needed: it can never paint
+  /// over a sign-in that starts from a signed-out cold start.
+  bool _off = false;
+  bool _readyScheduled = false;
+  late final GoRouter _router = ref.read(appRouterProvider);
   Timer? _recoveryTimer;
   bool _recoveryAvailable = false;
-  bool _allowRouterWhilePlaybackUnavailable = false;
   bool _isRecovering = false;
   String? _recoveryError;
   bool _detailsCopied = false;
 
+  /// The wipe confirmation is inline: the hold sits above the Navigator, so a
+  /// dialog would open underneath it.
+  bool _confirmingWipe = false;
+
   @override
   void initState() {
     super.initState();
-    _ringController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 400),
-    );
-    _exitController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 550),
-    );
-    _ringFill = CurvedAnimation(
-      parent: _ringController,
-      curve: Curves.easeOutCubic,
-    );
-    _exit = CurvedAnimation(parent: _exitController, curve: Curves.easeInCubic);
-    _exitController.addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted) {
-        setState(() => _overlayDismissed = true);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) widget.onDismissed?.call();
-        });
-      }
-    });
+    _router.routerDelegate.addListener(_onRoute);
     _recoveryTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && !_overlayDismissed && !_completionTriggered) {
-        setState(() => _recoveryAvailable = true);
-      }
+      if (mounted && !_off) setState(() => _recoveryAvailable = true);
     });
   }
 
   @override
   void dispose() {
-    _ringController.dispose();
-    _exitController.dispose();
+    _router.routerDelegate.removeListener(_onRoute);
     _recoveryTimer?.cancel();
     super.dispose();
   }
 
-  void _onBootstrapReady() {
-    if (_completionTriggered) return;
-    _completionTriggered = true;
-    _recoveryTimer?.cancel();
-    if (MotionPolicy.of(context).reduceMotion) {
-      // No ring fill, no hold, instant exit; the exit status listener still
-      // dismisses the overlay.
-      _ringController.value = 1;
-      _exitController.value = 1;
-      return;
+  void _onRoute() {
+    if (_off) return;
+    // The router also notifies from inside its own first build.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
     }
-    unawaited(
-      _ringController.forward().then<void>((_) async {
-        await Future<void>.delayed(const Duration(milliseconds: 260));
-        if (mounted) _exitController.forward();
-      }),
-    );
-  }
-
-  Future<bool> _confirm({
-    required String title,
-    required String body,
-    required String action,
-  }) async {
-    final confirmed = await showConfirmDialog(
-      context,
-      title: title,
-      message: body,
-      confirmLabel: action,
-      destructive: true,
-    );
-    return confirmed;
   }
 
   Future<void> _runRecovery(
@@ -444,294 +406,186 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     }
   }
 
-  Future<void> _resetCache() async {
-    final l10n = AppLocalizations.of(context)!;
-    if (!await _confirm(
-      title: l10n.playbackRecoveryResetConfirmTitle,
-      body: l10n.playbackRecoveryResetConfirmBody,
-      action: l10n.playbackRecoveryResetConfirmAction,
-    )) {
-      return;
-    }
-    await _runRecovery((service) => service.resetLibraryCacheAndRetry());
-  }
-
+  /// Signing out resolves the session to unauthenticated, which ends the hold.
   Future<void> _signOut({required bool wipeLocalData}) async {
-    final l10n = AppLocalizations.of(context)!;
-    if (wipeLocalData &&
-        !await _confirm(
-          title: l10n.playbackRecoveryWipeConfirmTitle,
-          body: l10n.playbackRecoveryWipeConfirmBody,
-          action: l10n.playbackRecoveryWipeConfirmAction,
-        )) {
-      return;
-    }
-    await _runRecovery((service) async {
-      await service.signOut(wipeLocalData: wipeLocalData);
-      if (mounted) {
-        setState(() => _allowRouterWhilePlaybackUnavailable = true);
-      }
-    });
+    setState(() => _confirmingWipe = false);
+    await _runRecovery(
+      (service) => service.signOut(wipeLocalData: wipeLocalData),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_overlayDismissed || _allowRouterWhilePlaybackUnavailable) {
-      return widget.child;
-    }
-
+    final phase = ref.watch(sessionRoutePhaseProvider);
     final bootstrap = ref.watch(audioBootstrapControllerProvider);
-    final serverConfig = ref.watch(serverConfigStateProvider);
-    final hasAuthenticatedSession =
-        !(serverConfig.hasValue && serverConfig.value == null);
-
-    if (bootstrap.status == AudioBootstrapStatus.ready) {
+    if (!_off) {
+      final route = _router.routerDelegate.currentConfiguration;
+      // An empty configuration is the router before its first resolve.
+      final atLogin = route.isEmpty || route.uri.path == AppRoutes.login;
+      if (phase == SessionRoutePhase.unauthenticated || !atLogin) {
+        _off = true;
+        _recoveryTimer?.cancel();
+        _router.routerDelegate.removeListener(_onRoute);
+      }
+    }
+    if (_off &&
+        bootstrap.status == AudioBootstrapStatus.ready &&
+        !_readyScheduled) {
+      _readyScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onBootstrapReady();
+        if (mounted) widget.onAppReady?.call();
       });
     }
-
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
         widget.child,
-        AnimatedBuilder(
-          animation: Listenable.merge([_ringFill, _exit]),
-          builder: (context, _) => _BootstrapSplashScreen(
-            ringFill: _ringFill.value,
-            isRingCompleting: _completionTriggered,
-            exitProgress: _exit.value,
+        if (!_off)
+          _StartupHoldCover(
+            key: const ValueKey<String>('startup-session-hold'),
             showRecovery: _recoveryAvailable,
-            hasAuthenticatedSession: hasAuthenticatedSession,
             isRecovering: _isRecovering,
             recoveryError: _recoveryError,
-            onContinueToSignIn: () {
-              _recoveryTimer?.cancel();
-              setState(() => _allowRouterWhilePlaybackUnavailable = true);
-            },
+            detailsCopied: _detailsCopied,
+            confirmingWipe: _confirmingWipe,
             onRestart: () => _runRecovery((service) => service.restartNavis()),
             onCopyDetails: () => _runRecovery((service) async {
               await service.copyDetails();
               if (mounted) setState(() => _detailsCopied = true);
             }),
-            detailsCopied: _detailsCopied,
-            onResetCache: _resetCache,
             onSignOutKeepData: () => _signOut(wipeLocalData: false),
-            onSignOutWipeData: () => _signOut(wipeLocalData: true),
+            onSignOutWipeData: () => setState(() => _confirmingWipe = true),
+            onConfirmWipe: () => _signOut(wipeLocalData: true),
+            onCancelWipe: () => setState(() => _confirmingWipe = false),
           ),
-        ),
       ],
     );
   }
 }
 
-class _BootstrapSplashScreen extends StatelessWidget {
+class _StartupHoldCover extends StatelessWidget {
   const new({
-    required this.ringFill,
-    required this.isRingCompleting,
-    required this.exitProgress,
+    super.key,
     required this.showRecovery,
-    required this.hasAuthenticatedSession,
     required this.isRecovering,
     required this.recoveryError,
-    required this.onContinueToSignIn,
-    required this.onResetCache,
+    required this.detailsCopied,
+    required this.confirmingWipe,
     required this.onRestart,
     required this.onCopyDetails,
-    required this.detailsCopied,
     required this.onSignOutKeepData,
     required this.onSignOutWipeData,
+    required this.onConfirmWipe,
+    required this.onCancelWipe,
   });
 
-  // 0.0–1.0 value for the determinate ring once completion is triggered.
-  final double ringFill;
-
-  // True once the bootstrap has completed and the ring is filling.
-  final bool isRingCompleting;
-
-  // 0.0 = fully visible, 1.0 = fully gone (exit animation).
-  final double exitProgress;
   final bool showRecovery;
-  final bool hasAuthenticatedSession;
   final bool isRecovering;
   final String? recoveryError;
-  final VoidCallback onContinueToSignIn;
-  final VoidCallback onResetCache;
+  final bool detailsCopied;
+  final bool confirmingWipe;
   final VoidCallback onRestart;
   final VoidCallback onCopyDetails;
-  final bool detailsCopied;
   final VoidCallback onSignOutKeepData;
   final VoidCallback onSignOutWipeData;
+  final VoidCallback onConfirmWipe;
+  final VoidCallback onCancelWipe;
 
   @override
   Widget build(BuildContext context) {
-    final accentColors = NavisAccentColors.of(context);
-    final bgColor = Theme.of(context).scaffoldBackgroundColor;
-    final screenSize = MediaQuery.sizeOf(context);
-
-    final logoSize = screenSize.width >= 1200 ? 80.0 : 120.0;
-    final strokeWidth = (logoSize * 0.055).clamp(2.2, 5.2);
-    final ringColor = accentColors.brand;
-    final ringTrackColor = accentColors.brandTrack;
-    // Exit animation — logo lifts upward and fades out.
-    final opacity = (1.0 - exitProgress).clamp(0.0, 1.0);
-    final translateY = -screenSize.height * 0.35 * exitProgress;
-    final scale = 1.0 - 0.15 * exitProgress;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        // Solid background that fades away.
-        Opacity(
-          opacity: opacity,
-          child: ColoredBox(color: bgColor),
-        ),
-        // Logo + ring that lifts toward the top while fading.
-        Opacity(
-          opacity: opacity,
-          child: Transform.translate(
-            offset: Offset(0, translateY),
-            child: Transform.scale(
-              scale: scale,
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: MediaQuery.paddingOf(context),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Stack(
-                        alignment: Alignment.center,
-                        children: <Widget>[
-                          SizedBox.square(
-                            dimension: logoSize,
-                            child: Padding(
-                              padding: EdgeInsets.all(strokeWidth / 2),
-                              child: CircularProgressIndicator(
-                                value: isRingCompleting
-                                    ? ringFill.clamp(0.0, 1.0)
-                                    : null,
-                                strokeWidth: strokeWidth,
-                                color: ringColor,
-                                backgroundColor: ringTrackColor,
-                              ),
-                            ),
-                          ),
-                          NavisIcon(
-                            key: const ValueKey<String>('bootstrap-logo'),
-                            size: logoSize,
-                            tintWithAccent: true,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Column(
-                          children: <Widget>[
-                            Text(
-                              showRecovery
-                                  ? AppLocalizations.of(context)!
-                                        .playbackBootstrapRecoveryTitle
-                                  : AppLocalizations.of(context)!
-                                        .playbackBootstrapLoadingTitle,
-                              style: Theme.of(context).textTheme.titleLarge,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              showRecovery
-                                  ? AppLocalizations.of(context)!
-                                        .playbackBootstrapRecoverySubtitle
-                                  : AppLocalizations.of(context)!
-                                        .playbackBootstrapLoadingSubtitle,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            if (showRecovery) ...<Widget>[
-                              const SizedBox(height: 20),
-                              if (!isRecovering) ...<Widget>[
-                                FilledButton(
-                                  onPressed: onRestart,
-                                  child: Text(
-                                    Theme.of(context).platform ==
-                                            TargetPlatform.android
-                                        ? AppLocalizations.of(context)!
-                                              .playbackRecoveryRestart
-                                        : AppLocalizations.of(context)!
-                                              .playbackRecoveryRetry,
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: onCopyDetails,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .startupCopyDetails,
-                                  ),
-                                ),
-                                if (detailsCopied)
-                                  Text(
-                                    AppLocalizations.of(context)!
-                                        .startupDetailsCopied,
-                                  ),
-                              ],
-                              if (isRecovering)
-                                const CircularProgressIndicator()
-                              else if (hasAuthenticatedSession) ...<Widget>[
-                                OutlinedButton(
-                                  onPressed: onResetCache,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .playbackRecoveryResetCache,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  onPressed: onSignOutKeepData,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .serverSettingsSignOutKeepData,
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: onSignOutWipeData,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .serverSettingsSignOutWipeData,
-                                  ),
-                                ),
-                              ] else
-                                FilledButton(
-                                  onPressed: onContinueToSignIn,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .playbackBootstrapContinueToSignIn,
-                                  ),
-                                ),
-                              if (recoveryError != null) ...<Widget>[
-                                const SizedBox(height: 12),
-                                Text(
-                                  recoveryError!,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    // Opaque so the sign-in form under it can neither be seen nor tapped.
+    final cover = ColoredBox(color: theme.scaffoldBackgroundColor);
+    if (!showRecovery) return cover;
+    return ColoredBox(
+      color: theme.scaffoldBackgroundColor,
+      child: DefaultTextStyle(
+        style: theme.textTheme.bodyMedium!,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: MediaQuery.paddingOf(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  NavisIcon(
+                    key: const ValueKey<String>('startup-hold-logo'),
+                    size: MediaQuery.sizeOf(context).width >= 1200 ? 80 : 120,
+                    tintWithAccent: true,
                   ),
-                ),
+                  const SizedBox(height: 24),
+                  Text(
+                    confirmingWipe
+                        ? l10n.playbackRecoveryWipeConfirmTitle
+                        : l10n.playbackBootstrapRecoveryTitle,
+                    style: theme.textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    confirmingWipe
+                        ? l10n.playbackRecoveryWipeConfirmBody
+                        : l10n.playbackBootstrapRecoverySubtitle,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
+                  if (isRecovering)
+                    const CircularProgressIndicator()
+                  else if (confirmingWipe) ...<Widget>[
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: theme.colorScheme.error,
+                        foregroundColor: theme.colorScheme.onError,
+                      ),
+                      onPressed: onConfirmWipe,
+                      child: Text(l10n.playbackRecoveryWipeConfirmAction),
+                    ),
+                    TextButton(
+                      onPressed: onCancelWipe,
+                      child: Text(l10n.cancelAction),
+                    ),
+                  ] else ...<Widget>[
+                    FilledButton(
+                      onPressed: onRestart,
+                      child: Text(
+                        theme.platform == TargetPlatform.android
+                            ? l10n.playbackRecoveryRestart
+                            : l10n.playbackRecoveryRetry,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: onCopyDetails,
+                      child: Text(l10n.startupCopyDetails),
+                    ),
+                    if (detailsCopied) Text(l10n.startupDetailsCopied),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: onSignOutKeepData,
+                      child: Text(l10n.serverSettingsSignOutKeepData),
+                    ),
+                    TextButton(
+                      onPressed: onSignOutWipeData,
+                      child: Text(l10n.serverSettingsSignOutWipeData),
+                    ),
+                  ],
+                  if (recoveryError != null) ...<Widget>[
+                    const SizedBox(height: 12),
+                    Text(
+                      recoveryError!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
