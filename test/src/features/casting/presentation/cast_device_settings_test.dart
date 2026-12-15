@@ -18,6 +18,7 @@ import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -230,6 +231,58 @@ void main() {
         ),
       )
       .enabled!;
+
+  group('settings search drift', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String title(SettingsSearchItem item) => settingsSearchEntries([
+      SettingsSearchEntry(
+        title: '',
+        icon: Icons.circle,
+        page: SettingsPage.playback,
+      ),
+    ], l10n).firstWhere((e) => e.item == item).title;
+
+    testWidgets('proxy-mode rows the registry names are on the screen', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: _flags,
+        ),
+        discovered: true,
+      );
+      for (final item in [
+        SettingsSearchItem.castGapless,
+        SettingsSearchItem.castVolumeStep,
+        SettingsSearchItem.castCompatibility,
+        SettingsSearchItem.castAudioProcessing,
+      ]) {
+        expect(find.text(title(item)), findsWidgets, reason: item.name);
+      }
+      // Stream Mode is a Semantics label on the radio group, not a Text.
+      expect(
+        find.bySemanticsLabel(title(SettingsSearchItem.castStreamMode)),
+        findsWidgets,
+      );
+    });
+
+    testWidgets('the API key section the registry names is on the screen', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          streamMode: CastStreamMode.directApiKey,
+        ),
+        keyState: CastApiKeyState.pasteRequired,
+        discovered: true,
+      );
+      expect(find.text(title(SettingsSearchItem.castApiKey)), findsWidgets);
+    });
+  });
 
   group('settings', () {
     testWidgets('a merged row UPnP id resolves to its alt', (tester) async {
