@@ -7,21 +7,17 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
     show InnerDragClaim, PlayerSheetInnerDrag;
-import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
-import 'package:navis/src/features/player/presentation/playback_surface_presentation.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart'
-    show playerStateProvider, songByIdProvider;
-import 'package:navis/src/theme/artwork_shape.dart';
+    show playerStateProvider;
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_theme.dart' show navisSystemBarStyle;
 import 'package:navis/src/theme/navis_tokens.dart';
@@ -633,72 +629,6 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   void dragCancel() => _detectorCancel();
 
-  Widget _nowPlayingRow(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final playback = ref.watch(playerStateProvider);
-    final id = playback.currentSongId;
-    final song = id == null
-        ? null
-        : ref.watch(songByIdProvider(id)).asData?.value;
-    return ConstrainedBox(
-      key: const ValueKey<String>('nowPlayingQueueSheetRow'),
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
-        child: Row(
-          children: <Widget>[
-            SizedBox.square(
-              dimension: 48,
-              child: CoverArtImage(
-                coverArtId: song?.coverArt,
-                revision: song?.coverArtRevision ?? 0,
-                size: kCoverArtStandardSize,
-                width: 48,
-                height: 48,
-                shape: ArtworkShapeRole.cover,
-                isExternalSource: song?.isExternal ?? false,
-                remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    song?.title ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  Text(
-                    song?.artistName ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-              tooltip: playback.playing
-                  ? l10n.nowPlayingPause
-                  : l10n.nowPlayingPlay,
-              icon: Icon(playback.playing ? Icons.pause : Icons.play_arrow),
-              onPressed: () =>
-                  togglePlayPause(ref, isPlaying: playback.playing),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen(
@@ -845,7 +775,6 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                                             ),
                                           ),
                                         ),
-                                        _nowPlayingRow(context),
                                         Expanded(
                                           child: QueueSheet(
                                             scrollController: _scroll,

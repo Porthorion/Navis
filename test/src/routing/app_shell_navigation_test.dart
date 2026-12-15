@@ -6880,7 +6880,7 @@ void main() {
       final start = tester.getCenter(
         find.descendant(
           of: find.byType(QueueSheet),
-          matching: find.text('Queue'),
+          matching: find.text('Up Next'),
         ),
       );
       final gesture = await tester.startGesture(start);
@@ -9959,7 +9959,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(QueueSheet),
-          matching: find.byIcon(Icons.close),
+          matching: find.byTooltip('Collapse Queue'),
         ),
       );
       var worstLag = 0.0;
@@ -10022,7 +10022,7 @@ void main() {
     final start = tester.getCenter(
       find.descendant(
         of: find.byType(QueueSheet),
-        matching: find.text('Queue'),
+        matching: find.text('Up Next'),
       ),
     );
     final gesture = await tester.startGesture(start);
@@ -10092,7 +10092,7 @@ void main() {
       final start = tester.getCenter(
         find.descendant(
           of: find.byType(QueueSheet),
-          matching: find.text('Queue'),
+          matching: find.text('Up Next'),
         ),
       );
       final gesture = await tester.startGesture(start);
@@ -15859,8 +15859,11 @@ void main() {
     final overlay = find.byKey(
       const ValueKey<String>('queueOverlayTranslation'),
     );
-    final sheetRow = find.byKey(
-      const ValueKey<String>('nowPlayingQueueSheetRow'),
+    // The full layer is mounted (its bar is the marker: the playing song's
+    // mini strip is gone, the pinned row replaced it).
+    final sheetRow = find.descendant(
+      of: find.byType(NowPlayingQueueSheet),
+      matching: find.byKey(const ValueKey<String>('queueBottomBar')),
     );
     final peekRows = find.byWidgetPredicate((w) {
       final k = w.key;

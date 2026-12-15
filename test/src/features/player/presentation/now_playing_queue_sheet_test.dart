@@ -440,7 +440,11 @@ void main() {
         );
       }
       await tester.pumpAndSettle();
-      expect(upNextHeader, findsNothing, reason: 'full queue, no peek');
+      expect(
+        find.byKey(const ValueKey('nowPlayingQueueSheetPeek')),
+        findsNothing,
+        reason: 'full queue, no peek',
+      );
     });
 
     testWidgets('the hidden sheet is out of the focus order', (tester) async {

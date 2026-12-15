@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -237,6 +239,14 @@ class _QueueUpNextListState extends ConsumerState<QueueUpNextList> {
               playingIndex,
             ),
             playing: playback.playing,
+            onRemove: () => actionsDisabled
+                ? Future<bool>.value(false)
+                : removeQueueRowWithUndo(
+                    context,
+                    ref,
+                    current,
+                    queueIds[current],
+                  ),
           );
 
     return CustomScrollView(
@@ -416,6 +426,7 @@ class _CurrentRow extends ConsumerWidget {
     required this.actionsDisabled,
     required this.indicatorState,
     required this.playing,
+    required this.onRemove,
   });
 
   final String songId;
@@ -425,10 +436,30 @@ class _CurrentRow extends ConsumerWidget {
   final SongPlaybackIndicatorState indicatorState;
   final bool playing;
 
+  /// For a song whose metadata failed to load: the row offers Remove, as every
+  /// other row does.
+  final Future<bool> Function() onRemove;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final song = ref.watch(songByIdProvider(songId)).asData?.value;
+    final lookup = ref.watch(songByIdProvider(songId));
+    final song = lookup.asData?.value;
+    if (lookup.hasError) {
+      return SizedBox(
+        height: extent,
+        child: ListTile(
+          contentPadding: padding,
+          title: Text(l10n.queueTrackLoadError, maxLines: 1),
+          subtitle: Text(l10n.queueTrackLoadErrorDescription, maxLines: 1),
+          trailing: IconButton(
+            tooltip: l10n.commonRemove,
+            onPressed: actionsDisabled ? null : () => unawaited(onRemove()),
+            icon: const Icon(Icons.delete_outline),
+          ),
+        ),
+      );
+    }
     if (song == null) return SizedBox(height: extent);
     return SizedBox(
       height: extent,

@@ -13,6 +13,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
+import 'package:navis/src/features/player/presentation/queue_up_next_list.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -133,11 +134,16 @@ Future<ScrollController> _pump(
 Finder _inBar(Finder finder) =>
     find.descendant(of: find.byKey(_barKey), matching: finder);
 
-double _listPadding(WidgetTester tester) => tester
-    .widget<ReorderableListView>(find.byType(ReorderableListView))
-    .padding!
-    .resolve(TextDirection.ltr)
-    .bottom;
+/// The list's bottom padding: the phone path is the F2 list, every other host
+/// the old reorderable list.
+double _listPadding(WidgetTester tester) =>
+    find.byType(QueueUpNextList).evaluate().isNotEmpty
+    ? tester.widget<QueueUpNextList>(find.byType(QueueUpNextList)).bottomPadding
+    : tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .padding!
+          .resolve(TextDirection.ltr)
+          .bottom;
 
 bool _enabled(WidgetTester tester, Key key) {
   final button = tester.widget(find.byKey(key));
@@ -188,7 +194,7 @@ void main() {
           controller.jumpTo(controller.position.maxScrollExtent);
           await tester.pumpAndSettle();
         }
-        final list = tester.getRect(find.byType(ReorderableListView));
+        final list = tester.getRect(find.byType(CustomScrollView));
         expect(list.bottom, lessThanOrEqualTo(bar.top));
         final last = tester.getRect(find.byType(QueueTrackRow).last);
         expect(last.bottom, lessThanOrEqualTo(bar.top));
@@ -244,7 +250,7 @@ void main() {
       for (final (key, label) in [
         (QueueShuffleToggle.toggleKey, 'Shuffle'),
         (_saveKey, 'Save as Playlist'),
-        (_clearKey, 'Clear Queue'),
+        (_clearKey, 'Clear'),
       ]) {
         final data = tester.getSemantics(find.byKey(key)).getSemanticsData();
         expect(
