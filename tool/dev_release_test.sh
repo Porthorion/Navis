@@ -280,6 +280,42 @@ cat > "${tmp}/sdk/build-tools/1/aapt" <<'SHAAPT'
 printf "package: name='%s' versionCode='%s' versionName='1.5.0'\n" "${FAKE_PACKAGE:-com.navis.app.navis.dev}" "$(cat "${FAKE_BUILD}")"
 SHAAPT
 chmod +x "${tmp}/bin/"{flutter,keytool} "${tmp}/sdk/build-tools/1/"{aapt,apksigner}
+# Fake Linux container build: asserts the Navis Dev identity contract, then
+# writes the same files the real one does (a bundle dir and the tarball in the
+# repo root). FAKE_LINUX_* switches break one property at a time.
+mkdir -p tool/linux build/linux/x64/release/bundle
+printf 'stable launcher bundle' > build/linux/x64/release/bundle/sentinel
+cat > tool/linux/build_in_container.sh <<'SHBUILD'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${NAVIS_APP_ID_SUFFIX:-}" == .dev && "${NAVIS_APP_NAME:-}" == 'Navis Dev' ]] || { echo 'fake container: wrong identity env' >&2; exit 11; }
+printf '%s\n' "$*" > "${FAKE_LINUX_LOG}"
+bundle='' version='' name='' number='' channel=false pkg='' prefix='' symbols=''
+for arg in "$@"; do
+  case "${arg}" in
+    --bundle-dir=*) bundle="${arg#*=}" ;;
+    --version=*) version="${arg#*=}" ;;
+    --build-name=*) name="${arg#*=}" ;;
+    --build-number=*) number="${arg#*=}" ;;
+    --package=*) pkg="${arg#*=}" ;;
+    --asset-prefix=*) prefix="${arg#*=}" ;;
+    --split-debug-info=*) symbols="${arg#*=}" ;;
+    --dart-define=NAVIS_UPDATE_CHANNEL=dev) channel=true ;;
+  esac
+done
+[[ -n "${bundle}" && "${bundle}" != build/linux/x64/release/bundle* && "${pkg}" == bundle && "${prefix}" == navis-dev \
+  && "${channel}" == true && "${version}" == "v${name}" && -n "${number}" && "${symbols}" == /*/symbols-linux ]] \
+  || { echo "fake container: bad arguments: $*" >&2; exit 12; }
+[[ -z "${FAKE_LINUX_NO_TAR:-}" ]] || exit 0
+id="com.navis.app.navis${FAKE_LINUX_SUFFIX-.dev}"
+rm -rf "${bundle}"; mkdir -p "${bundle}/data/flutter_assets" "${symbols}"
+printf 'ELF fake runner %s\0' "${FAKE_LINUX_BINID:-${id}}" > "${bundle}/navis"
+printf '[Desktop Entry]\nName=Navis Dev\n' > "${bundle}/data/${id}.desktop"
+printf '{"app_name":"navis","version":"%s","build_number":"%s"}' "${name}" "${FAKE_LINUX_BUILD:-${number}}" > "${bundle}/data/flutter_assets/version.json"
+tar -czf "navis-dev-${version}-linux.tar.gz" -C "${bundle}" .
+SHBUILD
+chmod +x tool/linux/build_in_container.sh
+export FAKE_LINUX_LOG="${tmp}/linux-args"
 ./tool/dev_release.sh --dry-run > "${tmp}/dev-plan"
 build="$(cat "${FAKE_BUILD}")"
 rg -Fq "DRY-RUN PUT navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-arm64.apk" "${tmp}/dev-plan" || fail 'wrong dev artifact plan'
@@ -288,6 +324,35 @@ rg -Fq "APK download URL: https://downloads.porthorion.com/navis/releases/v1.5.0
 if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail 'dev dry-run mutated S3'; fi
 FAKE_PACKAGE=com.navis.app.navis refused ./tool/dev_release.sh --dry-run
 rg -Fq 'package/version metadata' "${tmp}/refused.log" || fail 'package validation missing'
+# Linux leg: dev identity into the container, own bundle dir, one tarball named for linuxPortable.
+rg -Fq "DRY-RUN PUT navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz" "${tmp}/dev-plan" || fail 'Linux tarball not in the publish plan'
+rg -Fq "Linux download URL: https://downloads.porthorion.com/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz" "${tmp}/dev-plan" || fail 'wrong Linux download URL'
+rg -Fq -- "--build-number=${build}" "${FAKE_LINUX_LOG}" || fail 'Linux build number differs from the APK'
+rg -Fq -- '--build-name=1.5.0' "${FAKE_LINUX_LOG}" || fail 'Linux build name missing'
+[[ "$(cat build/linux/x64/release/bundle/sentinel)" == 'stable launcher bundle' ]] || fail 'dev release touched the stable launcher bundle'
+[[ -f build/dev-releases/linux-bundle/navis && ! -e navis-dev-v1.5.0-linux.tar.gz ]] || fail 'Linux bundle/tarball in the wrong place'
+[[ -d "${HOME}/.cache/navis/dev-releases/v1.5.0-dev.${build}/symbols/linux" ]] || fail 'Linux symbols not kept next to the APK symbols'
+[[ ! -e "build/dev-releases/v1.5.0-dev.${build}" ]] || fail 'Linux symbols left in the checkout'
+# Any Linux problem stops the release before one remote write.
+for broken in 'FAKE_LINUX_SUFFIX=' 'FAKE_LINUX_BINID=com.navis.app.navis' 'FAKE_LINUX_NO_TAR=1' 'FAKE_LINUX_BUILD=1'; do
+  seed
+  if env "${broken}" ./tool/dev_release.sh > "${tmp}/refused.log" 2>&1; then fail "expected refusal with ${broken}"; fi
+  rg -Fq 'Linux' "${tmp}/refused.log" || fail "no Linux message for ${broken}"
+  if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail "${broken} still wrote to S3"; fi
+done
+# The real publish: one manifest with both assets, the old tag pruned.
+seed
+printf 'old linux' > "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.5.0-10501-linux.tar.gz"
+./tool/dev_release.sh > "${tmp}/dev-publish"
+build="$(cat "${FAKE_BUILD}")"
+jq -r .payload "${FAKE_STORE}/navis/channels/dev/manifest.json" | base64 -d > "${tmp}/dev-manifest"
+jq -e --argjson b "${build}" '.build == $b and (.assets | keys == ["androidApk","linuxPortable"])
+  and .assets.linuxPortable.url == "https://downloads.porthorion.com/navis/releases/v1.5.0-dev.\($b)/Navis-Dev-1.5.0-\($b)-linux.tar.gz"' \
+  "${tmp}/dev-manifest" >/dev/null || fail 'dev manifest lacks the matching linuxPortable asset'
+tarball="${FAKE_STORE}/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz"
+[[ "$(jq -r .assets.linuxPortable.sha256 "${tmp}/dev-manifest")" == "$(sha256sum "${tarball}" | awk '{print $1}')" ]] || fail 'manifest sha256 differs from the tarball'
+[[ ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/old.apk" && ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.5.0-10501-linux.tar.gz" ]] || fail 'previous tag (APK or Linux tarball) retained'
+rg -Fq "Linux download URL:" "${tmp}/dev-publish" || fail 'published run missed the Linux URL'
 # Default dev_app APK allocations increase without touching any channel. An
 # exhausted allocator must stop the script before Flutter sees an empty code.
 NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=0 ./tool/dev_app.sh apk --target-platform=android-arm64 --split-debug-info="${tmp}/symbols" >/dev/null

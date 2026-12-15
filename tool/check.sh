@@ -65,6 +65,12 @@ run_step "linux install script" ./tool/linux_install_test.sh
 run_step "macOS libmpv fetch script" ./tool/libmpv_fetch_macos_test.sh
 run_step "release tag guard" ./tool/release_tag_guard_test.sh
 run_step "dev release and R2 publishing" ./tool/dev_release_test.sh
+# GNU find/stat/tar only; the installer is Linux-only anyway.
+if [[ "$(uname -s)" == Linux ]]; then
+  run_step "Navis Dev Linux installer" ./tool/dev_install_linux_test.sh
+else
+  echo "[check] Skipping Navis Dev Linux installer: Linux-only."
+fi
 run_step "GitHub update publication" ./tool/github_release_test.sh
 run_step "iOS release path" ./tool/ios_release_test.sh
 run_step "macOS DMG wiring" ./tool/macos_dmg_test.sh
