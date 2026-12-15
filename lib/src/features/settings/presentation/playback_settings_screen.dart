@@ -371,10 +371,14 @@ class _PlaybackSettingsScreenState
                       // (or the info chip's long-press) shows the Volume section.
                       SettingsSearchTarget(
                         item: SettingsSearchItem.replayGain,
-                        chooses: (opt) =>
-                            replayGainModeOptions(l10n).any((e) => e.$2 == opt)
-                            ? opt
-                            : null,
+                        // A locked row (casting, saving) cannot be chosen from.
+                        chooses: castNoReplayGain || _isSaving
+                            ? null
+                            : (opt) =>
+                                  replayGainModeOptions(l10n)
+                                      .any((e) => e.$2 == opt)
+                                  ? opt
+                                  : null,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[

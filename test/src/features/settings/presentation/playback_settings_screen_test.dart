@@ -165,6 +165,7 @@ void main() {
         WidgetTester tester, {
         Size viewport = const Size(800, 6000),
         bool focusReplayGain = false,
+        String? focusOpt,
         List<Override> extra = const <Override>[],
       }) async {
         setAdaptiveTestViewport(tester, viewport);
@@ -192,7 +193,10 @@ void main() {
               playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
               equalizerProvider.overrideWith(_FakeEq.new),
             ],
-            child: _buildTestApp(focusReplayGain: focusReplayGain),
+            child: _buildTestApp(
+              focusReplayGain: focusReplayGain,
+              focusOpt: focusOpt,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -376,6 +380,41 @@ void main() {
         );
         expect(find.text('Not available while casting'), findsNothing);
         expect(find.byType(PlaybackAdjustmentPanel), findsOneWidget);
+      });
+
+      testWidgets('a locked ReplayGain row (casting) lands without a choose '
+          'hint', (tester) async {
+        final fake = FakeCastController()
+          ..forceSession(
+            CastSessionState(
+              status: CastStatus.casting,
+              device: CastDevice(
+                id: 'tv',
+                name: 'TV',
+                kind: CastDeviceKind.upnp,
+                lastSeen: DateTime(2026),
+              ),
+              capabilities: const CastCapabilities(seek: true, volume: true),
+              volume: 1,
+              volumeStep: 5,
+              streamMode: CastStreamMode.proxy,
+              queueOnReceiver: false,
+            ),
+          );
+        addTearDown(fake.dispose);
+        await pumpPlayback(
+          tester,
+          viewport: const Size(800, 600),
+          focusReplayGain: true,
+          focusOpt: 'Album',
+          extra: <Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+            castDeviceSettingsStoreProvider.overrideWithValue(fake),
+          ],
+        );
+        expect(find.textContaining('Tap to choose'), findsNothing);
+        expect(find.text('Not available while casting'), findsWidgets);
       });
 
       testWidgets('?focus=replayGain scrolls to the Volume section', (
@@ -2485,6 +2524,7 @@ Widget _buildTestApp({
   bool desktopMode = false,
   double textScale = 1,
   bool focusReplayGain = false,
+  String? focusOpt,
 }) {
   return MaterialApp(
     builder: (context, child) => MediaQuery(
@@ -2504,10 +2544,12 @@ Widget _buildTestApp({
             ),
             child: PlaybackSettingsScreen(
               focus: focusReplayGain ? SettingsSearchItem.replayGain : null,
+              focusOpt: focusOpt,
             ),
           )
         : PlaybackSettingsScreen(
             focus: focusReplayGain ? SettingsSearchItem.replayGain : null,
+            focusOpt: focusOpt,
           ),
   );
 }

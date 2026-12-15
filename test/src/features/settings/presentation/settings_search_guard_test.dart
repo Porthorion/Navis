@@ -724,6 +724,17 @@ void main() {
             findsAtLeastNWidgets(1),
             reason: '${item.name} has no target on ${page.name}',
           );
+          // An item that lists options must name them on landing: otherwise
+          // an option result opens the row with no "Tap to choose" hint.
+          if (item.strings(_l10n).options != null) {
+            expect(
+              targets.evaluate().any(
+                (e) => (e.widget as SettingsSearchTarget).chooses != null,
+              ),
+              isTrue,
+              reason: '${item.name} lists options but no target has `chooses`',
+            );
+          }
           // A swapped item is caught here: a target shows its own row.
           expect(
             targets.evaluate().any(
