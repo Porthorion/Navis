@@ -12,7 +12,9 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/navis-runner-dirs-test-XXXXXX")"
 trap 'chmod -R u+w "${tmp}" 2>/dev/null; rm -rf "${tmp}"' EXIT
 src="${SCRIPT_DIR}/../linux/runner/my_application.cc"
 {
-  printf '#include <errno.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <sys/stat.h>\n#include <unistd.h>\n#include <glib.h>\n#include <glib/gstdio.h>\n'
+  # The runner's own system includes (minus GTK/Flutter), so a missing header fails here too; glib.h stands in for gtk.h.
+  printf '#include <glib.h>\n'
+  grep -E '^#include <' "${src}" | grep -vE 'flutter_linux|gdk|gtk'
   sed -n '/^static void make_private_dir_or_exit/,/^MyApplication\* my_application_new/p' "${src}" | sed '$d'
   printf 'int main() { isolate_sidecar_dirs(); const char* t = g_getenv("TMPDIR"); printf("TMPDIR=%%s\\n", t ? t : ""); return 0; }\n'
 } > "${tmp}/runner.cc"
