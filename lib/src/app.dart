@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +10,8 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/features/auth/data/secure_credential_store.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
@@ -25,6 +26,7 @@ import 'package:navis/src/routing/navigation_history_provider.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_presentation_host.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/corner_style_provider.dart';
@@ -368,15 +370,11 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
 
   void _onRoute() {
     if (_off) return;
-    // The router also notifies from inside its own first build.
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
-    } else {
-      setState(() {});
-    }
+    // The router also notifies from inside its own first build, which on a
+    // real cold start runs outside any frame. Never rebuild synchronously.
+    scheduleMicrotask(() {
+      if (mounted && !_off) setState(() {});
+    });
   }
 
   Future<void> _runRecovery(
@@ -439,7 +437,12 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        widget.child,
+        // Always wrapped (no remount): the covered app is neither announced
+        // nor focusable while the hold is up.
+        ExcludeFocus(
+          excluding: !_off,
+          child: ExcludeSemantics(excluding: !_off, child: widget.child),
+        ),
         if (!_off)
           _StartupHoldCover(
             key: const ValueKey<String>('startup-session-hold'),
@@ -448,7 +451,15 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
             recoveryError: _recoveryError,
             detailsCopied: _detailsCopied,
             confirmingWipe: _confirmingWipe,
-            onRestart: () => _runRecovery((service) => service.restartNavis()),
+            onRestart: () => _runRecovery((service) {
+              // Retrying alone would join the attempt that is still waiting
+              // on the unreadable credential, so read it again first.
+              if (ref.read(serverConfigStateProvider).error
+                  is CredentialReadException) {
+                ref.invalidate(serverConfigProvider);
+              }
+              return service.restartNavis();
+            }),
             onCopyDetails: () => _runRecovery((service) async {
               await service.copyDetails();
               if (mounted) setState(() => _detailsCopied = true);
@@ -531,9 +542,12 @@ class _StartupHoldCover extends StatelessWidget {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 20),
-                  if (isRecovering)
-                    const CircularProgressIndicator()
-                  else if (confirmingWipe) ...<Widget>[
+                  if (isRecovering) ...<Widget>[
+                    // Reduce Motion: nothing animates; the buttons vanishing
+                    // is the acknowledgement.
+                    if (!MotionPolicy.of(context).reduceMotion)
+                      const CircularProgressIndicator(),
+                  ] else if (confirmingWipe) ...<Widget>[
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: theme.colorScheme.error,

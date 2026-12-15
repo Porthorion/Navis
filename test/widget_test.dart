@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +62,25 @@ class _StaticAudioBootstrapController extends AudioBootstrapController {
 
   @override
   void ensureInitialized() {}
+
+  /// Moves the bootstrap state the way the real controller does mid-run.
+  // ignore: use_setters_to_change_properties, a Notifier cannot expose a setter.
+  void publish(AudioBootstrapState value) => state = value;
+}
+
+/// A server-config notifier that fails (or never finishes) on demand and
+/// counts how often it was rebuilt, i.e. how often credentials were re-read.
+class _ScriptedServerConfig extends ServerConfigNotifier {
+  static int builds = 0;
+  static Object? failure;
+
+  @override
+  Future<ServerConfigModel?> build() {
+    builds++;
+    final error = failure;
+    if (error != null) return Future<ServerConfigModel?>.error(error);
+    return Completer<ServerConfigModel?>().future;
+  }
 }
 
 class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
@@ -68,8 +88,14 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   int restartCalls = 0;
   int copyCalls = 0;
 
+  /// When set, [restartNavis] stays pending until it completes.
+  Completer<void>? restartGate;
+
   @override
-  Future<void> restartNavis() async => restartCalls++;
+  Future<void> restartNavis() async {
+    restartCalls++;
+    await restartGate?.future;
+  }
 
   @override
   Future<void> copyDetails() async => copyCalls++;
@@ -102,6 +128,24 @@ class _PhaseNotifier extends Notifier<SessionRoutePhase> {
 
   // ignore: use_setters_to_change_properties, a Notifier cannot expose a setter.
   void set(SessionRoutePhase value) => state = value;
+}
+
+/// Tells the router's listeners (the startup hold's) mid-build, once armed.
+class _NotifyDuringBuild extends StatelessWidget {
+  const new({required this.router, required this.armed});
+
+  final GoRouter router;
+  final ValueNotifier<bool> armed;
+
+  @override
+  Widget build(BuildContext context) {
+    if (armed.value) {
+      armed.value = false;
+      // The router does this itself.
+      (router.routerDelegate as ChangeNotifier).notifyListeners();
+    }
+    return const _Probe('login form');
+  }
 }
 
 class _Probe extends StatelessWidget {
@@ -537,14 +581,18 @@ void main() {
       ),
       PlaybackRecoveryService? recovery,
       VoidCallback? onAppReady,
+      bool scriptedServerConfig = false,
     }) async {
       _PhaseNotifier.initial = phase;
       addTearDown(router.dispose);
       await tester.pumpWidget(
         ProviderScope(
+          retry: (_, _) => null,
           overrides: _noDbOverrides(
             extras: [
               serverConfigStateProvider.overrideWithValue(config),
+              if (scriptedServerConfig)
+                serverConfigProvider.overrideWith(_ScriptedServerConfig.new),
               sessionRoutePhaseProvider.overrideWith(
                 (ref) => ref.watch(_PhaseNotifier.provider),
               ),
@@ -721,6 +769,278 @@ void main() {
       expect(find.byKey(holdKey), findsNothing);
       expect(probe('login form'), findsOneWidget);
     });
+
+    testWidgets('onAppReady fires once, post-frame, when bootstrap becomes '
+        'ready after the hold is gone', (tester) async {
+      var ready = 0;
+      SchedulerPhase? readyPhase;
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/'),
+        phase: SessionRoutePhase.ready,
+        bootstrap: const AudioBootstrapState.initializing(),
+        onAppReady: () {
+          ready++;
+          readyPhase = SchedulerBinding.instance.schedulerPhase;
+        },
+      );
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(ready, 0);
+
+      (containerOf(tester).read(
+        audioBootstrapControllerProvider.notifier,
+      ) as _StaticAudioBootstrapController).publish(
+        const AudioBootstrapState(status: AudioBootstrapStatus.ready),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(ready, 1);
+      expect(readyPhase, SchedulerPhase.postFrameCallbacks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(ready, 1);
+    });
+
+    testWidgets('onAppReady is not called while the first frame builds', (
+      tester,
+    ) async {
+      var ready = 0;
+      SchedulerPhase? readyPhase;
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/'),
+        phase: SessionRoutePhase.ready,
+        onAppReady: () {
+          ready++;
+          readyPhase = SchedulerBinding.instance.schedulerPhase;
+        },
+      );
+      await tester.pump();
+      expect(ready, 1);
+      expect(readyPhase, SchedulerPhase.postFrameCallbacks);
+    });
+
+    testWidgets('the covered sign-in form is hidden from semantics and focus '
+        'until the hold lifts', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+      );
+      await tester.pump();
+      expect(find.byKey(holdKey), findsOneWidget);
+      expect(find.bySemanticsLabel('login form'), findsNothing);
+      bool canFocus() =>
+          Focus.of(tester.element(find.text('login form', skipOffstage: false)))
+              .canRequestFocus;
+      expect(canFocus(), isFalse);
+
+      containerOf(tester)
+          .read(_PhaseNotifier.provider.notifier)
+          .set(SessionRoutePhase.unauthenticated);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(find.bySemanticsLabel('login form'), findsOneWidget);
+      expect(canFocus(), isTrue);
+      semantics.dispose();
+    });
+
+    testWidgets('a real router redirect at init and from its refreshListenable '
+        'lifts the hold without errors', (tester) async {
+      final signedInFlag = ValueNotifier<bool>(false);
+      addTearDown(signedInFlag.dispose);
+      var ready = 0;
+      final router = GoRouter(
+        initialLocation: '/login',
+        refreshListenable: signedInFlag,
+        redirect: (_, state) =>
+            signedInFlag.value && state.uri.path == '/login' ? '/' : null,
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const _Probe('home')),
+          GoRoute(
+            path: '/login',
+            builder: (_, _) => const _Probe('login form'),
+          ),
+        ],
+      );
+      await pumpStartup(
+        tester,
+        router: router,
+        phase: SessionRoutePhase.ready,
+        onAppReady: () => ready++,
+      );
+      await tester.pump();
+      expect(find.byKey(holdKey), findsOneWidget);
+      expect(ready, 0);
+
+      signedInFlag.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('home'), findsOneWidget);
+      expect(ready, 1);
+      expect(tester.takeException(), isNull);
+
+      // A redirect already decided at init (the router starts off /login).
+      final initial = GoRouter(
+        initialLocation: '/login',
+        redirect: (_, state) => state.uri.path == '/login' ? '/' : null,
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const _Probe('home')),
+          GoRoute(
+            path: '/login',
+            builder: (_, _) => const _Probe('login form'),
+          ),
+        ],
+      );
+      await tester.pumpWidget(const SizedBox());
+      ready = 0;
+      await pumpStartup(
+        tester,
+        router: initial,
+        phase: SessionRoutePhase.ready,
+        onAppReady: () => ready++,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(probe('home'), findsOneWidget);
+      expect(ready, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a router notification during a build outside a frame (the '
+        'cold-start first attach) never calls setState mid-build', (
+      tester,
+    ) async {
+      final armed = ValueNotifier<bool>(false);
+      addTearDown(armed.dispose);
+      late GoRouter router;
+      router = GoRouter(
+        initialLocation: '/login',
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const _Probe('home')),
+          GoRoute(
+            path: '/login',
+            builder: (_, _) => _NotifyDuringBuild(router: router, armed: armed),
+          ),
+        ],
+      );
+      await pumpStartup(
+        tester,
+        router: router,
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+      );
+      expect(find.byKey(holdKey), findsOneWidget);
+
+      // The first attach builds with the scheduler idle; reproduce a build in
+      // that phase for an element under the hold.
+      // The router's own Router widget also objects (it is an ancestor of
+      // this probe, unlike on the real first attach), so only the hold's
+      // complaint is judged.
+      final reported = <String>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.toString());
+      addTearDown(() => FlutterError.onError = previous);
+      final element = tester.element(find.byType(_NotifyDuringBuild));
+      armed.value = true;
+      element.markNeedsBuild();
+      tester.binding.buildOwner!.buildScope(element);
+      FlutterError.onError = previous;
+      expect(reported.where((e) => e.contains('_StartupSessionHold')), isEmpty);
+
+      await tester.pump();
+      expect(find.byKey(holdKey), findsOneWidget);
+      router.go('/');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Retry re-reads unreadable credentials, not only the '
+        'bootstrap', (tester) async {
+      _ScriptedServerConfig.builds = 0;
+      _ScriptedServerConfig.failure = const CredentialReadException();
+      final recovery = _FakePlaybackRecoveryService();
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: AsyncError(const CredentialReadException(), StackTrace.empty),
+        recovery: recovery,
+        scriptedServerConfig: true,
+      );
+      final container = containerOf(tester);
+      container.listen(serverConfigProvider, (_, _) {});
+      await tester.pump();
+      expect(container.read(serverConfigProvider).hasError, isTrue);
+      expect(_ScriptedServerConfig.builds, 1);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.text('Restart Navis'));
+      await tester.pump();
+      await tester.pump();
+      expect(recovery.restartCalls, 1);
+      expect(_ScriptedServerConfig.builds, 2);
+    });
+
+    testWidgets('Retry leaves a merely slow credential read alone', (
+      tester,
+    ) async {
+      _ScriptedServerConfig.builds = 0;
+      _ScriptedServerConfig.failure = null;
+      final recovery = _FakePlaybackRecoveryService();
+      await pumpStartup(
+        tester,
+        router: _probeRouter('/login'),
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+        recovery: recovery,
+        scriptedServerConfig: true,
+      );
+      containerOf(tester).listen(serverConfigProvider, (_, _) {});
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.text('Restart Navis'));
+      await tester.pump();
+      expect(recovery.restartCalls, 1);
+      expect(_ScriptedServerConfig.builds, 1);
+    });
+
+    for (final reduce in [true, false]) {
+      testWidgets('a running recovery action shows a spinner only without '
+          'Reduce Motion (Reduce Motion: $reduce)', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduce);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final gate = Completer<void>();
+        final recovery = _FakePlaybackRecoveryService()..restartGate = gate;
+        await pumpStartup(
+          tester,
+          router: _probeRouter('/login'),
+          phase: SessionRoutePhase.loading,
+          config: const AsyncLoading(),
+          recovery: recovery,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.tap(find.text('Restart Navis'));
+        await tester.pump();
+        expect(find.text('Restart Navis'), findsNothing);
+        expect(
+          find.byType(CircularProgressIndicator),
+          reduce ? findsNothing : findsOneWidget,
+        );
+        expect(tester.hasRunningAnimations, !reduce);
+        gate.complete();
+        await tester.pump();
+      });
+    }
 
     testWidgets('shows recovery actions exactly five seconds after the hold '
         'appears', (tester) async {

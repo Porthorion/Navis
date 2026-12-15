@@ -568,7 +568,9 @@ run_capture() {
     # Audio bootstrap never gates the UI: the app must already be usable.
     sleep 1
     api GET /v1/presentation/status > "$OUTPUT_ROOT/$prefix-bootstrap-usable-status.json"
-    validate_bootstrap_usable "$OUTPUT_ROOT/$prefix-bootstrap.json" \
+    # Re-read right after the route so handlerReady and route are paired.
+    api GET /v1/playback/bootstrap/status > "$OUTPUT_ROOT/$prefix-bootstrap-usable.json"
+    validate_bootstrap_usable "$OUTPUT_ROOT/$prefix-bootstrap-usable.json" \
       "$OUTPUT_ROOT/$prefix-bootstrap-usable-status.json"
     capture_window_screenshot "$prefix-bootstrap-usable" "$prefix-bootstrap-usable"
   fi
