@@ -164,9 +164,9 @@ void main() {
   });
 
   test('loud finds ReplayGain by keyword and names the keyword', () {
-    final hit = searchSettings('loud', _entries(_phone)).first;
+    final hit = searchSettings('consistent', _entries(_phone)).first;
     expect(hit.entry.item, SettingsSearchItem.replayGain);
-    expect(hit.keyword, 'loudness');
+    expect(hit.keyword, 'consistent');
   });
 
   test('volume finds ReplayGain', () {

@@ -23,9 +23,24 @@ final _lexicon = SettingsSearchLexicon.of(_l10n);
 
 /// Rows whose expected entry is not in the index yet (SS1 P5 adds them).
 const _needsP5 = <String>{
-  '4', '5', '6', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', //
-  '19', '20', '21a', '21b', '25', '27', '28', '30', '31', '33', '34', '35',
-  '36', '37', '38', '39', '45', '46', '47', '49', '52', '53',
+  '13',
+  '14',
+  '15',
+  '16',
+  '25',
+  '27',
+  '28',
+  '30',
+  '31',
+  '33',
+  '34',
+  '35',
+  '36',
+  '37',
+  '38',
+  '39',
+  '52',
+  '53',
 };
 
 enum _Kind { exact, function, deep, typo }
@@ -37,6 +52,7 @@ typedef _Row = ({
   _Kind kind,
   bool desktop,
   bool pending,
+  List<SettingsSearchItem>? items,
 });
 
 _Row _r(
@@ -46,6 +62,7 @@ _Row _r(
   List<String> expected, {
   bool desktop = false,
   bool pending = false,
+  List<SettingsSearchItem>? items,
 }) => (
   id: id,
   query: query,
@@ -53,6 +70,7 @@ _Row _r(
   kind: kind,
   desktop: desktop,
   pending: pending,
+  items: items,
 );
 
 const _a = _Kind.exact;
@@ -65,20 +83,35 @@ final _rows = <_Row>[
   _r('2', 'songs too quiet', _f, ['ReplayGain Mode', 'Loudness']),
   _r('3', 'volume jumps between songs', _f, ['ReplayGain Mode']),
   _r('4', 'make it louder', _f, ['Loudness']),
-  _r('5', 'untagged', _a, ['Untagged songs: Automatic']),
+  _r('5', 'untagged', _a, ['Untagged songs']),
   _r('6', 'no gap between songs', _f, ['Enable Gapless Playback']),
   _r('7', 'fade songs into each other', _f, ['Enable Cross-Fade']),
   _r('8', 'crossfade length', _d, ['Cross-fade duration', 'Enable Cross-Fade']),
-  _r('9', 'stop using mobile data', _f, [
-    'Sync Using Mobile Data',
-    'Mobile Max Bitrate',
-    'Wi-Fi Only Downloads',
-  ]),
-  _r('10', 'save data', _f, ['Mobile Max Bitrate']),
-  _r('11', 'better sound quality', _f, [
-    'Wi-Fi Max Bitrate',
-    'Preferred Format',
-  ]),
+  _r(
+    '9',
+    'stop using mobile data',
+    _f,
+    [
+      'Background Sync Only on Unmetered Networks',
+      'Max Bitrate',
+      'Wi-Fi Only Downloads',
+    ],
+    items: [SettingsSearchItem.syncMobileData],
+  ),
+  _r(
+    '10',
+    'save data',
+    _f,
+    ['Max Bitrate'],
+    items: [SettingsSearchItem.cellularBitrate],
+  ),
+  _r(
+    '11',
+    'better sound quality',
+    _f,
+    ['Max Bitrate', 'Preferred Format'],
+    items: [SettingsSearchItem.wifiBitrate, SettingsSearchItem.wifiFormat],
+  ),
   _r('12', 'flac', _a, ['Preferred Format', 'Transcode Format']),
   _r('13', 'download quality', _a, ['Download Quality']),
   _r('14', 'download on wifi only', _f, ['Wi-Fi Only Downloads']),
@@ -90,11 +123,14 @@ final _rows = <_Row>[
   _r('17', 'free up space', _f, [
     'Clear Streaming Cache',
     'Clear Downloads',
-    'Cache budget',
+    'Cache Budget',
   ]),
-  _r('18', 'cache size', _a, ['Cache budget']),
-  _r('19', 'album art takes too much space', _f, ['Cover Art Cache max size']),
-  _r('20', 'speed up playback', _f, ['Speed']),
+  _r('18', 'cache size', _a, ['Cache Budget']),
+  _r('19', 'album art takes too much space', _f, [
+    'Maximum Images',
+    'Clear Cover Art Cache',
+  ]),
+  _r('20', 'speed up playback', _f, ['Playback Speed']),
   _r('21a', 'chipmunk', _f, ['Pitch']),
   _r('21b', 'pitch', _f, ['Pitch']),
   _r('22', 'equalizer', _a, ['Equalizer']),
@@ -133,7 +169,7 @@ final _rows = <_Row>[
   _r('46', 'how often does it sync', _f, ['Auto-Sync Interval']),
   _r('47', 'library is broken missing songs', _f, ['Repair Library']),
   _r('48', 'server address', _a, ['Addresses']),
-  _r('49', 'log out', _f, ['Sign out']),
+  _r('49', 'log out', _f, ['Sign Out']),
   _r('50', 'cast to tv settings', _f, ['Cast Devices']),
   _r('51', 'report a bug', _a, ['Report a Bug', 'Save Recent Logs']),
   _r('52', 'version', _a, ['Version']),
@@ -231,9 +267,21 @@ void main() {
         ).take(3))
           hit.entry.title,
       ];
-      final pass = row.expected.any(
-        (e) => top.any((t) => t.toLowerCase() == e.toLowerCase()),
-      );
+      // A row with `items` compares the entry, not the title: the Wi-Fi and
+      // cellular rows share their titles.
+      final topItems = [
+        for (final hit in searchSettings(
+          row.query,
+          entries[row.desktop]!,
+          lexicon: _lexicon,
+        ).take(3))
+          hit.entry.item,
+      ];
+      final pass = row.items != null
+          ? row.items!.any(topItems.contains)
+          : row.expected.any(
+              (e) => top.any((t) => t.toLowerCase() == e.toLowerCase()),
+            );
       final needsP5 = _needsP5.contains(row.id);
       out.writeln(
         '${row.pending

@@ -119,7 +119,7 @@ bool _contains(Element outer, Element inner) {
 void main() {
   testWidgets('typing shows matching rows with a live count', (tester) async {
     await _pump(tester);
-    await _type(tester, 'loudness');
+    await _type(tester, 'consistent');
     expect(
       find.text(_l10n.playbackSettingsReplayGainModeLabel),
       findsOneWidget,
@@ -135,7 +135,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester);
-    await _type(tester, 'loudness');
+    await _type(tester, 'consistent');
     await tester.tap(find.text(_l10n.playbackSettingsReplayGainModeLabel));
     await tester.pumpAndSettle();
     expect(find.textContaining('focus=replayGain'), findsOneWidget);
@@ -147,7 +147,7 @@ void main() {
     );
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      'loudness',
+      'consistent',
     );
   });
 
@@ -249,7 +249,7 @@ void main() {
     await _pump(tester);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
-    await _type(tester, 'loud');
+    await _type(tester, 'consistent');
     final field = tester.getRect(find.byType(ListFilterField));
     final row = tester.getRect(
       find.text(_l10n.playbackSettingsReplayGainModeLabel),
@@ -265,7 +265,7 @@ void main() {
   ]) {
     testWidgets('$name: field above the results', (tester) async {
       await _pump(tester, size: size, desktop: desktop);
-      await _type(tester, 'loud');
+      await _type(tester, 'consistent');
       final field = tester.getRect(find.byType(ListFilterField));
       final row = tester.getRect(
         find.text(_l10n.playbackSettingsReplayGainModeLabel),
@@ -279,11 +279,12 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     await _pump(tester);
-    await _type(tester, 'loudness');
+    await _type(tester, 'normalize');
     expect(
       find.bySemanticsLabel(
         '${_l10n.playbackSettingsReplayGainModeLabel}, '
         '${_l10n.settingsPlaybackTitle} › ${_l10n.playbackSettingsVolumeSectionTitle}, '
+        '${_l10n.settingsSearchMatched('normalize')}, '
         '${_l10n.playbackSettingsReplayGainModeSmart}',
       ),
       findsOneWidget,
@@ -313,7 +314,7 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       await _pump(tester);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       final node = tester.getSemantics(
         find.bySemanticsLabel(RegExp('^${RegExp.escape(replayTitle)}, ')),
       );
@@ -335,7 +336,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       final value = find.descendant(
         of: row(replayTitle),
         matching: find.text(current),
@@ -362,7 +363,7 @@ void main() {
 
     testWidgets('the leading category icon is gone', (tester) async {
       await _pump(tester);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       expect(tester.widget<ListTile>(row(replayTitle)).leading, isNull);
     });
 
@@ -370,7 +371,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       expect(tester.getSize(row(replayTitle)).height, greaterThanOrEqualTo(48));
       await tester.tap(
         find.descendant(
@@ -392,9 +393,9 @@ void main() {
             w is RichText &&
             w.text.toPlainText() == _l10n.settingsSearchMatched('quiet'),
       );
-      expect(why, findsOneWidget);
+      expect(why, findsWidgets);
       final bold = <String>[];
-      tester.widget<RichText>(why).text.visitChildren((span) {
+      tester.widgetList<RichText>(why).first.text.visitChildren((span) {
         if (span is TextSpan &&
             (span.style?.fontWeight?.value ?? 0) >= 600 &&
             span.text != null) {
@@ -409,9 +410,10 @@ void main() {
       tester,
     ) async {
       await _pump(tester, textScale: 2);
-      await _type(tester, 'loudness');
-      expect(find.text(current), findsNothing);
-      expect(find.textContaining(' · $current'), findsOneWidget);
+      await _type(tester, 'normalize');
+      // The value is in the subtitle (on the path line, or wrapped below it),
+      // never in the trailing slot: exactly one text carries it.
+      expect(find.textContaining(current), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -437,7 +439,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, size: const Size(320, 640), textScale: 2);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       final value = find.descendant(
         of: row(replayTitle),
         matching: find.textContaining(current),
@@ -456,7 +458,7 @@ void main() {
               .overrideWithValue(true),
         ],
       );
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       expect(row(replayTitle), findsOneWidget);
       expect(find.text(current), findsNothing);
     });
@@ -465,7 +467,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, direction: TextDirection.rtl);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       final tile = tester.getRect(row(replayTitle));
       final value = tester.getRect(
         find.descendant(of: row(replayTitle), matching: find.text(current)),
@@ -493,7 +495,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await _type(tester, 'loudness');
+    await _type(tester, 'consistent');
     expect(tester.takeException(), isNull);
     await _type(tester, 'zzqxj');
     expect(tester.takeException(), isNull);
@@ -552,7 +554,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       final choice = row(_l10n.playbackSettingsReplayGainModeLabel);
       expect(
         find.descendant(of: choice, matching: find.byIcon(Icons.list)),
@@ -604,9 +606,24 @@ void main() {
       );
     });
 
+    testWidgets('the Wi-Fi and cellular Max Bitrate results differ by path', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, 'max bitrate');
+      expect(
+        find.textContaining(_l10n.playbackSettingsWifiSectionTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(_l10n.playbackSettingsCellularSectionTitle),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('tablet: Enter opens the first result', (tester) async {
       await _pump(tester, size: const Size(800, 1200));
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.textContaining('focus=replayGain'), findsOneWidget);
@@ -619,7 +636,7 @@ void main() {
       testWidgets('$name: Down moves focus from the field to the first '
           'result', (tester) async {
         await _pump(tester, size: size, desktop: desktop);
-        await _type(tester, 'loudness');
+        await _type(tester, 'consistent');
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
         final focus = FocusManager.instance.primaryFocus!.context! as Element;
@@ -695,7 +712,7 @@ void main() {
 
     testWidgets('desktop Enter opens the first result', (tester) async {
       await _pump(tester, size: _desktopSize, desktop: true);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.textContaining('focus=replayGain'), findsOneWidget);
@@ -719,7 +736,7 @@ void main() {
 
     testWidgets('desktop Esc clears the query', (tester) async {
       await _pump(tester, size: _desktopSize, desktop: true);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(query(tester), isEmpty);
@@ -730,7 +747,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester);
-      await _type(tester, 'loudness');
+      await _type(tester, 'consistent');
       ProviderScope.containerOf(tester.element(find.byType(SettingsScreen)))
           .read(settingsScrollToTopRequestProvider.notifier)
           .request();

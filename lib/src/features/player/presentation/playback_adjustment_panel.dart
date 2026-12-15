@@ -6,6 +6,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/preset_picker.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
@@ -480,183 +481,191 @@ class _PlaybackAdjustmentPanelState
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(child: Text(label, style: theme.textTheme.titleSmall)),
-                if (linked) ...[
-                  const SizedBox(width: 6),
-                  // Pitch is driven by speed: say so on the heading rather
-                  // than greying out the values.
-                  Tooltip(
-                    message: l10n.playbackPitchFollowsSpeed,
-                    child: Icon(
-                      Icons.link_rounded,
-                      key: ValueKey('adjustment-$keyName-linked'),
-                      size: 18,
-                      color: theme.colorScheme.primary,
-                      semanticLabel: l10n.playbackPitchFollowsSpeed,
-                    ),
-                  ),
-                ],
-                // Speed resets through its 1× chip. Pitch has no chips, so
-                // once changed it offers Reset where the link icon sits
-                // while linked.
-                if (showReset) ...[
-                  const SizedBox(width: 4),
-                  // The icon matches "Reset Speed & Pitch" and keeps the
-                  // button from reading as part of the heading.
-                  TextButton.icon(
-                    key: ValueKey('adjustment-$keyName-reset'),
-                    onPressed: () {
-                      _cancelRulers();
-                      onChanged(resetValue);
-                      _flush();
-                    },
-                    icon: const Icon(Icons.restart_alt, size: 18),
-                    label: Text(l10n.playbackAdjustmentReset),
-                  ),
-                ],
-              ],
-            ),
-            TextButton(
-              key: ValueKey('adjustment-$keyName-value'),
-              style: TextButton.styleFrom(
-                disabledForegroundColor: theme.colorScheme.onSurface,
-                // Fixed-width digits keep the readout still while dragging.
-                textStyle: theme.textTheme.titleLarge?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              onPressed: enabled
-                  ? () => _enterValue(label, value, onChanged, isSpeed: speed)
-                  : null,
-              child: Text(valueLabel),
-            ),
-          ],
-        ),
-        if (quickPicks.isNotEmpty) ...[
-          LayoutBuilder(
-            builder: (context, constraints) {
-              Widget chip(double pick) => ChoiceChip(
-                key: ValueKey(
-                  'adjustment-$keyName-chip-${formatCompactAdjustmentNumber(pick)}',
-                ),
-                label: Text(
-                  l10n.playbackSpeedMultiplierValue(
-                    formatCompactAdjustmentNumber(pick),
-                  ),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-                labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                showCheckmark: false,
-                selected: (value - pick).abs() < 1e-10,
-                onSelected: enabled
-                    ? (_) {
-                        if ((value - pick).abs() < 1e-10) return;
-                        _cancelRulers();
-                        onChanged(pick);
-                        _flush();
-                      }
-                    : null,
-              );
-              // Equal-width slots keep 1× exactly centred and the row
-              // centred in its panel. Large text falls back to a centred
-              // wrap rather than squeezing labels.
-              final slotWidth = (constraints.maxWidth / quickPicks.length)
-                  .clamp(0.0, 88.0);
-              final minimumSlot = MediaQuery.textScalerOf(context).scale(60);
-              if (slotWidth < minimumSlot) {
-                return Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 4,
-                  runSpacing: 8,
-                  children: [for (final pick in quickPicks) chip(pick)],
-                );
-              }
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+    return SettingsSearchTarget(
+      item: speed ? SettingsSearchItem.speed : SettingsSearchItem.pitch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final pick in quickPicks)
-                    SizedBox(
-                      width: slotWidth,
-                      child: Center(child: chip(pick)),
+                  Flexible(
+                    child: Text(label, style: theme.textTheme.titleSmall),
+                  ),
+                  if (linked) ...[
+                    const SizedBox(width: 6),
+                    // Pitch is driven by speed: say so on the heading rather
+                    // than greying out the values.
+                    Tooltip(
+                      message: l10n.playbackPitchFollowsSpeed,
+                      child: Icon(
+                        Icons.link_rounded,
+                        key: ValueKey('adjustment-$keyName-linked'),
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                        semanticLabel: l10n.playbackPitchFollowsSpeed,
+                      ),
                     ),
+                  ],
+                  // Speed resets through its 1× chip. Pitch has no chips, so
+                  // once changed it offers Reset where the link icon sits
+                  // while linked.
+                  if (showReset) ...[
+                    const SizedBox(width: 4),
+                    // The icon matches "Reset Speed & Pitch" and keeps the
+                    // button from reading as part of the heading.
+                    TextButton.icon(
+                      key: ValueKey('adjustment-$keyName-reset'),
+                      onPressed: () {
+                        _cancelRulers();
+                        onChanged(resetValue);
+                        _flush();
+                      },
+                      icon: const Icon(Icons.restart_alt, size: 18),
+                      label: Text(l10n.playbackAdjustmentReset),
+                    ),
+                  ],
                 ],
-              );
-            },
+              ),
+              TextButton(
+                key: ValueKey('adjustment-$keyName-value'),
+                style: TextButton.styleFrom(
+                  disabledForegroundColor: theme.colorScheme.onSurface,
+                  // Fixed-width digits keep the readout still while dragging.
+                  textStyle: theme.textTheme.titleLarge?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                onPressed: enabled
+                    ? () => _enterValue(label, value, onChanged, isSpeed: speed)
+                    : null,
+                child: Text(valueLabel),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-        ],
-        // Steppers sit at the ends of the scale they move. The painter puts
-        // lower values on the left in every locale, so the row stays LTR.
-        Row(
-          textDirection: TextDirection.ltr,
-          children: [
-            stepper(
-              keySuffix: 'minus',
-              icon: Icons.remove,
-              tooltip: l10n.playbackAdjustmentDecreaseBy(stepLabel),
-              canStep: lower < value,
-              hundredths: -buttonHundredths,
+          if (quickPicks.isNotEmpty) ...[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                Widget chip(double pick) => ChoiceChip(
+                  key: ValueKey(
+                    'adjustment-$keyName-chip-${formatCompactAdjustmentNumber(pick)}',
+                  ),
+                  label: Text(
+                    l10n.playbackSpeedMultiplierValue(
+                      formatCompactAdjustmentNumber(pick),
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 6,
+                  ),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  showCheckmark: false,
+                  selected: (value - pick).abs() < 1e-10,
+                  onSelected: enabled
+                      ? (_) {
+                          if ((value - pick).abs() < 1e-10) return;
+                          _cancelRulers();
+                          onChanged(pick);
+                          _flush();
+                        }
+                      : null,
+                );
+                // Equal-width slots keep 1× exactly centred and the row
+                // centred in its panel. Large text falls back to a centred
+                // wrap rather than squeezing labels.
+                final slotWidth = (constraints.maxWidth / quickPicks.length)
+                    .clamp(0.0, 88.0);
+                final minimumSlot = MediaQuery.textScalerOf(context).scale(60);
+                if (slotWidth < minimumSlot) {
+                  return Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 4,
+                    runSpacing: 8,
+                    children: [for (final pick in quickPicks) chip(pick)],
+                  );
+                }
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (final pick in quickPicks)
+                      SizedBox(
+                        width: slotWidth,
+                        child: Center(child: chip(pick)),
+                      ),
+                  ],
+                );
+              },
             ),
-            Expanded(
-              child: AdjustmentRuler(
-                key: ValueKey('adjustment-$keyName-ruler'),
-                value: value,
-                label: label,
-                valueLabel: valueLabel,
-                onChanged: onChanged,
-                onChangeEnd: _flush,
-                range: range,
-                resetValue: resetValue,
-                interactionToken: _interactionToken,
-                enabled: enabled,
-                readOnly: linked,
+            const SizedBox(height: 8),
+          ],
+          // Steppers sit at the ends of the scale they move. The painter puts
+          // lower values on the left in every locale, so the row stays LTR.
+          Row(
+            textDirection: TextDirection.ltr,
+            children: [
+              stepper(
+                keySuffix: 'minus',
+                icon: Icons.remove,
+                tooltip: l10n.playbackAdjustmentDecreaseBy(stepLabel),
+                canStep: lower < value,
+                hundredths: -buttonHundredths,
+              ),
+              Expanded(
+                child: AdjustmentRuler(
+                  key: ValueKey('adjustment-$keyName-ruler'),
+                  value: value,
+                  label: label,
+                  valueLabel: valueLabel,
+                  onChanged: onChanged,
+                  onChangeEnd: _flush,
+                  range: range,
+                  resetValue: resetValue,
+                  interactionToken: _interactionToken,
+                  enabled: enabled,
+                  readOnly: linked,
+                ),
+              ),
+              stepper(
+                keySuffix: 'plus',
+                icon: Icons.add,
+                tooltip: l10n.playbackAdjustmentIncreaseBy(stepLabel),
+                canStep: upper > value,
+                hundredths: buttonHundredths,
+              ),
+            ],
+          ),
+          if (enabled && (atMinimum || atMaximum)) ...[
+            Text(
+              speed
+                  ? (atMinimum
+                        ? l10n.playbackSpeedMinimumReached
+                        : l10n.playbackSpeedMaximumReached)
+                  : (atMinimum
+                        ? l10n.playbackPitchMinimumReached
+                        : l10n.playbackPitchMaximumReached),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.primary,
               ),
             ),
-            stepper(
-              keySuffix: 'plus',
-              icon: Icons.add,
-              tooltip: l10n.playbackAdjustmentIncreaseBy(stepLabel),
-              canStep: upper > value,
-              hundredths: buttonHundredths,
+            Text(
+              minimum != null && maximum != null
+                  ? l10n.playbackAdjustmentRange(
+                      formatted(minimum),
+                      formatted(maximum),
+                    )
+                  : minimum != null
+                  ? l10n.playbackAdjustmentMinimum(formatted(minimum))
+                  : l10n.playbackAdjustmentMaximum(formatted(maximum!)),
+              style: theme.textTheme.bodySmall,
             ),
           ],
-        ),
-        if (enabled && (atMinimum || atMaximum)) ...[
-          Text(
-            speed
-                ? (atMinimum
-                      ? l10n.playbackSpeedMinimumReached
-                      : l10n.playbackSpeedMaximumReached)
-                : (atMinimum
-                      ? l10n.playbackPitchMinimumReached
-                      : l10n.playbackPitchMaximumReached),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.primary,
-            ),
-          ),
-          Text(
-            minimum != null && maximum != null
-                ? l10n.playbackAdjustmentRange(
-                    formatted(minimum),
-                    formatted(maximum),
-                  )
-                : minimum != null
-                ? l10n.playbackAdjustmentMinimum(formatted(minimum))
-                : l10n.playbackAdjustmentMaximum(formatted(maximum!)),
-            style: theme.textTheme.bodySmall,
-          ),
         ],
-      ],
+      ),
     );
   }
 

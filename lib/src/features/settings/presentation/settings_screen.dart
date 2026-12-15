@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/equalizer/data/eq_platform_support.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
@@ -530,6 +531,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             touchDock: showsMiniPlayerStyleRow(context),
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
+            fastSeek: navisFastSeekSupported(),
           ),
           lexicon: lexicon,
         );

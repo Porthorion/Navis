@@ -1057,7 +1057,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsSyncMobileData.
   ///
   /// In en, this message translates to:
-  /// **'wifi metered cellular battery background'**
+  /// **'stop using mobile data cellular data usage wifi metered battery background'**
   String get settingsSearchKeywordsSyncMobileData;
 
   /// No description provided for @settingsSearchKeywordsCoverArtCache.
@@ -1279,7 +1279,7 @@ abstract class AppLocalizations {
   /// The six chips of the empty Settings search, separated by |. Each is a phrase that finds a setting; a tap fills the field.
   ///
   /// In en, this message translates to:
-  /// **'Make Songs Louder|Use Less Mobile Data|Dark Mode|Clear Cache|Fade Between Songs|Stop Volume Jumps'**
+  /// **'Make Songs Louder|Save Mobile Data|Dark Mode|Free Up Space|Fade Between Songs|Stop Volume Jumps'**
   String get settingsSearchSuggestions;
 
   /// The two chips under a Settings search with no match, separated by |.
@@ -13620,6 +13620,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Discard Draft'**
   String get eqDiscardDraft;
+
+  /// No description provided for @settingsSearchKeywordsGapless.
+  ///
+  /// In en, this message translates to:
+  /// **'no gap between songs seamless silence between tracks continuous'**
+  String get settingsSearchKeywordsGapless;
+
+  /// No description provided for @settingsSearchKeywordsLoudness.
+  ///
+  /// In en, this message translates to:
+  /// **'make it louder boost amplify'**
+  String get settingsSearchKeywordsLoudness;
+
+  /// No description provided for @settingsSearchKeywordsWifiBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'better sound quality higher quality kbps lossless streaming over wifi'**
+  String get settingsSearchKeywordsWifiBitrate;
+
+  /// No description provided for @settingsSearchKeywordsCellularBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'save data stop using mobile data cellular lower quality kbps bandwidth'**
+  String get settingsSearchKeywordsCellularBitrate;
+
+  /// No description provided for @settingsSearchKeywordsAudioFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'flac mp3 aac opus codec transcode audio format'**
+  String get settingsSearchKeywordsAudioFormat;
+
+  /// No description provided for @settingsSearchKeywordsFastSeeking.
+  ///
+  /// In en, this message translates to:
+  /// **'seek scrub skip jump position faster'**
+  String get settingsSearchKeywordsFastSeeking;
+
+  /// No description provided for @settingsSearchKeywordsResetPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'restore defaults reset playback settings'**
+  String get settingsSearchKeywordsResetPlayback;
+
+  /// No description provided for @settingsSearchKeywordsRollingBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'cache size free up space storage limit streaming cache disk'**
+  String get settingsSearchKeywordsRollingBudget;
+
+  /// No description provided for @settingsSearchKeywordsClearRolling.
+  ///
+  /// In en, this message translates to:
+  /// **'free up space delete clear streaming cache storage'**
+  String get settingsSearchKeywordsClearRolling;
+
+  /// No description provided for @settingsSearchKeywordsCoverArtMax.
+  ///
+  /// In en, this message translates to:
+  /// **'album art takes too much space cover images storage limit'**
+  String get settingsSearchKeywordsCoverArtMax;
+
+  /// No description provided for @settingsSearchKeywordsCoverArtUnlimited.
+  ///
+  /// In en, this message translates to:
+  /// **'unlimited keep all cover images album art storage'**
+  String get settingsSearchKeywordsCoverArtUnlimited;
+
+  /// No description provided for @settingsSearchKeywordsClearCoverArt.
+  ///
+  /// In en, this message translates to:
+  /// **'free up space album art delete cover images'**
+  String get settingsSearchKeywordsClearCoverArt;
+
+  /// No description provided for @settingsSearchKeywordsDeletePresets.
+  ///
+  /// In en, this message translates to:
+  /// **'remove saved looks presets delete'**
+  String get settingsSearchKeywordsDeletePresets;
+
+  /// No description provided for @settingsSearchKeywordsResetLibraryCache.
+  ///
+  /// In en, this message translates to:
+  /// **'rebuild library fix missing songs reset broken'**
+  String get settingsSearchKeywordsResetLibraryCache;
+
+  /// No description provided for @settingsSearchKeywordsSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'speed up playback faster slower tempo audiobook podcast'**
+  String get settingsSearchKeywordsSpeed;
+
+  /// No description provided for @settingsSearchKeywordsPitch.
+  ///
+  /// In en, this message translates to:
+  /// **'chipmunk pitch higher lower semitones key'**
+  String get settingsSearchKeywordsPitch;
+
+  /// No description provided for @settingsSearchKeywordsSyncNow.
+  ///
+  /// In en, this message translates to:
+  /// **'sync library refresh update rescan'**
+  String get settingsSearchKeywordsSyncNow;
+
+  /// No description provided for @settingsSearchKeywordsSyncInterval.
+  ///
+  /// In en, this message translates to:
+  /// **'how often does it sync automatic background schedule every hours'**
+  String get settingsSearchKeywordsSyncInterval;
+
+  /// No description provided for @settingsSearchKeywordsRepairLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'library is broken missing songs fix rebuild repair metadata'**
+  String get settingsSearchKeywordsRepairLibrary;
+
+  /// No description provided for @settingsSearchKeywordsSyncDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'sync status planner worker troubleshooting'**
+  String get settingsSearchKeywordsSyncDetails;
+
+  /// No description provided for @settingsSearchKeywordsSignOut.
+  ///
+  /// In en, this message translates to:
+  /// **'log out logout sign off switch account disconnect'**
+  String get settingsSearchKeywordsSignOut;
+
+  /// No description provided for @settingsSearchKeywordsTechnicalDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'api version auth mode troubleshooting server info'**
+  String get settingsSearchKeywordsTechnicalDetails;
 }
 
 class _AppLocalizationsDelegate
