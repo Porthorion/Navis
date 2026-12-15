@@ -103,20 +103,31 @@ class _CoverFirstStackDelegate extends MultiChildLayoutDelegate {
   @override
   void performLayout(Size size) {
     final pad = tablet ? 24.0 : 0.0;
-    final reserve = bottomReserve == null
-        ? 0.0
-        : bottomReserve!.progress.value * bottomReserve!.full;
-    final page = Size(size.width, math.max(size.height - reserve, 0));
     final controlsSize = layoutChild(
       controls,
       BoxConstraints(
         maxWidth: column,
         maxHeight: math.max(
-          page.height - pad - NowPlayingPhoneLayout.artFloorMin,
+          size.height - pad - NowPlayingPhoneLayout.artFloorMin,
           0,
         ),
       ),
     );
+    // The panel takes what the controls and the band floor leave; a body too
+    // short for it lets the sheet overlay the rest instead of overflowing.
+    final reserve = bottomReserve == null
+        ? 0.0
+        : math.min(
+            bottomReserve!.progress.value * bottomReserve!.full,
+            math.max(
+              size.height -
+                  pad -
+                  controlsSize.height -
+                  NowPlayingPhoneLayout.artFloorMin,
+              0,
+            ),
+          );
+    final page = Size(size.width, size.height - reserve);
     final bandHeight = nowPlayingCoverFirstBand(
       page: page,
       controls: controlsSize.height,

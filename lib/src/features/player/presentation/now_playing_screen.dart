@@ -3539,9 +3539,28 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final peekTop = peekStop.top + topShift;
         // What the panel takes of the body at the Peek (its height and the
         // gap above it); the drag scales it by the sheet's progress.
-        final peekReserve =
+        final peekPanel =
             nowPlayingUpNextPeekHeight(context, peekStop.rows, compact: true) +
             nowPlayingUpNextRowGap;
+        // Capped to what the body can pay: a body too short for even the
+        // header-only panel (split screen) lets the sheet overlay the rest.
+        // Cover First caps it in its stack delegate.
+        final peekReserve = reflowing == null || coverFirst != null
+            ? peekPanel
+            : widget.layout == _NpLayout.justTheMusic
+            ? math.min(
+                peekPanel,
+                math.max<double>(
+                  0,
+                  constraints.maxHeight -
+                      (reflowing.titleBlock +
+                          reflowing.seekBlock +
+                          reflowing.transportBlock +
+                          reflowing.actionBlock +
+                          _jtmControlGaps),
+                ),
+              )
+            : math.min(peekPanel, nowPlayingPeekReserveCap(reflowing));
 
         // The one way a phone body hosts the sheet: [body] under it, a pull
         // from [claimRegions] raising it to the peek (3, 2 or 1 rows) and on

@@ -16242,85 +16242,70 @@ void main() {
       expect(peekRows, findsNWidgets(3));
     });
 
-    testWidgets('text 2.0 at 320x568: the thresholds still reach a two-row '
-        'peek', (tester) async {
+    testWidgets('text 2.0 at 320x568: the body cannot pay a row, so the peek '
+        'is the header only', (tester) async {
       await open(tester, size: const Size(320, 568), textScale: 2);
       final g = await hold(tester, onActions(tester), -100);
       await g.up();
       await bounded(tester);
       expect(header, findsOneWidget);
-      expect(peekRows, findsNWidgets(2));
+      expect(peekRows, findsNothing);
     });
 
     for (final layout in <String>['classic', 'coverFirst', 'justTheMusic']) {
-      testWidgets(
-        '$layout casting: the peek shows the cast status and the '
-        'covered action row is out of semantics; full keeps the cast header',
-        (tester) async {
-          final handle = tester.ensureSemantics();
-          final container = await open(tester, casting: true, layout: layout);
-          bool excluded(Finder f) => tester
-              .widgetList<ExcludeSemantics>(
-                find.ancestor(
-                  of: f.first,
-                  matching: find.byType(ExcludeSemantics),
-                ),
-              )
-              .any((w) => w.excluding);
-          bool actionRowExcluded() => excluded(actionRow);
-          expect(actionRowExcluded(), isFalse);
-          expect(excluded(pause), isFalse);
-          expect(seekInTree(), isTrue, reason: 'at rest');
-          await peekFrom(tester, onActions(tester));
-          expect(castStatus, findsOneWidget);
-          expect(
-            tester.widget<Text>(castStatus).data,
-            'Playing on Living Room TV',
-          );
-          expect(actionRowExcluded(), isTrue);
-          expect(excluded(pause), isTrue, reason: 'the 3-row peek covers it');
-          expect(
-            seekInTree(),
-            isFalse,
-            reason: 'the 3-row peek covers the seek',
-          );
-          container.read(playerOverlayStackProvider.notifier).showQueue();
-          await tester.pumpAndSettle();
-          expect(sheetRow, findsOneWidget);
-          expect(find.byKey(const ValueKey('castStatusLine')), findsOneWidget);
-          expect(overlay, findsNothing);
-          handle.dispose();
-        },
-      );
+      testWidgets('$layout casting: the peek shows the cast status and the '
+          'action row stays in semantics; full keeps the cast header', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        final container = await open(tester, casting: true, layout: layout);
+        bool excluded(Finder f) => tester
+            .widgetList<ExcludeSemantics>(
+              find.ancestor(
+                of: f.first,
+                matching: find.byType(ExcludeSemantics),
+              ),
+            )
+            .any((w) => w.excluding);
+        bool actionRowExcluded() => excluded(actionRow);
+        expect(actionRowExcluded(), isFalse);
+        expect(excluded(pause), isFalse);
+        expect(seekInTree(), isTrue, reason: 'at rest');
+        await peekFrom(tester, onActions(tester));
+        expect(castStatus, findsOneWidget);
+        expect(
+          tester.widget<Text>(castStatus).data,
+          'Playing on Living Room TV',
+        );
+        expect(actionRowExcluded(), isFalse);
+        expect(excluded(pause), isFalse, reason: 'never covered at the peek');
+        expect(seekInTree(), isTrue, reason: 'never covered at the peek');
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        expect(sheetRow, findsOneWidget);
+        expect(find.byKey(const ValueKey('castStatusLine')), findsOneWidget);
+        expect(overlay, findsNothing);
+        handle.dispose();
+      });
     }
 
-    for (final (size, scale, rows, seekClear) in <(Size, double, int, bool)>[
-      (const Size(390, 844), 1.0, 3, false),
-      (const Size(390, 480), 1.0, 2, false),
-      (const Size(390, 380), 1.0, 1, true),
-      (const Size(390, 480), 2.0, 1, false),
+    for (final (size, scale, rows) in <(Size, double, int)>[
+      (const Size(390, 844), 1.0, 3),
+      (const Size(390, 480), 1.0, 0),
+      (const Size(390, 380), 1.0, 0),
+      (const Size(390, 480), 2.0, 0),
     ]) {
       testWidgets('peek at ${size.width.toInt()}x${size.height.toInt()} text '
-          '$scale ($rows row${rows == 1 ? '' : 's'}): what sits under the sheet '
-          'leaves the semantics tree, what is clear stays', (tester) async {
+          '$scale ($rows row${rows == 1 ? '' : 's'}): the body re-flows, so '
+          'the controls stay in the semantics tree', (tester) async {
         final handle = tester.ensureSemantics();
         await open(tester, size: size, textScale: scale);
         expect(pauseInTree(tester), isTrue, reason: 'at rest');
         expect(seekInTree(), isTrue, reason: 'at rest');
         await peekFrom(tester, onActions(tester));
         expect(peekRows, findsNWidgets(rows));
-        expect(
-          pauseInTree(tester),
-          isFalse,
-          reason: 'the transport is covered',
-        );
-        expect(
-          seekInTree(),
-          seekClear,
-          reason: seekClear
-              ? 'the seek bar is clear'
-              : 'the seek bar is covered',
-        );
+        expect(pauseInTree(tester), isTrue, reason: 'never covered');
+        expect(seekInTree(), isTrue, reason: 'never covered');
         handle.dispose();
       });
     }
@@ -16813,7 +16798,7 @@ void main() {
           final container = await openL(tester, size: const Size(390, 380));
           await peekFrom(tester, onActions(tester));
           expect(header, findsOneWidget);
-          // Focus inside Now Playing (the one-row peek leaves Pause clear).
+          // Focus inside Now Playing (the controls are never covered).
           FocusManager.instance.rootScope.descendants
               .firstWhere(
                 (n) =>
@@ -16845,7 +16830,7 @@ void main() {
           expect(header, findsOneWidget);
         });
 
-        testWidgets('the covered controls leave the semantics tree', (
+        testWidgets('the controls stay in the semantics tree at the peek', (
           tester,
         ) async {
           final handle = tester.ensureSemantics();
@@ -16853,8 +16838,8 @@ void main() {
           expect(pauseInTree(tester), isTrue, reason: 'at rest');
           expect(seekInTree(), isTrue, reason: 'at rest');
           await peekFrom(tester, onActions(tester));
-          expect(pauseInTree(tester), isFalse);
-          expect(seekInTree(), isFalse);
+          expect(pauseInTree(tester), isTrue, reason: 'never covered');
+          expect(seekInTree(), isTrue, reason: 'never covered');
           handle.dispose();
         });
       });

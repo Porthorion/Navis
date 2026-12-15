@@ -92,6 +92,30 @@ NowPlayingPhoneLayout nowPlayingPeekReflow(
         bottom: reserve,
       );
 
+/// The most of the body [layout]'s Classic column can give a Peek panel: its
+/// own bottom gap, the slack and the gaps down to their minima, and the cover
+/// down to its floor. A body too short to pay the panel (split screen) hands
+/// the sheet the rest to overlay, never a RenderFlex overflow.
+double nowPlayingPeekReserveCap(NowPlayingPhoneLayout layout) {
+  final fit = _slackFirst(layout, double.infinity);
+  final gaps =
+      layout.aboveArt +
+      layout.artToTitle +
+      layout.afterTitle +
+      layout.afterInfo +
+      layout.afterSeek +
+      layout.afterTransport -
+      (fit.aboveArt +
+          fit.artToTitle +
+          fit.afterTitle +
+          fit.afterInfo +
+          fit.afterSeek +
+          fit.afterTransport);
+  return layout.bottom +
+      gaps +
+      math.max<double>(0, layout.artSize - NowPlayingPhoneLayout.artFloorMin);
+}
+
 /// NPW1 P3a: where the What's Next sheet rests at its half stop: [top] is the
 /// sheet's top, [rows] the upcoming rows it shows (the last one touches the
 /// bottom), [slack] the room the half header block shares between its gaps.

@@ -4682,12 +4682,12 @@ void main() {
     group('QU1 E peek re-flow', () {
       final peekPanel = find.byType(NowPlayingUpNextPeek);
 
-      Future<void> toPeek(WidgetTester tester) async {
+      Future<void> toPeek(WidgetTester tester, {double pull = -300}) async {
         tester.state<NowPlayingQueueSheetState>(
             find.byType(NowPlayingQueueSheet),
           )
           ..dragStart()
-          ..dragUpdate(-300)
+          ..dragUpdate(pull)
           ..dragEnd(0);
         await settleSheet(tester);
       }
@@ -4764,6 +4764,40 @@ void main() {
             );
             expect(tester.takeException(), isNull);
             handle.dispose();
+          }, skip: !sqliteAvailable);
+        }
+      }
+
+      // A body too short to pay the panel (split screen): the sheet overlays
+      // the remainder, never a RenderFlex overflow.
+      for (final layout in const <String>[
+        'classic',
+        'coverFirst',
+        'justTheMusic',
+      ]) {
+        // ponytail: Just the Music at 320 dp overflows at rest, before any peek
+        // (its controls column alone is taller); not E's to fix.
+        for (final size in <Size>[
+          const Size(390, 380),
+          if (layout != 'justTheMusic') const Size(390, 320),
+        ]) {
+          testWidgets('$layout ${size.width.toInt()}x${size.height.toInt()}: '
+              'a body too short for the peek overflows nothing', (
+            tester,
+          ) async {
+            await pump(tester, size, layout: layout);
+            final hittableAtRest = play.hitTestable().evaluate().isNotEmpty;
+            await toPeek(tester, pull: -70);
+            expect(header, findsOneWidget);
+            expect(tester.takeException(), isNull);
+            // Where the transport is not under the sheet it stays hittable
+            // (a body that cannot show it at rest is no peek's doing).
+            if (hittableAtRest &&
+                size.height >= 380 &&
+                tester.getRect(play).bottom <=
+                    tester.getRect(header).top + 0.5) {
+              expect(play.hitTestable(), findsOneWidget);
+            }
           }, skip: !sqliteAvailable);
         }
       }
