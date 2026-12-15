@@ -4,6 +4,12 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/downloads/domain/download_preferences.dart'
+    show kDownloadFormatOptions;
+import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart'
+    show downloadFormatLabel;
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart'
+    show EqPreset;
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
@@ -42,6 +48,14 @@ enum SettingsRowAvailability {
   /// Fast Seeking: only where the audio backend supports it.
   fastSeek,
 
+  /// Download on Wi-Fi Only: only where downloads can use mobile data (not on
+  /// the desktop runtime).
+  mobileData,
+
+  /// The custom download folder's own controls: not on iOS, where the page
+  /// shows a static Files-app tile instead.
+  customFolder,
+
   /// Cast Devices and its options: only while casting is enabled.
   casting;
 
@@ -50,12 +64,16 @@ enum SettingsRowAvailability {
     required bool desktop,
     bool casting = true,
     bool fastSeek = true,
+    bool mobileData = true,
+    bool customFolder = true,
   }) => switch (this) {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
     lyricsStage => desktop,
     SettingsRowAvailability.casting => casting,
     SettingsRowAvailability.fastSeek => fastSeek,
+    SettingsRowAvailability.mobileData => mobileData,
+    SettingsRowAvailability.customFolder => customFolder,
   };
 }
 
@@ -146,6 +164,38 @@ enum SettingsSearchItem {
   experimental(SettingsPage.playback),
   resetPlayback(SettingsPage.playback),
   eqPreset(SettingsPage.equalizer),
+  eqEdit(SettingsPage.equalizer),
+  eqAutoHeadroom(SettingsPage.equalizer),
+  eqResetFlat(SettingsPage.equalizer),
+  downloadQuality(SettingsPage.downloads),
+  downloadFormat(SettingsPage.downloads),
+  autoDownloadLiked(SettingsPage.downloads),
+  wifiOnlyDownloads(
+    SettingsPage.downloads,
+    availability: SettingsRowAvailability.mobileData,
+  ),
+  downloadsAdvanced(SettingsPage.downloads, kind: SettingsSearchKind.section),
+  concurrentDownloads(SettingsPage.downloads, parent: downloadsAdvanced),
+  customFolder(SettingsPage.downloads, parent: downloadsAdvanced),
+  chooseFolder(
+    SettingsPage.downloads,
+    parent: downloadsAdvanced,
+    gate: customFolder,
+    availability: SettingsRowAvailability.customFolder,
+  ),
+  rescanDownloads(
+    SettingsPage.downloads,
+    parent: downloadsAdvanced,
+    gate: customFolder,
+    availability: SettingsRowAvailability.customFolder,
+  ),
+  manualMatching(
+    SettingsPage.downloads,
+    parent: downloadsAdvanced,
+    gate: customFolder,
+    availability: SettingsRowAvailability.customFolder,
+  ),
+  removeAllDownloads(SettingsPage.downloads),
   scrobbling(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
   syncLibraryNow(SettingsPage.sync),
@@ -265,9 +315,10 @@ enum SettingsSearchItem {
   /// Breadcrumb of the page levels above this row: Page › Sub-page ›
   /// parents › section. The separator is ‹ in right-to-left locales. Titles
   /// reuse the page and row strings, so a renamed row renames its path.
-  String path(AppLocalizations l) {
+  /// [leaf] adds one more crumb (a generated entry's name).
+  String path(AppLocalizations l, {String? leaf}) {
     final sep = Bidi.isRtlLanguage(l.localeName) ? ' ‹ ' : ' › ';
-    return _crumbs(l).join(sep);
+    return <String>[..._crumbs(l), ?leaf].join(sep);
   }
 
   List<String> _crumbs(AppLocalizations l) {
@@ -915,6 +966,106 @@ enum SettingsSearchItem {
         title: l.eqPresetLabel,
         helper: null,
         intents: null,
+        options: [l.eqFindInAutoEq],
+        section: null,
+      ),
+      eqEdit => (
+        title: l.eqEditPreset,
+        helper: null,
+        intents: l.settingsSearchKeywordsEqEdit,
+        options: null,
+        section: null,
+      ),
+      eqAutoHeadroom => (
+        title: l.eqAutoHeadroom,
+        helper: l.eqAutoHeadroomDescription,
+        intents: l.settingsSearchKeywordsAutoHeadroom,
+        options: null,
+        section: l.eqOutput,
+      ),
+      eqResetFlat => (
+        title: l.eqReset,
+        helper: null,
+        intents: l.settingsSearchKeywordsEqReset,
+        options: null,
+        section: l.eqOutput,
+      ),
+      downloadQuality => (
+        title: l.downloadsSettingsQualityLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsDownloadQuality,
+        options: [l.downloadsSettingsQualityAsk, l.downloadQualityOriginal],
+        section: l.downloadsSettingsQualitySection,
+      ),
+      downloadFormat => (
+        title: l.downloadsSettingsFormatLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsAudioFormat,
+        options: [
+          for (final f in kDownloadFormatOptions) downloadFormatLabel(f),
+        ],
+        section: l.downloadsSettingsQualitySection,
+      ),
+      autoDownloadLiked => (
+        title: l.cacheSettingsAutoDownloadStarred,
+        helper: l.cacheSettingsAutoDownloadStarredSub,
+        intents: l.settingsSearchKeywordsAutoDownloadLiked,
+        options: null,
+        section: l.downloadsSettingsAutomaticSection,
+      ),
+      wifiOnlyDownloads => (
+        title: l.cacheSettingsWifiOnlyDownloads,
+        helper: l.cacheSettingsWifiOnlyDownloadsSub,
+        intents: l.settingsSearchKeywordsWifiOnlyDownloads,
+        options: null,
+        section: l.downloadsSettingsAutomaticSection,
+      ),
+      downloadsAdvanced => (
+        title: l.downloadsSettingsAdvancedTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsDownloadsAdvanced,
+        options: null,
+        section: null,
+      ),
+      concurrentDownloads => (
+        title: l.downloadsSettingsConcurrentTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsConcurrentDownloads,
+        options: null,
+        section: null,
+      ),
+      customFolder => (
+        title: l.downloadsCustomFolderTitle,
+        helper: l.downloadsCustomFolderSubtitle,
+        intents: l.settingsSearchKeywordsCustomFolder,
+        options: null,
+        section: null,
+      ),
+      chooseFolder => (
+        title: l.downloadsCustomFolderChooseAction,
+        helper: null,
+        intents: l.settingsSearchKeywordsCustomFolder,
+        options: null,
+        section: null,
+      ),
+      rescanDownloads => (
+        title: l.downloadsRescanTitle,
+        helper: l.downloadsRescanSubtitle,
+        intents: l.settingsSearchKeywordsRescanDownloads,
+        options: null,
+        section: null,
+      ),
+      manualMatching => (
+        title: l.downloadsManualMatchingTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsManualMatching,
+        options: null,
+        section: null,
+      ),
+      removeAllDownloads => (
+        title: l.cacheSettingsClearPermanent,
+        helper: null,
+        intents: l.settingsSearchKeywordsRemoveAllDownloads,
         options: null,
         section: null,
       ),
@@ -970,6 +1121,9 @@ List<SettingsSearchEntry> settingsSearchEntries(
   bool desktop = false,
   bool casting = true,
   bool fastSeek = true,
+  bool mobileData = true,
+  bool customFolder = true,
+  List<EqPreset> savedEqPresets = const <EqPreset>[],
 }) {
   final key = <Object?>[
     l.localeName,
@@ -977,6 +1131,9 @@ List<SettingsSearchEntry> settingsSearchEntries(
     desktop,
     casting,
     fastSeek,
+    mobileData,
+    customFolder,
+    for (final p in savedEqPresets) ...<Object?>[p.id, p.name],
     for (final c in categories) ...<Object?>[
       c.page,
       c.title,
@@ -995,6 +1152,8 @@ List<SettingsSearchEntry> settingsSearchEntries(
         desktop: desktop,
         casting: casting,
         fastSeek: fastSeek,
+        mobileData: mobileData,
+        customFolder: customFolder,
       ))
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)
@@ -1010,6 +1169,22 @@ List<SettingsSearchEntry> settingsSearchEntries(
               options: strings.options,
             );
           }(),
+    // EQ presets, built in and saved: a hit lands on the Preset row and names
+    // the preset. The cache key carries the saved presets' ids and names.
+    if (categories.any((c) => c.page == SettingsPage.equalizer))
+      for (final preset in <EqPreset>[...EqPreset.builtIns, ...savedEqPresets])
+        SettingsSearchEntry(
+          title: preset.name,
+          icon: categories
+              .firstWhere((c) => c.page == SettingsPage.equalizer)
+              .icon,
+          item: SettingsSearchItem.eqPreset,
+          path: SettingsSearchItem.eqPreset.path(
+            l,
+            leaf: SettingsSearchItem.eqPreset.strings(l).title,
+          ),
+          opt: preset.id,
+        ),
   ];
   _entriesCache = (key: key, entries: entries);
   return entries;

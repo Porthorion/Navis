@@ -12,6 +12,8 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
+import 'package:navis/src/routing/desktop_layout.dart'
+    show debugDesktopRuntimeOverride;
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
@@ -85,13 +87,7 @@ final _unindexed = <String, Map<String, String>>{
   },
   'cache': {},
   'downloads': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Advanced': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Auto-Download Liked': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Download Quality': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Open': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Remove All': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Transcode Format': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Open': 'button in the usage card that opens the Downloads manager',
   },
   'sync': {},
   'playback': {
@@ -336,12 +332,8 @@ final _unindexed = <String, Map<String, String>>{
     'Use Updates': 'unmigrated control, becomes an entry in SS1 P5c',
   },
   'equalizer': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Automatic Headroom': 'unmigrated control, becomes an entry in SS1 P5b',
     'Configured frequency response':
-        'unmigrated control, becomes an entry in SS1 P5b',
-    'Edit Preset': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Reset to Flat': 'unmigrated control, becomes an entry in SS1 P5b',
+        'the response curve is a shortcut to Edit Preset, which is indexed',
   },
   'integrations-autoeq': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -679,7 +671,12 @@ void main() {
               i.parent != SettingsSearchItem.castDevices &&
               // Pitch and Fast Seeking exist only where the audio backend supports them.
               i != SettingsSearchItem.pitch &&
-              i != SettingsSearchItem.fastSeeking,
+              i != SettingsSearchItem.fastSeeking &&
+              // Wi-Fi Only Downloads is built off the desktop runtime only.
+              i != SettingsSearchItem.wifiOnlyDownloads &&
+              // Advanced is built open only for a focus on one of its rows
+              // (the test below).
+              i.parent != SettingsSearchItem.downloadsAdvanced,
         )) {
           final targets = find.byWidgetPredicate(
             (w) => w is SettingsSearchTarget && w.item == item,
@@ -762,6 +759,34 @@ void main() {
       expect(covered, contains(item.location), reason: item.name);
     }
   });
+
+  // Rows the page-wide loop above skips: built only for a focus (Advanced
+  // opens for a focus on one of its rows) or off the desktop runtime.
+  for (final (item, mobile) in [
+    (SettingsSearchItem.concurrentDownloads, false),
+    (SettingsSearchItem.customFolder, false),
+    (SettingsSearchItem.wifiOnlyDownloads, true),
+  ]) {
+    testWidgets('Downloads mounts the target of ${item.name}', (tester) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      debugDesktopRuntimeOverride = !mobile;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      await _plain(false, (f) => DownloadSettingsScreen(focus: f))(
+        tester,
+        database,
+        item,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is SettingsSearchTarget && w.item == item,
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    });
+  }
 
   testWidgets('an unwrapped row is caught even when its label is an entry '
       'title elsewhere', (tester) async {

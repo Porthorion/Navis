@@ -19,20 +19,27 @@ import 'package:navis/src/features/settings/presentation/settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
+import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart'
+    show downloadsInFilesAppProvider;
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/fake_eq_controller.dart';
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
-final _overrides = [
+final _fakeEq = equalizerProvider.overrideWith(FakeEqController.new);
+
+final _baseOverrides = [
   pendingSetupHighlightsProvider.overrideWithValue(const <SetupHighlight>{}),
   pendingUnavailableCountProvider.overrideWith((ref) => Stream.value(0)),
   appSettingsProvider.overrideWithValue(
     const AsyncData(AppSettingsModel.defaults()),
   ),
 ];
+
+final _overrides = [_fakeEq, ..._baseOverrides];
 
 Future<GoRouter> _pump(
   WidgetTester tester, {
@@ -42,6 +49,8 @@ Future<GoRouter> _pump(
   TextDirection? direction,
   bool dark = false,
   List<Override> overrides = const <Override>[],
+  // Replaces the default fake EQ controller.
+  Override? eq,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final router = GoRouter(
@@ -58,7 +67,7 @@ Future<GoRouter> _pump(
   );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [..._overrides, ...overrides],
+      overrides: [eq ?? _fakeEq, ..._baseOverrides, ...overrides],
       child: MaterialApp.router(
         routerConfig: router,
         theme: dark ? ThemeData.dark() : null,
@@ -721,7 +730,8 @@ void main() {
     testWidgets('a sheet-option result keeps its option on the pane route', (
       tester,
     ) async {
-      await _pump(tester, size: _desktopSize, desktop: true);
+      // Tall: "Track" also matches rows above ReplayGain (P5b Downloads rows).
+      await _pump(tester, size: const Size(1280, 1400), desktop: true);
       await _type(tester, _l10n.playbackSettingsReplayGainModeTrack);
       await tester.tap(_result(_l10n.playbackSettingsReplayGainModeLabel));
       await tester.pumpAndSettle();
@@ -753,6 +763,67 @@ void main() {
           .request();
       await tester.pumpAndSettle();
       expect(query(tester), isEmpty);
+    });
+  });
+
+  group('screen wiring of the index inputs (SS1 P5b)', () {
+    final saved = EqPreset(
+      id: 'saved:zzyx',
+      name: 'Zzyx Headphones',
+      configuration: EqConfiguration.flat(),
+    );
+
+    testWidgets('saved EQ presets from the controller are searchable', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        overrides: [
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+        ],
+        eq: equalizerProvider.overrideWith(
+          () => FakeEqController(
+            initial: EqState(
+              configuration: EqConfiguration.flat(),
+              presets: [saved],
+            ),
+          ),
+        ),
+      );
+      await _type(tester, 'zzyx');
+      expect(_result(saved.name), findsOneWidget);
+    });
+
+    testWidgets('on iOS the Files-app page has no folder-row results', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        overrides: [downloadsInFilesAppProvider.overrideWithValue(true)],
+      );
+      await _type(tester, _l10n.downloadsRescanTitle);
+      expect(_result(_l10n.downloadsRescanTitle), findsNothing);
+    });
+
+    testWidgets('elsewhere the folder rows are results', (tester) async {
+      await _pump(tester);
+      await _type(tester, _l10n.downloadsRescanTitle);
+      expect(_result(_l10n.downloadsRescanTitle), findsOneWidget);
+    });
+
+    testWidgets('searching never starts the EQ controller where the '
+        'Equalizer page is not listed', (tester) async {
+      var builds = 0;
+      await _pump(
+        tester,
+        overrides: [
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.unavailable),
+        ],
+        eq: equalizerProvider.overrideWith(() => _CountingEq(() => builds++)),
+      );
+      await _type(tester, 'zzyx');
+      await _type(tester, 'download');
+      expect(builds, 0);
     });
   });
 
@@ -843,4 +914,17 @@ void main() {
       expect(c.offset, 0);
     });
   });
+}
+
+/// An EQ controller that counts how often it is built.
+class _CountingEq extends FakeEqController {
+  _CountingEq(this.onBuild);
+
+  final void Function() onBuild;
+
+  @override
+  Future<EqState> build() {
+    onBuild();
+    return super.build();
+  }
 }

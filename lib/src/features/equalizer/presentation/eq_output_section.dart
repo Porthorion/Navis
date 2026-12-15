@@ -7,6 +7,7 @@ import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_painter.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 /// Output settings, inline on the Equalizer page (which scrolls it): automatic
 /// headroom, the gain breakdown, application reason, legacy reset and
@@ -56,18 +57,21 @@ class EqOutputSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NavisSwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.eqAutoHeadroom),
-          subtitle: Text(l10n.eqAutoHeadroomDescription),
-          value: value.configuration.autoHeadroom,
-          onChanged: editing
-              ? null
-              : (enabled) => unawaited(
-                  controller.setConfiguration(
-                    value.configuration.copyWith(autoHeadroom: enabled),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.eqAutoHeadroom,
+          child: NavisSwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.eqAutoHeadroom),
+            subtitle: Text(l10n.eqAutoHeadroomDescription),
+            value: value.configuration.autoHeadroom,
+            onChanged: editing
+                ? null
+                : (enabled) => unawaited(
+                    controller.setConfiguration(
+                      value.configuration.copyWith(autoHeadroom: enabled),
+                    ),
                   ),
-                ),
+          ),
         ),
         if (!value.configuration.autoHeadroom)
           Text(
@@ -112,20 +116,23 @@ class EqOutputSection extends ConsumerWidget {
           ),
         if (value.recoveryMessage != null) Text(value.recoveryMessage!),
         const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: editing
-              ? null
-              : () => unawaited(
-                  controller.setConfiguration(
-                    EqConfiguration.flat(
-                      mode: value.configuration.mode == EqMode.importedFixed
-                          ? EqMode.advanced
-                          : value.configuration.mode,
-                    ).copyWith(enabled: value.configuration.enabled),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.eqResetFlat,
+          child: OutlinedButton.icon(
+            onPressed: editing
+                ? null
+                : () => unawaited(
+                    controller.setConfiguration(
+                      EqConfiguration.flat(
+                        mode: value.configuration.mode == EqMode.importedFixed
+                            ? EqMode.advanced
+                            : value.configuration.mode,
+                      ).copyWith(enabled: value.configuration.enabled),
+                    ),
                   ),
-                ),
-          icon: const Icon(Icons.restart_alt),
-          label: Text(l10n.eqReset),
+            icon: const Icon(Icons.restart_alt),
+            label: Text(l10n.eqReset),
+          ),
         ),
         if (value.origin?.source != null)
           ExpansionTile(

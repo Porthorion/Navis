@@ -302,69 +302,88 @@ class _DownloadSettingsScreenState
       );
     } else {
       final advanced = <Widget>[
-        const _ConcurrentDownloadsTile(),
+        const SettingsSearchTarget(
+          item: SettingsSearchItem.concurrentDownloads,
+          child: _ConcurrentDownloadsTile(),
+        ),
         if (inFilesApp)
-          ListTile(
-            key: const ValueKey<String>('downloadsFilesAppTile'),
-            contentPadding: rowPadding,
-            leading: const Icon(Icons.folder_outlined),
-            title: Text(l10n.downloadsFilesAppTitle),
-            subtitle: Text(l10n.downloadsFilesAppSubtitle),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.customFolder,
+            child: ListTile(
+              key: const ValueKey<String>('downloadsFilesAppTile'),
+              contentPadding: rowPadding,
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(l10n.downloadsFilesAppTitle),
+              subtitle: Text(l10n.downloadsFilesAppSubtitle),
+            ),
           )
         else
-          NavisSwitchListTile(
-            key: const ValueKey<String>('downloadsCustomFolderSwitch'),
-            contentPadding: rowPadding,
-            title: Text(l10n.downloadsCustomFolderTitle),
-            subtitle:
-                _supportsCustomDownloadFolderSelection &&
-                    customFolderEnabled &&
-                    customFolderPath != null
-                ? _CustomFolderLabel(path: customFolderPath)
-                : Text(
-                    _supportsCustomDownloadFolderSelection
-                        ? l10n.downloadsCustomFolderSubtitle
-                        : l10n.downloadsCustomFolderUnsupported,
-                  ),
-            value: customFolderEnabled,
-            onChanged: _supportsCustomDownloadFolderSelection
-                ? (enabled) => toggleCustomDownloadFolder(context, ref, enabled)
-                : null,
+          SettingsSearchTarget(
+            item: SettingsSearchItem.customFolder,
+            child: NavisSwitchListTile(
+              key: const ValueKey<String>('downloadsCustomFolderSwitch'),
+              contentPadding: rowPadding,
+              title: Text(l10n.downloadsCustomFolderTitle),
+              subtitle:
+                  _supportsCustomDownloadFolderSelection &&
+                      customFolderEnabled &&
+                      customFolderPath != null
+                  ? _CustomFolderLabel(path: customFolderPath)
+                  : Text(
+                      _supportsCustomDownloadFolderSelection
+                          ? l10n.downloadsCustomFolderSubtitle
+                          : l10n.downloadsCustomFolderUnsupported,
+                    ),
+              value: customFolderEnabled,
+              onChanged: _supportsCustomDownloadFolderSelection
+                  ? (enabled) =>
+                        toggleCustomDownloadFolder(context, ref, enabled)
+                  : null,
+            ),
           ),
         if (_supportsCustomDownloadFolderSelection && customFolderEnabled) ...[
-          ListTile(
-            contentPadding: rowPadding,
-            leading: const Icon(Icons.folder_open_outlined),
-            title: Text(l10n.downloadsCustomFolderChooseAction),
-            subtitle: _CustomFolderLabel(path: customFolderPath),
-            onTap: () => pickCustomDownloadFolder(context, ref),
-          ),
-          ListTile(
-            contentPadding: rowPadding,
-            leading: const Icon(Icons.manage_search_outlined),
-            title: Text(l10n.downloadsRescanTitle),
-            subtitle: Text(l10n.downloadsRescanSubtitle),
-            onTap: _rescanCustomDownloadFolder,
-          ),
-          ListTile(
-            contentPadding: rowPadding,
-            enabled: manualMatching.needsManualMatching,
-            leading: const Icon(Icons.rule_folder_outlined),
-            title: Text(l10n.downloadsManualMatchingTitle),
-            subtitle: Text(
-              manualMatching.needsManualMatching
-                  ? l10n.downloadsManualMatchingPending(
-                      manualMatching.pendingCount,
-                    )
-                  : l10n.downloadsManualMatchingNone,
+          SettingsSearchTarget(
+            item: SettingsSearchItem.chooseFolder,
+            child: ListTile(
+              contentPadding: rowPadding,
+              leading: const Icon(Icons.folder_open_outlined),
+              title: Text(l10n.downloadsCustomFolderChooseAction),
+              subtitle: _CustomFolderLabel(path: customFolderPath),
+              onTap: () => pickCustomDownloadFolder(context, ref),
             ),
-            trailing: _ManualMatchingCount(
-              count: manualMatching.pendingCount,
+          ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.rescanDownloads,
+            child: ListTile(
+              contentPadding: rowPadding,
+              leading: const Icon(Icons.manage_search_outlined),
+              title: Text(l10n.downloadsRescanTitle),
+              subtitle: Text(l10n.downloadsRescanSubtitle),
+              onTap: _rescanCustomDownloadFolder,
+            ),
+          ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.manualMatching,
+            child: ListTile(
+              contentPadding: rowPadding,
               enabled: manualMatching.needsManualMatching,
+              leading: const Icon(Icons.rule_folder_outlined),
+              title: Text(l10n.downloadsManualMatchingTitle),
+              subtitle: Text(
+                manualMatching.needsManualMatching
+                    ? l10n.downloadsManualMatchingPending(
+                        manualMatching.pendingCount,
+                      )
+                    : l10n.downloadsManualMatchingNone,
+              ),
+              trailing: _ManualMatchingCount(
+                count: manualMatching.pendingCount,
+                enabled: manualMatching.needsManualMatching,
+              ),
+              onTap: manualMatching.needsManualMatching
+                  ? _openManualMatching
+                  : null,
             ),
-            onTap: manualMatching.needsManualMatching
-                ? _openManualMatching
-                : null,
           ),
         ],
         const DownloadMissingSection(),
@@ -418,78 +437,99 @@ class _DownloadSettingsScreenState
                 title: l10n.downloadsSettingsAutomaticSection,
                 level: AppearanceHeadingLevel.section,
               ),
-              NavisSwitchListTile(
-                key: const ValueKey<String>('downloadsAutoDownloadLikedSwitch'),
-                contentPadding: rowPadding,
-                title: Text(l10n.cacheSettingsAutoDownloadStarred),
-                subtitle: Text(l10n.cacheSettingsAutoDownloadStarredSub),
-                value: ref.watch(autoDownloadStarredOnWifiProvider),
-                onChanged: _updateAutoDownloadLiked,
+              SettingsSearchTarget(
+                item: SettingsSearchItem.autoDownloadLiked,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>(
+                    'downloadsAutoDownloadLikedSwitch',
+                  ),
+                  contentPadding: rowPadding,
+                  title: Text(l10n.cacheSettingsAutoDownloadStarred),
+                  subtitle: Text(l10n.cacheSettingsAutoDownloadStarredSub),
+                  value: ref.watch(autoDownloadStarredOnWifiProvider),
+                  onChanged: _updateAutoDownloadLiked,
+                ),
               ),
               if (!isDesktopRuntime)
-                NavisSwitchListTile(
-                  contentPadding: rowPadding,
-                  title: Text(l10n.cacheSettingsWifiOnlyDownloads),
-                  subtitle: Text(l10n.cacheSettingsWifiOnlyDownloadsSub),
-                  value: ref.watch(wifiOnlyDownloadsProvider),
-                  onChanged: _updateWifiOnlyDownloads,
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.wifiOnlyDownloads,
+                  child: NavisSwitchListTile(
+                    contentPadding: rowPadding,
+                    title: Text(l10n.cacheSettingsWifiOnlyDownloads),
+                    subtitle: Text(l10n.cacheSettingsWifiOnlyDownloadsSub),
+                    value: ref.watch(wifiOnlyDownloadsProvider),
+                    onChanged: _updateWifiOnlyDownloads,
+                  ),
                 ),
               const SettingsColumnBreak(),
               const SizedBox(height: 8),
-              SettingsCollapsibleGroup(
-                key: const ValueKey<String>('downloadsAdvancedGroup'),
-                leading: const Icon(Icons.tune),
-                title: l10n.downloadsSettingsAdvancedTitle,
-                buildCollapsed: false,
-                // The folder controls are what a held folder needs.
-                initiallyExpanded: customFolderEnabled || folderProblem != null,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: advanced,
+              SettingsSearchTarget(
+                item: SettingsSearchItem.downloadsAdvanced,
+                child: SettingsCollapsibleGroup(
+                  key: const ValueKey<String>('downloadsAdvancedGroup'),
+                  leading: const Icon(Icons.tune),
+                  title: l10n.downloadsSettingsAdvancedTitle,
+                  buildCollapsed: false,
+                  // The folder controls are what a held folder needs; a search
+                  // hit on one of the group's rows opens it too.
+                  initiallyExpanded:
+                      customFolderEnabled ||
+                      folderProblem != null ||
+                      widget.focus?.parent ==
+                          SettingsSearchItem.downloadsAdvanced,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: advanced,
+                  ),
                 ),
               ),
               // ── Remove All Downloads, in its own box
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                child: DecoratedBox(
-                  key: const ValueKey<String>('downloadsRemoveAllBox'),
-                  decoration: BoxDecoration(
-                    color: cs.error.withValues(alpha: 0.08),
-                    border: Border.all(color: cs.error.withValues(alpha: 0.4)),
-                    borderRadius: NavisShapeData.of(context).lgAll,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Text(
-                          l10n.cacheSettingsClearPermanent,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: cs.error,
+              SettingsSearchTarget(
+                item: SettingsSearchItem.removeAllDownloads,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                  child: DecoratedBox(
+                    key: const ValueKey<String>('downloadsRemoveAllBox'),
+                    decoration: BoxDecoration(
+                      color: cs.error.withValues(alpha: 0.08),
+                      border: Border.all(
+                        color: cs.error.withValues(alpha: 0.4),
+                      ),
+                      borderRadius: NavisShapeData.of(context).lgAll,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Text(
+                            l10n.cacheSettingsClearPermanent,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: cs.error,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          l10n.downloadsSettingsRemoveAllBody(
-                            formatBytes(stats?.totalBytes ?? 0),
+                          const SizedBox(height: 4),
+                          Text(
+                            l10n.downloadsSettingsRemoveAllBody(
+                              formatBytes(stats?.totalBytes ?? 0),
+                            ),
+                            style: theme.textTheme.bodyMedium,
                           ),
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          key: const ValueKey<String>(
-                            'downloadsRemoveAllButton',
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            key: const ValueKey<String>(
+                              'downloadsRemoveAllButton',
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: cs.error,
+                              foregroundColor: cs.onError,
+                            ),
+                            onPressed: _clearDownloads,
+                            icon: const Icon(Icons.delete_outline),
+                            label: Text(l10n.downloadsSettingsRemoveAllAction),
                           ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: cs.error,
-                            foregroundColor: cs.onError,
-                          ),
-                          onPressed: _clearDownloads,
-                          icon: const Icon(Icons.delete_outline),
-                          label: Text(l10n.downloadsSettingsRemoveAllAction),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -545,7 +585,7 @@ class _DownloadQualitySettings extends ConsumerWidget {
     return Column(
       children: <Widget>[
         SettingsChoiceRow<String>(
-          searchItem: null,
+          searchItem: SettingsSearchItem.downloadQuality,
           key: const ValueKey<String>('downloadQualityMode'),
           keyPrefix: 'download-quality',
           title: l10n.downloadsSettingsQualityLabel,
@@ -582,7 +622,7 @@ class _DownloadQualitySettings extends ConsumerWidget {
         ),
         // Original quality is never transcoded, so the format does not apply.
         SettingsChoiceRow<String>(
-          searchItem: null,
+          searchItem: SettingsSearchItem.downloadFormat,
           key: const ValueKey<String>('downloadFormat'),
           keyPrefix: 'download-format',
           title: l10n.downloadsSettingsFormatLabel,

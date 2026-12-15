@@ -183,16 +183,20 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
 
   /// [inline] sizes the button to its label (beside the summary); otherwise it
   /// fills the row.
-  Widget _editButton(EqState value, {bool inline = false}) => FilledButton.icon(
-    key: const ValueKey('eq-edit'),
-    focusNode: _editFocus,
-    style: FilledButton.styleFrom(
-      minimumSize: inline ? const Size(0, 52) : const Size.fromHeight(52),
-    ),
-    onPressed: _edit,
-    icon: const Icon(Icons.edit_outlined),
-    label: Text(_editLabel(value)),
-  );
+  Widget _editButton(EqState value, {bool inline = false}) =>
+      SettingsSearchTarget(
+        item: SettingsSearchItem.eqEdit,
+        child: FilledButton.icon(
+          key: const ValueKey('eq-edit'),
+          focusNode: _editFocus,
+          style: FilledButton.styleFrom(
+            minimumSize: inline ? const Size(0, 52) : const Size.fromHeight(52),
+          ),
+          onPressed: _edit,
+          icon: const Icon(Icons.edit_outlined),
+          label: Text(_editLabel(value)),
+        ),
+      );
 
   /// The preset field: label and Built In tag over the name, a chevron at the
   /// end. Tapping opens Choose a Preset anchored to it.
@@ -609,10 +613,12 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
               // and says which preset to pick; nothing is applied.
               SettingsSearchTarget(
                 item: SettingsSearchItem.eqPreset,
-                chooses: (opt) => value.allPresets
-                    .where((p) => p.id == opt)
-                    .firstOrNull
-                    ?.name,
+                chooses: (opt) => opt == l10n.eqFindInAutoEq
+                    ? opt
+                    : value.allPresets
+                          .where((p) => p.id == opt)
+                          .firstOrNull
+                          ?.name,
                 child: _selector(value),
               ),
               const SizedBox(height: 12),

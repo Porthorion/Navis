@@ -8637,4 +8637,52 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSearchKeywordsTechnicalDetails =>
       'api version auth mode troubleshooting server info';
+
+  @override
+  String get settingsSearchKeywordsDownloadQuality =>
+      'download bitrate quality transcode smaller files save space offline';
+
+  @override
+  String get settingsSearchKeywordsAutoDownloadLiked =>
+      'auto download liked songs favorites starred offline automatically';
+
+  @override
+  String get settingsSearchKeywordsWifiOnlyDownloads =>
+      'download on wifi only mobile data cellular metered';
+
+  @override
+  String get settingsSearchKeywordsDownloadsAdvanced =>
+      'concurrent folder rescan manual matching storage';
+
+  @override
+  String get settingsSearchKeywordsConcurrentDownloads =>
+      'parallel simultaneous downloads at once speed';
+
+  @override
+  String get settingsSearchKeywordsCustomFolder =>
+      'where are my downloads saved location storage directory folder sd card';
+
+  @override
+  String get settingsSearchKeywordsRescanDownloads =>
+      'import existing files find downloads in folder scan';
+
+  @override
+  String get settingsSearchKeywordsManualMatching =>
+      'match files unmatched songs missing downloads';
+
+  @override
+  String get settingsSearchKeywordsRemoveAllDownloads =>
+      'delete downloads free up space remove offline songs clear';
+
+  @override
+  String get settingsSearchKeywordsAutoHeadroom =>
+      'distortion clipping loud overload prevent volume boost';
+
+  @override
+  String get settingsSearchKeywordsEqReset =>
+      'flat reset equalizer default undo bands';
+
+  @override
+  String get settingsSearchKeywordsEqEdit =>
+      'edit copy preset bands customize adjust equalizer';
 }
