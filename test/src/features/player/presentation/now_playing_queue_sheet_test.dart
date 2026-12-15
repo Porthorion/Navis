@@ -39,6 +39,10 @@ class _QueueSpy extends QueueController {
 /// the hidden-rest mode (no host mounts it yet).
 void main() {
   Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+  // The sheet's queue rows, in queue order (the bands above have no row key).
+  final sheetRows = find.byWidgetPredicate(
+    (w) => w.key is ValueKey<(String, int)>,
+  );
   final controlsKey = GlobalKey();
 
   final upNextHeader = find.text('Up Next');
@@ -188,8 +192,7 @@ void main() {
   int rowsOnScreen(WidgetTester tester, double bodyHeight) => find
       .byWidgetPredicate((w) {
         final k = w.key;
-        return k is ValueKey<String> &&
-            k.value.startsWith('nowPlayingUpNextRow-');
+        return k is ValueKey<(String, int)>;
       })
       .evaluate()
       .where(
@@ -261,10 +264,7 @@ void main() {
           tester.getTopLeft(find.text('Up Next')).dy,
           greaterThan(fit.top - 1),
         );
-        expect(
-          tester.getRect(byKey('nowPlayingUpNextRow-2')).top,
-          lessThan(size.height),
-        );
+        expect(tester.getRect(sheetRows.at(2)).top, lessThan(size.height));
       });
     }
 
@@ -330,13 +330,17 @@ void main() {
         s.dragUpdate(-20);
         s.dragEnd(-800);
         await settle(tester);
-        expect(find.byType(QueueSheet), findsNothing, reason: 'peek, not full');
+        expect(
+          sheet(tester).debugValue,
+          sheet(tester).debugPeekValue,
+          reason: 'peek, not full',
+        );
         expect(upNextHeader, findsOneWidget);
         s = sheet(tester)..dragStart();
         s.dragUpdate(-20);
         s.dragEnd(-800);
         await settle(tester);
-        expect(find.byType(QueueSheet), findsOneWidget, reason: 'then full');
+        expect(sheet(tester).debugValue, 1, reason: 'then full');
         expect(
           container.read(queueOverlayVisibleProvider),
           isTrue,
@@ -400,7 +404,7 @@ void main() {
       const inset = 34.0;
       final container = await pumpSheet(tester, inset: inset);
       const screenBottom = 844.0 + inset;
-      final peek = byKey('nowPlayingQueueSheetPeek');
+      final peek = byKey('nowPlayingQueueSheetSurface');
       void expectTracks(double dy, String reason) {
         // From the screen bottom: the surface catches up with the stop, so it
         // may lead the finger by a few percent, never by the 34 dp strip.
@@ -440,11 +444,7 @@ void main() {
         );
       }
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('nowPlayingQueueSheetPeek')),
-        findsNothing,
-        reason: 'full queue, no peek',
-      );
+      expect(tester.getRect(peek).top, 0, reason: 'full queue');
     });
 
     testWidgets('the hidden sheet is out of the focus order', (tester) async {
@@ -686,44 +686,6 @@ void main() {
         expect(sheet(tester).debugValue, sheet(tester).debugPeekValue);
       },
     );
-
-    testWidgets('the inset strip shift is part of the revealed rows', (
-      tester,
-    ) async {
-      const inset = 60.0;
-      const body = 844.0;
-      await pumpSheet(tester, inset: inset);
-      final context = tester.element(find.byType(NowPlayingQueueSheet));
-      final stop = nowPlayingPeekStopFit(context, bodyHeight: body);
-      final halfValue = 1 - stop.top / body;
-      final builtRows = find.byWidgetPredicate((w) {
-        final k = w.key;
-        return k is ValueKey<String> &&
-            k.value.startsWith('nowPlayingUpNextRow-');
-      });
-      var discriminated = 0;
-      final s = sheet(tester)..dragStart();
-      for (var i = 0; i < 20; i++) {
-        s.dragUpdate(-10);
-        await tester.pump();
-        final p = s.debugValue;
-        final shift = (1 - (p / halfValue).clamp(0.0, 1.0)) * inset;
-        final visible = body - (1 - p) * body;
-        final expected = nowPlayingQueueRevealRows(
-          context,
-          visibleHeight: visible - shift,
-        );
-        final naive = nowPlayingQueueRevealRows(
-          context,
-          visibleHeight: visible,
-        );
-        if (expected != naive) discriminated++;
-        expect(builtRows, findsNWidgets(expected), reason: 'p = $p');
-      }
-      expect(discriminated, greaterThan(0), reason: 'the drag crosses a row');
-      s.dragCancel();
-      await tester.pumpAndSettle();
-    });
   });
 
   group('FL1: a fast upward fling skips the half stop', () {

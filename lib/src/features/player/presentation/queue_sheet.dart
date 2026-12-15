@@ -9,6 +9,8 @@ import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart'
+    show nowPlayingQueueHeaderHeight;
 import 'package:navis/src/features/player/presentation/queue_current_row_centering.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
@@ -42,6 +44,9 @@ class QueueSheet extends ConsumerWidget {
     this.showCloseButton = true,
     this.showBottomBar = false,
     this.collapseButton = false,
+    this.bandsReveal = 1,
+    this.listInteractive = true,
+    this.barReveal = 1,
     super.key,
   });
 
@@ -63,6 +68,17 @@ class QueueSheet extends ConsumerWidget {
   /// start of the header. Pair it with `showCloseButton: false`: the phone
   /// header's own close button is a separate `Icons.close`.
   final bool collapseButton;
+
+  /// The phone list's History fold and current row, 0 (the list starts at the
+  /// next song) to 1; the sheet drives it from its position.
+  final double bandsReveal;
+
+  /// False below full: the phone list's rows only tap to play.
+  final bool listInteractive;
+
+  /// The phone bottom bar, 0..1. Below 1 it is laid out but invisible, out of
+  /// semantics and focus, so the list's viewport never changes size.
+  final double barReveal;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -138,7 +154,8 @@ class QueueSheet extends ConsumerWidget {
               : phoneBar
               ? QueueUpNextList(
                   scrollController: scrollController,
-                  interactive: true,
+                  interactive: listInteractive,
+                  bandsReveal: bandsReveal,
                   sheetDragActive: sheetDragActive,
                   onReorderDragChanged: onReorderDragChanged,
                   onItemSwipeActiveChanged: onItemSwipeActiveChanged,
@@ -204,11 +221,14 @@ class QueueSheet extends ConsumerWidget {
                 ),
         ),
         if (phoneBar)
-          _QueueBottomBar(
-            queueIds: queueIds,
-            actionsDisabled: actionsDisabled,
-            isRadio: isRadio,
-            bottomInset: inset,
+          _BarReveal(
+            reveal: barReveal,
+            child: _QueueBottomBar(
+              queueIds: queueIds,
+              actionsDisabled: actionsDisabled,
+              isRadio: isRadio,
+              bottomInset: inset,
+            ),
           ),
       ],
     );
@@ -317,77 +337,83 @@ class _QueueSheetHeader extends ConsumerWidget {
           padding: EdgeInsetsDirectional.only(
             start: phoneBar ? 20 : 8,
             end: 8,
-            top: 4,
-            bottom: 4,
+            top: phoneBar ? 0 : 4,
+            bottom: phoneBar ? 0 : 4,
           ),
-          child: Row(
-            children: <Widget>[
-              if (collapseButton && !phoneBar) ...<Widget>[
-                collapse,
-                const SizedBox(width: 4),
-              ],
-              if (showCloseButton && !phoneBar) ...<Widget>[
-                closeButton,
-                const SizedBox(width: 4),
-              ],
-              Expanded(
-                child: Column(
-                  key: const ValueKey<String>('queueHeaderTitleBlock'),
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    CastTitleWithStatus(
-                      title: phoneBar
-                          ? l10n.nowPlayingUpNextTitle
-                          : l10n.queueTitle,
-                      titleStyle: phoneBar
-                          ? theme.textTheme.titleLarge
-                          : theme.textTheme.titleMedium,
-                    ),
-                  ],
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: phoneBar ? nowPlayingQueueHeaderHeight(context) : 0,
+            ),
+            child: Row(
+              children: <Widget>[
+                if (collapseButton && !phoneBar) ...<Widget>[
+                  collapse,
+                  const SizedBox(width: 4),
+                ],
+                if (showCloseButton && !phoneBar) ...<Widget>[
+                  closeButton,
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: Column(
+                    key: const ValueKey<String>('queueHeaderTitleBlock'),
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      CastTitleWithStatus(
+                        title: phoneBar
+                            ? l10n.nowPlayingUpNextTitle
+                            : l10n.queueTitle,
+                        titleStyle: phoneBar
+                            ? theme.textTheme.titleLarge
+                            : theme.textTheme.titleMedium,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (positionText != null)
-                Semantics(
-                  label: positionLabel,
-                  excludeSemantics: true,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 4),
-                    child: Text(
-                      positionText!,
-                      key: const ValueKey<String>('queueHeaderPosition'),
-                      maxLines: 1,
-                      // Secondary: capped so the title keeps its room at large
-                      // text.
-                      textScaler: MediaQuery.textScalerOf(context)
-                          .clamp(maxScaleFactor: 1.3),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                if (positionText != null)
+                  Semantics(
+                    label: positionLabel,
+                    excludeSemantics: true,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 4),
+                      child: Text(
+                        positionText!,
+                        key: const ValueKey<String>('queueHeaderPosition'),
+                        maxLines: 1,
+                        // Secondary: capped so the title keeps its room at large
+                        // text.
+                        textScaler: MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.3),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (!phoneBar) ...<Widget>[
-                if (queueIds.isNotEmpty && !isRadio) const QueueShuffleToggle(),
-                IconButton(
-                  icon: const Icon(Icons.playlist_add),
-                  tooltip: l10n.queueSaveAsPlaylist,
-                  onPressed: _saveAction(context, ref, queueIds, isRadio),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.clear_all),
-                  tooltip: l10n.queueClearAction,
-                  onPressed: _clearAction(
-                    context,
-                    ref,
-                    queueIds,
-                    isRadio,
-                    actionsDisabled,
+                if (!phoneBar) ...<Widget>[
+                  if (queueIds.isNotEmpty && !isRadio)
+                    const QueueShuffleToggle(),
+                  IconButton(
+                    icon: const Icon(Icons.playlist_add),
+                    tooltip: l10n.queueSaveAsPlaylist,
+                    onPressed: _saveAction(context, ref, queueIds, isRadio),
                   ),
-                ),
+                  IconButton(
+                    icon: const Icon(Icons.clear_all),
+                    tooltip: l10n.queueClearAction,
+                    onPressed: _clearAction(
+                      context,
+                      ref,
+                      queueIds,
+                      isRadio,
+                      actionsDisabled,
+                    ),
+                  ),
+                ],
+                if (phoneBar && (showCloseButton || collapseButton)) collapse,
               ],
-              if (phoneBar && (showCloseButton || collapseButton)) collapse,
-            ],
+            ),
           ),
         ),
         if (!phoneBar) const Divider(height: 1),
@@ -441,6 +467,34 @@ VoidCallback? _clearAction(
 ) => queueIds.isEmpty || isRadio || actionsDisabled
     ? null
     : () => confirmAndClearQueue(context, ref);
+
+/// Fades the bottom bar in and slides it up a little as the sheet reaches full.
+/// Always laid out (the list above keeps one viewport at every stop); below 1
+/// it takes no touch, focus or semantics.
+class _BarReveal extends StatelessWidget {
+  const new({required this.reveal, required this.child});
+
+  final double reveal;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ExcludeFocus(
+    excluding: reveal < 1,
+    child: IgnorePointer(
+      ignoring: reveal < 1,
+      child: ExcludeSemantics(
+        excluding: reveal < 1,
+        child: Opacity(
+          opacity: reveal.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, (1 - reveal.clamp(0.0, 1.0)) * 24),
+            child: child,
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 /// Shuffle, Save as Playlist and Clear as a bar of equal thirds under the list:
 /// an icon above each label (the label wraps at large text, never drops), 1 px

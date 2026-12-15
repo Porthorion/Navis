@@ -47,7 +47,7 @@ import 'package:navis/src/features/player/presentation/playback_adjustment_panel
 import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
 import 'package:navis/src/features/player/presentation/playback_surface_presentation.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -1615,6 +1615,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   final _transportOuterHalfSpan = ValueNotifier<double?>(null);
   bool? _lastReportedCompactWideOverlayActive;
   String? _lastPrefetchedNextSongId;
+  List<String> _lastPrefetchedUpNext = const <String>[];
   final ScrollController _embeddedQueueScrollController = ScrollController();
   static const double _wideSwipeDismissDistance = 72;
   static const double _wideSwipeQueueDistance = 96;
@@ -1933,6 +1934,86 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       );
       unawaited(precacheImage(imageProvider, context, onError: (_, _) {}));
     });
+  }
+
+  /// QU1 D: the queue sheet's rows paint their thumbnails the frame they are
+  /// built (no pop-in as the sheet rises), so the next [upNextPrefetchCount]
+  /// rows' thumbs are decoded ahead, at the row's own size and cache key.
+  static const int upNextPrefetchCount = 10;
+
+  void _scheduleUpNextThumbPrefetch(PlaybackSnapshot playback) {
+    final ids = playback.queueSongIds;
+    final current = playback.currentIndex;
+    if (playback.isRadioMode ||
+        current == null ||
+        current < 0 ||
+        current >= ids.length) {
+      return;
+    }
+    final upcoming = ids
+        .skip(current + 1)
+        .take(upNextPrefetchCount)
+        .toList(growable: false);
+    if (listEquals(upcoming, _lastPrefetchedUpNext)) return;
+    _lastPrefetchedUpNext = upcoming;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(upcoming, _lastPrefetchedUpNext)) return;
+      for (final id in upcoming) {
+        unawaited(_precacheUpNextThumb(id, upcoming));
+      }
+    });
+  }
+
+  Future<void> _precacheUpNextThumb(String songId, List<String> batch) async {
+    final SongsTableData? song;
+    // Listened while it loads: an autoDispose provider read alone can be
+    // disposed before its first value.
+    final hold = ref.listenManual(songByIdProvider(songId), (_, _) {});
+    try {
+      song = await ref.read(songByIdProvider(songId).future);
+    } on Object {
+      return;
+    } finally {
+      hold.close();
+    }
+    final coverArtId = song?.coverArt?.trim() ?? '';
+    final api = ref.read(subsonicApiProvider);
+    if (!mounted ||
+        !identical(batch, _lastPrefetchedUpNext) ||
+        song == null ||
+        coverArtId.isEmpty ||
+        api == null) {
+      return;
+    }
+    final revision = song.coverArtRevision ?? 0;
+    final source = coverArtImageProviderFor(
+      coverArtId: coverArtId,
+      size: kCoverArtStandardSize,
+      revision: revision,
+      api: api,
+      cacheManager: ref.read(coverArtCacheManagerProvider),
+    );
+    if (source == null) return;
+    final interest = ref
+        .read(coverArtLoadCoordinatorProvider)
+        .trackInterest(
+          coverArtImageCacheKey(
+            coverArtId,
+            kCoverArtStandardSize,
+            revision: revision,
+          ),
+          CoverArtLoadPriority.background,
+        );
+    try {
+      // 80 = the sheet row's 40 dp thumb at the 2x CoverArtImage decodes at.
+      await precacheImage(
+        boundedDecode(source, width: 80, height: 80),
+        context,
+        onError: (_, _) {},
+      );
+    } finally {
+      interest.dispose();
+    }
   }
 
   void _handleArtHorizontalDragStart(DragStartDetails details) {
@@ -2608,6 +2689,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       nextSongId: nextSongId,
       coverArtId: nextSong?.coverArt,
     );
+    _scheduleUpNextThumbPrefetch(playback);
 
     // Clear any open overlay panel when the player collapses in compact-wide
     // mode so it does not reappear the next time the user expands the player.

@@ -65,12 +65,27 @@ double nowPlayingUpNextRowHeight(
   minHeight: compact ? 56 : null,
 );
 
+/// Height of the phone queue header (QU1): the "Up Next" title and the cast
+/// status line under it, both always reserved so starting a cast never moves
+/// the sheet. 48 dp at least; grows with the text scale.
+double nowPlayingQueueHeaderHeight(BuildContext context) {
+  final theme = Theme.of(context).textTheme;
+  final scaler = MediaQuery.textScalerOf(context);
+  double line(TextStyle? style, double fallback) =>
+      scaler.scale(style?.fontSize ?? fallback) * (style?.height ?? 1.25);
+  return math.max(48, line(theme.titleLarge, 22) + line(theme.bodySmall, 12));
+}
+
 /// Height of the peek for [rows] rows: top pad, header, rows, bottom pad.
 double nowPlayingUpNextPeekHeight(
   BuildContext context,
   int rows, {
   bool compact = false,
-}) => 12 + 48 + rows * nowPlayingUpNextRowHeight(context, compact: compact) + 8;
+}) =>
+    12 +
+    (compact ? nowPlayingQueueHeaderHeight(context) : 48) +
+    rows * nowPlayingUpNextRowHeight(context, compact: compact) +
+    8;
 
 /// The gap between the action row and the phone peek's top.
 const double nowPlayingUpNextRowGap = 14;
@@ -120,24 +135,6 @@ double nowPlayingPeekReserveCap(NowPlayingPhoneLayout layout) {
 /// sheet's top, [rows] the upcoming rows it shows (the last one touches the
 /// bottom), [slack] the room the half header block shares between its gaps.
 typedef NowPlayingUpNextHalf = ({double top, int rows, double slack});
-
-/// The rows that fill [visibleHeight] of the sheet panel (its header and
-/// padding, then rows): the Up Next peek grows by this while a drag reveals
-/// more of the queue. At least [min]; at most [cap] rows.
-///
-/// ponytail: 10 rows cap, raise it if phones get taller (a 6" body fits ~9).
-int nowPlayingQueueRevealRows(
-  BuildContext context, {
-  required double visibleHeight,
-  int min = 0,
-  int cap = 10,
-}) {
-  final chrome = nowPlayingUpNextPeekHeight(context, 0, compact: true);
-  final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
-  // The epsilon keeps a stop that ends exactly on a row from adding another.
-  final fit = ((visibleHeight - chrome) / rowHeight - 1e-6).ceil();
-  return math.max(min, math.min(cap, fit));
-}
 
 /// The peek stop of a sheet that rests hidden: the largest of 3, 2 or 1 rows
 /// whose panel takes at most half of the body and that the body can pay for

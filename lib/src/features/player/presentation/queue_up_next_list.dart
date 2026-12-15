@@ -343,22 +343,22 @@ class _Reveal extends StatelessWidget {
   final double reveal;
   final Widget child;
 
+  // One fixed structure at every reveal: swapping it away at 1 would remount
+  // the band's thumbnail the moment the sheet settles at full.
   @override
-  Widget build(BuildContext context) => reveal >= 1
-      ? child
-      : IgnorePointer(
-          ignoring: reveal == 0,
-          child: ExcludeSemantics(
-            excluding: reveal == 0,
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.topCenter,
-                heightFactor: reveal,
-                child: Opacity(opacity: reveal, child: child),
-              ),
-            ),
-          ),
-        );
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: reveal == 0,
+    child: ExcludeSemantics(
+      excluding: reveal == 0,
+      child: ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: reveal,
+          child: Opacity(opacity: reveal, child: child),
+        ),
+      ),
+    ),
+  );
 }
 
 /// "History · 15 played" with a chevron: 48 dp, two lines at large text.
