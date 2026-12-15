@@ -85,13 +85,7 @@ final _unindexed = <String, Map<String, String>>{
   },
   'cache': {},
   'downloads': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Advanced': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Auto-Download Liked': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Download Quality': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Open': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Remove All': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Transcode Format': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Open': 'button in the usage card that opens the Downloads manager',
   },
   'sync': {},
   'playback': {
@@ -336,12 +330,8 @@ final _unindexed = <String, Map<String, String>>{
     'Use Updates': 'unmigrated control, becomes an entry in SS1 P5c',
   },
   'equalizer': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Automatic Headroom': 'unmigrated control, becomes an entry in SS1 P5b',
     'Configured frequency response':
-        'unmigrated control, becomes an entry in SS1 P5b',
-    'Edit Preset': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Reset to Flat': 'unmigrated control, becomes an entry in SS1 P5b',
+        'the response curve is a shortcut to Edit Preset, which is indexed',
   },
   'integrations-autoeq': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -679,7 +669,12 @@ void main() {
               i.parent != SettingsSearchItem.castDevices &&
               // Pitch and Fast Seeking exist only where the audio backend supports them.
               i != SettingsSearchItem.pitch &&
-              i != SettingsSearchItem.fastSeeking,
+              i != SettingsSearchItem.fastSeeking &&
+              // Wi-Fi Only Downloads is built off the desktop runtime only.
+              i != SettingsSearchItem.wifiOnlyDownloads &&
+              // Advanced is built open only for a focus on one of its rows
+              // (the test below).
+              i.parent != SettingsSearchItem.downloadsAdvanced,
         )) {
           final targets = find.byWidgetPredicate(
             (w) => w is SettingsSearchTarget && w.item == item,
@@ -761,6 +756,26 @@ void main() {
     for (final item in SettingsSearchItem.values) {
       expect(covered, contains(item.location), reason: item.name);
     }
+  });
+
+  testWidgets('a focus on a Downloads Advanced row opens the group and finds '
+      'its target', (tester) async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final item = SettingsSearchItem.concurrentDownloads;
+    await _plain(false, (f) => DownloadSettingsScreen(focus: f))(
+      tester,
+      database,
+      item,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SettingsSearchTarget && w.item == item,
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
   });
 
   testWidgets('an unwrapped row is caught even when its label is an entry '

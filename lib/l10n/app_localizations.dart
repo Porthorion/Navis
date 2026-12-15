@@ -13752,6 +13752,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'api version auth mode troubleshooting server info'**
   String get settingsSearchKeywordsTechnicalDetails;
+
+  /// No description provided for @settingsSearchKeywordsDownloadQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'download bitrate quality transcode smaller files save space offline'**
+  String get settingsSearchKeywordsDownloadQuality;
+
+  /// No description provided for @settingsSearchKeywordsAutoDownloadLiked.
+  ///
+  /// In en, this message translates to:
+  /// **'auto download liked songs favorites starred offline automatically'**
+  String get settingsSearchKeywordsAutoDownloadLiked;
+
+  /// No description provided for @settingsSearchKeywordsWifiOnlyDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'download on wifi only mobile data cellular metered'**
+  String get settingsSearchKeywordsWifiOnlyDownloads;
+
+  /// No description provided for @settingsSearchKeywordsDownloadsAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'concurrent folder rescan manual matching storage'**
+  String get settingsSearchKeywordsDownloadsAdvanced;
+
+  /// No description provided for @settingsSearchKeywordsConcurrentDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'parallel simultaneous downloads at once speed'**
+  String get settingsSearchKeywordsConcurrentDownloads;
+
+  /// No description provided for @settingsSearchKeywordsCustomFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'where are my downloads saved location storage directory folder sd card'**
+  String get settingsSearchKeywordsCustomFolder;
+
+  /// No description provided for @settingsSearchKeywordsRescanDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'import existing files find downloads in folder scan'**
+  String get settingsSearchKeywordsRescanDownloads;
+
+  /// No description provided for @settingsSearchKeywordsManualMatching.
+  ///
+  /// In en, this message translates to:
+  /// **'match files unmatched songs missing downloads'**
+  String get settingsSearchKeywordsManualMatching;
+
+  /// No description provided for @settingsSearchKeywordsRemoveAllDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'delete downloads free up space remove offline songs clear'**
+  String get settingsSearchKeywordsRemoveAllDownloads;
+
+  /// No description provided for @settingsSearchKeywordsAutoHeadroom.
+  ///
+  /// In en, this message translates to:
+  /// **'distortion clipping loud overload prevent volume boost'**
+  String get settingsSearchKeywordsAutoHeadroom;
+
+  /// No description provided for @settingsSearchKeywordsEqReset.
+  ///
+  /// In en, this message translates to:
+  /// **'flat reset equalizer default undo bands'**
+  String get settingsSearchKeywordsEqReset;
+
+  /// No description provided for @settingsSearchKeywordsEqEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'edit copy preset bands customize adjust equalizer'**
+  String get settingsSearchKeywordsEqEdit;
 }
 
 class _AppLocalizationsDelegate

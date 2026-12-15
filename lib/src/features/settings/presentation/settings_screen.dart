@@ -532,6 +532,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),
+            mobileData: !isDesktopRuntime,
           ),
           lexicon: lexicon,
         );

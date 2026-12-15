@@ -3978,5 +3978,17 @@
   "settingsSearchKeywordsRepairLibrary": "library is broken missing songs fix rebuild repair metadata",
   "settingsSearchKeywordsSyncDetails": "sync status planner worker troubleshooting",
   "settingsSearchKeywordsSignOut": "log out logout sign off switch account disconnect",
-  "settingsSearchKeywordsTechnicalDetails": "api version auth mode troubleshooting server info"
+  "settingsSearchKeywordsTechnicalDetails": "api version auth mode troubleshooting server info",
+  "settingsSearchKeywordsDownloadQuality": "download bitrate quality transcode smaller files save space offline",
+  "settingsSearchKeywordsAutoDownloadLiked": "auto download liked songs favorites starred offline automatically",
+  "settingsSearchKeywordsWifiOnlyDownloads": "download on wifi only mobile data cellular metered",
+  "settingsSearchKeywordsDownloadsAdvanced": "concurrent folder rescan manual matching storage",
+  "settingsSearchKeywordsConcurrentDownloads": "parallel simultaneous downloads at once speed",
+  "settingsSearchKeywordsCustomFolder": "where are my downloads saved location storage directory folder sd card",
+  "settingsSearchKeywordsRescanDownloads": "import existing files find downloads in folder scan",
+  "settingsSearchKeywordsManualMatching": "match files unmatched songs missing downloads",
+  "settingsSearchKeywordsRemoveAllDownloads": "delete downloads free up space remove offline songs clear",
+  "settingsSearchKeywordsAutoHeadroom": "distortion clipping loud overload prevent volume boost",
+  "settingsSearchKeywordsEqReset": "flat reset equalizer default undo bands",
+  "settingsSearchKeywordsEqEdit": "edit copy preset bands customize adjust equalizer"
 }

@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart'
+    show EqPreset;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
@@ -23,12 +25,6 @@ final _lexicon = SettingsSearchLexicon.of(_l10n);
 
 /// Rows whose expected entry is not in the index yet (SS1 P5 adds them).
 const _needsP5 = <String>{
-  '13',
-  '14',
-  '15',
-  '16',
-  '25',
-  '27',
   '28',
   '30',
   '31',
@@ -114,12 +110,13 @@ final _rows = <_Row>[
   ),
   _r('12', 'flac', _a, ['Preferred Format', 'Transcode Format']),
   _r('13', 'download quality', _a, ['Download Quality']),
-  _r('14', 'download on wifi only', _f, ['Wi-Fi Only Downloads']),
+  // The rows' real titles: "Download on Wi-Fi Only" and "Auto-Download Liked".
+  _r('14', 'download on wifi only', _f, ['Download on Wi-Fi Only']),
   _r('15', 'where are my downloads saved', _f, [
     'Custom Folder',
     'Choose Folder',
   ]),
-  _r('16', 'auto download liked songs', _f, ['Auto-Download Starred']),
+  _r('16', 'auto download liked songs', _f, ['Auto-Download Liked']),
   _r('17', 'free up space', _f, [
     'Clear Streaming Cache',
     'Clear Downloads',
@@ -136,7 +133,15 @@ final _rows = <_Row>[
   _r('22', 'equalizer', _a, ['Equalizer']),
   _r('23', 'more bass', _f, ['Equalizer']),
   _r('24', 'hd 600', _d, ['Sennheiser HD 600 (oratory1990)']),
-  _r('25', 'autoeq', _d, ['AutoEQ', 'Find in AutoEQ']),
+  // "Find in AutoEQ" is an option of the Preset row; the AutoEQ integration
+  // entry arrives with P5c.
+  _r(
+    '25',
+    'autoeq',
+    _d,
+    ['AutoEQ', 'Find in AutoEQ'],
+    items: [SettingsSearchItem.eqPreset],
+  ),
   _r('26', 'headphone correction', _f, ['Equalizer', 'AutoEQ']),
   _r('27', 'distortion clipping', _f, ['Automatic Headroom']),
   _r('28', 'listenbrainz', _d, ['ListenBrainz']),
@@ -238,9 +243,14 @@ void main() {
         },
     };
     for (final row in _rows.where((r) => !r.pending)) {
-      final exists = row.expected.any(
-        (e) => titles[row.desktop]!.contains(e.toLowerCase()),
-      );
+      final exists =
+          row.expected.any(
+            (e) => titles[row.desktop]!.contains(e.toLowerCase()),
+          ) ||
+          (row.items?.any(
+                (i) => _entries(desktop: row.desktop).any((e) => e.item == i),
+              ) ??
+              false);
       expect(
         exists,
         !_needsP5.contains(row.id),
@@ -251,6 +261,15 @@ void main() {
     }
   });
 
+  test('built-in EQ presets are generated entries on the Preset row', () {
+    final presets = _entries(desktop: false)
+        .where((e) => e.item == SettingsSearchItem.eqPreset && e.opt != null);
+    expect(presets.map((e) => e.opt), [
+      for (final p in EqPreset.builtIns) p.id,
+    ]);
+    expect(presets.first.path, 'Equalizer › Preset');
+  });
+
   test('golden queries: report and ratchet', () {
     final entries = {
       false: _entries(desktop: false),
@@ -258,6 +277,7 @@ void main() {
     };
     final out = StringBuffer('\nSettings search golden queries\n');
     final byKind = <_Kind?, List<bool>>{};
+    final failing = <String>[];
     for (final row in _rows) {
       final top = [
         for (final hit in searchSettings(
@@ -295,6 +315,7 @@ void main() {
         'want ${row.expected} got $top',
       );
       if (row.pending || needsP5) continue;
+      if (!pass) failing.add('#${row.id} "${row.query}"');
       byKind.putIfAbsent(null, () => []).add(pass);
       byKind.putIfAbsent(row.kind, () => []).add(pass);
     }
@@ -315,6 +336,8 @@ void main() {
     // The per-row table is the report; ratchet asserts follow.
     // ignore: avoid_print
     print(out);
+    // Every enforced row must pass: the rates below only ratchet the whole.
+    expect(failing, isEmpty, reason: 'enforced rows outside the top 3');
     expect(rate(null), greaterThanOrEqualTo(_baselineAll));
     expect(rate(_Kind.exact), greaterThanOrEqualTo(_baselineExact));
   });

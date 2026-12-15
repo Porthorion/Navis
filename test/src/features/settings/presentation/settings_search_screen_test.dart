@@ -721,7 +721,8 @@ void main() {
     testWidgets('a sheet-option result keeps its option on the pane route', (
       tester,
     ) async {
-      await _pump(tester, size: _desktopSize, desktop: true);
+      // Tall: "Track" also matches rows above ReplayGain (P5b Downloads rows).
+      await _pump(tester, size: const Size(1280, 1400), desktop: true);
       await _type(tester, _l10n.playbackSettingsReplayGainModeTrack);
       await tester.tap(_result(_l10n.playbackSettingsReplayGainModeLabel));
       await tester.pumpAndSettle();
