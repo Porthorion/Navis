@@ -1279,7 +1279,7 @@ abstract class AppLocalizations {
   /// The six chips of the empty Settings search, separated by |. Each is a phrase that finds a setting; a tap fills the field.
   ///
   /// In en, this message translates to:
-  /// **'Make Songs Louder|Use Less Mobile Data|Dark Mode|Clear Cache|Fade Between Songs|Stop Volume Jumps'**
+  /// **'Make Songs Louder|Save Mobile Data|Dark Mode|Free Up Space|Fade Between Songs|Stop Volume Jumps'**
   String get settingsSearchSuggestions;
 
   /// The two chips under a Settings search with no match, separated by |.

@@ -282,13 +282,12 @@ void main() {
     await _type(tester, 'normalize');
     expect(
       find.bySemanticsLabel(
-        RegExp(
-          '${RegExp.escape('${_l10n.playbackSettingsReplayGainModeLabel}, '
-          '${_l10n.settingsPlaybackTitle} › ${_l10n.playbackSettingsVolumeSectionTitle}, '
-          '${_l10n.playbackSettingsReplayGainModeSmart}')}',
-        ),
+        '${_l10n.playbackSettingsReplayGainModeLabel}, '
+        '${_l10n.settingsPlaybackTitle} › ${_l10n.playbackSettingsVolumeSectionTitle}, '
+        '${_l10n.settingsSearchMatched('normalize')}, '
+        '${_l10n.playbackSettingsReplayGainModeSmart}',
       ),
-      findsWidgets,
+      findsOneWidget,
     );
     expect(
       find.bySemanticsLabel(_l10n.settingsSearchResultCount(1)),
@@ -412,8 +411,9 @@ void main() {
     ) async {
       await _pump(tester, textScale: 2);
       await _type(tester, 'normalize');
-      expect(find.text(current), findsNothing);
-      expect(find.textContaining(' · $current'), findsOneWidget);
+      // The value is in the subtitle (on the path line, or wrapped below it),
+      // never in the trailing slot: exactly one text carries it.
+      expect(find.textContaining(current), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

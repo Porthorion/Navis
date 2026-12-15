@@ -692,7 +692,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchSuggestions =>
-      'Make Songs Louder|Use Less Mobile Data|Dark Mode|Clear Cache|Fade Between Songs|Stop Volume Jumps';
+      'Make Songs Louder|Save Mobile Data|Dark Mode|Free Up Space|Fade Between Songs|Stop Volume Jumps';
 
   @override
   String get settingsSearchNoneSuggestions => 'Dark Mode|Album Colors';

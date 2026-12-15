@@ -235,7 +235,7 @@
   },
   "settingsSearchNoResultsSubtitle": "Try describing what you want to change.",
   "settingsSearchTryTitle": "Try Searching For",
-  "settingsSearchSuggestions": "Make Songs Louder|Use Less Mobile Data|Dark Mode|Clear Cache|Fade Between Songs|Stop Volume Jumps",
+  "settingsSearchSuggestions": "Make Songs Louder|Save Mobile Data|Dark Mode|Free Up Space|Fade Between Songs|Stop Volume Jumps",
   "@settingsSearchSuggestions": {
     "description": "The six chips of the empty Settings search, separated by |. Each is a phrase that finds a setting; a tap fills the field."
   },
