@@ -5415,12 +5415,6 @@ abstract class AppLocalizations {
   /// **'Expanded'**
   String get nowPlayingUpNextExpanded;
 
-  /// No description provided for @nowPlayingUpNextHalf.
-  ///
-  /// In en, this message translates to:
-  /// **'Half'**
-  String get nowPlayingUpNextHalf;
-
   /// No description provided for @nowPlayingQueuePosition.
   ///
   /// In en, this message translates to:

@@ -3065,52 +3065,70 @@ safe area; in Cover with What's Next it ends 14 dp above the peek, which
 becomes header-only (and drops the info line) when the body is under 700 dp or
 no row fits above the cover floor.
 
-Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is Classic plus a
-peek of the next songs under the controls: an "Up Next" header with a Queue
-button, then `QueueTrackTile` rows (title, artist, duration; tapping one calls
-`playFromIndex`, which for a casting session changes only the local logical
-index, the cast pill does not change). `nowPlayingUpNextIndexes` windows the
-rows from `queuePlayingIndex` (not the null-while-disabled current index) in
-play order, wrapping on repeat all or group, and the panel keeps its height
-with "Nothing Up Next" at the end of the queue. Phone: the layout is computed
-at the full body height and the row count drops 2, 1, 0 only while
-`artSize - peek(n) >= artFloorMin`, the cover absorbing exactly the peek (so
-the album line is never folded). The phone peek's rows are compact (56 dp, one
-title line, `nowPlayingUpNextRowHeight(compact: true)`, which `nowPlayingUpNextPeekHeight`
-and `NowPlayingUpNextPeek.compactRows` share) so two rows fit with real system bar
-insets; tablet peeks keep the song-row height. On the phone the peek is the resting
-state of `NowPlayingQueueSheet` (`now_playing_queue_sheet.dart`): one controller
-(0 peek, 1 full) lifts a body-tall surface, and the peek crossfades into a pill,
-a 56 dp now-playing row and `QueueSheet(embeddedMode, showBottomBar, collapseButton)`
-over the last quarter of the travel. A drag or the Queue button raises it; the
-route (`NavService.showQueue` / `_hideQueueWithAnimation`) is flipped at drag
-release, one haptic per open and close, and an external flip (Back, tab change)
-animates without a haptic. At full `QueueSheetDragTracker` owns the pull-down.
-While it rises, the panel holds as many rows as fill what shows
-(`nowPlayingQueueRevealRows`, capped at 10; exactly the half stop's rows at
-half), so a slow drag reveals the next songs 1:1. With `hiddenRest` (peek rows
-and height 0; hosted by Classic, Cover First and Just the Music on the portrait phone since QP1 P2b) the sheet rests below the body inside an `Offstage`
-(nothing paints, hits, announces or ticks), its mid stop
-(`nowPlayingPeekStopFit`: 3, 2 or 1 rows within half the body, no half block,
-`midStopMinUpcoming` 0) is the peek and announces "Collapsed", and a release
-settles at the peek once more than one row is out. An upward fling from below
-the half stop (or the hidden sheet's peek) stops there only when it is
-moderate (300-1200 px/s, `strongFlingVelocityThreshold`) and released at or
-just under it (1% tolerance); a strong one, or one released past it, goes to full in one motion;
-downward flings still rest at the peek (the same `_settle` serves the sheet's
-own detector and the player's claimed relay). A finger drag (the shared `_move` path) plays `NavisHaptics.tick` on
-entering and on leaving the band `_settle` snaps to the half stop (re-armed per
-crossing), only with a `halfBlock` (a hidden-rest sheet's peek has none) and
-never while the last frame's travel is at the strong-fling speed; animations
-play none. A host without a finger on
-the sheet relays a drag through `dragStart`, `dragUpdate`, `dragEnd` and
-`dragCancel`.
+Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is retired on
+phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Cover First on a
+phone form factor, the Appearance picker and preview stage list three layouts
+there, and a one-time step in `cache_system_upgrade_service.dart` rewrites a
+stored `upNext` to `coverFirst` on a phone (a tablet or desktop install keeps
+it). Tablets and desktop keep the layout: Classic plus a list of the next songs
+under the controls, an "Up Next" header with a Queue button, then
+`QueueTrackTile` rows (title, artist, duration; tapping one calls `playFromIndex`,
+which for a casting session changes only the local logical index, the cast pill
+does not change). `nowPlayingUpNextIndexes` windows the rows from
+`queuePlayingIndex` (not the null-while-disabled current index) in play order,
+wrapping on repeat all or group, and the panel keeps its height with "Nothing
+Up Next" at the end of the queue.
+
+On the portrait phone body the queue is one surface with three stops, Hidden,
+Peek and Full: `NowPlayingQueueSheet` (`now_playing_queue_sheet.dart`). One
+controller holds its position (0 Hidden, `peekValue` Peek, 1 Full) and the same
+surface (pill, Up Next header, rows) is drawn at every stop, so nothing
+crossfades or pops in while it travels; its rows mount at the first drag frame
+and turn interactive and announced only once it settles at Full (`_rowsLive`).
+Hidden rests below the body inside an `Offstage` (nothing paints, hits,
+announces or ticks) and is where Now Playing opens, also after leaving at Peek
+or Full. The Peek is Now Playing's own state (never a route), remembered while
+the sheet is mounted: a header of the queue title (one line, ellipsised), the
+cast status line when casting (`CastTitleWithStatus`, capped at 1.3x text scale;
+`nowPlayingQueueHeaderHeight` clamps the same way so the reserve is exact) and
+3, 2 or 1 compact rows (`nowPlayingPeekStopFit`; header-only when even one row
+would push the cover or band under its floor, as at 320x568 text 2.0). The Peek
+re-flows the body instead of covering it (`peekReserve`, capped by
+`nowPlayingPeekReserveCap`), so the cover, title, seek bar and transport stay
+visible. Tapping the Peek header opens Full, the chevron there goes back to
+Hidden, and Back at Peek returns to Hidden (`collapsePeek`). Full is the shell's
+`PlayerOverlayRoute.queue`, so Back, Escape, the Queue button, the mini player,
+the notification and the diagnostics API all flip the route and the sheet follows
+without a second animation or haptic.
+
+Full mounts the F2 queue list (`QueueUpNextList`): a History fold on top
+(closed by default), the playing song pinned in its own row, the upcoming rows
+(reorderable by the grip, swipe to remove) and the repeat-all tail in one scroll
+view, under an "Up Next · n of N" header; the bottom bar is three equal buttons
+(Clear in the error colour). `QueueSheetDragTracker` owns the pull-down from the
+top edge. A pointer that lands on a live grip never drags the sheet
+(`queueGripMarker`, checked by `queueListAtTopAt`).
+
+Gestures: a drag settles by position or velocity (`_settle`). A slow release
+under halfway from Peek to Full settles at the Peek, a slow pull down from Peek
+that took more than half of it away closes to Hidden, and past halfway it goes
+to Full. A moderate upward fling from Hidden (300-1200 px/s,
+`strongFlingVelocityThreshold`) released at or just under the Peek stops there; a
+strong one, or one released past it, goes to Full in one motion. A fling down is
+Hidden. The haptic lock at Peek: one light `NavisHaptics.tick` per gesture, at
+most, when a finger enters the band `_settle` snaps to the Peek (none on a flick,
+none leaving it), or on arrival of a release that settles there unless it already
+ticked; animations play none. Opening or closing the route plays one haptic
+(`NavService.showQueue` / `_hideQueueWithAnimation`), an external flip (Back, tab
+change) none. A host without a finger on the sheet relays a drag through
+`dragStart`, `dragUpdate`, `dragEnd` and `dragCancel`. The next ten upcoming
+thumbnails are precached through `CoverArtLoadCoordinator`.
 At full the sheet owns the screen's top edge (QU1 P2). A portrait phone body
 that hosts it runs full-bleed (a hit test stops at its parent's bounds, so a
 sheet bled up by paint alone would lose touches in the bled band): the
 screen's `Stack` puts the body in `Positioned.fill` with the top bar floating
-over it, and `_NowPlayingBody.topBarExtent` (status bar + bar) shifts Classic,
-Just the Music and Up Next's column down by that much, with `MediaQuery`'s top
+over it, and `_NowPlayingBody.topBarExtent` (status bar + bar) shifts Classic
+and Just the Music's column down by that much, with `MediaQuery`'s top
 padding removed there. The column keeps the constraints the `SafeArea` and bar
 gave it (the fit helpers and every rest golden see its height); Cover First
 already drew under the bar. The sheet's `bodyHeight` is the full-bleed height

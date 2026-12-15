@@ -264,9 +264,9 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Cover with What\'s Next rests on a larger cover on phones, with the '
-        'next songs in a sheet under it that you pull up to the full queue. The '
-        'info line is gone from it: hold the title for Track Info.',
+        'Cover with What\'s Next is retired on phones and moves to Cover '
+        'First, which gets the same larger cover; tablets and desktop keep '
+        'it.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
@@ -371,8 +371,8 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Back at the Up Next half stop steps down to the peek again, and Back '
-        'still closes lyrics before the player after a brief playback gap.',
+        'Back still closes lyrics before the player after a brief playback '
+        'gap.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -425,17 +425,15 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Phones: dragging the Up Next panel in Now Playing up slowly now '
-        'reveals more of the next songs as you go, instead of only the two '
-        'rows at the bottom. Swiping up from the controls on Classic, Cover '
-        'First and Just the Music raises the same panel, and screen readers '
-        'get a Show Up Next action.',
+        'Phones: one queue sheet from peek to full. Swiping up from the '
+        'controls on Classic, Cover First and Just the Music, or tapping '
+        'Queue, raises it; History folds and the playing song stays pinned. '
+        'Screen readers get a Show Up Next action.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Phones: dragging the Up Next panel gives a light tick as it enters '
-        'and leaves its half-open stop (not on a fast flick to full, and not '
-        'when Haptics is off).',
+        'Phones: a light tick when the queue locks at Peek (not on a fast '
+        'flick to full, and not when Haptics is off).',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
@@ -554,9 +552,8 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
-        'New Cover with What\'s Next layout: see the next songs under the '
-        'controls and tap one to play it. Drag the list up for a half view '
-        'with more songs, or all the way to the full queue.',
+        'New Cover with What\'s Next layout for tablets and desktop: see the '
+        'next songs under the controls and tap one to play it.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
