@@ -937,6 +937,67 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
     }, skip: !sqliteAvailable);
 
+    testWidgets(
+      'Ctrl+Z right after a fader wheel undoes it on the first press',
+      (tester) async {
+        final container = await _page(tester, config: tenBand);
+        await _open(tester);
+        await wheel(tester, _key('eq-fader-1'), -100);
+        expect(_gain(container, 1), 1.0);
+        expect(_ctl(container).canUndo, isFalse, reason: 'wheel still live');
+        await keys(tester, LogicalKeyboardKey.keyZ, control: true);
+        expect(_gain(container, 1), 0);
+        await keys(tester, LogicalKeyboardKey.keyZ, control: true, shift: true);
+        expect(_gain(container, 1), 1.0);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets(
+      'Ctrl+Z right after a graph Q wheel undoes it on the first press',
+      (tester) async {
+        final container = await _page(tester, config: eqPrecisionFixture);
+        await _open(tester);
+        await tester.ensureVisible(_key('eq-graph-plot'));
+        await tester.pumpAndSettle();
+        final before = _state(container).configuration;
+        final plot = tester.getRect(_key('eq-graph-plot'));
+        final at =
+            plot.topLeft +
+            EqGraphGeometry.inside(plot.size).handle(before.filters.first);
+        final p = TestPointer(9, PointerDeviceKind.mouse);
+        await tester.sendEventToBinding(p.hover(at));
+        await tester.sendEventToBinding(p.scroll(const Offset(0, -100)));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          _state(container).configuration.filters.first.q,
+          greaterThan(before.filters.first.q),
+        );
+        expect(_ctl(container).canUndo, isFalse, reason: 'wheel still live');
+        await keys(tester, LogicalKeyboardKey.keyZ, control: true);
+        expect(_state(container).configuration, before);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('a held Ctrl+S (key repeat) opens one Save as New prompt', (
+      tester,
+    ) async {
+      await _page(tester);
+      await _open(tester);
+      await _drag(tester, 1, -60);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyS);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(Dialog), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
     testWidgets('inside the number field Ctrl+Z is not an EQ undo', (
       tester,
     ) async {

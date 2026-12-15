@@ -389,12 +389,16 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
 
   // Undo and Redo first commit a wheel session that is still waiting to rest,
   // so its edit is its own undo entry.
+  // The controller no-ops when there is nothing to undo or redo, so the
+  // shortcuts call these unconditionally: a live wheel has not committed yet.
   Future<void> _undo() {
+    _graph.currentState?.settleWheel();
     _faderBank.currentState?.settleWheel();
     return controller.undo();
   }
 
   Future<void> _redo() {
+    _graph.currentState?.settleWheel();
     _faderBank.currentState?.settleWheel();
     return controller.redo();
   }
@@ -1051,18 +1055,14 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
         SingleActivator(k, control: !apple, meta: apple, shift: shift);
     final userPreset = value.selected?.builtIn == false;
     final canSave = value.dirty && !value.pending;
-    void redo() {
-      if (controller.canRedo) unawaited(_redo());
-    }
+    void redo() => unawaited(_redo());
 
     // No bindings while a number is typed: the field's own text undo wins.
     return CallbackShortcuts(
       bindings: editing
           ? const {}
           : {
-              key(LogicalKeyboardKey.keyZ): () {
-                if (controller.canUndo) unawaited(_undo());
-              },
+              key(LogicalKeyboardKey.keyZ): () => unawaited(_undo()),
               key(LogicalKeyboardKey.keyZ, shift: true): redo,
               if (!apple)
                 const SingleActivator(LogicalKeyboardKey.keyY, control: true):
