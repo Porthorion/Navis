@@ -210,11 +210,14 @@ class SyncSettingsScreen extends ConsumerWidget {
                 ref.read(librarySyncControllerProvider.notifier).syncNow(),
             child: Text(l10n.commonRetry),
           ),
-        FilledButton.tonal(
-          style: NavisColorStyleData.tonalStyleOf(context),
-          onPressed: () =>
-              ref.read(librarySyncControllerProvider.notifier).syncNow(),
-          child: Text(l10n.syncSettingsSyncLibraryNow),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.syncLibraryNow,
+          child: FilledButton.tonal(
+            style: NavisColorStyleData.tonalStyleOf(context),
+            onPressed: () =>
+                ref.read(librarySyncControllerProvider.notifier).syncNow(),
+            child: Text(l10n.syncSettingsSyncLibraryNow),
+          ),
         ),
         if (showMobileDataAction)
           FilledButton.icon(
@@ -320,7 +323,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                   level: AppearanceHeadingLevel.section,
                 ),
                 SettingsChoiceRow<int>(
-                  searchItem: null,
+                  searchItem: SettingsSearchItem.syncInterval,
                   key: const ValueKey<String>('sync-settings-interval'),
                   keyPrefix: 'sync-interval',
                   title: l10n.syncSettingsIntervalLabel,
@@ -395,20 +398,23 @@ class SyncSettingsScreen extends ConsumerWidget {
                   title: l10n.syncSettingsLibrarySection,
                   level: AppearanceHeadingLevel.section,
                 ),
-                ListTile(
-                  key: const ValueKey<String>('sync-settings-repair'),
-                  contentPadding: rowPadding,
-                  enabled: !isRunning,
-                  title: Text(
-                    isRunning
-                        ? l10n.syncSettingsRepairLibraryMetadataRunning
-                        : l10n.syncSettingsRepairLibraryMetadata,
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.repairLibrary,
+                  child: ListTile(
+                    key: const ValueKey<String>('sync-settings-repair'),
+                    contentPadding: rowPadding,
+                    enabled: !isRunning,
+                    title: Text(
+                      isRunning
+                          ? l10n.syncSettingsRepairLibraryMetadataRunning
+                          : l10n.syncSettingsRepairLibraryMetadata,
+                    ),
+                    subtitle: Text(
+                      l10n.syncSettingsRepairLibraryMetadataDescription,
+                    ),
+                    onTap: () =>
+                        _repairLibrary(context, ref, syncPolicy.isMetered),
                   ),
-                  subtitle: Text(
-                    l10n.syncSettingsRepairLibraryMetadataDescription,
-                  ),
-                  onTap: () =>
-                      _repairLibrary(context, ref, syncPolicy.isMetered),
                 ),
                 if (awaitingDeletionConfirmation)
                   ListTile(
@@ -421,116 +427,123 @@ class SyncSettingsScreen extends ConsumerWidget {
                   ),
                 const SizedBox(height: 8),
                 // Planner, timing and worker facts for troubleshooting.
-                SettingsCollapsibleGroup(
-                  leading: const Icon(Icons.tune),
-                  title: l10n.syncSettingsDetailsTitle,
-                  buildCollapsed: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 16,
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.syncDetails,
+                  child: SettingsCollapsibleGroup(
+                    leading: const Icon(Icons.tune),
+                    title: l10n.syncSettingsDetailsTitle,
+                    buildCollapsed: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 16,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              ..._statusLineWidgets(context, leadingLines),
+                              if (desktopMode)
+                                _DesktopSyncStatusMetrics(
+                                  plan: syncState.planKind == null
+                                      ? null
+                                      : '${_humanize(syncState.planKind!.name)}\n'
+                                            '${_humanize(syncState.planReason ?? 'selected by planner')}',
+                                  pendingWork: syncState.pendingWorkCount > 0
+                                      ? l10n.syncSettingsPendingWorkValue(
+                                          syncState.pendingWorkCount,
+                                        )
+                                      : null,
+                                  catalogApply:
+                                      syncState.lastApplyDurationMs == null
+                                      ? null
+                                      : l10n.syncSettingsCatalogUpdateValue(
+                                          syncState.lastApplyDurationMs!,
+                                        ),
+                                  lastRun:
+                                      syncState.apiRequests > 0 ||
+                                          syncState.lastRunBytes > 0
+                                      ? l10n.syncSettingsLastRunValue(
+                                          syncState.apiRequests,
+                                          formatBytes(syncState.lastRunBytes),
+                                        )
+                                      : null,
+                                  l10n: l10n,
+                                )
+                              else
+                                ..._statusLineWidgets(context, planLines),
+                              ..._statusLineWidgets(context, trailingLines),
+                              const SizedBox(height: 4),
+                            ],
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            ..._statusLineWidgets(context, leadingLines),
-                            if (desktopMode)
-                              _DesktopSyncStatusMetrics(
-                                plan: syncState.planKind == null
-                                    ? null
-                                    : '${_humanize(syncState.planKind!.name)}\n'
-                                          '${_humanize(syncState.planReason ?? 'selected by planner')}',
-                                pendingWork: syncState.pendingWorkCount > 0
-                                    ? l10n.syncSettingsPendingWorkValue(
-                                        syncState.pendingWorkCount,
-                                      )
-                                    : null,
-                                catalogApply:
-                                    syncState.lastApplyDurationMs == null
-                                    ? null
-                                    : l10n.syncSettingsCatalogUpdateValue(
-                                        syncState.lastApplyDurationMs!,
-                                      ),
-                                lastRun:
-                                    syncState.apiRequests > 0 ||
-                                        syncState.lastRunBytes > 0
-                                    ? l10n.syncSettingsLastRunValue(
-                                        syncState.apiRequests,
-                                        formatBytes(syncState.lastRunBytes),
-                                      )
-                                    : null,
-                                l10n: l10n,
-                              )
-                            else
-                              ..._statusLineWidgets(context, planLines),
-                            ..._statusLineWidgets(context, trailingLines),
-                            const SizedBox(height: 4),
-                          ],
-                        ),
-                      ),
-                      if (syncState.nextRetryAt != null)
+                        if (syncState.nextRetryAt != null)
+                          ListTile(
+                            title: Text(l10n.syncSettingsNextRetryLabel),
+                            subtitle: Text(
+                              _formatTimestamp(
+                                context,
+                                l10n,
+                                syncState.nextRetryAt,
+                              ),
+                            ),
+                          ),
                         ListTile(
-                          title: Text(l10n.syncSettingsNextRetryLabel),
+                          title: Text(l10n.syncSettingsLastCatalogUpdateLabel),
+                          subtitle: Text(
+                            '${_formatTimestamp(context, l10n, lastCatalogUpdate)}'
+                            ' • ${_freshnessLabel(l10n, syncState.freshness)}',
+                          ),
+                        ),
+                        ListTile(
+                          title: Text(
+                            l10n.syncSettingsLastAuxiliaryUpdateLabel,
+                          ),
                           subtitle: Text(
                             _formatTimestamp(
                               context,
                               l10n,
-                              syncState.nextRetryAt,
+                              syncState.lastAuxiliarySyncedAt,
                             ),
                           ),
                         ),
-                      ListTile(
-                        title: Text(l10n.syncSettingsLastCatalogUpdateLabel),
-                        subtitle: Text(
-                          '${_formatTimestamp(context, l10n, lastCatalogUpdate)}'
-                          ' • ${_freshnessLabel(l10n, syncState.freshness)}',
-                        ),
-                      ),
-                      ListTile(
-                        title: Text(l10n.syncSettingsLastAuxiliaryUpdateLabel),
-                        subtitle: Text(
-                          _formatTimestamp(
-                            context,
-                            l10n,
-                            syncState.lastAuxiliarySyncedAt,
-                          ),
-                        ),
-                      ),
-                      if (androidRow) ...<Widget>[
-                        ListTile(
-                          title: Text(
-                            l10n.syncSettingsAndroidBackgroundLastAttempt,
-                          ),
-                          subtitle: Text(
-                            androidBackgroundState?.androidWorkerCompletedAt ==
-                                    null
-                                ? l10n.syncSettingsAndroidBackgroundNoAttempt
-                                : _formatTimestamp(
-                                    context,
-                                    l10n,
-                                    androidBackgroundState!
-                                        .androidWorkerCompletedAt,
-                                  ),
-                          ),
-                        ),
-                        if (androidBackgroundState?.androidWorkerResult != null)
+                        if (androidRow) ...<Widget>[
                           ListTile(
                             title: Text(
-                              l10n.syncSettingsAndroidBackgroundOutcome(
-                                androidBackgroundState!.androidWorkerResult ==
-                                        'deferredSetup'
-                                    ? l10n.syncSettingsAndroidBackgroundDeferredSetup
-                                    : _humanize(
-                                        androidBackgroundState
-                                            .androidWorkerResult!,
-                                      ),
-                              ),
+                              l10n.syncSettingsAndroidBackgroundLastAttempt,
+                            ),
+                            subtitle: Text(
+                              androidBackgroundState
+                                          ?.androidWorkerCompletedAt ==
+                                      null
+                                  ? l10n.syncSettingsAndroidBackgroundNoAttempt
+                                  : _formatTimestamp(
+                                      context,
+                                      l10n,
+                                      androidBackgroundState!
+                                          .androidWorkerCompletedAt,
+                                    ),
                             ),
                           ),
+                          if (androidBackgroundState?.androidWorkerResult !=
+                              null)
+                            ListTile(
+                              title: Text(
+                                l10n.syncSettingsAndroidBackgroundOutcome(
+                                  androidBackgroundState!.androidWorkerResult ==
+                                          'deferredSetup'
+                                      ? l10n.syncSettingsAndroidBackgroundDeferredSetup
+                                      : _humanize(
+                                          androidBackgroundState
+                                              .androidWorkerResult!,
+                                        ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ]),

@@ -103,32 +103,37 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                   )
                 : Text(l10n.serverSettingsTestConnection),
           );
-          final signOutAction = OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: cs.error,
-              side: BorderSide(color: cs.error),
-            ),
-            onPressed: _isBusy ? null : () => _showSignOutConfirmation(context),
-            child: _isSigningOut
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: cs.error,
+          final signOutAction = SettingsSearchTarget(
+            item: SettingsSearchItem.signOut,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: cs.error,
+                side: BorderSide(color: cs.error),
+              ),
+              onPressed: _isBusy
+                  ? null
+                  : () => _showSignOutConfirmation(context),
+              child: _isSigningOut
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: cs.error,
+                          ),
                         ),
-                      ),
-                      if (transition.phaseText(l10n)
-                          case final phase?) ...<Widget>[
-                        const SizedBox(width: 12),
-                        Flexible(child: Text(phase)),
+                        if (transition.phaseText(l10n)
+                            case final phase?) ...<Widget>[
+                          const SizedBox(width: 12),
+                          Flexible(child: Text(phase)),
+                        ],
                       ],
-                    ],
-                  )
-                : Text(l10n.serverSettingsSignOut),
+                    )
+                  : Text(l10n.serverSettingsSignOut),
+            ),
           );
           final hasSecond = config.alternateUrl != null;
           final secondRole = opposite(primaryRole(config));
@@ -298,24 +303,27 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                         ),
                         const SizedBox(height: 8),
                         // API version and auth mode: facts for troubleshooting.
-                        SettingsCollapsibleGroup(
-                          leading: const Icon(Icons.info_outline),
-                          title: l10n.serverSettingsTechnicalDetails,
-                          buildCollapsed: false,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              _ServerInfoRow(
-                                label: l10n.serverSettingsApiVersionLabel,
-                                value: config.apiVersion,
-                              ),
-                              _ServerInfoRow(
-                                label: l10n.serverSettingsAuthModeLabel,
-                                value: config.useLegacyAuth
-                                    ? l10n.serverSettingsAuthModeLegacy
-                                    : l10n.serverSettingsAuthModeToken,
-                              ),
-                            ],
+                        SettingsSearchTarget(
+                          item: SettingsSearchItem.technicalDetails,
+                          child: SettingsCollapsibleGroup(
+                            leading: const Icon(Icons.info_outline),
+                            title: l10n.serverSettingsTechnicalDetails,
+                            buildCollapsed: false,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                _ServerInfoRow(
+                                  label: l10n.serverSettingsApiVersionLabel,
+                                  value: config.apiVersion,
+                                ),
+                                _ServerInfoRow(
+                                  label: l10n.serverSettingsAuthModeLabel,
+                                  value: config.useLegacyAuth
+                                      ? l10n.serverSettingsAuthModeLegacy
+                                      : l10n.serverSettingsAuthModeToken,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         Padding(

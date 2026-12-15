@@ -61,10 +61,7 @@ List<Override> _overrides(NavisDatabase database) => withTestDatabase(
 /// Bitrate" rows would pass for each other). The ~135 lines of P5 go away as
 /// the rows are migrated; a line the page no longer needs fails the guard.
 final _unindexed = <String, Map<String, String>>{
-  'server': {
-    'Sign Out': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Technical Details': 'unmigrated control, becomes an entry in SS1 P5a',
-  },
+  'server': {},
   'integrations': {
     'Artwork': 'unmigrated control, becomes an entry in SS1 P5c',
     'AutoEQ': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -86,20 +83,7 @@ final _unindexed = <String, Map<String, String>>{
         'unmigrated control, becomes an entry in SS1 P5c',
     'Use Updates': 'unmigrated control, becomes an entry in SS1 P5c',
   },
-  'cache': {
-    '2.0 GB': 'unmigrated control, becomes an entry in SS1 P5a',
-    '5,000 images': 'unmigrated control, becomes an entry in SS1 P5a',
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Clear': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Clear Cover Art Cache': 'action or option under an indexed cache section',
-    'Clear Streaming Cache': 'action or option under an indexed cache section',
-    'Delete': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Delete All Presets': 'action or option under an indexed cache section',
-    'No Limit': 'action or option under an indexed cache section',
-    'Reset': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Reset Caches & Rebuild Library':
-        'action or option under an indexed cache section',
-  },
+  'cache': {},
   'downloads': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
     'Advanced': 'unmigrated control, becomes an entry in SS1 P5b',
@@ -109,36 +93,13 @@ final _unindexed = <String, Map<String, String>>{
     'Remove All': 'unmigrated control, becomes an entry in SS1 P5b',
     'Transcode Format': 'unmigrated control, becomes an entry in SS1 P5b',
   },
-  'sync': {
-    'Auto-Sync Interval':
-        'sync status or detail, reached through the Sync category',
-    'Repair Library':
-        'sync status or detail, reached through the Sync category',
-    'Sync Library Now': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Sync details': 'unmigrated control, becomes an entry in SS1 P5a',
-  },
+  'sync': {},
   'playback': {
-    '0.6×': 'unmigrated control, becomes an entry in SS1 P5a',
-    '0.8×': 'unmigrated control, becomes an entry in SS1 P5a',
-    '1.00×': 'unmigrated control, becomes an entry in SS1 P5a',
-    '1.2×': 'unmigrated control, becomes an entry in SS1 P5a',
-    '1.4×': 'unmigrated control, becomes an entry in SS1 P5a',
-    '1×': 'unmigrated control, becomes an entry in SS1 P5a',
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Automatic (-8 dB)': 'ReplayGain option, folded into the ReplayGain entry',
-    'Enable Gapless Playback': 'row under the indexed Transitions section',
-    'Experimental': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Loudness': 'value row under an indexed Playback section',
-    'Max Bitrate': 'value row under an indexed Playback section',
-    'Playback Speed': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Preferred Format': 'value row under an indexed Playback section',
-    'Preset actions': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Preset: Normal': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Reset Defaults': 'unmigrated control, becomes an entry in SS1 P5a',
-    'Reset Speed & Pitch': 'unmigrated control, becomes an entry in SS1 P5a',
+    'Preset actions': 'control inside the indexed Speed & Pitch rows',
+    'Preset: Normal': 'control inside the indexed Speed & Pitch rows',
+    'Reset Speed & Pitch': 'control inside the indexed Speed & Pitch rows',
     'Scrobbling':
         'link row to the Scrobbling entry, which now lives in Integrations',
-    'When the queue ends': 'value row under an indexed Playback section',
   },
   'appearance': {
     'Colors':
@@ -713,7 +674,12 @@ void main() {
         // Cast device options live on a routed page this guard does not mount;
         // a result lands on their parent, the Cast Devices row.
         for (final item in items.where(
-          (i) => i.gate == null && i.parent != SettingsSearchItem.castDevices,
+          (i) =>
+              i.gate == null &&
+              i.parent != SettingsSearchItem.castDevices &&
+              // Pitch and Fast Seeking exist only where the audio backend supports them.
+              i != SettingsSearchItem.pitch &&
+              i != SettingsSearchItem.fastSeeking,
         )) {
           final targets = find.byWidgetPredicate(
             (w) => w is SettingsSearchTarget && w.item == item,

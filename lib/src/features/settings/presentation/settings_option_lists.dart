@@ -24,3 +24,27 @@ List<(String, String)> themeModeOptions(AppLocalizations l) =>
       ('oled', l.appearanceThemeOled),
       ('system', l.appearanceThemeSystem),
     ];
+
+/// Streaming bitrate (kbps; null is the original) and format choices, shared
+/// by the Playback rows and their search entries.
+const List<int?> playbackQualityOptions = <int?>[null, 320, 256, 192, 128, 96];
+const List<String?> playbackFormatOptions = <String?>[
+  null,
+  'mp3',
+  'aac',
+  'opus',
+  'vorbis',
+];
+
+List<String> playbackQualityLabels(AppLocalizations l) => <String>[
+  for (final o in playbackQualityOptions)
+    if (o == null)
+      l.playbackSettingsQualityOriginal
+    else
+      l.playbackSettingsQualityKbps(o),
+];
+
+List<String> playbackFormatLabels(AppLocalizations l) => <String>[
+  for (final o in playbackFormatOptions)
+    if (o == null) l.playbackSettingsFormatOriginal else o.toUpperCase(),
+];

@@ -8548,4 +8548,91 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqDiscardDraft => 'Discard Draft';
+
+  @override
+  String get settingsSearchKeywordsGapless =>
+      'no gap between songs seamless silence between tracks continuous';
+
+  @override
+  String get settingsSearchKeywordsLoudness => 'make it louder boost amplify';
+
+  @override
+  String get settingsSearchKeywordsWifiBitrate =>
+      'better sound quality higher quality kbps lossless streaming over wifi';
+
+  @override
+  String get settingsSearchKeywordsCellularBitrate =>
+      'save data stop using mobile data cellular lower quality kbps bandwidth';
+
+  @override
+  String get settingsSearchKeywordsAudioFormat =>
+      'flac mp3 aac opus codec transcode audio format';
+
+  @override
+  String get settingsSearchKeywordsFastSeeking =>
+      'seek scrub skip jump position faster';
+
+  @override
+  String get settingsSearchKeywordsResetPlayback =>
+      'restore defaults reset playback settings';
+
+  @override
+  String get settingsSearchKeywordsRollingBudget =>
+      'cache size free up space storage limit streaming cache disk';
+
+  @override
+  String get settingsSearchKeywordsClearRolling =>
+      'free up space delete clear streaming cache storage';
+
+  @override
+  String get settingsSearchKeywordsCoverArtMax =>
+      'album art takes too much space cover images storage limit';
+
+  @override
+  String get settingsSearchKeywordsCoverArtUnlimited =>
+      'unlimited keep all cover images album art storage';
+
+  @override
+  String get settingsSearchKeywordsClearCoverArt =>
+      'free up space album art delete cover images';
+
+  @override
+  String get settingsSearchKeywordsDeletePresets =>
+      'remove saved looks presets delete';
+
+  @override
+  String get settingsSearchKeywordsResetLibraryCache =>
+      'rebuild library fix missing songs reset broken';
+
+  @override
+  String get settingsSearchKeywordsSpeed =>
+      'speed up playback faster slower tempo audiobook podcast';
+
+  @override
+  String get settingsSearchKeywordsPitch =>
+      'chipmunk pitch higher lower semitones key';
+
+  @override
+  String get settingsSearchKeywordsSyncNow =>
+      'sync library refresh update rescan';
+
+  @override
+  String get settingsSearchKeywordsSyncInterval =>
+      'how often does it sync automatic background schedule every hours';
+
+  @override
+  String get settingsSearchKeywordsRepairLibrary =>
+      'library is broken missing songs fix rebuild repair metadata';
+
+  @override
+  String get settingsSearchKeywordsSyncDetails =>
+      'sync status planner worker troubleshooting';
+
+  @override
+  String get settingsSearchKeywordsSignOut =>
+      'log out logout sign off switch account disconnect';
+
+  @override
+  String get settingsSearchKeywordsTechnicalDetails =>
+      'api version auth mode troubleshooting server info';
 }

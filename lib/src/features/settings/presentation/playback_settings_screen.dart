@@ -57,21 +57,8 @@ class _PlaybackSettingsScreenState
     extends ConsumerState<PlaybackSettingsScreen> {
   /// The loudness ReplayGain targets at a 0 dB offset (RG 2.0 reference).
   static const double _referenceLufs = -18;
-  static const List<int?> _qualityOptions = <int?>[
-    null,
-    320,
-    256,
-    192,
-    128,
-    96,
-  ];
-  static const List<String?> _formatOptions = <String?>[
-    null,
-    'mp3',
-    'aac',
-    'opus',
-    'vorbis',
-  ];
+  static const List<int?> _qualityOptions = playbackQualityOptions;
+  static const List<String?> _formatOptions = playbackFormatOptions;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -216,7 +203,7 @@ class _PlaybackSettingsScreenState
                         _isSaving,
                         l10n.playbackSettingsQueueEndLabel,
                         SettingsChoiceRow<bool>(
-                          searchItem: null,
+                          searchItem: SettingsSearchItem.queueEnd,
                           key: const ValueKey('playbackSettingsQueueEnd'),
                           keyPrefix: 'playbackSettingsQueueEnd',
                           title: l10n.playbackSettingsQueueEndLabel,
@@ -275,12 +262,15 @@ class _PlaybackSettingsScreenState
                         l10n.playbackSettingsTransitionsSectionTitle,
                         item: SettingsSearchItem.transitions,
                       ),
-                      NavisSwitchListTile(
-                        contentPadding: _rowPadding,
-                        value: _gaplessEnabled,
-                        onChanged: _isSaving ? null : _setGaplessEnabled,
-                        title: Text(l10n.playbackSettingsGaplessTitle),
-                        subtitle: Text(l10n.playbackSettingsGaplessSubtitle),
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.gapless,
+                        child: NavisSwitchListTile(
+                          contentPadding: _rowPadding,
+                          value: _gaplessEnabled,
+                          onChanged: _isSaving ? null : _setGaplessEnabled,
+                          title: Text(l10n.playbackSettingsGaplessTitle),
+                          subtitle: Text(l10n.playbackSettingsGaplessSubtitle),
+                        ),
                       ),
                       if (_gaplessEnabled)
                         Padding(
@@ -451,16 +441,22 @@ class _PlaybackSettingsScreenState
                         ),
                       if (_replayGainMode != 'off' && !castNoReplayGain) ...[
                         const SizedBox(height: 4),
-                        _buildLoudness(
-                          context,
-                          l10n,
-                          boost: boost,
-                          limiter: limiter,
+                        SettingsSearchTarget(
+                          item: SettingsSearchItem.loudness,
+                          child: _buildLoudness(
+                            context,
+                            l10n,
+                            boost: boost,
+                            limiter: limiter,
+                          ),
                         ),
                         const SizedBox(height: 12),
-                        Padding(
-                          padding: _rowPadding,
-                          child: _buildUntaggedLevel(context, l10n),
+                        SettingsSearchTarget(
+                          item: SettingsSearchItem.untaggedLevel,
+                          child: Padding(
+                            padding: _rowPadding,
+                            child: _buildUntaggedLevel(context, l10n),
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Padding(
@@ -509,6 +505,7 @@ class _PlaybackSettingsScreenState
                       _subheading(l10n.playbackSettingsWifiSectionTitle),
                       _bitrateRow(
                         l10n,
+                        SettingsSearchItem.wifiBitrate,
                         l10n.playbackSettingsWifiQualityLabel,
                         'wifi-bitrate',
                         _wifiBitRate,
@@ -516,6 +513,7 @@ class _PlaybackSettingsScreenState
                       ),
                       _formatRow(
                         l10n,
+                        SettingsSearchItem.wifiFormat,
                         l10n.playbackSettingsWifiFormatLabel,
                         'wifi-format',
                         _wifiFormat,
@@ -524,6 +522,7 @@ class _PlaybackSettingsScreenState
                       _subheading(l10n.playbackSettingsCellularSectionTitle),
                       _bitrateRow(
                         l10n,
+                        SettingsSearchItem.cellularBitrate,
                         l10n.playbackSettingsCellularQualityLabel,
                         'cellular-bitrate',
                         _cellularBitRate,
@@ -531,6 +530,7 @@ class _PlaybackSettingsScreenState
                       ),
                       _formatRow(
                         l10n,
+                        SettingsSearchItem.cellularFormat,
                         l10n.playbackSettingsCellularFormatLabel,
                         'cellular-format',
                         _cellularFormat,
@@ -568,16 +568,20 @@ class _PlaybackSettingsScreenState
                         ),
                       ),
                       if (navisFastSeekSupported())
-                        NavisSwitchListTile(
-                          contentPadding: _rowPadding,
-                          value: _fastSeekingEnabled,
-                          onChanged: _isSaving
-                              ? null
-                              : (value) =>
-                                    setState(() => _fastSeekingEnabled = value),
-                          title: Text(l10n.playbackSettingsFastSeekingTitle),
-                          subtitle: Text(
-                            l10n.playbackSettingsFastSeekingSubtitle,
+                        SettingsSearchTarget(
+                          item: SettingsSearchItem.fastSeeking,
+                          child: NavisSwitchListTile(
+                            contentPadding: _rowPadding,
+                            value: _fastSeekingEnabled,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) => setState(
+                                    () => _fastSeekingEnabled = value,
+                                  ),
+                            title: Text(l10n.playbackSettingsFastSeekingTitle),
+                            subtitle: Text(
+                              l10n.playbackSettingsFastSeekingSubtitle,
+                            ),
                           ),
                         ),
                       const Padding(
@@ -622,7 +626,10 @@ class _PlaybackSettingsScreenState
                         ),
                       ),
                       const SizedBox(height: 16),
-                      _buildExperimentalSection(context, l10n),
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.experimental,
+                        child: _buildExperimentalSection(context, l10n),
+                      ),
                       const SizedBox(height: 16),
                       Padding(
                         padding: _rowPadding,
@@ -658,13 +665,16 @@ class _PlaybackSettingsScreenState
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Padding(
-                        padding: _rowPadding,
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton(
-                            onPressed: _isSaving ? null : _resetDefaults,
-                            child: Text(l10n.playbackSettingsResetAction),
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.resetPlayback,
+                        child: Padding(
+                          padding: _rowPadding,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: _isSaving ? null : _resetDefaults,
+                              child: Text(l10n.playbackSettingsResetAction),
+                            ),
                           ),
                         ),
                       ),
@@ -732,6 +742,7 @@ class _PlaybackSettingsScreenState
   // so 0 stands for "Original Quality" and '' for "Server Default".
   Widget _bitrateRow(
     AppLocalizations l10n,
+    SettingsSearchItem item,
     String title,
     String keyPrefix,
     int? value,
@@ -740,7 +751,7 @@ class _PlaybackSettingsScreenState
     _isSaving,
     title,
     SettingsChoiceRow<int>(
-      searchItem: null,
+      searchItem: item,
       keyPrefix: keyPrefix,
       title: title,
       current: value ?? 0,
@@ -758,6 +769,7 @@ class _PlaybackSettingsScreenState
 
   Widget _formatRow(
     AppLocalizations l10n,
+    SettingsSearchItem item,
     String title,
     String keyPrefix,
     String? value,
@@ -766,7 +778,7 @@ class _PlaybackSettingsScreenState
     _isSaving,
     title,
     SettingsChoiceRow<String>(
-      searchItem: null,
+      searchItem: item,
       keyPrefix: keyPrefix,
       title: title,
       current: value ?? '',
