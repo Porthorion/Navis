@@ -13834,7 +13834,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsNowPlayingArtShape.
   ///
   /// In en, this message translates to:
-  /// **'now playing cover art shape square rounded circle player corners'**
+  /// **'now playing cover shape square rounded circle player corners'**
   String get settingsSearchKeywordsNowPlayingArtShape;
 
   /// No description provided for @settingsSearchKeywordsCoverArtShape.
@@ -13852,7 +13852,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsFlatSurfaces.
   ///
   /// In en, this message translates to:
-  /// **'flat solid colors gradients shadows blur glow plain minimal'**
+  /// **'flat solid colors gradients shadows blur glow plain minimal panels now playing artwork text'**
   String get settingsSearchKeywordsFlatSurfaces;
 }
 

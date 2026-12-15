@@ -8692,7 +8692,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsNowPlayingArtShape =>
-      'now playing cover art shape square rounded circle player corners';
+      'now playing cover shape square rounded circle player corners';
 
   @override
   String get settingsSearchKeywordsCoverArtShape =>
@@ -8704,5 +8704,5 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsFlatSurfaces =>
-      'flat solid colors gradients shadows blur glow plain minimal';
+      'flat solid colors gradients shadows blur glow plain minimal panels now playing artwork text';
 }
