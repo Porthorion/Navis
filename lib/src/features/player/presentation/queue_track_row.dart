@@ -18,6 +18,8 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart'
     show QueueBatchEditor;
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart'
+    show queueGripMarker;
 import 'package:navis/src/providers/app_providers.dart'
     show audioHandlerProvider, songByIdProvider;
 import 'package:navis/src/routing/desktop_layout.dart'
@@ -288,7 +290,15 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
         ),
       );
       if (dimmed || !widget.interactive) return ExcludeSemantics(child: grip);
-      return ReorderableDragStartListener(index: widget.index, child: grip);
+      return ReorderableDragStartListener(
+        index: widget.index,
+        // The sheet's drag tracker leaves a pointer on the grip to the reorder.
+        child: MetaData(
+          metaData: queueGripMarker,
+          behavior: HitTestBehavior.opaque,
+          child: grip,
+        ),
+      );
     }
     if (!widget.compact) {
       return widget.actionsDisabled

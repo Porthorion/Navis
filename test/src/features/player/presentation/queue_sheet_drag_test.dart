@@ -337,5 +337,39 @@ void _queueListAtTopTests() {
       // Header and pill sit above the list: they always move the sheet.
       expect(queueListAtTopAt(scroll, const Offset(200, 10)), isTrue);
     });
+
+    testWidgets('a pointer on a live reorder grip never moves the sheet', (
+      tester,
+    ) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomScrollView(
+            controller: scroll,
+            slivers: <Widget>[
+              SliverToBoxAdapter(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: MetaData(
+                    metaData: queueGripMarker,
+                    behavior: HitTestBehavior.opaque,
+                    child: const SizedBox(
+                      key: Key('grip'),
+                      width: 48,
+                      height: 48,
+                    ),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 2000)),
+            ],
+          ),
+        ),
+      );
+      final grip = tester.getCenter(find.byKey(const Key('grip')));
+      expect(queueListAtTopAt(scroll, grip), isFalse, reason: 'at the top');
+      expect(queueListAtTopAt(scroll, Offset(grip.dx - 200, grip.dy)), isTrue);
+    });
   });
 }

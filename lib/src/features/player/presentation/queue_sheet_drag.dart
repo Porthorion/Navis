@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,13 +10,35 @@ import 'package:material_ui/material_ui.dart';
 /// extent's minimum, which a pinned header sliver does not change), or the
 /// pointer is outside the list (header and drag handle), since the queue
 /// opens scrolled to the playing song.
+///
+/// A pointer on a live reorder grip ([queueGripMarker]) never moves the sheet:
+/// the reorder takes that gesture, and a sheet that captured it first would
+/// swap the list out from under it.
 bool queueListAtTopAt(ScrollController controller, Offset globalPosition) {
+  if (_onGrip(globalPosition)) return false;
   if (!controller.hasClients) return true;
   final position = controller.position;
   if (position.pixels <= position.minScrollExtent) return true;
   final box = position.context.storageContext.findRenderObject();
   if (box is! RenderBox || !box.hasSize) return true;
   return !(Offset.zero & box.size).contains(box.globalToLocal(globalPosition));
+}
+
+/// The `MetaData.metaData` of a live reorder grip (see `queueListAtTopAt`).
+const Object queueGripMarker = Object();
+
+bool _onGrip(Offset globalPosition) {
+  for (final view in WidgetsBinding.instance.renderViews) {
+    final result = HitTestResult();
+    view.hitTest(result, position: globalPosition);
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is RenderMetaData && target.metaData == queueGripMarker) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /// Raw-pointer drag tracking for a sheet hosting `QueueSheet`, lifted unchanged

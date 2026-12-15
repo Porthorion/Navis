@@ -1269,6 +1269,23 @@ void main() {
       expect(container.read(queueOverlayVisibleProvider), isTrue);
     });
 
+    testWidgets('a pointer on a grip never dips the sheet', (tester) async {
+      final container = await pumpSheet(tester, length: 20, current: 1);
+      await openFull(tester, container);
+      final grip = find.descendant(
+        of: rowOf('song-3'),
+        matching: find.byIcon(Icons.drag_indicator_rounded),
+      );
+      final g = await tester.startGesture(tester.getCenter(grip));
+      for (var i = 0; i < 12; i++) {
+        await g.moveBy(const Offset(0, 6));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(sheet(tester).debugValue, 1, reason: 'step $i');
+      }
+      await g.up();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a swipe-remove through the mounted sheet removes that row', (
       tester,
     ) async {
