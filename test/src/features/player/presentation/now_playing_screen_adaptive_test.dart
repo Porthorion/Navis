@@ -65,6 +65,7 @@ import '../../../../helpers/sheet_drag.dart';
 
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
+import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_theme.dart';
@@ -128,6 +129,20 @@ double _contrastRatio(Color a, Color b) {
   final lighter = first > second ? first : second;
   final darker = first > second ? second : first;
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/// Records the cache keys the screen tracks interest in.
+class _RecordingCoverArtCoordinator extends CoverArtLoadCoordinator {
+  final List<String> keys = <String>[];
+
+  @override
+  CoverArtLoadInterest trackInterest(
+    String key,
+    CoverArtLoadPriority priority,
+  ) {
+    keys.add(key);
+    return super.trackInterest(key, priority);
+  }
 }
 
 ProviderContainer _createContainer({List<Override> overrides = const []}) =>
@@ -861,6 +876,63 @@ void main() {
       );
     }, skip: !sqliteAvailable);
   });
+
+  testWidgets('QU1 D precaches exactly the next 10 upcoming thumbs at the '
+      'row size and cache key', (tester) async {
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    final coordinator = _RecordingCoverArtCoordinator();
+    final ids = List<String>.generate(16, (i) => 'song-$i');
+    final container = _createContainer(
+      overrides: <Override>[
+        subsonicApiProvider.overrideWithValue(LibraryCopyApiClient(const {})),
+        coverArtLoadCoordinatorProvider.overrideWithValue(coordinator),
+        songByIdProvider.overrideWith(
+          (ref, id) => Stream<SongsTableData?>.value(
+            SongsTableData(
+              id: id,
+              title: 'Track $id',
+              coverArt: 'art-$id',
+              coverArtRevision: 3,
+              isProvisional: false,
+              isExternal: false,
+            ),
+          ),
+        ),
+      ],
+    );
+    container
+        .read(nowPlayingTestPlaybackProvider.notifier)
+        .state = _songPlayback.copyWith(
+      queueSongIds: ids,
+      currentSongId: 'song-2',
+      currentIndex: 2,
+    );
+    await _pumpNowPlaying(tester, container);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+
+    final upcoming = <String>{
+      for (final id in ids.skip(3).take(10))
+        coverArtImageCacheKey('art-$id', kCoverArtStandardSize, revision: 3),
+    };
+    expect(coordinator.keys.toSet().intersection(upcoming), upcoming);
+    for (final id in <String>['song-0', 'song-1', 'song-13', 'song-14']) {
+      expect(
+        coordinator.keys,
+        isNot(
+          contains(
+            coverArtImageCacheKey(
+              'art-$id',
+              kCoverArtStandardSize,
+              revision: 3,
+            ),
+          ),
+        ),
+        reason: '$id is not within the next 10',
+      );
+    }
+  }, skip: !sqliteAvailable);
 
   testWidgets('Server Mix starts from a remote song with a library copy', (
     tester,
@@ -4079,6 +4151,7 @@ void main() {
       VoidCallback? onShowQueue,
       bool reduceMotion = false,
       Brightness brightness = Brightness.light,
+      TextDirection? direction,
       ({String title, String artist})? playing,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
@@ -4147,6 +4220,7 @@ void main() {
         onShowQueue: onShowQueue,
         reduceMotion: reduceMotion,
         brightness: brightness,
+        textDirection: direction,
       );
       expect(tester.takeException(), isNull);
       return (container: container, spy: spy);
@@ -4930,6 +5004,102 @@ void main() {
         ),
       );
     }, skip: !sqliteAvailable);
+
+    // QU1 D goldens: the one surface at Full, scrolled, in both themes and RTL.
+    Future<void> goldenFull(
+      WidgetTester tester,
+      String name, {
+      String layout = 'classic',
+      TextDirection? direction,
+      bool scrolled = false,
+    }) async {
+      final p = await pump(
+        tester,
+        const Size(390, 844),
+        layout: layout,
+        direction: direction,
+        playback: playbackAt(1, length: 40),
+      );
+      final stack = p.container.read(playerOverlayStackProvider.notifier);
+      stack.expand();
+      stack.showQueue();
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+      if (scrolled) {
+        await tester.drag(
+          find
+              .descendant(
+                of: find.byType(QueueSheet),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+          const Offset(0, -420),
+        );
+        await tester.pumpAndSettle();
+      }
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets(
+      'golden Cover First phone 390x844 queue sheet full',
+      (tester) => goldenFull(
+        tester,
+        'now_playing_cover_first_phone_390x844_full',
+        layout: 'coverFirst',
+      ),
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets(
+      'golden Cover First phone 390x844 queue sheet full scrolled',
+      (tester) => goldenFull(
+        tester,
+        'now_playing_cover_first_phone_390x844_full_scrolled',
+        layout: 'coverFirst',
+        scrolled: true,
+      ),
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets(
+      'golden Classic phone 390x844 queue sheet full RTL',
+      (tester) => goldenFull(
+        tester,
+        'now_playing_classic_phone_390x844_rtl_full',
+        direction: TextDirection.rtl,
+      ),
+      skip: !sqliteAvailable,
+    );
+
+    for (final brightness in Brightness.values) {
+      testWidgets('golden Classic phone 390x844 peek ${brightness.name}', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          layout: 'classic',
+          brightness: brightness,
+        );
+        tester.state<NowPlayingQueueSheetState>(
+            find.byType(NowPlayingQueueSheet),
+          )
+          ..dragStart()
+          ..dragUpdate(-300)
+          ..dragEnd(0);
+        await settleSheet(tester);
+        expect(header, findsOneWidget);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile(
+            'goldens/now_playing_classic_phone_390x844_${brightness.name}_peek.png',
+          ),
+        );
+      }, skip: !sqliteAvailable);
+    }
 
     // QU1 P2: at full the sheet owns the screen's top edge. The top bar (a
     // second handle and the cast pill) leaves hit testing, semantics and focus,

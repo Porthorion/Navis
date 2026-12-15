@@ -56,6 +56,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
@@ -16574,6 +16575,85 @@ void main() {
         });
       });
     }
+
+    testWidgets('QU1 D one haptic per open and per close at Full: button, '
+        'fling down, pull, Back', (tester) async {
+      final container = await open(tester);
+      final spy = HapticsSpy.install(tester);
+      await tester.tap(queueAction);
+      await bounded(tester);
+      expect(queueOpen(container), isTrue);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'button open');
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, 500),
+        1200,
+      );
+      await bounded(tester);
+      expect(queueOpen(container), isFalse);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'fling-down close');
+      await tester.flingFrom(onActions(tester), const Offset(0, -300), 2400);
+      await bounded(tester);
+      expect(queueOpen(container), isTrue);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'pull open');
+      await tester.binding.handlePopRoute();
+      await bounded(tester);
+      expect(queueOpen(container), isFalse);
+      expect(await spy.take(tester), ['dragEnd'], reason: 'Back close');
+    });
+
+    testWidgets('QU1 D C1: at Full the Now Playing controls are out of '
+        'semantics and focus traversal', (tester) async {
+      final container = await open(tester);
+      final handle = tester.ensureSemantics();
+      // The column's own play button, not the sheet's.
+      Element columnPause() {
+        final inSheet = find
+            .descendant(
+              of: find.byType(NowPlayingQueueSheet),
+              matching: find.byTooltip('Pause'),
+            )
+            .evaluate()
+            .toSet();
+        return find
+            .byTooltip('Pause')
+            .evaluate()
+            .firstWhere((e) => !inSheet.contains(e));
+      }
+
+      (int, int) excluding(Element e) {
+        var focus = 0;
+        var semantics = 0;
+        e.visitAncestorElements((a) {
+          final w = a.widget;
+          if (w is ExcludeFocus && w.excluding) focus++;
+          if (w is ExcludeSemantics && w.excluding) semantics++;
+          return true;
+        });
+        return (focus, semantics);
+      }
+
+      final hidden = excluding(columnPause());
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await bounded(tester);
+      final full = excluding(columnPause());
+      expect(full.$1, hidden.$1 + 1, reason: 'ExcludeFocus at full');
+      expect(full.$2, hidden.$2 + 1, reason: 'ExcludeSemantics at full');
+      handle.dispose();
+    });
+
+    testWidgets('QU1 D casting: the Full header is CastTitleWithStatus with '
+        'the device line', (tester) async {
+      final container = await open(tester, casting: true);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await bounded(tester);
+      final inSheet = find.descendant(
+        of: find.byType(NowPlayingQueueSheet),
+        matching: find.byType(CastTitleWithStatus),
+      );
+      expect(inSheet, findsOneWidget);
+      expect(tester.widget<Text>(castStatus).data, 'Playing on Living Room TV');
+    });
 
     testWidgets('a tablet offers no "Show Up Next" action', (tester) async {
       final handle = tester.ensureSemantics();
