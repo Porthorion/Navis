@@ -18,6 +18,8 @@ import 'package:navis/src/features/player/presentation/player_sheet_provider.dar
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart';
+import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
+import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -27,12 +29,24 @@ import '../../../../helpers/haptics_spy.dart';
 class _QueueSpy extends QueueController {
   new(this.ids);
   final List<String> ids;
+  final reorders = <(int, int)>[];
+  final removed = <(int, String)>[];
 
   @override
   List<String> build() => ids;
 
   @override
   Future<void> playFromIndex(int index) async {}
+
+  @override
+  Future<void> reorder(int oldIndex, int newIndex) async =>
+      reorders.add((oldIndex, newIndex));
+
+  @override
+  Future<QueueRemoval?> removeForUndo(int index, String songId) async {
+    removed.add((index, songId));
+    return null;
+  }
 }
 
 /// QP1 P1: the NPW1 sheet on its own: progressive rows under a slow drag and
@@ -46,6 +60,9 @@ void main() {
   final controlsKey = GlobalKey();
 
   final upNextHeader = find.text('Up Next');
+
+  // The queue spy of the last pumpSheet.
+  late _QueueSpy queueSpy;
 
   // The key the sheet mounts under; a test changes it to swap the instance.
   final sheetId = ValueNotifier<String>('sheet');
@@ -78,13 +95,15 @@ void main() {
       shuffleMode: AudioServiceShuffleMode.none,
       repeatMode: AudioServiceRepeatMode.none,
     );
+    final queue = _QueueSpy(ids);
+    queueSpy = queue;
     final container = ProviderContainer(
       overrides: <Override>[
         playerStateProvider.overrideWithValue(snapshot),
         appSettingsProvider.overrideWithValue(
           const AsyncData(AppSettingsModel.defaults()),
         ),
-        queueProvider.overrideWith(() => _QueueSpy(ids)),
+        queueProvider.overrideWith(() => queue),
         songByIdProvider.overrideWith(
           (ref, id) => Stream<SongsTableData?>.value(
             SongsTableData(
@@ -993,6 +1012,330 @@ void main() {
       await settle(tester);
       expect(sheet(tester).debugValue, 1);
       expect(await ticks(tester, spy), 0);
+    });
+  });
+
+  // QU1 D: one surface at every stop, laid out once at the full height.
+  group('QU1 D one surface', () {
+    final titleBlock = byKey('queueHeaderTitleBlock');
+    final bar = find.byType(QueueBarButton);
+    final barText = RegExp('Shuffle|Save|Clear');
+    Finder played() => find.bySemanticsLabel(RegExp('played'));
+
+    Finder rowOf(String id) =>
+        find.byWidgetPredicate((w) => w is QueueTrackRow && w.songId == id);
+
+    Future<void> openFull(WidgetTester tester, ProviderContainer c) async {
+      c.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> toPeek(WidgetTester tester) async {
+      sheet(tester)
+        ..dragStart()
+        ..dragUpdate(-300)
+        ..dragEnd(0);
+      await settle(tester);
+    }
+
+    ScrollController listScroll(WidgetTester tester) => tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+
+    testWidgets('a 20-step drag Hidden to Full keeps every row and Element', (
+      tester,
+    ) async {
+      await pumpSheet(tester, length: 8);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-1);
+      await tester.pump(const Duration(milliseconds: 16));
+      Map<Key, Element> rows() => <Key, Element>{
+        for (final e in sheetRows.evaluate()) e.widget.key!: e,
+      };
+      final first = rows();
+      expect(first.length, 6, reason: 'every upcoming row is built once');
+      for (var i = 0; i < 20; i++) {
+        s.dragUpdate(-844 / 20);
+        await tester.pump(const Duration(milliseconds: 16));
+        final now = rows();
+        expect(now.keys.toSet(), first.keys.toSet(), reason: 'step $i');
+        for (final k in first.keys) {
+          expect(identical(now[k], first[k]), isTrue, reason: '$k, step $i');
+        }
+        expect(find.byType(NowPlayingUpNextPeek), findsNothing);
+      }
+      expect(s.debugValue, 1, reason: 'the finger took it to the top');
+      s.dragEnd(0);
+      await settle(tester);
+    });
+
+    testWidgets('the viewport never resizes with the drag', (tester) async {
+      await pumpSheet(tester, length: 8);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-1);
+      await tester.pump(const Duration(milliseconds: 16));
+      final size = tester.getSize(find.byType(CustomScrollView));
+      for (var i = 0; i < 20; i++) {
+        s.dragUpdate(-844 / 20);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.getSize(find.byType(CustomScrollView)), size);
+      }
+      s.dragEnd(0);
+      await settle(tester);
+    });
+
+    testWidgets('the rows turn interactive only once settled at full', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final container = await pumpSheet(tester, length: 8);
+      final moves = find.bySemanticsLabel(RegExp('Move up'));
+      final s = sheet(tester)..dragStart();
+      for (var i = 0; i < 22; i++) {
+        s.dragUpdate(-844 / 20);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(s.debugValue, 1);
+      expect(moves, findsNothing, reason: 'still under the finger');
+      s.dragEnd(-1500);
+      await settle(tester);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(moves, findsWidgets, reason: 'settled at full');
+      semantics.dispose();
+    });
+
+    testWidgets('the header reads the same at the Peek and at Full', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester);
+      await toPeek(tester);
+      expect(find.text('Up Next'), findsOneWidget);
+      expect(find.text('2 of 12'), findsOneWidget);
+      final peekRect = tester.getRect(titleBlock);
+      await openFull(tester, container);
+      expect(find.text('Up Next'), findsOneWidget);
+      expect(find.text('2 of 12'), findsOneWidget);
+      expect(tester.getRect(titleBlock).left, peekRect.left);
+      expect(tester.getRect(titleBlock).height, peekRect.height);
+    });
+
+    testWidgets('the same row sits at the same x at the Peek and at Full', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester);
+      await toPeek(tester);
+      final peekX = tester.getTopLeft(rowOf('song-3')).dx;
+      await openFull(tester, container);
+      expect(tester.getTopLeft(rowOf('song-3')).dx, peekX);
+      expect(find.byType(NowPlayingUpNextPeek), findsNothing);
+    });
+
+    testWidgets('the bar is invisible and out of semantics below Full', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final container = await pumpSheet(tester);
+      await toPeek(tester);
+      Opacity opacityOf() => tester.widget<Opacity>(
+        find.ancestor(of: bar.first, matching: find.byType(Opacity)).first,
+      );
+      expect(opacityOf().opacity, 0);
+      expect(find.bySemanticsLabel(barText), findsNothing);
+      await openFull(tester, container);
+      expect(opacityOf().opacity, 1);
+      expect(find.bySemanticsLabel(barText), findsWidgets);
+      semantics.dispose();
+    });
+
+    testWidgets('no History or current row below the last stretch, both at '
+        'Full', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final container = await pumpSheet(tester, current: 3);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-0.5 * 844);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(played(), findsNothing, reason: 'at 50%');
+      expect(find.bySemanticsLabel(RegExp('Track song-4')), findsNothing);
+      s.dragEnd(0);
+      await settle(tester);
+      expect(played(), findsNothing, reason: 'at the Peek');
+      await openFull(tester, container);
+      expect(played(), findsOneWidget, reason: 'History at Full');
+      expect(find.text('Track song-4'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('a scrolled Full, dragged to the Peek, starts over at the '
+        'top', (tester) async {
+      final container = await pumpSheet(tester, length: 40);
+      await openFull(tester, container);
+      final scroll = listScroll(tester);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(0));
+      expect(sheet(tester).debugValue, 1);
+      sheet(tester)
+        ..dragStart()
+        ..dragUpdate(400)
+        ..dragEnd(0);
+      await settle(tester);
+      expect(
+        sheet(tester).debugValue,
+        closeTo(sheet(tester).debugPeekValue, 0.01),
+      );
+      expect(scroll.offset, 0);
+    });
+
+    testWidgets('a drag down on the list at offset 0 settles at the Peek', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester, length: 40);
+      await openFull(tester, container);
+      await tester.timedDrag(
+        find.text('Track song-5'),
+        const Offset(0, 400),
+        const Duration(milliseconds: 600),
+      );
+      await settle(tester);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(
+        sheet(tester).debugValue,
+        closeTo(sheet(tester).debugPeekValue, 0.01),
+      );
+      expect(upNextHeader, findsOneWidget);
+    });
+
+    testWidgets('a drag down on a scrolled list scrolls it, never the sheet', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester, length: 40);
+      await openFull(tester, container);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final scroll = listScroll(tester);
+      final before = scroll.offset;
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 200));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, lessThan(before));
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    testWidgets('a reorder drag through the mounted sheet moves the song, not '
+        'the sheet', (tester) async {
+      final container = await pumpSheet(tester, length: 20, current: 1);
+      await openFull(tester, container);
+      final grip = find.descendant(
+        of: rowOf('song-3'),
+        matching: find.byIcon(Icons.drag_indicator_rounded),
+      );
+      await tester.timedDrag(
+        grip,
+        const Offset(0, 2.4 * 56),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+      expect(queueSpy.reorders, [(2, 5)]);
+      expect(sheet(tester).debugValue, 1);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+    });
+
+    testWidgets('a swipe-remove through the mounted sheet removes that row', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester, length: 20, current: 1);
+      await openFull(tester, container);
+      await tester.fling(
+        find.text('Track song-5'),
+        const Offset(-400, 0),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      expect(queueSpy.removed, [(4, 'song-5')]);
+      expect(sheet(tester).debugValue, 1);
+    });
+
+    testWidgets('a grip dragged at the Peek moves the sheet, not the song', (
+      tester,
+    ) async {
+      await pumpSheet(tester, length: 20, current: 1);
+      await toPeek(tester);
+      final grip = find.descendant(
+        of: rowOf('song-3'),
+        matching: find.byIcon(Icons.drag_indicator_rounded),
+      );
+      await tester.timedDrag(
+        grip,
+        const Offset(0, 2.4 * 56),
+        const Duration(milliseconds: 600),
+      );
+      await settle(tester);
+      expect(queueSpy.reorders, isEmpty);
+    });
+
+    group('the Peek header is the way to Full', () {
+      testWidgets('a tap on the title opens Full (route and haptic once)', (
+        tester,
+      ) async {
+        final container = await pumpSheet(tester);
+        await toPeek(tester);
+        await tester.tap(find.text('Up Next'));
+        await settle(tester);
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        expect(sheet(tester).debugValue, 1);
+      });
+
+      testWidgets('a tap on the position opens Full too', (tester) async {
+        final container = await pumpSheet(tester);
+        await toPeek(tester);
+        await tester.tap(find.text('2 of 12'));
+        await settle(tester);
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+      });
+
+      testWidgets('the chevron at the Peek goes to Hidden', (tester) async {
+        final container = await pumpSheet(tester);
+        await toPeek(tester);
+        await tester.tap(find.byTooltip('Collapse Queue'));
+        await settle(tester);
+        expect(sheet(tester).debugValue, 0);
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(upNextHeader, findsNothing);
+      });
+
+      testWidgets('the chevron at Full goes to Hidden', (tester) async {
+        final container = await pumpSheet(tester);
+        await openFull(tester, container);
+        await tester.tap(find.byTooltip('Collapse Queue'));
+        await settle(tester);
+        expect(sheet(tester).debugValue, 0);
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+      });
+
+      testWidgets('a tap on the header at Full does nothing', (tester) async {
+        final container = await pumpSheet(tester);
+        await openFull(tester, container);
+        await tester.tap(find.text('Up Next'));
+        await settle(tester);
+        expect(sheet(tester).debugValue, 1);
+      });
+
+      testWidgets('the header is a button with an Expand hint at the Peek '
+          'only', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final container = await pumpSheet(tester);
+        await toPeek(tester);
+        expect(
+          tester.getSemantics(titleBlock),
+          containsSemantics(isButton: true, hasTapAction: true),
+        );
+        expect(find.bySemanticsLabel(RegExp('Expand Queue')), findsWidgets);
+        await openFull(tester, container);
+        expect(
+          tester.getSemantics(titleBlock),
+          isNot(containsSemantics(isButton: true)),
+        );
+        semantics.dispose();
+      });
     });
   });
 }

@@ -47,6 +47,7 @@ class QueueSheet extends ConsumerWidget {
     this.bandsReveal = 1,
     this.listInteractive = true,
     this.barReveal = 1,
+    this.onHeaderTap,
     super.key,
   });
 
@@ -79,6 +80,10 @@ class QueueSheet extends ConsumerWidget {
   /// The phone bottom bar, 0..1. Below 1 it is laid out but invisible, out of
   /// semantics and focus, so the list's viewport never changes size.
   final double barReveal;
+
+  /// A tap on the phone header's title and position (not the chevron): the Peek
+  /// stop's way to Full. Null when the header is not a button (at Full).
+  final VoidCallback? onHeaderTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -134,6 +139,7 @@ class QueueSheet extends ConsumerWidget {
               ? null
               : l10n.nowPlayingQueuePosition(position, queueIds.length),
           onClose: close,
+          onTap: phoneBar ? onHeaderTap : null,
           // The _CompactWideOverlaySheet already draws a drag pill at the
           // top of the panel, so suppress the header's own pill in embedded
           // mode to avoid showing two pills.
@@ -271,6 +277,7 @@ class _QueueSheetHeader extends ConsumerWidget {
     required this.positionText,
     required this.positionLabel,
     required this.onClose,
+    this.onTap,
     this.showDragPill = true,
   });
 
@@ -289,6 +296,9 @@ class _QueueSheetHeader extends ConsumerWidget {
   final String? positionText;
   final String? positionLabel;
   final VoidCallback onClose;
+
+  /// Makes the title and position one button (the Peek's way to Full).
+  final VoidCallback? onTap;
   final bool showDragPill;
 
   @override
@@ -355,38 +365,53 @@ class _QueueSheetHeader extends ConsumerWidget {
                   const SizedBox(width: 4),
                 ],
                 Expanded(
-                  child: Column(
-                    key: const ValueKey<String>('queueHeaderTitleBlock'),
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      CastTitleWithStatus(
-                        title: phoneBar
-                            ? l10n.nowPlayingUpNextTitle
-                            : l10n.queueTitle,
-                        titleStyle: phoneBar
-                            ? theme.textTheme.titleLarge
-                            : theme.textTheme.titleMedium,
+                  child: Semantics(
+                    container: true,
+                    button: onTap != null,
+                    onTap: onTap,
+                    hint: onTap == null ? null : l10n.nowPlayingQueueExpand,
+                    child: InkWell(
+                      onTap: onTap,
+                      child: Column(
+                        key: const ValueKey<String>('queueHeaderTitleBlock'),
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          CastTitleWithStatus(
+                            title: phoneBar
+                                ? l10n.nowPlayingUpNextTitle
+                                : l10n.queueTitle,
+                            titleStyle: phoneBar
+                                ? theme.textTheme.titleLarge
+                                : theme.textTheme.titleMedium,
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
                 if (positionText != null)
                   Semantics(
                     label: positionLabel,
                     excludeSemantics: true,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 4),
-                      child: Text(
-                        positionText!,
-                        key: const ValueKey<String>('queueHeaderPosition'),
-                        maxLines: 1,
-                        // Secondary: capped so the title keeps its room at large
-                        // text.
-                        textScaler: MediaQuery.textScalerOf(context)
-                            .clamp(maxScaleFactor: 1.3),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                    // The position taps like the title (the one button above
+                    // speaks for both), so it adds no second node.
+                    child: InkWell(
+                      onTap: onTap,
+                      excludeFromSemantics: true,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 4),
+                        child: Text(
+                          positionText!,
+                          key: const ValueKey<String>('queueHeaderPosition'),
+                          maxLines: 1,
+                          // Secondary: capped so the title keeps its room at
+                          // large text.
+                          textScaler: MediaQuery.textScalerOf(context)
+                              .clamp(maxScaleFactor: 1.3),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),

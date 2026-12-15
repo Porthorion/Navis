@@ -4680,7 +4680,9 @@ void main() {
     // QU1 E: the Peek re-flows the body around its panel instead of covering
     // the transport or the icon row.
     group('QU1 E peek re-flow', () {
-      final peekPanel = find.byType(NowPlayingUpNextPeek);
+      // QU1 D: the Peek is the one sheet surface, translated; its top is the
+      // panel's top.
+      final peekPanel = byKey('nowPlayingQueueSheetSurface');
 
       Future<void> toPeek(WidgetTester tester, {double pull = -300}) async {
         tester.state<NowPlayingQueueSheetState>(

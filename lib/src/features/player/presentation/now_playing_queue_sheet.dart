@@ -744,6 +744,8 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                                 bandsReveal: reveal,
                                 listInteractive: settledFull,
                                 barReveal: reveal,
+                                // At the Peek the header is the way to Full.
+                                onHeaderTap: isFull ? null : _goFull,
                               ),
                             ),
                           ],
