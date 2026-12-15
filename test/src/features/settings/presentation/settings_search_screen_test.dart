@@ -21,8 +21,6 @@ import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
 import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart'
     show downloadsInFilesAppProvider;
-import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
