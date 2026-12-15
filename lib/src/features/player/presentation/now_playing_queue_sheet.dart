@@ -111,7 +111,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   final FocusScopeNode _fullScope = FocusScopeNode();
   bool _wasFull = false;
 
-  /// The upcoming rows are the reorderable list (see the build).
+  /// The upcoming rows take grips, swipes and Remove (see the build).
   bool _rowsLive = false;
   // The stop the current drag began from (0, the Peek or 1).
   double _startStop = 0;
@@ -369,7 +369,11 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       _attach(widget.innerDrag);
     }
     if (!_atPeek || _gestureDragging) return;
-    if (widget.peekTop != old.peekTop && !_controller.isAnimating) {
+    if (widget.peekTop == old.peekTop) return;
+    if (_controller.isAnimating) {
+      // A rise or settle to the old stop would end there: retarget it.
+      _animateTo(_peekValue);
+    } else {
       _animTarget = _peekValue;
       _controller.value = _peekValue;
     }
@@ -679,12 +683,11 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               );
               final isFull = progress >= 0.999;
               final isPeek = (progress - peekValue).abs() < 0.01 && !isFull;
-              // The rows turn interactive (and remount) only once the sheet is
-              // settled at full, never under a finger.
+              // The rows turn interactive only once the sheet is settled at
+              // full, never under a finger.
               // Latched: a drag down from full dips below 1 before the sheet
-              // owns it, and a flip there would destroy a reorder under the
-              // finger (and remount every row), so it drops only once settled
-              // below full.
+              // owns it, and a flip there would cancel a reorder under the
+              // finger, so it drops only once settled below full.
               if (!_gestureDragging && !_controller.isAnimating) {
                 _rowsLive = isFull;
               }

@@ -85,14 +85,18 @@ class CacheSystemUpgradeService {
   /// Once per installation, moves a stored Cover with What's Next to Cover
   /// First when the device is a phone form factor ([phone]): the layout is
   /// retired there, while tablets and desktop keep it, so they only record the
-  /// marker. Move and marker commit together.
+  /// marker. A selected Look keeps its own layout (the render parse already
+  /// draws it as Cover First, and moving it would show the Look as changed).
+  /// Move and marker commit together.
   Future<void> applyNowPlayingLayoutRetiredOnce({required bool phone}) =>
       database.transaction(() async {
         final state = database.cacheSystemStateDao;
         const id = CacheSystemStateDao.nowPlayingLayoutRetiredId;
         if (await state.getVersion(id: id) != null) return;
         final settings = await database.appSettingsDao.getSettings();
-        if (phone && settings?.nowPlayingLayout == 'upNext') {
+        if (phone &&
+            settings?.nowPlayingLayout == 'upNext' &&
+            settings?.selectedAppearanceLookId == null) {
           await database.appSettingsDao.updateNowPlayingLayout('coverFirst');
         }
         await state.markVersion(1006, id: id);

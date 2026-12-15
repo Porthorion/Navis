@@ -289,14 +289,22 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
           ),
         ),
       );
-      if (dimmed || !widget.interactive) return ExcludeSemantics(child: grip);
-      return ReorderableDragStartListener(
-        index: widget.index,
-        // The sheet's drag tracker leaves a pointer on the grip to the reorder.
-        child: MetaData(
-          metaData: queueGripMarker,
-          behavior: HitTestBehavior.opaque,
-          child: grip,
+      // One structure at every stop (the rows never remount): below full the
+      // grip is drawn but inert, out of semantics, and the sheet's drag tracker
+      // sees no marker on it.
+      final live = !dimmed && widget.interactive;
+      return ExcludeSemantics(
+        excluding: !live,
+        child: ReorderableDragStartListener(
+          index: widget.index,
+          enabled: live,
+          // The sheet's drag tracker leaves a pointer on a live grip to the
+          // reorder.
+          child: MetaData(
+            metaData: live ? queueGripMarker : null,
+            behavior: HitTestBehavior.opaque,
+            child: grip,
+          ),
         ),
       );
     }
@@ -375,12 +383,16 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
           fixedHeight: widget.fixedHeight,
           contentPadding: widget.contentPadding,
         );
-        if (widget.sheetRow && !widget.interactive) return tile;
+        // Below full the swipe and the Remove action are off, but the wrapper
+        // stays: unwrapping would remount the tile (and its thumbnail) as the
+        // sheet settles at full.
+        final swipeable = !widget.sheetRow || widget.interactive;
 
         return Dismissible(
           key: widget.key!,
           // Lock dismiss when the sheet is being dragged vertically.
-          direction: widget.sheetDragActive || widget.actionsDisabled
+          direction:
+              !swipeable || widget.sheetDragActive || widget.actionsDisabled
               ? DismissDirection.none
               : DismissDirection.endToStart,
           dismissThresholds: const {DismissDirection.endToStart: 0.45},
@@ -427,7 +439,7 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
           },
           onDismissed: (_) => unawaited(_commitRemoval()),
           child: Semantics(
-            customSemanticsActions: widget.actionsDisabled
+            customSemanticsActions: widget.actionsDisabled || !swipeable
                 ? const <CustomSemanticsAction, VoidCallback>{}
                 : <CustomSemanticsAction, VoidCallback>{
                     CustomSemanticsAction(

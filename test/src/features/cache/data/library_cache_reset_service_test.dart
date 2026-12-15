@@ -943,6 +943,34 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    test('a phone with a Look selected keeps upNext, no save bar, marker '
+        'written', () async {
+      final database = await install('upNext');
+      const lookId = 'starter.navis';
+      final repository = SettingsRepository(database.appSettingsDao);
+      // A real Look selection stores the baseline the save bar compares
+      // against; the Look carries upNext, so moving the layout would turn the
+      // Update bar on (Look matching compares nowPlayingLayout).
+      await database.appSettingsDao.updateAppearanceLooks(
+        selectedLookId: lookId,
+        looksJson: encodeAppearanceLooks(
+          const [],
+          AppearanceLookBaseline(
+            lookId: lookId,
+            snapshot: AppearanceSnapshot.capture(
+              await repository.getSettings(),
+            ),
+          ),
+        ),
+      );
+      await serviceFor(database).applyNowPlayingLayoutRetiredOnce(phone: true);
+      expect(await layout(database), 'upNext');
+      expect(await marker(database), 1006);
+      final settings = await repository.getSettings();
+      expect(activeAppearanceLookBaseline(settings)?.lookId, lookId);
+      expect(isAppearanceLookModified(settings), isFalse);
+    }, skip: !sqliteAvailable);
+
     test('a tablet or desktop keeps upNext, marker written', () async {
       final database = await install('upNext');
       final service = serviceFor(database);

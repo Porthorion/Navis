@@ -412,19 +412,41 @@ void main() {
         current: 4,
         interactive: false,
       );
-      expect(find.byType(Dismissible), findsNothing);
-      expect(find.byType(ReorderableDragStartListener), findsNothing);
-      expect(_grips(), findsWidgets);
-      final row = tester.getSemantics(_row('s6'));
+      // The wrappers stay mounted (no remount at full) but are switched off.
       expect(
-        row.getSemanticsData().customSemanticsActionIds ?? const [],
-        isEmpty,
+        tester
+            .widgetList<Dismissible>(find.byType(Dismissible))
+            .every((d) => d.direction == DismissDirection.none),
+        isTrue,
       );
+      expect(
+        tester
+            .widgetList<ReorderableDragStartListener>(
+              find.byType(ReorderableDragStartListener),
+            )
+            .any((l) => l.enabled),
+        isFalse,
+      );
+      expect(_grips(), findsWidgets);
+      // Remove is off. Move is the reorderable list's own and cannot be
+      // switched off: a Move action at this stop does nothing.
+      final labels = <String?>{};
+      for (
+        SemanticsNode? node = tester.getSemantics(_row('s6'));
+        node != null;
+        node = node.parent
+      ) {
+        for (final id
+            in node.getSemanticsData().customSemanticsActionIds ??
+                const <int>[]) {
+          labels.add(CustomSemanticsAction.getAction(id)?.label);
+        }
+      }
+      expect(labels, isNot(contains('Remove from Queue')));
       // The drag does not move a row.
       final before = _top(tester, 's6');
       await tester.drag(_grips().first, const Offset(0, 2 * _extent));
       await tester.pump();
-      expect(find.byType(Dismissible), findsNothing);
       expect(_top(tester, 's6'), moreOrLessEquals(before, epsilon: 4));
       expect(p.queue.reorders, isEmpty);
       handle.dispose();

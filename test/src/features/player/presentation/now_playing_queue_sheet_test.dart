@@ -87,6 +87,8 @@ void main() {
 
   // The key the sheet mounts under; a test changes it to swap the instance.
   final sheetId = ValueNotifier<String>('sheet');
+  // Multiplies the text scale while a test runs (the Peek stop follows it).
+  final extraTextScale = ValueNotifier<double>(1);
 
   Future<ProviderContainer> pumpSheet(
     WidgetTester tester, {
@@ -103,6 +105,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     sheetId.value = 'sheet';
+    extraTextScale.value = 1;
     final ids = <String>[for (var i = 1; i <= length; i++) 'song-$i'];
     final snapshot = PlaybackSnapshot(
       queueSongIds: ids,
@@ -149,12 +152,15 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(text),
-              disableAnimations: reduceMotion,
+          builder: (context, child) => ValueListenableBuilder<double>(
+            valueListenable: extraTextScale,
+            builder: (context, extra, _) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(text * extra),
+                disableAnimations: reduceMotion,
+              ),
+              child: child!,
             ),
-            child: child!,
           ),
           home: Scaffold(
             body: ValueListenableBuilder<String>(
@@ -1097,6 +1103,118 @@ void main() {
       expect(s.debugValue, 1, reason: 'the finger took it to the top');
       s.dragEnd(0);
       await settle(tester);
+      // Settling at full keeps them too (QU1 fix1a).
+      final settled = rows();
+      for (final k in first.keys) {
+        expect(identical(settled[k], first[k]), isTrue, reason: '$k settled');
+      }
+    });
+
+    testWidgets('QU1 fix1a: every row and its tile keep their Element when '
+        'the sheet settles at Full and again when it leaves Full', (
+      tester,
+    ) async {
+      await pumpSheet(tester, length: 8);
+      final s = sheet(tester)..dragStart();
+      s.dragUpdate(-1);
+      await tester.pump(const Duration(milliseconds: 16));
+      // The row and the tile under it (the thumbnail's owner).
+      Map<Key, List<Element>> rows() => <Key, List<Element>>{
+        for (final e in sheetRows.evaluate())
+          e.widget.key!: <Element>[
+            e,
+            find
+                .descendant(
+                  of: find.byElementPredicate((x) => identical(x, e)),
+                  matching: find.byType(QueueTrackTile),
+                )
+                .evaluate()
+                .single,
+          ],
+      };
+      final first = rows();
+      expect(first.length, 6);
+      void expectSame(String when) {
+        final now = rows();
+        expect(now.keys.toSet(), first.keys.toSet(), reason: when);
+        for (final k in first.keys) {
+          expect(
+            identical(now[k]![0], first[k]![0]),
+            isTrue,
+            reason: '$k row $when',
+          );
+          expect(
+            identical(now[k]![1], first[k]![1]),
+            isTrue,
+            reason: '$k tile $when',
+          );
+        }
+      }
+
+      s.dragUpdate(-844);
+      await tester.pump(const Duration(milliseconds: 16));
+      s.dragEnd(0);
+      await settle(tester);
+      expect(s.debugValue, 1);
+      expectSame('settled at Full');
+      await tester.timedDrag(
+        find.text('Track song-5'),
+        const Offset(0, 400),
+        // Slow: a quicker release is a fling, which closes to Hidden.
+        const Duration(milliseconds: 4000),
+      );
+      await settle(tester);
+      expect(s.debugValue, closeTo(s.debugPeekValue, 0.02));
+      expectSame('settled at Peek');
+    });
+
+    testWidgets('QU1 fix1a: History open, a drag down from Full keeps the '
+        'history rows until the sheet settles below Full', (tester) async {
+      final container = await pumpSheet(tester, length: 20, current: 8);
+      await openFull(tester, container);
+      await tester.tap(find.byKey(const ValueKey<String>('queueHistoryFold')));
+      await tester.pump();
+      // The history rows sit above the viewport (the list scrolls by what they
+      // add): the offset is the evidence they are still there. Folding them
+      // would drop it by eight rows; the bands fading only trims ~100 dp.
+      final scroll = listScroll(tester);
+      final open = scroll.position.pixels;
+      expect(open, greaterThan(100));
+      final s = sheet(tester)..dragStart();
+      for (var i = 0; i < 10; i++) {
+        s.dragUpdate(40);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          scroll.position.pixels,
+          greaterThan(open - 150),
+          reason: 'step $i',
+        );
+      }
+      expect(s.debugValue, lessThan(0.8), reason: 'the bands are at reveal 0');
+      s.dragEnd(0);
+      await settle(tester);
+      expect(s.debugValue, closeTo(s.debugPeekValue, 0.02));
+      expect(scroll.position.pixels, 0, reason: 'settled: starts over');
+    });
+
+    testWidgets('QU1 fix1a: a Peek stop that moves during the rise to the '
+        'Peek is followed to the new stop', (tester) async {
+      await pumpSheet(tester);
+      final s = sheet(tester);
+      final before = s.debugPeekValue;
+      expect(s.showPeek(), isTrue);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(s.debugValue, inExclusiveRange(0, before), reason: 'mid-rise');
+      extraTextScale.value = 1.8;
+      await tester.pump();
+      expect(
+        s.debugPeekValue,
+        isNot(moreOrLessEquals(before, epsilon: 0.001)),
+        reason: 'the stop moved',
+      );
+      await settle(tester);
+      expect(s.debugValue, closeTo(s.debugPeekValue, 0.001));
     });
 
     testWidgets('the viewport never resizes with the drag', (tester) async {
@@ -1125,11 +1243,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(s.debugValue, 1);
-      expect(actionCount(tester, 'Move up'), 0, reason: 'under the finger');
+      // Remove is the app's own action (Move comes from the reorderable
+      // list, which has no off switch: it is guarded to do nothing instead).
+      expect(
+        actionCount(tester, 'Remove from Queue'),
+        0,
+        reason: 'under the finger',
+      );
       s.dragEnd(-1500);
       await settle(tester);
       expect(container.read(queueOverlayVisibleProvider), isTrue);
-      expect(actionCount(tester, 'Move up'), greaterThan(0), reason: 'settled');
+      expect(
+        actionCount(tester, 'Remove from Queue'),
+        greaterThan(0),
+        reason: 'settled',
+      );
       semantics.dispose();
     });
 

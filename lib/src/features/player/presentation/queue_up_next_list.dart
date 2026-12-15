@@ -142,7 +142,9 @@ class _QueueUpNextListState extends ConsumerState<QueueUpNextList> {
   @override
   void didUpdateWidget(QueueUpNextList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.bandsReveal == 0) _historyOpen = false;
+    // Folds once the sheet has settled below full, not as the bands fade out
+    // under a finger: the history rows would vanish mid-drag.
+    if (!widget.interactive && widget.bandsReveal == 0) _historyOpen = false;
   }
 
   @override
@@ -213,17 +215,14 @@ class _QueueUpNextListState extends ConsumerState<QueueUpNextList> {
       );
     }
 
-    SliverFixedExtentList plainRows(
-      int count,
-      int Function(int) queueIndex, {
-      bool reorder = false,
-    }) => SliverFixedExtentList(
-      itemExtent: extent,
-      delegate: SliverChildBuilderDelegate(
-        (context, i) => row(queueIndex(i), reorderIndex: i, reorder: reorder),
-        childCount: count,
-      ),
-    );
+    SliverFixedExtentList plainRows(int count, int Function(int) queueIndex) =>
+        SliverFixedExtentList(
+          itemExtent: extent,
+          delegate: SliverChildBuilderDelegate(
+            (context, i) => row(queueIndex(i), reorderIndex: i),
+            childCount: count,
+          ),
+        );
 
     final currentRow = current == null
         ? null
@@ -277,13 +276,11 @@ class _QueueUpNextListState extends ConsumerState<QueueUpNextList> {
               ),
             ),
           ),
-        // Below full a plain list: SliverReorderableList gives every row its
-        // own Move to start / up / down / end actions, which a row that
-        // cannot be moved must not announce. The flip at full remounts the
-        // rows once.
-        if (upcoming > 0 && !widget.interactive)
-          plainRows(upcoming, (i) => base + i, reorder: true)
-        else if (upcoming > 0)
+        // One reorderable list at every stop: swapping list types at full
+        // would remount every row (blank thumbnails as the sheet lands). Below
+        // full the grips and the swipe are off; the list's own Move actions
+        // are not (no switch for them), so they do nothing there.
+        if (upcoming > 0)
           SliverReorderableList(
             itemCount: upcoming,
             itemExtent: extent,
@@ -298,7 +295,7 @@ class _QueueUpNextListState extends ConsumerState<QueueUpNextList> {
             // The same newIndex convention as the queue screen's list; `base`
             // keeps a song from being dragged across the current row.
             onReorderItem: (oldIndex, newIndex) async {
-              if (actionsDisabled) return;
+              if (actionsDisabled || !widget.interactive) return;
               await reorderQueueItem(ref, base + oldIndex, base + newIndex);
             },
             proxyDecorator: (child, _, animation) => Material(
