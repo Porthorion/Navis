@@ -979,7 +979,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsReplayGain.
   ///
   /// In en, this message translates to:
-  /// **'volume loudness normalize level gain'**
+  /// **'volume loudness normalize level gain jumps consistent'**
   String get settingsSearchKeywordsReplayGain;
 
   /// No description provided for @settingsSearchKeywordsCachedPlayback.
@@ -1123,7 +1123,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsLibraryPages.
   ///
   /// In en, this message translates to:
-  /// **'genres tabs pages order visible'**
+  /// **'genres tabs pages order visible hide show playlists albums artists'**
   String get settingsSearchKeywordsLibraryPages;
 
   /// No description provided for @settingsSearchKeywordsKeepVersions.
@@ -1209,6 +1209,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'storage space disk'**
   String get settingsSearchKeywordsCache;
+
+  /// No description provided for @settingsSearchKeywordsCrossfadeEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'crossfade length duration seconds blend overlap'**
+  String get settingsSearchKeywordsCrossfadeEnable;
+
+  /// No description provided for @settingsSearchKeywordsEqualizer.
+  ///
+  /// In en, this message translates to:
+  /// **'eq bass treble sound tone headphone correction autoeq'**
+  String get settingsSearchKeywordsEqualizer;
+
+  /// No description provided for @settingsSearchKeywordsHapticsLikes.
+  ///
+  /// In en, this message translates to:
+  /// **'vibrate vibration like heart alert'**
+  String get settingsSearchKeywordsHapticsLikes;
+
+  /// Space-separated filler words Settings search ignores in a query of two or more words ("how do I change the theme" searches "theme"). A query made only of these words matches nothing. Each language supplies its own list; the matcher stems English only.
+  ///
+  /// In en, this message translates to:
+  /// **'a an the i me my we you your it its is are was were be been am do does did can could should would will to of in on at for from with by and or but not no so as if than then too very just also how what why when where which who this that these those there here into onto off up over again please want need get got let make turn set change stop using use between about after before while each other all any some more less song songs'**
+  String get settingsSearchStopWords;
+
+  /// Groups of related words for Settings search, groups separated by | and words by spaces. A query word also matches settings that mention any other word of its group, ranked below a direct match.
+  ///
+  /// In en, this message translates to:
+  /// **'volume loud quiet loudness louder quieter|battery power background|data mobile cellular wifi|dark night oled black|text font size bigger larger smaller|offline download downloads cached'**
+  String get settingsSearchConcepts;
 
   /// No description provided for @settingsSearchHint.
   ///

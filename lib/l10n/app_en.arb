@@ -160,7 +160,7 @@
   "settingsSearchKeywordsTransitions": "gapless crossfade fade gap",
   "settingsSearchKeywordsSpeedPitch": "tempo rate playback faster slower key",
   "settingsSearchKeywordsStreamingQuality": "bitrate transcode wifi cellular mobile data format",
-  "settingsSearchKeywordsReplayGain": "volume loudness normalize level gain",
+  "settingsSearchKeywordsReplayGain": "volume loudness normalize level gain jumps consistent",
   "settingsSearchKeywordsCachedPlayback": "offline cache downloads first",
   "settingsSearchKeywordsPrefetchNext": "preload data mobile cellular",
   "settingsSearchKeywordsCastDevices": "cast to tv settings chromecast google cast sonos upnp dlna speaker receiver",
@@ -184,7 +184,7 @@
   "settingsSearchKeywordsMiniPlayerStyle": "dock floating docked compact mini player",
   "settingsSearchKeywordsMiniPlayerArtShape": "mini player cover art shape square rounded circle corners",
   "settingsSearchKeywordsMiniPlayerProgress": "progress ring edge line fill cover position bar mini player",
-  "settingsSearchKeywordsLibraryPages": "genres tabs pages order visible",
+  "settingsSearchKeywordsLibraryPages": "genres tabs pages order visible hide show playlists albums artists",
   "settingsSearchKeywordsKeepVersions": "remaster deluxe live version titles",
   "settingsSearchKeywordsHapticsMaster": "vibration vibrate feedback touch",
   "settingsSearchKeywordsMiniPlayer": "window compact small",
@@ -199,6 +199,17 @@
   "settingsSearchKeywordsAppearance": "themes dark light colour theme looks",
   "settingsSearchKeywordsInterface": "pages language home library",
   "settingsSearchKeywordsCache": "storage space disk",
+  "settingsSearchKeywordsCrossfadeEnable": "crossfade length duration seconds blend overlap",
+  "settingsSearchKeywordsEqualizer": "eq bass treble sound tone headphone correction autoeq",
+  "settingsSearchKeywordsHapticsLikes": "vibrate vibration like heart alert",
+  "settingsSearchStopWords": "a an the i me my we you your it its is are was were be been am do does did can could should would will to of in on at for from with by and or but not no so as if than then too very just also how what why when where which who this that these those there here into onto off up over again please want need get got let make turn set change stop using use between about after before while each other all any some more less song songs",
+  "@settingsSearchStopWords": {
+    "description": "Space-separated filler words Settings search ignores in a query of two or more words (\"how do I change the theme\" searches \"theme\"). A query made only of these words matches nothing. Each language supplies its own list; the matcher stems English only."
+  },
+  "settingsSearchConcepts": "volume loud quiet loudness louder quieter|battery power background|data mobile cellular wifi|dark night oled black|text font size bigger larger smaller|offline download downloads cached",
+  "@settingsSearchConcepts": {
+    "description": "Groups of related words for Settings search, groups separated by | and words by spaces. A query word also matches settings that mention any other word of its group, ranked below a direct match."
+  },
   "settingsSearchHint": "Search settings",
   "settingsSearchNoResultsTitle": "No Settings Match “{query}”",
   "@settingsSearchNoResultsTitle": {

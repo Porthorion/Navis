@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Settings search understands typos, plurals and related words, ignores filler words and matches several words across a setting\'s name, helper text and synonyms.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'A Settings search result for an option that is switched off opens the switch that turns it on, with a short hint.',
         type: ChangelogEntryType.improvement,
       ),

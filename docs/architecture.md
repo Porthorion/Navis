@@ -2036,9 +2036,26 @@ target-selection rules.
     only while its category is listed (a disabled category, such as the
     casting-blocked Equalizer, drops its rows). `settingsSearchEntries`
     builds the index once per locale, platform flags and categories and
-    returns it as is until one changes; `searchSettings` scores title,
-    keywords and path with `searchFieldScore` (`utils/search_text.dart`,
-    shared with the library search) over fields normalised once per entry.
+    returns it as is until one changes. `searchSettings(query, entries,
+    lexicon:)` gives each entry the better of two scores. The whole query
+    against title (+0), intents (+8) and path (+12) by `searchFieldScore`
+    (`utils/search_text.dart`, shared with the library search and unchanged),
+    so exact and prefix names stay first and one missing letter still
+    matches. And a cross-field score of 30 plus the cost of each query word:
+    filler words (ARB `settingsSearchStopWords`, one list per locale) are
+    dropped from a query of two or more words (a query of fillers only
+    matches nothing), then every remaining word must hit some field of the
+    entry (title 0, intents 8, a word of its concept group in
+    `settingsSearchConcepts` 16, helper 20, sheet option 22, path 24, plus 0
+    to 3 for exact word, English stem, prefix, compound across words
+    ("crossfade" in "Cross-Fade") or one typo for words of 5+ characters).
+    Equal scores go to categories, then the shallower entry
+    (`SettingsSearchItem.depth`), then the registry order. A hit carries
+    `why` (the weakest matched field, its text and the ranges of the typed
+    words) for the result row's why-line. Fields are split into words and
+    stemmed once per entry; `SettingsSearchLexicon.of(l10n)` parses the two
+    ARB strings once per locale. Adding a language means supplying its stop
+    words and concepts; stems are English-only.
     A result pushes `AppRoutes.settingsFocus(item, opt:)`
     (`?focus=<item name>[&opt=<key>]`; `focus` values are a deep-link contract
     and are never renamed, `opt` names a generated entry or sheet option);
