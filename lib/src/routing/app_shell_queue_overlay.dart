@@ -127,16 +127,8 @@ class _QueueOverlayState extends State<_QueueOverlay>
   /// Whether a downward drag at [globalPosition] should move the sheet: the
   /// list is at its top, or the pointer is outside the list (header and drag
   /// handle), since the queue opens scrolled to the playing song.
-  bool _listAtTopAt(Offset globalPosition) {
-    if (!_scrollController.hasClients) return true;
-    final position = _scrollController.position;
-    if (position.pixels <= 0.0) return true;
-    final box = position.context.storageContext.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return true;
-    return !(Offset.zero & box.size).contains(
-      box.globalToLocal(globalPosition),
-    );
-  }
+  bool _listAtTopAt(Offset globalPosition) =>
+      queueListAtTopAt(_scrollController, globalPosition);
 
   void _onDragEnd(double velocity) {
     // A fast upward flick re-opens, however far the sheet was pulled down.

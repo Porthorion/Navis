@@ -4,6 +4,20 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Whether a downward drag at [globalPosition] should move a sheet hosting a
+/// queue list scrolled by [controller]: the list is at its top (the scroll
+/// extent's minimum, which a pinned header sliver does not change), or the
+/// pointer is outside the list (header and drag handle), since the queue
+/// opens scrolled to the playing song.
+bool queueListAtTopAt(ScrollController controller, Offset globalPosition) {
+  if (!controller.hasClients) return true;
+  final position = controller.position;
+  if (position.pixels <= position.minScrollExtent) return true;
+  final box = position.context.storageContext.findRenderObject();
+  if (box is! RenderBox || !box.hasSize) return true;
+  return !(Offset.zero & box.size).contains(box.globalToLocal(globalPosition));
+}
+
 /// Raw-pointer drag tracking for a sheet hosting `QueueSheet`, lifted unchanged
 /// from the shell's queue overlay so the Now Playing queue sheet can share it.
 ///

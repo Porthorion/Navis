@@ -380,16 +380,8 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     super.dispose();
   }
 
-  bool _listAtTopAt(Offset globalPosition) {
-    if (!_scroll.hasClients) return true;
-    final position = _scroll.position;
-    if (position.pixels <= 0.0) return true;
-    final box = position.context.storageContext.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return true;
-    return !(Offset.zero & box.size).contains(
-      box.globalToLocal(globalPosition),
-    );
-  }
+  bool _listAtTopAt(Offset globalPosition) =>
+      queueListAtTopAt(_scroll, globalPosition);
 
   void _move(double dy) {
     _controller.value = (_controller.value - dy / _range).clamp(0.0, 1.0);

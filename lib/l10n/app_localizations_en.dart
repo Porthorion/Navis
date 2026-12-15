@@ -3424,6 +3424,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingUpNextEmpty => 'Nothing Up Next';
 
   @override
+  String queueHistoryPlayed(int count) {
+    return 'History · $count played';
+  }
+
+  @override
   String get nowPlayingQueueCollapse => 'Collapse Queue';
 
   @override

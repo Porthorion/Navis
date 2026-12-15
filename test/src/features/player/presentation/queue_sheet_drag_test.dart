@@ -57,6 +57,7 @@ Future<void> _drag(WidgetTester tester, Offset step, {int moves = 4}) async {
 }
 
 void main() {
+  _queueListAtTopTests();
   testWidgets(
     'a vertical drag at the list top drives onDragDelta, then onDragEnd',
     (tester) async {
@@ -301,5 +302,40 @@ void main() {
     await tester.pump(QueueSheetDragTracker.pullSettleDelay * 2);
     expect(p.changes, 0);
     expect(p.settles, 0);
+  });
+}
+
+void _queueListAtTopTests() {
+  group('queueListAtTopAt', () {
+    testWidgets('reads the scroll extent minimum and the list bounds', (
+      tester,
+    ) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      expect(queueListAtTopAt(scroll, Offset.zero), isTrue, reason: 'no list');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              height: 300,
+              child: CustomScrollView(
+                controller: scroll,
+                slivers: <Widget>[
+                  const SliverToBoxAdapter(child: SizedBox(height: 2000)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final inside = tester.getCenter(find.byType(CustomScrollView));
+      expect(queueListAtTopAt(scroll, inside), isTrue);
+      scroll.jumpTo(400);
+      await tester.pump();
+      expect(queueListAtTopAt(scroll, inside), isFalse);
+      // Header and pill sit above the list: they always move the sheet.
+      expect(queueListAtTopAt(scroll, const Offset(200, 10)), isTrue);
+    });
   });
 }

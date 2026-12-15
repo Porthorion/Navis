@@ -1488,6 +1488,12 @@
   "nowPlayingQueue": "Queue",
   "nowPlayingUpNextTitle": "Up Next",
   "nowPlayingUpNextEmpty": "Nothing Up Next",
+  "queueHistoryPlayed": "History \u00b7 {count} played",
+  "@queueHistoryPlayed": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "nowPlayingQueueCollapse": "Collapse Queue",
   "nowPlayingQueueExpand": "Expand Queue",
   "nowPlayingQueuePeek": "Show Up Next",
