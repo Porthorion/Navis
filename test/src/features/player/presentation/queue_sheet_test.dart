@@ -100,11 +100,14 @@ Future<_QueueSpyController> _pumpQueueSheet(
   bool embeddedMode = false,
   bool showBottomBar = false,
   bool collapseButton = false,
+  bool dark = false,
+  TextDirection? direction,
+  ScrollController? scrollController,
 }) async {
   final queueSpy = _QueueSpyController(snapshot.queueSongIds);
   final sheet = Scaffold(
     body: QueueSheet(
-      scrollController: ScrollController(),
+      scrollController: scrollController ?? ScrollController(),
       showCloseButton: showCloseButton,
       embeddedMode: embeddedMode,
       showBottomBar: showBottomBar,
@@ -140,13 +143,19 @@ Future<_QueueSpyController> _pumpQueueSheet(
         ),
       ],
       child: MaterialApp(
+        theme: ThemeData(brightness: dark ? Brightness.dark : Brightness.light),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: textScaler == null
+        builder: textScaler == null && direction == null
             ? null
-            : (context, child) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-                child: child!,
+            : (context, child) => Directionality(
+                textDirection: direction ?? Directionality.of(context),
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: textScaler ?? MediaQuery.textScalerOf(context),
+                  ),
+                  child: child!,
+                ),
               ),
         home: desktop
             ? AdaptiveContextScope(
@@ -417,14 +426,158 @@ void main() {
       textScaler: const TextScaler.linear(2),
     );
 
-    expect(find.text('Track song-1'), findsOneWidget);
+    // song-1 is History (folded); song-2 is the pinned current row.
     expect(find.text('Track song-2'), findsOneWidget);
+    expect(find.text('Track song-3'), findsOneWidget);
     expect(find.byIcon(Icons.delete_outline), findsNothing);
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byType(QueueSheet),
       matchesGoldenFile('goldens/queue_sheet_text_scale_200.png'),
     );
+  });
+
+  group('F2 phone sheet (QU1 C)', () {
+    final ready = _pendingSnapshot.copyWith(
+      queueSongIds: List<String>.generate(80, (i) => 'song-${i + 1}'),
+      currentSongId: 'song-16',
+      currentIndex: 15,
+      isLoading: false,
+      hasPendingLogicalQueue: false,
+      processingState: AudioProcessingState.ready,
+    );
+
+    void view(WidgetTester tester, [Size size = const Size(390, 844)]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+    }
+
+    Future<void> golden(WidgetTester tester, String name) => expectLater(
+      find.byType(QueueSheet),
+      matchesGoldenFile('goldens/queue_sheet_phone_$name.png'),
+    );
+
+    testWidgets('mounts History, the pinned current song, rows and the bar', (
+      tester,
+    ) async {
+      view(tester);
+      await _pumpQueueSheet(tester, snapshot: ready);
+      expect(find.text('Up Next'), findsOneWidget);
+      expect(find.text('16 of 80'), findsOneWidget);
+      expect(find.text('History · 15 played'), findsOneWidget);
+      expect(find.text('Track song-16'), findsOneWidget);
+      expect(find.text('Track song-17'), findsOneWidget);
+      expect(find.text('Track song-1'), findsNothing, reason: 'folded');
+      // The header's chevron, not a mini strip: the pinned row replaced it.
+      expect(
+        find.byKey(const ValueKey('nowPlayingQueueSheetRow')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('queueBottomBar')), findsOneWidget);
+      expect(find.byType(Dismissible), findsWidgets, reason: 'interactive');
+      expect(tester.takeException(), isNull);
+      await golden(tester, '390x844_full');
+    });
+
+    testWidgets('the bar is three equal slots, Clear in the error colour', (
+      tester,
+    ) async {
+      view(tester);
+      await _pumpQueueSheet(tester, snapshot: ready);
+      final slots = [
+        QueueShuffleToggle.toggleKey,
+        const ValueKey('queueBarSave'),
+        const ValueKey('queueBarClear'),
+      ].map((k) => tester.getRect(find.byKey(k))).toList();
+      expect(slots[0].width, closeTo(slots[1].width, 1));
+      expect(slots[1].width, closeTo(slots[2].width, 1));
+      final scheme = Theme.of(tester.element(find.byType(QueueSheet)))
+          .colorScheme;
+      final clear = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('queueBarClear')),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(
+        DefaultTextStyle.of(tester.element(find.byWidget(clear))).style.color ??
+            clear.style?.color,
+        anyOf(isNull, scheme.error),
+      );
+      expect(find.text('Shuffle'), findsOneWidget);
+      expect(find.text('Save as Playlist'), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
+    });
+
+    testWidgets('scrolled: the current song stays pinned under the header', (
+      tester,
+    ) async {
+      view(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await _pumpQueueSheet(
+        tester,
+        snapshot: ready,
+        scrollController: controller,
+        dark: true,
+      );
+      final before = tester.getTopLeft(find.text('Track song-16')).dy;
+      controller.jumpTo(56.0 * 20);
+      await tester.pump();
+      expect(
+        tester.getTopLeft(find.text('Track song-16')).dy,
+        lessThan(before),
+      );
+      expect(find.text('Track song-16'), findsOneWidget, reason: 'pinned');
+      await golden(tester, '390x844_full_scrolled');
+    });
+
+    testWidgets('History opens in place', (tester) async {
+      view(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await _pumpQueueSheet(
+        tester,
+        snapshot: ready,
+        dark: true,
+        scrollController: controller,
+      );
+      final before = tester.getTopLeft(find.text('Track song-16')).dy;
+      await tester.tap(find.text('History · 15 played'));
+      await tester.pump(const Duration(milliseconds: 300));
+      // The played songs sit above the current one, which stays where it was.
+      expect(tester.getTopLeft(find.text('Track song-16')).dy, before);
+      controller.jumpTo(controller.position.pixels - 2 * 56);
+      await tester.pump();
+      expect(find.text('Track song-15'), findsOneWidget);
+      expect(find.text('Track song-14'), findsOneWidget);
+      await golden(tester, '390x844_history_open');
+    });
+
+    // One test each: a second pump with another theme would cross-fade.
+    for (final (name, size, dark, scale, rtl) in [
+      ('390x844_light', const Size(390, 844), false, 1.0, false),
+      ('390x844_rtl', const Size(390, 844), true, 1.0, true),
+      ('320x568', const Size(320, 568), true, 1.0, false),
+      ('320x568_text200', const Size(320, 568), true, 2.0, false),
+    ]) {
+      testWidgets('$name renders without overflow', (tester) async {
+        view(tester, size);
+        await _pumpQueueSheet(
+          tester,
+          snapshot: ready,
+          dark: dark,
+          textScaler: TextScaler.linear(scale),
+          direction: rtl ? TextDirection.rtl : null,
+        );
+        expect(tester.takeException(), isNull);
+        await golden(tester, name);
+      });
+    }
   });
 
   group('header (G5 P3)', () {
@@ -436,17 +589,20 @@ void main() {
       hasPendingLogicalQueue: false,
       processingState: AudioProcessingState.ready,
     );
-    final titleBlock = find.byKey(const ValueKey('queueHeaderTitleBlock'));
-    final headerRow = find.ancestor(
-      of: find.text('Queue'),
-      matching: find.byType(Row),
+    // The phone header says "Up Next"; every other host keeps "Queue".
+    Finder rowOf(String title) =>
+        find.ancestor(of: find.text(title), matching: find.byType(Row));
+    final headerRow = rowOf('Up Next');
+    // The History fold has its own chevron: this one is in the header row.
+    final headerChevron = find.descendant(
+      of: headerRow.first,
+      matching: find.byIcon(Icons.expand_more),
     );
+    final queueRow = rowOf('Queue');
 
     // The header Column only: the phone bottom bar has its own divider.
-    final headerDivider = find.descendant(
-      of: find
-          .ancestor(of: headerRow.first, matching: find.byType(Column))
-          .first,
+    Finder dividerOf(Finder row) => find.descendant(
+      of: find.ancestor(of: row.first, matching: find.byType(Column)).first,
       matching: find.byType(Divider),
     );
 
@@ -474,32 +630,40 @@ void main() {
       queueOnReceiver: false,
     );
 
-    testWidgets('phone: close at the end, titleLarge, position line, no '
+    testWidgets('phone: Up Next, 3 of 10 and the chevron at the end, no '
         'divider', (tester) async {
       phone(tester);
       await _pumpQueueSheet(tester, snapshot: ready);
 
       final row = tester.widget<Row>(headerRow.first);
       final last = row.children.last as IconButton;
-      expect((last.icon as Icon).icon, Icons.close);
+      expect((last.icon as Icon).icon, Icons.expand_more);
+      expect(find.byIcon(Icons.close), findsNothing);
+      final line = find.text('3 of 10');
+      expect(line, findsOneWidget);
+      // Title, position, chevron: left to right.
       expect(
-        tester.getCenter(find.byIcon(Icons.close)).dx,
-        greaterThan(tester.getCenter(find.text('Queue')).dx),
+        tester.getCenter(find.text('Up Next')).dx,
+        lessThan(tester.getCenter(line).dx),
       );
-      final theme = Theme.of(tester.element(find.text('Queue')));
       expect(
-        tester.widget<Text>(find.text('Queue')).style,
+        tester.getCenter(line).dx,
+        lessThan(tester.getCenter(headerChevron).dx),
+      );
+      final theme = Theme.of(tester.element(find.text('Up Next')));
+      expect(
+        tester.widget<Text>(find.text('Up Next')).style,
         theme.textTheme.titleLarge,
       );
-      final line = find.text('Playing 3 of 10');
-      expect(line, findsOneWidget);
       final style = tester.widget<Text>(line).style!;
       expect(style.color, theme.colorScheme.onSurfaceVariant);
-      expect(style.fontSize, theme.textTheme.bodySmall!.fontSize);
-      expect(headerDivider, findsNothing);
+      expect(style.fontSize, theme.textTheme.bodyMedium!.fontSize);
+      // Read out in full.
+      expect(find.bySemanticsLabel('Playing 3 of 10'), findsOneWidget);
+      expect(dividerOf(headerRow), findsNothing);
     });
 
-    testWidgets('one item reads Playing 1 of 1', (tester) async {
+    testWidgets('one item reads 1 of 1', (tester) async {
       phone(tester);
       await _pumpQueueSheet(
         tester,
@@ -509,7 +673,8 @@ void main() {
           currentIndex: 0,
         ),
       );
-      expect(find.text('Playing 1 of 1'), findsOneWidget);
+      expect(find.text('1 of 1'), findsOneWidget);
+      expect(find.bySemanticsLabel('Playing 1 of 1'), findsOneWidget);
     });
 
     testWidgets('an empty queue shows the header without the line', (
@@ -517,20 +682,20 @@ void main() {
     ) async {
       phone(tester);
       await _pumpQueueSheet(tester, snapshot: const PlaybackSnapshot.idle());
-      expect(find.text('Queue'), findsOneWidget);
-      expect(find.textContaining('Playing'), findsNothing);
+      expect(find.text('Up Next'), findsOneWidget);
+      expect(find.byKey(const ValueKey('queueHeaderPosition')), findsNothing);
     });
 
     testWidgets('desktop keeps start close, actions and divider', (
       tester,
     ) async {
       await _pumpQueueSheet(tester, snapshot: ready, desktop: true);
-      final row = tester.widget<Row>(headerRow.first);
+      final row = tester.widget<Row>(queueRow.first);
       expect(row.children.first, isA<IconButton>());
       expect(find.byIcon(Icons.close), findsOneWidget);
       expect(find.byIcon(Icons.playlist_add), findsOneWidget);
-      expect(headerDivider, findsOneWidget);
-      expect(find.textContaining('Playing 3'), findsNothing);
+      expect(dividerOf(queueRow), findsOneWidget);
+      expect(find.textContaining('3 of 10'), findsNothing);
       final theme = Theme.of(tester.element(find.text('Queue')));
       expect(
         tester.widget<Text>(find.text('Queue')).style,
@@ -541,11 +706,11 @@ void main() {
     testWidgets('compact wide landscape keeps the old header', (tester) async {
       phone(tester, const Size(844, 390));
       await _pumpQueueSheet(tester, snapshot: ready);
-      final row = tester.widget<Row>(headerRow.first);
+      final row = tester.widget<Row>(queueRow.first);
       expect(row.children.first, isA<IconButton>());
       expect(find.byIcon(Icons.playlist_add), findsOneWidget);
-      expect(headerDivider, findsOneWidget);
-      expect(find.textContaining('Playing 3'), findsNothing);
+      expect(dividerOf(queueRow), findsOneWidget);
+      expect(find.textContaining('3 of 10'), findsNothing);
     });
 
     testWidgets('320 wide at 200 percent text scale does not overflow', (
@@ -557,12 +722,14 @@ void main() {
         snapshot: ready,
         textScaler: const TextScaler.linear(2),
       );
-      expect(find.text('Playing 3 of 10'), findsOneWidget);
+      expect(find.text('3 of 10'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     group('while casting', () {
-      testWidgets('the cast line replaces the position line', (tester) async {
+      testWidgets('the cast line sits under the title, the position stays', (
+        tester,
+      ) async {
         phone(tester);
         final cast = FakeCastController();
         addTearDown(cast.dispose);
@@ -572,59 +739,58 @@ void main() {
         final line = find.byKey(const ValueKey('castStatusLine'));
         expect(line, findsOneWidget);
         expect(find.text('Playing on Living Room TV'), findsOneWidget);
-        expect(find.text('Playing 3 of 10'), findsNothing);
+        expect(find.text('3 of 10'), findsOneWidget);
         expect(find.byIcon(Icons.cast_connected), findsOneWidget);
         final text = tester.widget<Text>(line);
         expect(text.maxLines, 1);
         expect(text.overflow, TextOverflow.ellipsis);
       });
 
-      testWidgets('cast start and stop swap the lines at one header height', (
+      testWidgets('cast start and stop add and drop the line under the title', (
         tester,
       ) async {
         phone(tester);
         final cast = FakeCastController();
         addTearDown(cast.dispose);
         await _pumpQueueSheet(tester, snapshot: ready, cast: cast);
-        final local = tester.getSize(titleBlock);
-        expect(find.text('Playing 3 of 10'), findsOneWidget);
+        expect(find.text('3 of 10'), findsOneWidget);
+        expect(find.byKey(const ValueKey('castStatusLine')), findsNothing);
 
         cast.forceSession(casting('Living Room TV'));
         await tester.pump();
-        expect(find.text('Playing 3 of 10'), findsNothing);
+        expect(find.text('3 of 10'), findsOneWidget);
         expect(find.byKey(const ValueKey('castStatusLine')), findsOneWidget);
-        expect(tester.getSize(titleBlock), local);
 
         cast.forceSession(const CastSessionState.idle());
         await tester.pump();
-        expect(find.text('Playing 3 of 10'), findsOneWidget);
+        expect(find.text('3 of 10'), findsOneWidget);
         expect(find.byKey(const ValueKey('castStatusLine')), findsNothing);
-        expect(tester.getSize(titleBlock), local);
       });
 
-      testWidgets('at 200 percent the end close never overlaps the cast line', (
-        tester,
-      ) async {
-        phone(tester, const Size(320, 568));
-        final cast = FakeCastController();
-        addTearDown(cast.dispose);
-        cast.forceSession(casting('A Very Long Living Room Speaker Name'));
-        await _pumpQueueSheet(
-          tester,
-          snapshot: ready,
-          cast: cast,
-          textScaler: const TextScaler.linear(2),
-        );
-        final close = tester.getRect(find.byIcon(Icons.close));
-        final line = tester.getRect(
-          find.byKey(const ValueKey('castStatusLine')),
-        );
-        final title = tester.getRect(find.text('Queue'));
-        expect(line.overlaps(close), isFalse);
-        expect(title.overlaps(close), isFalse);
-        expect(line.right, lessThanOrEqualTo(close.left));
-        expect(tester.takeException(), isNull);
-      });
+      testWidgets(
+        'at 200 percent the end chevron never overlaps the cast line',
+        (tester) async {
+          phone(tester, const Size(320, 568));
+          final cast = FakeCastController();
+          addTearDown(cast.dispose);
+          cast.forceSession(casting('A Very Long Living Room Speaker Name'));
+          await _pumpQueueSheet(
+            tester,
+            snapshot: ready,
+            cast: cast,
+            textScaler: const TextScaler.linear(2),
+          );
+          final close = tester.getRect(headerChevron);
+          final line = tester.getRect(
+            find.byKey(const ValueKey('castStatusLine')),
+          );
+          final title = tester.getRect(find.text('Up Next'));
+          expect(line.overlaps(close), isFalse);
+          expect(title.overlaps(close), isFalse);
+          expect(line.right, lessThanOrEqualTo(close.left));
+          expect(tester.takeException(), isNull);
+        },
+      );
     });
   });
 
@@ -654,11 +820,12 @@ void main() {
         showCloseButton: false,
         collapseButton: true,
       );
-      expect(find.byIcon(Icons.expand_more), findsOneWidget);
+      final chevron = find.byTooltip('Collapse Queue');
+      expect(chevron, findsOneWidget);
       expect(find.byIcon(Icons.close), findsNothing);
       final size = tester.getSize(
         find.ancestor(
-          of: find.byIcon(Icons.expand_more),
+          of: find.byTooltip('Collapse Queue'),
           matching: find.byType(IconButton),
         ),
       );
@@ -698,7 +865,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.tap(find.byTooltip('Collapse Queue'));
       expect(closed, 1);
     });
 
@@ -751,7 +918,9 @@ void main() {
     testWidgets('phone rows have uniform height and a two-line w600 title', (
       tester,
     ) async {
-      await _pumpRemovable(tester, ids: ['a', longId, 'c']);
+      // The Queue screen: the phone sheet's rows are the F2 list's (56 dp,
+      // queue_up_next_list_test).
+      await _pumpRemovable(tester, ids: ['a', longId, 'c'], screen: true);
 
       final rows = heights(tester);
       expect(rows, [72.0, 72.0, 72.0]);
@@ -766,7 +935,12 @@ void main() {
       testWidgets('phone rows stay uniform at text scale $scale', (
         tester,
       ) async {
-        await _pumpRemovable(tester, ids: ['a', longId, 'c'], textScale: scale);
+        await _pumpRemovable(
+          tester,
+          ids: ['a', longId, 'c'],
+          textScale: scale,
+          screen: true,
+        );
         final rows = heights(tester);
         expect(rows.toSet(), hasLength(1), reason: '$rows');
         expect(rows.first, greaterThan(72));
@@ -821,12 +995,13 @@ void main() {
     testWidgets('a fast fling below 45 percent removes the row', (
       tester,
     ) async {
+      // 'a' is the playing row (pinned, no swipe): fling the next one.
       final h = await _pumpRemovable(tester);
-      await tester.fling(find.text('Track a'), const Offset(-150, 0), 2000);
+      await tester.fling(find.text('Track b'), const Offset(-150, 0), 2000);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-      expect(h.removed, [0]);
-      expect(find.text('Track a'), findsNothing);
+      expect(h.removed, [1]);
+      expect(find.text('Track b'), findsNothing);
       await h.end(tester);
     });
 
@@ -878,7 +1053,7 @@ void main() {
     }, skip: !sqliteAvailable);
 
     testWidgets('removing the only row offers no Undo', (tester) async {
-      final h = await _pumpRemovable(tester, ids: const ['a']);
+      final h = await _pumpRemovable(tester, ids: const ['a'], screen: true);
       await tester.drag(find.text('Track a'), const Offset(-300, 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
@@ -924,7 +1099,11 @@ void main() {
     testWidgets('duplicate song: removing occurrence 0 keeps occurrence 1', (
       tester,
     ) async {
-      final h = await _pumpRemovable(tester, ids: const ['a', 'b', 'a']);
+      final h = await _pumpRemovable(
+        tester,
+        ids: const ['a', 'b', 'a'],
+        screen: true,
+      );
       await tester.drag(find.text('Track a').first, const Offset(-300, 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
@@ -1097,7 +1276,9 @@ void main() {
   });
 
   group('reorder while the handler is still moving', () {
-    for (final screen in [false, true]) {
+    // The Queue screen only: the phone sheet's rows are the F2 list's, whose
+    // playing row is pinned and cannot be dragged (queue_up_next_list_test).
+    for (final screen in [true]) {
       testWidgets('${screen ? 'screen' : 'sheet'}: the playing row stays '
           'highlighted where it was dropped', (tester) async {
         final h = await _pumpRemovable(
@@ -1201,29 +1382,31 @@ void main() {
         expect(h.queue.first, 'f');
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-      testWidgets('phone $surface: a long-press drag still reorders', (
-        tester,
-      ) async {
-        final h = await _pumpRemovable(
+      // Sheet: the F2 list's grips (queue_up_next_list_test).
+      if (screen)
+        testWidgets('phone $surface: a long-press drag still reorders', (
           tester,
-          ids: const ['a', 'b', 'c', 'd', 'e', 'f'],
-          playing: 'f',
-          gateReorder: true,
-          screen: screen,
-        );
-        h.reorderGate.complete();
-        final start = tester.getCenter(find.text('Track f'));
-        final gesture = await tester.startGesture(start);
-        await tester.pump(const Duration(milliseconds: 700));
-        final dy = tester.getTopLeft(find.text('Track a')).dy - 20 - start.dy;
-        for (var i = 1; i <= 10; i++) {
-          await gesture.moveTo(start + Offset(0, dy * i / 10));
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(h.queue.first, 'f');
-      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+        ) async {
+          final h = await _pumpRemovable(
+            tester,
+            ids: const ['a', 'b', 'c', 'd', 'e', 'f'],
+            playing: 'f',
+            gateReorder: true,
+            screen: screen,
+          );
+          h.reorderGate.complete();
+          final start = tester.getCenter(find.text('Track f'));
+          final gesture = await tester.startGesture(start);
+          await tester.pump(const Duration(milliseconds: 700));
+          final dy = tester.getTopLeft(find.text('Track a')).dy - 20 - start.dy;
+          for (var i = 1; i <= 10; i++) {
+            await gesture.moveTo(start + Offset(0, dy * i / 10));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(h.queue.first, 'f');
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
   });
 
@@ -1243,15 +1426,17 @@ void main() {
         expect(find.byType(ReorderableDragStartListener), findsNWidgets(3));
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-      testWidgets('phone $surface rows still drag by long press', (
-        tester,
-      ) async {
-        await _pumpRemovable(tester, screen: screen);
-        expect(
-          find.byType(ReorderableDelayedDragStartListener),
-          findsNWidgets(3),
-        );
-      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+      // Sheet: the F2 list's grips (queue_up_next_list_test).
+      if (screen)
+        testWidgets('phone $surface rows still drag by long press', (
+          tester,
+        ) async {
+          await _pumpRemovable(tester, screen: screen);
+          expect(
+            find.byType(ReorderableDelayedDragStartListener),
+            findsNWidgets(3),
+          );
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
   });
 }

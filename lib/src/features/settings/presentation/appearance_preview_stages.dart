@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_section_label.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart'
     show homeTileGradient;
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
@@ -797,13 +798,19 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
         (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
       ),
     );
+    // Cover with What's Next is retired on phones (QU1): drawn as Cover First.
+    final phone = nowPlayingUpNextRetired(
+      resolveAdaptiveContextFor(context),
+      bodyWidth: MediaQuery.sizeOf(context).width,
+    );
     final layout =
         const <String>{
-          'classic',
-          'coverFirst',
-          'upNext',
-          'justTheMusic',
-        }.contains(stored)
+              'classic',
+              'coverFirst',
+              'upNext',
+              'justTheMusic',
+            }.contains(stored) &&
+            !(phone && stored == 'upNext')
         ? stored
         : 'coverFirst';
     final background = ref.watch(nowPlayingBackgroundProvider);

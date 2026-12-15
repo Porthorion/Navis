@@ -18,6 +18,8 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart'
     show QueueBatchEditor;
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_sheet_drag.dart'
+    show queueGripMarker;
 import 'package:navis/src/providers/app_providers.dart'
     show audioHandlerProvider, songByIdProvider;
 import 'package:navis/src/routing/desktop_layout.dart'
@@ -27,6 +29,7 @@ import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/format_utils.dart' show formatSeconds;
 
 /// Queue edits are blocked while a logical queue replacement is still loading.
 bool queueActionsDisabled(PlaybackSnapshot playback) =>
@@ -153,6 +156,11 @@ class QueueTrackRow extends ConsumerStatefulWidget {
     required this.onRemove,
     required this.onTap,
     this.compact = false,
+    this.sheetRow = false,
+    this.interactive = true,
+    this.reorderable = true,
+    this.contentPadding,
+    this.fixedHeight,
     this.sheetDragActive = false,
     this.onSwipeActiveChanged,
   });
@@ -167,6 +175,26 @@ class QueueTrackRow extends ConsumerStatefulWidget {
   final Future<bool> Function() onRemove;
   final VoidCallback onTap;
   final bool compact;
+
+  /// The F2 phone sheet row (`QueueUpNextList`): a [fixedHeight] row with a
+  /// 40 dp cover, "Artist · 3:07" and a 48 dp trailing grip slot. Tablet and
+  /// desktop rows leave it false and keep their look. In this mode [index] is
+  /// the position in the reorderable list the row sits in (the grip's drag
+  /// index); queue positions are the callers' business.
+  final bool sheetRow;
+
+  /// Sheet rows only: false below full. The row only taps to play: no swipe,
+  /// the grip is drawn but inert and left out of semantics, and no Remove or
+  /// Move actions.
+  final bool interactive;
+
+  /// Sheet rows only: false for rows that cannot be dragged (History, the
+  /// repeat-all tail) draws no grip.
+  final bool reorderable;
+
+  /// Sheet rows only, forwarded to [QueueTrackTile].
+  final EdgeInsetsGeometry? contentPadding;
+  final double? fixedHeight;
   final bool sheetDragActive;
   final ValueChanged<bool>? onSwipeActiveChanged;
 
@@ -242,8 +270,44 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
     super.deactivate();
   }
 
-  Widget _trailing(BuildContext context, AppLocalizations l10n) {
+  Widget? _trailing(BuildContext context, AppLocalizations l10n) {
     final scheme = Theme.of(context).colorScheme;
+    if (widget.sheetRow) {
+      if (!widget.reorderable) return null;
+      // The listener covers the whole 48 dp slot (the glyph is 18 dp).
+      final dimmed = widget.actionsDisabled;
+      final grip = SizedBox(
+        width: 48,
+        height: 48,
+        child: Center(
+          child: Icon(
+            Icons.drag_indicator_rounded,
+            size: 18,
+            color: dimmed
+                ? scheme.onSurfaceVariant.withValues(alpha: 0.38)
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+      );
+      // One structure at every stop (the rows never remount): below full the
+      // grip is drawn but inert, out of semantics, and the sheet's drag tracker
+      // sees no marker on it.
+      final live = !dimmed && widget.interactive;
+      return ExcludeSemantics(
+        excluding: !live,
+        child: ReorderableDragStartListener(
+          index: widget.index,
+          enabled: live,
+          // The sheet's drag tracker leaves a pointer on a live grip to the
+          // reorder.
+          child: MetaData(
+            metaData: live ? queueGripMarker : null,
+            behavior: HitTestBehavior.opaque,
+            child: grip,
+          ),
+        ),
+      );
+    }
     if (!widget.compact) {
       return widget.actionsDisabled
           ? Icon(
@@ -309,10 +373,26 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
           );
         }
 
+        final tile = QueueTrackTile(
+          song: song,
+          indicatorState: widget.indicatorState,
+          actionsDisabled: widget.actionsDisabled,
+          onTap: widget.onTap,
+          trailing: _trailing(context, l10n),
+          sheetRow: widget.sheetRow,
+          fixedHeight: widget.fixedHeight,
+          contentPadding: widget.contentPadding,
+        );
+        // Below full the swipe and the Remove action are off, but the wrapper
+        // stays: unwrapping would remount the tile (and its thumbnail) as the
+        // sheet settles at full.
+        final swipeable = !widget.sheetRow || widget.interactive;
+
         return Dismissible(
           key: widget.key!,
           // Lock dismiss when the sheet is being dragged vertically.
-          direction: widget.sheetDragActive || widget.actionsDisabled
+          direction:
+              !swipeable || widget.sheetDragActive || widget.actionsDisabled
               ? DismissDirection.none
               : DismissDirection.endToStart,
           dismissThresholds: const {DismissDirection.endToStart: 0.45},
@@ -359,7 +439,7 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
           },
           onDismissed: (_) => unawaited(_commitRemoval()),
           child: Semantics(
-            customSemanticsActions: widget.actionsDisabled
+            customSemanticsActions: widget.actionsDisabled || !swipeable
                 ? const <CustomSemanticsAction, VoidCallback>{}
                 : <CustomSemanticsAction, VoidCallback>{
                     CustomSemanticsAction(
@@ -367,13 +447,7 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
                     ): () =>
                         unawaited(_commitRemoval()),
                   },
-            child: QueueTrackTile(
-              song: song,
-              indicatorState: widget.indicatorState,
-              actionsDisabled: widget.actionsDisabled,
-              onTap: widget.onTap,
-              trailing: _trailing(context, l10n),
-            ),
+            child: tile,
           ),
         );
       },
@@ -414,6 +488,7 @@ class QueueTrackTile extends StatelessWidget {
     this.trailing,
     this.fixedHeight,
     this.contentPadding,
+    this.sheetRow = false,
   });
 
   final SongsTableData song;
@@ -432,21 +507,30 @@ class QueueTrackTile extends StatelessWidget {
   /// lines its rows up with its header's gutters.
   final EdgeInsetsGeometry? contentPadding;
 
+  /// The F2 phone sheet row: a 40 dp cover and "Artist · 3:07" under the
+  /// title, always in the touch layout.
+  final bool sheetRow;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
     final isSelected = indicatorState.isSelected;
-    final touch = !resolveAdaptiveContextFor(context).desktopRuntime;
+    final touch =
+        sheetRow || !resolveAdaptiveContextFor(context).desktopRuntime;
     final textTheme = Theme.of(context).textTheme;
     final titleStyle = (textTheme.bodyMedium ?? const TextStyle()).copyWith(
       fontWeight: FontWeight.w600,
     );
     final rowPadding = NavisDensityScope.of(context).trackRowPadding;
 
+    final artist = song.artistName ?? l10n.queueUnknownArtist;
+    final subtitle = sheetRow && (song.duration ?? 0) > 0
+        ? '$artist \u00b7 ${formatSeconds(song.duration)}'
+        : artist;
     Widget artistLine(TextStyle? style) => RemoteSourceMetadataLine(
       metadata: Text(
-        song.artistName ?? l10n.queueUnknownArtist,
+        subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: style,
@@ -468,8 +552,8 @@ class QueueTrackTile extends StatelessWidget {
             coverArtId: song.coverArt,
             revision: song.coverArtRevision ?? 0,
             size: kCoverArtStandardSize,
-            width: 48,
-            height: 48,
+            width: sheetRow ? 40 : 48,
+            height: sheetRow ? 40 : 48,
             shape: ArtworkShapeRole.cover,
             isExternalSource: song.isExternal,
             remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,

@@ -5415,6 +5415,12 @@ abstract class AppLocalizations {
   /// **'Nothing Up Next'**
   String get nowPlayingUpNextEmpty;
 
+  /// No description provided for @queueHistoryPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'History · {count} played'**
+  String queueHistoryPlayed(int count);
+
   /// No description provided for @nowPlayingQueueCollapse.
   ///
   /// In en, this message translates to:
@@ -5444,12 +5450,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Expanded'**
   String get nowPlayingUpNextExpanded;
-
-  /// No description provided for @nowPlayingUpNextHalf.
-  ///
-  /// In en, this message translates to:
-  /// **'Half'**
-  String get nowPlayingUpNextHalf;
 
   /// No description provided for @nowPlayingQueuePosition.
   ///

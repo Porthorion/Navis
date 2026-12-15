@@ -22,12 +22,14 @@ final queueShuffleEnabledProvider = Provider<bool>(
 /// Shuffle reorders the queue, so it lives in the queue header rather than
 /// the transport; the transport keeps Instant Mix in that slot.
 ///
-/// [labelled] draws the word "Shuffle" beside the icon (the phone bottom bar);
-/// the state, haptic and key are the same either way.
+/// [labelled] draws the word "Shuffle" beside the icon; [stacked] puts it under
+/// the icon, filling its slot (the phone bottom bar's thirds). The state,
+/// haptic and key are the same either way.
 class QueueShuffleToggle extends ConsumerWidget {
-  const new({this.labelled = false, super.key});
+  const new({this.labelled = false, this.stacked = false, super.key});
 
   final bool labelled;
+  final bool stacked;
 
   static const Key toggleKey = ValueKey<String>('queueShuffleToggle');
 
@@ -52,6 +54,19 @@ class QueueShuffleToggle extends ConsumerWidget {
     }
 
     final primary = Theme.of(context).colorScheme.primary;
+    if (stacked) {
+      return Semantics(
+        toggled: enabled,
+        child: QueueBarButton(
+          buttonKey: toggleKey,
+          icon: enabled ? Icons.shuffle_on_rounded : Icons.shuffle_rounded,
+          label: l10n.nowPlayingShuffle,
+          tooltip: tooltip,
+          color: primary,
+          onPressed: toggle,
+        ),
+      );
+    }
     if (labelled) {
       return Tooltip(
         message: tooltip,
@@ -79,6 +94,61 @@ class QueueShuffleToggle extends ConsumerWidget {
       icon: const Icon(Icons.shuffle_rounded),
       selectedIcon: Icon(Icons.shuffle_on_rounded, color: primary),
       onPressed: toggle,
+    );
+  }
+}
+
+/// One slot of the phone queue bar: [icon] above [label] (which wraps at large
+/// text), tinted [color] (the primary colour when null).
+class QueueBarButton extends StatelessWidget {
+  const new({
+    required this.buttonKey,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onPressed,
+    this.color,
+    super.key,
+  });
+
+  final Key buttonKey;
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: TextButton(
+        key: buttonKey,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 56),
+          shape: const RoundedRectangleBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          foregroundColor: color ?? scheme.primary,
+        ),
+        onPressed: onPressed,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(icon, size: 24),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              // Capped: at 2.0 the bar would take the list's whole height.
+              textScaler: MediaQuery.textScalerOf(context)
+                  .clamp(maxScaleFactor: 1.3),
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -6,14 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
-import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
-import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider, songByIdProvider;
+import 'package:navis/src/routing/desktop_layout.dart'
+    show resolveAdaptiveContextFor;
 import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
@@ -66,166 +67,171 @@ double nowPlayingUpNextRowHeight(
   minHeight: compact ? 56 : null,
 );
 
+/// Height of the phone queue header (QU1): the "Up Next" title and the cast
+/// status line under it, both always reserved so starting a cast never moves
+/// the sheet. 48 dp at least; grows with the text scale.
+double nowPlayingQueueHeaderHeight(BuildContext context) {
+  final theme = Theme.of(context).textTheme;
+  final scaler = MediaQuery.textScalerOf(context);
+  double line(TextStyle? style, double fallback, TextScaler scaler) =>
+      scaler.scale(style?.fontSize ?? fallback) * (style?.height ?? 1.25);
+  return math.max(
+    48,
+    line(theme.titleLarge, 22, scaler) +
+        line(
+          theme.bodySmall,
+          12,
+          scaler.clamp(maxScaleFactor: castStatusMaxTextScale),
+        ),
+  );
+}
+
+/// The padding under the peek's last row (the sheet clips what is below it).
+const double nowPlayingUpNextPeekBottomPad = 8;
+
+/// Whether the queue sheet lays out the phone list here (compact rows, "Up
+/// Next" header): the rule `QueueSheet` uses for its phone bar. A touch tablet
+/// keeps the standard rows and header until its redesign. The Peek's reserve
+/// and clip read the row and header size from this one rule.
+bool nowPlayingQueueSheetPhoneList(BuildContext context) {
+  final adaptive = resolveAdaptiveContextFor(context);
+  return adaptive.isPhoneFormFactor &&
+      !adaptive.useCompactWideLandscape &&
+      !adaptive.desktopRuntime;
+}
+
+/// The tablet sheet header (not the phone's): 4 dp, a 48 dp button row, 4 dp
+/// and the divider.
+const double _tabletSheetHeaderHeight = 57;
+
+/// Height of the queue sheet's Peek for [rows] rows: top pad, the header the
+/// sheet draws here, rows (the list's own extent), bottom pad.
+double nowPlayingQueueSheetPeekHeight(BuildContext context, int rows) {
+  final phone = nowPlayingQueueSheetPhoneList(context);
+  return 12 +
+      (phone
+          ? nowPlayingQueueHeaderHeight(context)
+          : _tabletSheetHeaderHeight) +
+      rows * nowPlayingUpNextRowHeight(context, compact: phone) +
+      nowPlayingUpNextPeekBottomPad;
+}
+
 /// Height of the peek for [rows] rows: top pad, header, rows, bottom pad.
 double nowPlayingUpNextPeekHeight(
   BuildContext context,
   int rows, {
   bool compact = false,
-}) => 12 + 48 + rows * nowPlayingUpNextRowHeight(context, compact: compact) + 8;
+}) =>
+    12 +
+    (compact ? nowPlayingQueueHeaderHeight(context) : 48) +
+    rows * nowPlayingUpNextRowHeight(context, compact: compact) +
+    nowPlayingUpNextPeekBottomPad;
 
 /// The gap between the action row and the phone peek's top.
 const double nowPlayingUpNextRowGap = 14;
 
-/// How many rows the phone peek gets and the layout that leaves room for it.
-///
-/// [layout] is computed at the full body height ([bodyHeight]; so the tier and
-/// the album line do not change). The peek and the [nowPlayingUpNextRowGap]
-/// above it are paid from the slack first (every gap down to its minimum, the
-/// cover-side gaps first) and only then from the cover, so a normal phone
-/// rests on a large cover. Rows drop 2, 1, 0 while the cover would fall under
-/// [NowPlayingPhoneLayout.artFloorMin]; a body under 700 dp, or one that
-/// already scales its upper part, gets the header-only peek (it still opens
-/// the queue) and drops the info line.
-({int rows, NowPlayingPhoneLayout layout}) nowPlayingUpNextPhoneFit(
-  BuildContext context,
-  NowPlayingPhoneLayout layout, {
-  required double bodyHeight,
-}) {
-  if (!layout.scalesUpper && bodyHeight >= 700) {
-    for (final n in const <int>[2, 1]) {
-      final fit = _slackFirst(
+/// [layout] after a Peek panel took [reserve] dp of the body (its height plus
+/// [nowPlayingUpNextRowGap]): the action row ends [reserve] above the body's
+/// bottom, so the panel never covers the controls. The room comes from the
+/// slack and the gaps first, then from the cover ([_slackFirst]). Identity while
+/// [reserve] fits the layout's own bottom gap, so the rest geometry (and its
+/// goldens) never change.
+NowPlayingPhoneLayout nowPlayingPeekReflow(
+  NowPlayingPhoneLayout layout,
+  double reserve,
+) => reserve <= layout.bottom
+    ? layout
+    : _withArt(
         layout,
-        nowPlayingUpNextPeekHeight(context, n, compact: true) +
-            nowPlayingUpNextRowGap -
-            layout.bottom,
+        _slackFirst(layout, reserve - layout.bottom),
+        bottom: reserve,
       );
-      if (fit.art >= NowPlayingPhoneLayout.artFloorMin) {
-        return (rows: n, layout: _withArt(layout, fit));
-      }
-    }
-  }
-  return (
-    rows: 0,
-    layout: _withArt(
-      layout,
-      _slackFirst(
-        layout,
-        nowPlayingUpNextPeekHeight(context, 0, compact: true) +
-            nowPlayingUpNextRowGap -
-            layout.bottom -
-            layout.infoBlock -
-            layout.afterInfo,
-        dropInfo: true,
-      ),
-      headerOnly: true,
-    ),
-  );
+
+/// The most of the body [layout]'s Classic column can give a Peek panel: its
+/// own bottom gap, the slack and the gaps down to their minima, and the cover
+/// down to its floor. A body too short to pay the panel (split screen) hands
+/// the sheet the rest to overlay, never a RenderFlex overflow.
+double nowPlayingPeekReserveCap(NowPlayingPhoneLayout layout) {
+  final fit = _slackFirst(layout, double.infinity);
+  final gaps =
+      layout.aboveArt +
+      layout.artToTitle +
+      layout.afterTitle +
+      layout.afterInfo +
+      layout.afterSeek +
+      layout.afterTransport -
+      (fit.aboveArt +
+          fit.artToTitle +
+          fit.afterTitle +
+          fit.afterInfo +
+          fit.afterSeek +
+          fit.afterTransport);
+  return layout.bottom +
+      gaps +
+      math.max<double>(0, layout.artSize - NowPlayingPhoneLayout.artFloorMin);
 }
 
-/// NPW1 P3a: where the What's Next sheet rests at its half stop: [top] is the
-/// sheet's top, [rows] the upcoming rows it shows (the last one touches the
-/// bottom), [slack] the room the half header block shares between its gaps.
-typedef NowPlayingUpNextHalf = ({double top, int rows, double slack});
-
-/// The rows that fill [visibleHeight] of the sheet panel (its header and
-/// padding, then rows): the Up Next peek grows by this while a drag reveals
-/// more of the queue. At least [min]; at most [cap] rows.
-///
-/// ponytail: 10 rows cap, raise it if phones get taller (a 6" body fits ~9).
-int nowPlayingQueueRevealRows(
-  BuildContext context, {
-  required double visibleHeight,
-  int min = 0,
-  int cap = 10,
-}) {
-  final chrome = nowPlayingUpNextPeekHeight(context, 0, compact: true);
-  final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
-  // The epsilon keeps a stop that ends exactly on a row from adding another.
-  final fit = ((visibleHeight - chrome) / rowHeight - 1e-6).ceil();
-  return math.max(min, math.min(cap, fit));
+/// The rows the queue list paints at the Peek, as the list [context] shows.
+/// The phone list starts under the pinned current song (the current row and
+/// History join over the reveal): the songs after it, with those a repeat-all
+/// queue wraps to, or the "Nothing Up Next" line when none. The tablet list
+/// starts at the first song. At least one row; the stop caps it at 3.
+int nowPlayingPeekRows(
+  BuildContext context,
+  PlaybackSnapshot playback,
+  List<String> queueIds,
+) {
+  if (!nowPlayingQueueSheetPhoneList(context)) {
+    return math.max(1, queueIds.length);
+  }
+  final playing = queuePlayingIndex(playback, queueIds);
+  final current = playing != null && playing >= 0 && playing < queueIds.length
+      ? playing
+      : null;
+  final upcoming = current == null
+      ? queueIds.length
+      : nowPlayingUpNextIndexes(
+          length: queueIds.length,
+          current: current,
+          repeatAll:
+              playback.repeatMode == AudioServiceRepeatMode.all ||
+              playback.repeatMode == AudioServiceRepeatMode.group,
+          count: 3,
+        ).length;
+  return math.max(1, upcoming);
 }
 
 /// The peek stop of a sheet that rests hidden: the largest of 3, 2 or 1 rows
-/// whose panel takes at most half of the body. `top` is the sheet's top
-/// there (pass it as `halfTop`, with `halfRows: rows`, and no half block).
-NowPlayingUpNextHalf nowPlayingPeekStopFit(
+/// (at most what the queue paints, [nowPlayingPeekRows] of [playback] and
+/// [queueIds]) whose panel takes at most half of the body and that the body
+/// can pay for ([fits] is told the reserve, the panel plus
+/// [nowPlayingUpNextRowGap], and says whether its cover or band stays above
+/// its floor). None fit: the header-only peek (0 rows). `top` is the sheet's
+/// top there.
+({double top, int rows}) nowPlayingPeekStopFit(
   BuildContext context, {
   required double bodyHeight,
+  PlaybackSnapshot? playback,
+  List<String> queueIds = const <String>[],
+  bool Function(double reserve)? fits,
 }) {
-  var rows = 3;
-  while (rows > 1 &&
-      nowPlayingUpNextPeekHeight(context, rows, compact: true) >
-          bodyHeight / 2) {
+  double panel(int rows) => nowPlayingQueueSheetPeekHeight(context, rows);
+  var rows = playback == null
+      ? 3
+      : math.min(3, nowPlayingPeekRows(context, playback, queueIds));
+  while (rows > 0 &&
+      (panel(rows) > bodyHeight / 2 ||
+          !(fits?.call(panel(rows) + nowPlayingUpNextRowGap) ?? true))) {
     rows--;
   }
-  return (
-    top: bodyHeight - nowPlayingUpNextPeekHeight(context, rows, compact: true),
-    rows: rows,
-    slack: 0,
-  );
-}
-
-/// The half header: a 120 dp cover with the title and a quiet transport
-/// beside it, then the seek bar and the action row (C-half).
-const double nowPlayingHalfArt = 120;
-
-/// The quiet transport under the half header's title, and the room the title
-/// block has above it.
-const double nowPlayingHalfTransport = 48;
-const double nowPlayingHalfTitleRoom =
-    nowPlayingHalfArt - nowPlayingHalfTransport;
-
-/// The height the half header needs before any slack: top pad, cover, gap,
-/// seek bar, gap, action row, gap under it.
-double nowPlayingHalfBlockHeight(NowPlayingPhoneLayout layout) =>
-    16 +
-    nowPlayingHalfArt +
-    12 +
-    layout.seekBlock +
-    8 +
-    layout.actionBlock +
-    14;
-
-/// The half stop, or null when it is not offered: the body under 700 dp, a
-/// header that does not fit (the right column under three 48 dp buttons, or
-/// the two-line title block, title and artist, taller than
-/// [nowPlayingHalfTitleRoom] at this text scale),
-/// or no room for more rows than the peek. Whether there are two upcoming
-/// songs is the sheet's to say (it watches the queue).
-NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
-  BuildContext context,
-  NowPlayingPhoneLayout layout, {
-  required double width,
-  required double bodyHeight,
-  required int peekRows,
-  bool externalSource = false,
-}) {
-  if (bodyHeight < 700 || layout.seekBlock == 0) return null;
-  const margin = NowPlayingPhoneLayout.contentMargin;
-  if (width - 2 * margin - nowPlayingHalfArt - 16 < 3 * 48) return null;
-  // The title block over the transport must fit the cover's height, or its
-  // last line would clip; a remote-source line never fits.
-  if (externalSource ||
-      NowPlayingTitleBlock.halfHeight(context) > nowPlayingHalfTitleRoom) {
-    return null;
-  }
-  final block = nowPlayingHalfBlockHeight(layout);
-  final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
-  const chrome = 12 + 48 + 8;
-  final rows =
-      ((bodyHeight - math.max(block, bodyHeight * 0.5) - chrome) / rowHeight)
-          .floor();
-  if (rows < 3 || rows <= peekRows) return null;
-  final top = bodyHeight - chrome - rows * rowHeight;
-  return (top: top, rows: rows, slack: math.max(0, top - block));
+  return (top: bodyHeight - panel(rows), rows: rows);
 }
 
 /// [layout]'s gaps and cover after taking [need] dp, in this order: the
 /// slack that sat above and under the cover, then the control gaps down to
 /// their range minima, then the cover. The cover-side gaps keep their regular
 /// size, so the cover never sits tight against the top. A negative [need]
-/// leaves the cover as it was (the room gathers above it). With [dropInfo]
-/// the info gap is not cut: the caller already credits it in [need].
+/// leaves the cover as it was (the room gathers above it).
 ({
   double art,
   double aboveArt,
@@ -235,11 +241,7 @@ NowPlayingUpNextHalf? nowPlayingUpNextHalfFit(
   double afterSeek,
   double afterTransport,
 })
-_slackFirst(
-  NowPlayingPhoneLayout layout,
-  double need, {
-  bool dropInfo = false,
-}) {
+_slackFirst(NowPlayingPhoneLayout layout, double need) {
   var left = need;
   double take(double gap, double min) {
     if (left <= 0) return gap;
@@ -259,12 +261,10 @@ _slackFirst(
     layout.afterTitle,
     NowPlayingPhoneLayout.afterTitleRange.$1,
   );
-  final afterInfo = dropInfo
-      ? layout.afterInfo
-      : take(
-          layout.afterInfo,
-          layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
-        );
+  final afterInfo = take(
+    layout.afterInfo,
+    layout.showInfo ? NowPlayingPhoneLayout.afterInfoRange.$1 : 0,
+  );
   final afterSeek = take(
     layout.afterSeek,
     NowPlayingPhoneLayout.afterSeekRange.$1,
@@ -274,7 +274,7 @@ _slackFirst(
     NowPlayingPhoneLayout.afterTransportRange.$1,
   );
   return (
-    art: math.min(layout.artSize, layout.artSize - left),
+    art: math.max<double>(0, math.min(layout.artSize, layout.artSize - left)),
     aboveArt: aboveArt,
     artToTitle: artToTitle,
     afterTitle: afterTitle,
@@ -296,7 +296,7 @@ NowPlayingPhoneLayout _withArt(
     double afterTransport,
   })
   fit, {
-  bool headerOnly = false,
+  required double bottom,
 }) => NowPlayingPhoneLayout(
   tier: l.tier,
   artSize: fit.art,
@@ -304,7 +304,7 @@ NowPlayingPhoneLayout _withArt(
   t: l.t,
   slack: l.slack,
   scalesUpper: l.scalesUpper,
-  showInfo: l.showInfo && !headerOnly,
+  showInfo: l.showInfo,
   foldAlbum: l.foldAlbum,
   largeTransport: l.largeTransport,
   titleSize: l.titleSize,
@@ -313,17 +313,17 @@ NowPlayingPhoneLayout _withArt(
   titleGap: l.titleGap,
   albumGap: l.albumGap,
   titleBlock: l.titleBlock,
-  infoBlock: headerOnly ? 0 : l.infoBlock,
+  infoBlock: l.infoBlock,
   seekBlock: l.seekBlock,
   transportBlock: l.transportBlock,
   actionBlock: l.actionBlock,
   aboveArt: fit.aboveArt,
   artToTitle: fit.artToTitle,
   afterTitle: fit.afterTitle,
-  afterInfo: headerOnly ? 0 : fit.afterInfo,
+  afterInfo: fit.afterInfo,
   afterSeek: fit.afterSeek,
   afterTransport: fit.afterTransport,
-  bottom: nowPlayingUpNextRowGap,
+  bottom: bottom,
 );
 
 /// The Up Next panel under the Now Playing controls: a header with a Queue
@@ -343,14 +343,9 @@ class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
     this.swipeOpens = true,
     this.reserveRows,
     this.compactRows = false,
-    this.castStatus = false,
   });
 
   final int rows;
-
-  /// A sheet that covers the controls (Classic's hidden-rest peek) keeps the
-  /// cast status visible: "Playing on {device}" beside the title while casting.
-  final bool castStatus;
 
   /// The phone's compact rows (see [nowPlayingUpNextRowHeight]).
   final bool compactRows;
@@ -390,9 +385,6 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
     // queue replacement loads, and the rows must stay (tiles disable taps).
     final playingIndex = queuePlayingIndex(playback, queueIds);
     final actionsDisabled = queueActionsDisabled(playback);
-    final castDevice = widget.castStatus
-        ? ref.watch(castActiveDeviceNameProvider)
-        : null;
     final indexes = nowPlayingUpNextIndexes(
       length: queueIds.length,
       current: playingIndex,
@@ -446,7 +438,10 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
     );
 
     final panel = Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      padding: const EdgeInsets.only(
+        top: 12,
+        bottom: nowPlayingUpNextPeekBottomPad,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -463,42 +458,13 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
                     child: Semantics(
                       header: true,
                       container: true,
-                      // The title keeps its natural width (at most 60% of
-                      // the row while casting); the cast status takes the rest.
-                      child: LayoutBuilder(
-                        builder: (context, box) {
-                          final title = Text(
-                            l10n.nowPlayingUpNextTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          );
-                          return Row(
-                            children: <Widget>[
-                              if (castDevice == null)
-                                Flexible(child: title)
-                              else ...<Widget>[
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: box.maxWidth * 0.6,
-                                  ),
-                                  child: title,
-                                ),
-                                const SizedBox(width: 12),
-                                Flexible(
-                                  child: CastStatusLine(
-                                    device: castDevice,
-                                    textKey: const ValueKey<String>(
-                                      'nowPlayingPeekCastStatus',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
+                      child: Text(
+                        l10n.nowPlayingUpNextTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),

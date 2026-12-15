@@ -18,7 +18,6 @@ import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
-import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -63,7 +62,8 @@ class _QueueSpy extends QueueController {
   List<String> build() => _playback.queueSongIds;
 }
 
-const _layouts = <String>['classic', 'coverFirst', 'upNext', 'justTheMusic'];
+// Phone sizes only: Cover with What's Next is retired on phones (QU1).
+const _layouts = <String>['classic', 'coverFirst', 'justTheMusic'];
 const _sizes = <Size>[Size(320, 640), Size(390, 844), Size(412, 915)];
 const _insets = <double>[34, 48];
 
@@ -226,14 +226,7 @@ void main() {
             final settings = tester.getRect(
               _button('nowPlayingSettingsAction'),
             );
-            if (layout == 'upNext') {
-              final peekTop = tester
-                  .getTopLeft(find.byType(NowPlayingUpNextPeek))
-                  .dy;
-              expect(settings.bottom, closeTo(peekTop - 14, 1), reason: 'row');
-            } else {
-              expect(settings.bottom, closeTo(size.height - inset, 1));
-            }
+            expect(settings.bottom, closeTo(size.height - inset, 1));
 
             // Cast, Queue, Like, Lyrics, Settings, equal steps.
             final xs = <double>[
@@ -529,12 +522,10 @@ void main() {
         tester,
       ) async {
         await _pump(tester, const Size(390, 844), layout: layout, textScale: 2);
-        if (layout != 'upNext') {
-          expect(
-            tester.getRect(_button('nowPlayingSettingsAction')).bottom,
-            closeTo(844 - 34, 1),
-          );
-        }
+        expect(
+          tester.getRect(_button('nowPlayingSettingsAction')).bottom,
+          closeTo(844 - 34, 1),
+        );
         expect(_key('nowPlayingSettingsAction'), findsOneWidget);
       });
     }

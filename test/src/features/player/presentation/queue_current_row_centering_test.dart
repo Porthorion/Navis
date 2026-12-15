@@ -146,27 +146,30 @@ void main() {
         expect(_position(tester).pixels, greaterThan(0));
       });
 
-      testWidgets('stays centred when rows grow as metadata loads late', (
-        tester,
-      ) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(448, 997);
-        addTearDown(tester.view.reset);
-        await _pump(
+      // The phone sheet is the F2 list now: it opens at the top, no centring
+      // (queue_up_next_list_test); the Queue screen keeps the phone rows.
+      if (!sheet)
+        testWidgets('stays centred when rows grow as metadata loads late', (
           tester,
-          200,
-          120,
-          sheet: sheet,
-          metadataDelay: const Duration(milliseconds: 300),
-        );
+        ) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(448, 997);
+          addTearDown(tester.view.reset);
+          await _pump(
+            tester,
+            200,
+            120,
+            sheet: sheet,
+            metadataDelay: const Duration(milliseconds: 300),
+          );
 
-        final list = tester.getRect(find.byType(ReorderableListView));
-        final row = tester.getRect(_row(120));
-        // A loaded phone row is the reserved two-line height, taller than the
-        // loading row it replaces.
-        expect(row.height, 72);
-        expect((row.center.dy - list.center.dy).abs(), lessThanOrEqualTo(1));
-      });
+          final list = tester.getRect(find.byType(ReorderableListView));
+          final row = tester.getRect(_row(120));
+          // A loaded phone row is the reserved two-line height, taller than the
+          // loading row it replaces.
+          expect(row.height, 72);
+          expect((row.center.dy - list.center.dy).abs(), lessThanOrEqualTo(1));
+        });
 
       testWidgets('first song stays at the top', (tester) async {
         await _pump(tester, 200, 0, sheet: sheet);

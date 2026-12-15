@@ -135,9 +135,9 @@ void main() {
     });
   });
 
-  // NPW1 P1: the peek is paid from the slack (gaps to their minima) before the
+  // NPW1 P1, QU1 E: the peek is paid from the slack (gaps to their minima) before the
   // cover shrinks, so a normal phone rests on a large cover.
-  group('nowPlayingUpNextPhoneFit (NPW1 P1)', () {
+  group('nowPlayingPeekReflow + nowPlayingPeekStopFit (QU1 E)', () {
     Future<void> fit(
       WidgetTester tester, {
       required double width,
@@ -162,15 +162,24 @@ void main() {
                   textScaler: TextScaler.linear(scale),
                   showInfoChip: info,
                 );
-                final r = nowPlayingUpNextPhoneFit(
+                final stop = nowPlayingPeekStopFit(
                   context,
-                  full,
                   bodyHeight: body,
+                  fits: (reserve) =>
+                      nowPlayingPeekReflow(full, reserve).artSize >=
+                      NowPlayingPhoneLayout.artFloorMin,
                 );
-                check(
-                  r,
-                  nowPlayingUpNextPeekHeight(context, r.rows, compact: true),
-                );
+                final reserve =
+                    nowPlayingUpNextPeekHeight(
+                      context,
+                      stop.rows,
+                      compact: true,
+                    ) +
+                    nowPlayingUpNextRowGap;
+                check((
+                  rows: stop.rows,
+                  layout: nowPlayingPeekReflow(full, reserve),
+                ), reserve);
                 return const SizedBox();
               },
             ),
@@ -197,7 +206,7 @@ void main() {
         l.bottom +
         peek;
 
-    testWidgets('390x844 (body 774): a ~296 cover, two rows, normal tier', (
+    testWidgets('390x844 (body 774): cover above its floor, normal tier', (
       tester,
     ) async {
       await fit(
@@ -205,11 +214,14 @@ void main() {
         width: 390,
         body: 774,
         check: (r, peek) {
-          expect(r.rows, 2);
+          expect(r.rows, inInclusiveRange(2, 3));
           expect(r.layout.tier, NowPlayingPhoneTier.normal);
           expect(r.layout.foldAlbum, isFalse);
-          expect(r.layout.artSize, closeTo(296, 8));
-          expect(total(r.layout, peek), closeTo(774, 0.5));
+          expect(
+            r.layout.artSize,
+            greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+          );
+          expect(total(r.layout, 0), closeTo(774, 0.5));
         },
       );
     });
@@ -220,17 +232,17 @@ void main() {
         width: 412,
         body: 845,
         check: (r, peek) {
-          expect(r.rows, 2);
+          expect(r.rows, inInclusiveRange(2, 3));
           expect(r.layout.tier, NowPlayingPhoneTier.tall);
           expect(r.layout.titleSize, 24);
           expect(r.layout.largeTransport, isTrue);
           expect(r.layout.artSize, greaterThanOrEqualTo(280));
-          expect(total(r.layout, peek), closeTo(845, 0.5));
+          expect(total(r.layout, 0), closeTo(845, 0.5));
         },
       );
     });
 
-    testWidgets('320x568: header-only peek, cover at least 170', (
+    testWidgets('320x568: the cover keeps its floor, rows only while it fits', (
       tester,
     ) async {
       await fit(
@@ -238,8 +250,11 @@ void main() {
         width: 320,
         body: 500,
         check: (r, peek) {
-          expect(r.rows, 0);
-          expect(r.layout.artSize, greaterThanOrEqualTo(170));
+          expect(r.rows, lessThanOrEqualTo(1));
+          expect(
+            r.layout.artSize,
+            greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+          );
         },
       );
     });
@@ -253,9 +268,9 @@ void main() {
           body: 774,
           scale: 2,
           check: (r, peek) {
-            expect(r.rows, inInclusiveRange(1, 2));
+            expect(r.rows, inInclusiveRange(0, 3));
             expect(r.layout.artSize, greaterThanOrEqualTo(120));
-            expect(total(r.layout, peek), closeTo(774, 0.5));
+            expect(total(r.layout, 0), closeTo(774, 0.5));
           },
         );
       },

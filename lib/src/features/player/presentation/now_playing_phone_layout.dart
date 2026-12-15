@@ -159,7 +159,6 @@ class NowPlayingPhoneLayout {
   final double bottom;
 
   /// Height of the pinned controls: everything from the title to the bottom.
-  @visibleForTesting
   double get lowerHeight =>
       afterTitle +
       infoBlock +

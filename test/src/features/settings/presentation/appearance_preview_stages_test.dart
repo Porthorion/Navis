@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -547,6 +550,14 @@ void main() {
       expect(sampleCover(), findsNWidgets(3));
       await pumpLayout(tester, layout: 'justTheMusic');
       expect(sampleCover(), findsOneWidget);
+    });
+
+    testWidgets('a phone draws a stored upNext as Cover First', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await pumpLayout(tester, layout: 'upNext');
+      expect(find.text('Cover First'), findsOneWidget);
+      expect(schematic('coverFirst'), findsOneWidget);
+      expect(schematic('upNext'), findsNothing);
     });
 
     testWidgets('an unknown stored layout draws Cover First', (tester) async {
