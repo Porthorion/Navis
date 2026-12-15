@@ -406,15 +406,23 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     );
   }
 
+  static const _twoColumnPane = 720.0;
+  static const _twoColumnEditPane = 900.0;
+
   /// Phones keep one column (the preset card, then the Output heading and
   /// section). Desktop and tablets give the Output section its own card, and
-  /// put the two cards side by side from a 900 wide page (text scale <= 1.4).
+  /// put the two cards side by side from a 720 wide page (a 1280 desktop window
+  /// leaves ~760), or 900 while editing inline so 10 faders keep 48 px columns
+  /// (text scale <= 1.4).
   Widget _body(EqState value) => LayoutBuilder(
     builder: (context, constraints) {
       final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
       final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
       final pane = constraints.maxWidth;
-      final twoColumns = !phone && pane >= 900 && scale <= 1.4;
+      final twoColumns =
+          !phone &&
+          pane >= (_editing ? _twoColumnEditPane : _twoColumnPane) &&
+          scale <= 1.4;
       final outputWidth = (pane * .4).clamp(320.0, 400.0);
       // Page padding 16 + 16, the 24 gap and the card's own 16 + 16 padding.
       final contentWidth = math.min(pane - 32, 1280);

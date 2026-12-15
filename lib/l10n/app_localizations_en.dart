@@ -7233,6 +7233,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqFaderHint => 'Drag up to boost, down to cut';
 
   @override
+  String get eqFaderHintDesktop =>
+      'Drag, scroll or press ↑ ↓ to change by 0.5 dB. Click a value to type it.';
+
+  @override
+  String get eqTypeValue => 'Type a value';
+
+  @override
+  String eqShortcutTooltip(String action, String keys) {
+    return '$action ($keys)';
+  }
+
+  @override
   String eqBandLabel(String zone, String frequency) {
     return '$zone · $frequency';
   }

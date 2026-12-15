@@ -227,7 +227,9 @@ precision; accepting an untouched numeric field does not round it.
 The Equalizer page is a read-only view. Phones show one column (the preset
 card, then the Output heading and section); desktop and tablets (any
 non-phone form factor) put Output in a card of its own and, once the page is
-900 px wide at text scale 1.4 or less, show the two cards side by side: the
+720 px wide (900 px while editing inline, so 10 faders keep 48 px columns) at
+text scale 1.4 or less, show the two cards side by side (a 1280 px desktop
+window leaves a ~760 px page, a 960 px window ~440 px and one column): the
 preset card fills the row, the Output card is 40% of the page (320–400 px), and
 the row is capped at 1280 px and centred (Output is on the left in RTL).
 Narrower pages, tablets in portrait and large text stack them in one column
@@ -400,7 +402,13 @@ exposes ±0.5 dB actions, and the Q and preamp sliders announce their values. Al
 controls are reachable by keyboard; Escape or Back cancels exact entry. Each
 fader is a slider ("Bass, 63 hertz", "+3.0 dB") with ±0.5 dB increase and
 decrease actions; with the keyboard Up/Down change it by 0.5 dB (Shift 0.1),
-Left/Right move the selection and Home resets it to 0 dB. In 10 Bands the
+Left/Right move the selection, Home resets it to 0 dB and PageUp/PageDown move
+it by 3 dB. On desktop (the inline editor) the mouse wheel over a fader moves it
+(0.5 dB a 50 px step, Shift 0.1 dB; one undo entry once the wheel rests, and
+the page does not scroll under it), the hovered column gets a ring, the value
+above a column is underlined and a click, Enter or F2 types it, and
+Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) / Ctrl+S (Cmd on macOS) undo, redo and save
+(they pause while a number is typed; the tooltips show them). In 10 Bands the
 labels above and below the columns stop growing at 130 % text; the values stay
 in the semantics and in the panel at full size.
 

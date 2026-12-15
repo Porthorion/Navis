@@ -237,7 +237,8 @@ const List<ChangelogVersion> changelogs = [
         'panel docked under it. Close, Back or Escape ask before throwing '
         'your changes away. On wide desktop and tablet screens the preset and '
         'Output sit side by side, and on desktop you edit in place inside the '
-        'preset card.',
+        'preset card, with Ctrl/Cmd+Z, Shift+Z and S for Undo, Redo and Save, '
+        'the mouse wheel and click-to-type on the faders.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
