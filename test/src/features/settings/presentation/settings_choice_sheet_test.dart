@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -172,5 +173,45 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('settings-choice-a')));
     await tester.pumpAndSettle();
     expect(picks, <String>['a']);
+  });
+
+  testWidgets('Settings search lands on the row for one of its options', (
+    tester,
+  ) async {
+    Future<void> pumpFor(String opt) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsFocusScope(
+            focus: SettingsSearchItem.replayGain,
+            opt: opt,
+            child: SettingsChoiceRow<String>(
+              searchItem: SettingsSearchItem.replayGain,
+              title: 'Style',
+              current: 'a',
+              choices: const <SettingsChoice<String>>[
+                SettingsChoice<String>('a', 'Alpha'),
+                SettingsChoice<String>('b', 'Beta'),
+              ],
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpFor('Beta');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // The row says what to pick; the sheet is never opened for the user.
+    expect(find.text('Tap to choose Beta'), findsOneWidget);
+    expect(find.byType(RadioListTile<String>), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+    await pumpFor('Nope');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Tap to choose'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
   });
 }
