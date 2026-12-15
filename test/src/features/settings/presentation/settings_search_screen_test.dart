@@ -9,6 +9,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
@@ -430,6 +431,34 @@ void main() {
       expect(texts.first, startsWith(first));
       expect(texts.first, contains(last));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a two-level path never cuts the value at 320, text 2.0', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(320, 640), textScale: 2);
+      await _type(tester, 'loudness');
+      final value = find.descendant(
+        of: row(replayTitle),
+        matching: find.textContaining(current),
+      );
+      expect(value, findsOneWidget);
+      final render = tester.renderObject<RenderParagraph>(value);
+      expect(render.didExceedMaxLines, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a cast-locked ReplayGain row shows no value', (tester) async {
+      await _pump(
+        tester,
+        overrides: [
+          castFeatureUnavailableProvider(CastFeature.replayGain)
+              .overrideWithValue(true),
+        ],
+      );
+      await _type(tester, 'loudness');
+      expect(row(replayTitle), findsOneWidget);
+      expect(find.text(current), findsNothing);
     });
 
     testWidgets('right-to-left puts the value and chevron on the left', (

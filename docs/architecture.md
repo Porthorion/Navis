@@ -2118,7 +2118,8 @@ target-selection rules.
     "Nothing Matches" and the two `settingsSearchNoneSuggestions` chips (there
     is no Show All). A chip fills the field. On every layout a hardware-keyboard
     Enter in the field opens the first hit and Down moves focus to the first
-    result row (`_searchResultsFocusNode`). Ctrl+F stays the shell's. `settings_search_guard_test.dart` mounts
+    result row (`_searchResultsFocusNode`). Ctrl+F stays the shell's.
+    `settings_search_guard_test.dart` mounts
     every page (exhaustive switches over `SettingsPage`, `AppearancePage` and
     `IntegrationsPage`) and finds interactive controls by their semantics
     (tap, toggle, increase or decrease, checked state; app bar excluded): a

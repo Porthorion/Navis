@@ -1152,7 +1152,17 @@ class _ResultRow extends ConsumerWidget {
     final settings = item == null ? null : ref.watch(appSettingsProvider).value;
     final value = settings == null
         ? null
-        : settingsSearchValue(item!, settings, l10n);
+        : settingsSearchValue(
+            item!,
+            settings,
+            l10n,
+            castNoCrossfade: ref.watch(
+              castFeatureUnavailableProvider(CastFeature.crossfade),
+            ),
+            castNoReplayGain: ref.watch(
+              castFeatureUnavailableProvider(CastFeature.replayGain),
+            ),
+          );
     final path = entry.path ?? entry.subtitle;
     final why = _whyLine(hit.why, l10n);
     final valueInSubtitle = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
@@ -1281,7 +1291,7 @@ class _Breadcrumb extends StatelessWidget {
   final String path;
   final String? suffix;
 
-  static final _sep = RegExp(r' [›‹] ');
+  static final _sep = RegExp(' [›‹] ');
 
   @override
   Widget build(BuildContext context) {
@@ -1294,21 +1304,40 @@ class _Breadcrumb extends StatelessWidget {
     String render(String p) => suffix == null ? p : '$p · $suffix';
     return LayoutBuilder(
       builder: (context, constraints) {
-        var shown = path;
-        final levels = path.split(_sep);
-        if (levels.length > 2) {
+        bool exceeds(String text) {
           final painter = TextPainter(
-            text: TextSpan(text: render(path), style: style),
+            text: TextSpan(text: text, style: style),
             maxLines: 2,
             textDirection: direction,
             textScaler: scaler,
           )..layout(maxWidth: constraints.maxWidth);
           final overflow = painter.didExceedMaxLines;
           painter.dispose();
-          if (overflow) {
-            final sep = path.contains(' ‹ ') ? ' ‹ ' : ' › ';
-            shown = '${levels.first}$sep…$sep${levels.last}';
-          }
+          return overflow;
+        }
+
+        var shown = path;
+        final levels = path.split(_sep);
+        if (levels.length > 2 && exceeds(render(path))) {
+          final sep = path.contains(' ‹ ') ? ' ‹ ' : ' › ';
+          shown = '${levels.first}$sep…$sep${levels.last}';
+        }
+        // The value is never ellipsized: when it still does not fit after the
+        // collapse it wraps onto its own line below the path.
+        if (suffix != null && exceeds(render(shown))) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                shown,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+              Text(suffix!, style: style),
+            ],
+          );
         }
         return Text(
           render(shown),

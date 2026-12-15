@@ -220,6 +220,52 @@ void main() {
     );
   });
 
+  test('settingsSearchValue shows the effective state, not the stored one', () {
+    const defaults = AppSettingsModel.defaults();
+    final on = defaults.copyWith(crossfadeEnabled: true);
+    // Crossfade off: the type row is gated away, so it has no value.
+    expect(
+      settingsSearchValue(SettingsSearchItem.crossfadeMode, defaults, _l10n),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.crossfadeMode, on, _l10n),
+      isNotNull,
+    );
+    // Casting locks crossfade and ReplayGain: no value to read or change.
+    expect(
+      settingsSearchValue(
+        SettingsSearchItem.crossfadeEnable,
+        on,
+        _l10n,
+        castNoCrossfade: true,
+      ),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(
+        SettingsSearchItem.crossfadeMode,
+        on,
+        _l10n,
+        castNoCrossfade: true,
+      ),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(
+        SettingsSearchItem.replayGain,
+        defaults,
+        _l10n,
+        castNoReplayGain: true,
+      ),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.replayGain, defaults, _l10n),
+      isNotNull,
+    );
+  });
+
   test('quick search and go to library find the Keyboard shortcuts row', () {
     for (final query in ['quick search', 'go to library', 'shortcut']) {
       expect(

@@ -851,30 +851,35 @@ class SettingsSearchEntry {
 /// The current value a result shows, for rows backed by [AppSettingsModel];
 /// null for everything else (generated entries, sheets with dynamic labels).
 /// Results never toggle: the value is read-only and the row opens its page.
+/// It is the effective state: null while the row is gated away (crossfade
+/// off for the type row) or locked by the active cast receiver.
 // ponytail: a short list of rows whose value is one stored field; add a row
 // when its label already exists on the page.
 String? settingsSearchValue(
   SettingsSearchItem item,
   AppSettingsModel s,
-  AppLocalizations l,
-) {
-  String onOff(bool on) =>
+  AppLocalizations l, {
+  bool castNoCrossfade = false,
+  bool castNoReplayGain = false,
+}) {
+  String onOff({required bool on}) =>
       on ? l.settingsSearchValueOn : l.settingsSearchValueOff;
   String? label(List<(String, String)> options, String value) =>
       options.where((o) => o.$1 == value).map((o) => o.$2).firstOrNull;
   return switch (item) {
-    SettingsSearchItem.replayGain => label(
-      replayGainModeOptions(l),
-      s.replayGainMode,
-    ),
+    SettingsSearchItem.replayGain =>
+      castNoReplayGain
+          ? null
+          : label(replayGainModeOptions(l), s.replayGainMode),
     SettingsSearchItem.themeMode => label(themeModeOptions(l), s.themeMode),
-    SettingsSearchItem.crossfadeEnable => onOff(s.crossfadeEnabled),
-    SettingsSearchItem.crossfadeMode => label(
-      crossfadeTypeOptions(l),
-      s.crossfadeType,
-    ),
-    SettingsSearchItem.cachedPlayback => onOff(s.cachedPlaybackFirst),
-    SettingsSearchItem.prefetchNext => onOff(s.prefetchNextOnMobileData),
+    SettingsSearchItem.crossfadeEnable =>
+      castNoCrossfade ? null : onOff(on: s.crossfadeEnabled),
+    SettingsSearchItem.crossfadeMode =>
+      castNoCrossfade || !s.crossfadeEnabled
+          ? null
+          : label(crossfadeTypeOptions(l), s.crossfadeType),
+    SettingsSearchItem.cachedPlayback => onOff(on: s.cachedPlaybackFirst),
+    SettingsSearchItem.prefetchNext => onOff(on: s.prefetchNextOnMobileData),
     _ => null,
   };
 }
