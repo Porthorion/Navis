@@ -55,8 +55,29 @@ void main() {
   Finder byKey(String key) => find.byKey(ValueKey<String>(key));
   // The sheet's queue rows, in queue order (the bands above have no row key).
   final sheetRows = find.byWidgetPredicate(
-    (w) => w.key is ValueKey<(String, int)>,
+    (w) => w is QueueTrackRow && w.key is ValueKey<(String, int)>,
   );
+
+  // Custom semantics actions labelled [label] anywhere in the tree (a label
+  // finder never matches an action).
+  int actionCount(WidgetTester tester, String label) {
+    var n = 0;
+    void walk(SemanticsNode node) {
+      for (final id
+          in node.getSemanticsData().customSemanticsActionIds ??
+              const <int>[]) {
+        if (CustomSemanticsAction.getAction(id)?.label == label) n++;
+      }
+      node.visitChildren((c) {
+        walk(c);
+        return true;
+      });
+    }
+
+    walk(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+    return n;
+  }
+
   final controlsKey = GlobalKey();
 
   final upNextHeader = find.text('Up Next');
@@ -1058,6 +1079,11 @@ void main() {
       };
       final first = rows();
       expect(first.length, 6, reason: 'every upcoming row is built once');
+      expect(
+        find.text('Loading…'),
+        findsNothing,
+        reason: 'no row is still loading on the first visible frame',
+      );
       for (var i = 0; i < 20; i++) {
         s.dragUpdate(-844 / 20);
         await tester.pump(const Duration(milliseconds: 16));
@@ -1093,18 +1119,17 @@ void main() {
     ) async {
       final semantics = tester.ensureSemantics();
       final container = await pumpSheet(tester, length: 8);
-      final moves = find.bySemanticsLabel(RegExp('Move up'));
       final s = sheet(tester)..dragStart();
       for (var i = 0; i < 22; i++) {
         s.dragUpdate(-844 / 20);
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(s.debugValue, 1);
-      expect(moves, findsNothing, reason: 'still under the finger');
+      expect(actionCount(tester, 'Move up'), 0, reason: 'under the finger');
       s.dragEnd(-1500);
       await settle(tester);
       expect(container.read(queueOverlayVisibleProvider), isTrue);
-      expect(moves, findsWidgets, reason: 'settled at full');
+      expect(actionCount(tester, 'Move up'), greaterThan(0), reason: 'settled');
       semantics.dispose();
     });
 
@@ -1198,7 +1223,8 @@ void main() {
       await tester.timedDrag(
         find.text('Track song-5'),
         const Offset(0, 400),
-        const Duration(milliseconds: 600),
+        // Slow: a quicker release is a fling, which closes to Hidden.
+        const Duration(milliseconds: 4000),
       );
       await settle(tester);
       expect(container.read(queueOverlayVisibleProvider), isFalse);
@@ -1330,9 +1356,12 @@ void main() {
         await toPeek(tester);
         expect(
           tester.getSemantics(titleBlock),
-          containsSemantics(isButton: true, hasTapAction: true),
+          containsSemantics(
+            isButton: true,
+            hasTapAction: true,
+            hint: 'Expand Queue',
+          ),
         );
-        expect(find.bySemanticsLabel(RegExp('Expand Queue')), findsWidgets);
         await openFull(tester, container);
         expect(
           tester.getSemantics(titleBlock),

@@ -110,6 +110,9 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
   late final AnimationController _controller;
   final FocusScopeNode _fullScope = FocusScopeNode();
   bool _wasFull = false;
+
+  /// The upcoming rows are the reorderable list (see the build).
+  bool _rowsLive = false;
   // The stop the current drag began from (0, the Peek or 1).
   double _startStop = 0;
   final ScrollController _scroll = ScrollController();
@@ -678,8 +681,13 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               final isPeek = (progress - peekValue).abs() < 0.01 && !isFull;
               // The rows turn interactive (and remount) only once the sheet is
               // settled at full, never under a finger.
-              final settledFull =
-                  isFull && !_gestureDragging && !_controller.isAnimating;
+              // Latched: a drag down from full dips below 1 before the sheet
+              // owns it, and a flip there would destroy a reorder under the
+              // finger (and remount every row), so it drops only once settled
+              // below full.
+              if (!_gestureDragging && !_controller.isAnimating) {
+                _rowsLive = isFull;
+              }
               // Hidden rests with the surface's top at the body's bottom, so
               // the inset strip below would show 1 dp of surface per dp of
               // travel plus the strip. Push it off-screen and let it catch up
@@ -742,7 +750,7 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                                 showCloseButton: false,
                                 collapseButton: true,
                                 bandsReveal: reveal,
-                                listInteractive: settledFull,
+                                listInteractive: _rowsLive,
                                 barReveal: reveal,
                                 // At the Peek the header is the way to Full.
                                 onHeaderTap: isFull ? null : _goFull,
@@ -791,40 +799,37 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               // At exactly 0 the panel would sit in the inset strip, so it stays
               // hidden through a drag's or an animation's first frame.
               final hidden = progress == 0;
-              // Hidden: nothing paints, hits or announces, and no ticker runs.
-              // Wrapped here, not around the sheet: its controller ticks from
-              // the State, so a Queue tap still animates it up.
+              // Hidden: nothing paints, hits or announces. Tickers and the row
+              // providers keep running: pausing them (TickerMode) left every
+              // row loading on a drag's first visible frame, then popping in.
               return Offstage(
                 offstage: hidden,
                 child: ExcludeFocus(
                   excluding: hidden,
-                  child: TickerMode(
-                    enabled: !hidden,
-                    child: Transform.translate(
-                      offset: Offset(0, (1 - progress) * _range + stripShift),
-                      child: Semantics(
-                        key: const ValueKey<String>(
-                          'nowPlayingQueueSheetSurface',
-                        ),
-                        container: true,
-                        label: l10n.nowPlayingUpNextTitle,
-                        value: isFull
-                            ? l10n.nowPlayingUpNextExpanded
-                            : l10n.nowPlayingUpNextCollapsed,
-                        // Only the actions that work from this stop.
-                        customSemanticsActions:
-                            <CustomSemanticsAction, VoidCallback>{
-                              if (isFull || isPeek)
-                                CustomSemanticsAction(
-                                  label: l10n.nowPlayingQueueCollapse,
-                                ): _goHidden,
-                              if (!isFull)
-                                CustomSemanticsAction(
-                                  label: l10n.nowPlayingQueueExpand,
-                                ): _goFull,
-                            },
-                        child: interactive,
+                  child: Transform.translate(
+                    offset: Offset(0, (1 - progress) * _range + stripShift),
+                    child: Semantics(
+                      key: const ValueKey<String>(
+                        'nowPlayingQueueSheetSurface',
                       ),
+                      container: true,
+                      label: l10n.nowPlayingUpNextTitle,
+                      value: isFull
+                          ? l10n.nowPlayingUpNextExpanded
+                          : l10n.nowPlayingUpNextCollapsed,
+                      // Only the actions that work from this stop.
+                      customSemanticsActions:
+                          <CustomSemanticsAction, VoidCallback>{
+                            if (isFull || isPeek)
+                              CustomSemanticsAction(
+                                label: l10n.nowPlayingQueueCollapse,
+                              ): _goHidden,
+                            if (!isFull)
+                              CustomSemanticsAction(
+                                label: l10n.nowPlayingQueueExpand,
+                              ): _goFull,
+                          },
+                      child: interactive,
                     ),
                   ),
                 ),

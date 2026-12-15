@@ -368,7 +368,6 @@ class _QueueSheetHeader extends ConsumerWidget {
                   child: Semantics(
                     container: true,
                     button: onTap != null,
-                    onTap: onTap,
                     hint: onTap == null ? null : l10n.nowPlayingQueueExpand,
                     child: InkWell(
                       onTap: onTap,
