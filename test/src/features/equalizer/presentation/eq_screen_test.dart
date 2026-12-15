@@ -8,6 +8,7 @@ import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
@@ -141,6 +142,54 @@ void main() {
     expect(find.text('Applies from the next track'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (id, name) in <(String, String)>[
+    ('warm', 'Warm'),
+    ('builtin:flat', EqPreset.builtIns.first.name),
+  ])
+    testWidgets('Settings search lands on preset $id and applies nothing', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final fake = FakeEqController(
+        initial: EqState(
+          configuration: EqConfiguration.flat(),
+          presets: [
+            EqPreset(
+              id: 'warm',
+              name: 'Warm',
+              configuration: EqConfiguration.flat(),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            audioHandlerProvider.overrideWithValue(null),
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(() => fake),
+          ],
+          child: MaterialApp(
+            theme: testTheme(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: EqualizerScreen(
+              focus: SettingsSearchItem.eqPreset,
+              focusOpt: id,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final l = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l.settingsSearchChooseHint(name)), findsOneWidget);
+      // The picker is not opened and no preset is selected for the user.
+      expect(find.text(l.eqChoosePreset), findsNothing);
+      expect(fake.calls, isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+    });
 
   testWidgets('unavailable backend has explanation and no editable controls', (
     tester,

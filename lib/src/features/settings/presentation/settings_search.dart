@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -119,6 +120,7 @@ enum SettingsSearchItem {
     availability: SettingsRowAvailability.casting,
   ),
   lyrics(SettingsPage.playback),
+  eqPreset(SettingsPage.equalizer),
   scrobbling(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
   rollingCache(SettingsPage.cache, kind: SettingsSearchKind.section),
@@ -312,7 +314,7 @@ enum SettingsSearchItem {
         title: l.playbackSettingsReplayGainModeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsReplayGain,
-        options: null,
+        options: [for (final (_, label) in replayGainModeOptions(l)) label],
         section: l.playbackSettingsVolumeSectionTitle,
       ),
       cachedPlayback => (
@@ -424,7 +426,7 @@ enum SettingsSearchItem {
         title: l.appearanceThemeModeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsThemeMode,
-        options: null,
+        options: [for (final (_, label) in themeModeOptions(l)) label],
         section: l.appearanceSectionTheme,
       ),
       colorScheme => (
@@ -685,6 +687,13 @@ enum SettingsSearchItem {
         title: l.playbackSettingsCrossfadeTypeLabel,
         helper: null,
         intents: null,
+        options: [for (final (_, label) in crossfadeTypeOptions(l)) label],
+        section: null,
+      ),
+      eqPreset => (
+        title: l.eqPresetLabel,
+        helper: null,
+        intents: null,
         options: null,
         section: null,
       ),
@@ -871,6 +880,11 @@ class SettingsSearchHit {
   /// The weakest field the query's words matched; null for a whole-query
   /// match (exact, prefix, contains or fuzzy on title, intents or path).
   final SettingsSearchWhy? why;
+
+  /// The `opt` to open the page with: the entry's own sub-key, or the label
+  /// of the sheet option the query matched (never an intent or concept word).
+  String? get opt =>
+      entry.opt ?? (why?.field == SettingsMatchField.option ? why!.text : null);
 }
 
 /// Per-language words of the matcher: filler words dropped from a query and
@@ -1270,6 +1284,12 @@ SettingsSearchWhy _why(List<_TokenHit> hits) {
   );
 }
 
+typedef _LandingHint = ({
+  SettingsSearchItem? gate,
+  SettingsSearchItem row,
+  bool device,
+});
+
 /// Hands the page's `focus` to its [SettingsSearchTarget]s, once: a row that
 /// mounts again later (a lazy list, a revisit of the page) never re-fires.
 ///
@@ -1281,7 +1301,10 @@ SettingsSearchWhy _why(List<_TokenHit> hits) {
 /// off, so it is not built), the scope moves the focus to the row's `gate`,
 /// then the gate's gate, and finally to the `parent` section, so the user
 /// always lands on something real. Landing on a gate also carries a hint
-/// ("Turn on X to change Y") that the target shows with its tint.
+/// ("Turn on X to change Y") that the target shows with its tint. A
+/// per-device cast option lands on Cast Devices with "Choose a device to
+/// change Y"; an `opt` that only a choice sheet holds lands on the row, with
+/// "Tap to choose Z" when the row's [SettingsSearchTarget.chooses] knows it.
 class SettingsFocusScope extends StatefulWidget {
   const new({required this.focus, this.opt, required this.child, super.key});
 
@@ -1299,8 +1322,13 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
   SettingsSearchItem? _item;
   String? _opt;
 
-  /// Set while the focus sits on a gate of [SettingsFocusScope.focus].
-  ({SettingsSearchItem gate, SettingsSearchItem row})? _hint;
+  /// Set while the focus sits on a gate of [SettingsFocusScope.focus]
+  /// ([gate]), or on Cast Devices for one of its per-device options
+  /// ([device]).
+  _LandingHint? _hint;
+
+  /// The `opt` that no target carried, for the host row's choose hint.
+  String? _droppedOpt;
 
   @override
   void initState() {
@@ -1311,6 +1339,7 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
   void _reset() {
     _item = widget.focus;
     _opt = widget.opt;
+    _droppedOpt = null;
     _hint = null;
     _consumed = false;
     if (_item != null) {
@@ -1338,6 +1367,7 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
     if (_opt != null) {
       // No target carries this opt: land on the host row itself.
       setState(() {
+        _droppedOpt = _opt;
         _opt = null;
         _generation++;
       });
@@ -1347,9 +1377,12 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
     final next = item.gate ?? item.parent;
     if (next == null) return;
     setState(() {
-      _hint = item.gate == null
-          ? null
-          : (gate: next, row: _hint?.row ?? widget.focus ?? item);
+      final row = _hint?.row ?? widget.focus ?? item;
+      _hint = item.gate != null
+          ? (gate: next, row: row, device: false)
+          : next == SettingsSearchItem.castDevices
+          ? (gate: null, row: row, device: true)
+          : null;
       _item = next;
       _opt = null;
       _generation++;
@@ -1389,10 +1422,20 @@ class _ScopeMarker extends InheritedWidget {
 /// the row is one of a generated family) it scrolls the row into view and
 /// tints it for 2.5 s.
 class SettingsSearchTarget extends StatefulWidget {
-  const new({required this.item, this.opt, required this.child, super.key});
+  const new({
+    required this.item,
+    this.opt,
+    this.chooses,
+    required this.child,
+    super.key,
+  });
 
   final SettingsSearchItem item;
   final String? opt;
+
+  /// For a row that opens a choice sheet: the label of the sheet option the
+  /// scope's dropped `opt` names, or null when the sheet has no such option.
+  final String? Function(String opt)? chooses;
   final Widget child;
 
   @override
@@ -1405,7 +1448,10 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
   int? _seenGeneration;
 
   /// Why the focus landed here instead of on the row that was asked for.
-  ({SettingsSearchItem gate, SettingsSearchItem row})? _hint;
+  _LandingHint? _hint;
+
+  /// The sheet option label this row was asked for, for its choose hint.
+  String? _chosen;
 
   // Runs on mount, whenever the page gets a new `focus`, and for theme or
   // MediaQuery changes (those must not cut a live tint short).
@@ -1423,11 +1469,16 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
         _timer?.cancel();
         _lit = false;
         _hint = null;
+        _chosen = null;
       }
       return;
     }
     _lit = true;
     _hint = scope._hint;
+    final dropped = scope._droppedOpt;
+    _chosen = dropped == null || _hint != null
+        ? null
+        : widget.chooses?.call(dropped);
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 2500), () {
       if (mounted) setState(() => _lit = false);
@@ -1463,9 +1514,25 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
     // shifts the layout.
     final motion = MotionPolicy.of(context).tint;
     final hint = _hint;
+    final chosen = _chosen;
+    // Localizations are read only when a hint shows: a bare row needs none.
+    final l = hint == null && chosen == null
+        ? null
+        : AppLocalizations.of(context)!;
+    final hintText = l == null
+        ? null
+        : switch (hint) {
+            (gate: final gate?, :final row, device: _) =>
+              l.settingsSearchGateHint(
+                gate.strings(l).title,
+                row.strings(l).title,
+              ),
+            (gate: null, :final row, device: true) =>
+              l.settingsSearchChooseDeviceHint(row.strings(l).title),
+            _ => chosen == null ? null : l.settingsSearchChooseHint(chosen),
+          };
     Widget child = widget.child;
-    if (hint != null) {
-      final l = AppLocalizations.of(context)!;
+    if (hintText != null) {
       // One line under the lit row; it fades with the tint (instantly under
       // Reduce Motion) and is announced when it appears.
       child = Column(
@@ -1487,10 +1554,7 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
                         8,
                       ),
                       child: Text(
-                        l.settingsSearchGateHint(
-                          hint.gate.strings(l).title,
-                          hint.row.strings(l).title,
-                        ),
+                        hintText,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: primary,
                         ),

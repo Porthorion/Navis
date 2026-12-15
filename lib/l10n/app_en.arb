@@ -157,6 +157,20 @@
       "row": {"type": "String", "example": "Cross-Fade Mode"}
     }
   },
+  "settingsSearchChooseHint": "Tap to choose {option}",
+  "@settingsSearchChooseHint": {
+    "description": "One line under a Settings search result that landed on a row whose choice sheet holds the option the user searched for. The sheet is never opened for them. Shown with the 2.5 s highlight.",
+    "placeholders": {
+      "option": {"type": "String", "example": "Album"}
+    }
+  },
+  "settingsSearchChooseDeviceHint": "Choose a device to change {row}",
+  "@settingsSearchChooseDeviceHint": {
+    "description": "One line under Cast Devices when a Settings search result for a per-device option landed there. Shown with the 2.5 s highlight.",
+    "placeholders": {
+      "row": {"type": "String", "example": "Gapless Casting"}
+    }
+  },
   "settingsSearchKeywordsTransitions": "gapless crossfade fade gap",
   "settingsSearchKeywordsSpeedPitch": "tempo rate playback faster slower key",
   "settingsSearchKeywordsStreamingQuality": "bitrate transcode wifi cellular mobile data format",

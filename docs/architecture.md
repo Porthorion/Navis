@@ -2089,7 +2089,20 @@ target-selection rules.
     first drops an unmatched `opt` (landing on the host row), then, for a
     gated-off row that is not built, moves it to the row's `gate`, then the gate's gate, then the `parent` section, and a gate
     landing shows the one-line live-region hint `settingsSearchGateHint`
-    under the tinted row. Phone portrait pins the field at the bottom,
+    under the tinted row. A hit's `opt` (`SettingsSearchHit.opt`) is the
+    entry's own sub-key, or the label of the sheet option the query matched
+    (never an intent or concept word); the one `open()` in `settings_screen.dart`
+    sends it on both the pane and the pushed route. A row that opens a choice
+    sheet passes `chooses` to its target (`SettingsChoiceRow` does it from its
+    `choices`; the Equalizer preset field maps a preset id, built-in or saved, to its name; Theme mode's intent words win over its option labels, so its hint appears only for queries that match an option label), so an
+    `opt` it knows lands on the row with `settingsSearchChooseHint` ("Tap to
+    choose X") and the sheet is never opened or a preset applied for the user.
+    The option lists of ReplayGain, Cross-Fade mode and Theme mode live once
+    in `settings_option_lists.dart`, shared by the row and its search entry.
+    A per-device Cast option (`parent == castDevices`) lands on Cast Devices
+    with `settingsSearchChooseDeviceHint`; a gate hint wins over a choose hint.
+    All three hints share the target's 2.5 s fade (instant under Reduce
+    Motion). Phone portrait pins the field at the bottom,
     everything else puts it on top. `settings_search_guard_test.dart` mounts
     every page (exhaustive switches over `SettingsPage`, `AppearancePage` and
     `IntegrationsPage`) and finds interactive controls by their semantics

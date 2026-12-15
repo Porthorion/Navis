@@ -35,6 +35,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_entry.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 
@@ -347,14 +348,9 @@ class _PlaybackSettingsScreenState
                                         : l10n.playbackSettingsCrossfadeTypeNormalDescription,
                                     current: _crossfadeType,
                                     choices: <SettingsChoice<String>>[
-                                      SettingsChoice(
-                                        'normal',
-                                        l10n.playbackSettingsCrossfadeTypeNormal,
-                                      ),
-                                      SettingsChoice(
-                                        'smart',
-                                        l10n.playbackSettingsCrossfadeTypeSmart,
-                                      ),
+                                      for (final (value, label)
+                                          in crossfadeTypeOptions(l10n))
+                                        SettingsChoice(value, label),
                                     ],
                                     onChanged: (value) =>
                                         _edit(() => _crossfadeType = value),
@@ -371,68 +367,74 @@ class _PlaybackSettingsScreenState
                         columns: <int>{3},
                         crossAxisAlignment: CrossAxisAlignment.start,
                       ),
-                      _heading(
-                        l10n.playbackSettingsVolumeSectionTitle,
-                        first: threeColumns,
+                      // The heading, intro and mode row are one landing: a result
+                      // (or the info chip's long-press) shows the Volume section.
+                      SettingsSearchTarget(
                         item: SettingsSearchItem.replayGain,
-                      ),
-                      Padding(
-                        padding: _rowPadding,
-                        child: Text(
-                          castNoReplayGain
-                              ? l10n.castNotAvailableWhileCasting
-                              : !boost
-                              ? l10n.playbackSettingsReplayGainIntro
-                              : limiter
-                              ? l10n.playbackSettingsReplayGainIntroBoost
-                              : l10n.playbackSettingsReplayGainIntroBoostNoLimiter,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.outline,
+                        // A locked row (casting, saving) cannot be chosen from.
+                        chooses: castNoReplayGain || _isSaving
+                            ? null
+                            : (opt) =>
+                                  replayGainModeOptions(l10n)
+                                      .any((e) => e.$2 == opt)
+                                  ? opt
+                                  : null,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            _heading(
+                              l10n.playbackSettingsVolumeSectionTitle,
+                              first: threeColumns,
+                            ),
+                            Padding(
+                              padding: _rowPadding,
+                              child: Text(
+                                castNoReplayGain
+                                    ? l10n.castNotAvailableWhileCasting
+                                    : !boost
+                                    ? l10n.playbackSettingsReplayGainIntro
+                                    : limiter
+                                    ? l10n.playbackSettingsReplayGainIntroBoost
+                                    : l10n.playbackSettingsReplayGainIntroBoostNoLimiter,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .outline,
+                                    ),
                               ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _locked(
-                        castNoReplayGain || _isSaving,
-                        l10n.playbackSettingsReplayGainModeLabel,
-                        SettingsChoiceRow<String>(
-                          searchItem: null,
-                          keyPrefix: 'replay-gain-mode',
-                          title: l10n.playbackSettingsReplayGainModeLabel,
-                          subtitle: switch (_replayGainMode) {
-                            'off' =>
-                              l10n.playbackSettingsReplayGainModeOffDescription,
-                            'smart' =>
-                              l10n.playbackSettingsReplayGainModeSmartDescription,
-                            'track' =>
-                              l10n.playbackSettingsReplayGainModeTrackDescription,
-                            _ =>
-                              l10n.playbackSettingsReplayGainModeAlbumDescription,
-                          },
-                          current: _replayGainMode,
-                          choices: <SettingsChoice<String>>[
-                            SettingsChoice(
-                              'off',
-                              l10n.playbackSettingsReplayGainModeOff,
                             ),
-                            SettingsChoice(
-                              'smart',
-                              l10n.playbackSettingsReplayGainModeSmart,
-                            ),
-                            SettingsChoice(
-                              'track',
-                              l10n.playbackSettingsReplayGainModeTrack,
-                            ),
-                            SettingsChoice(
-                              'album',
-                              l10n.playbackSettingsReplayGainModeAlbum,
+                            const SizedBox(height: 8),
+                            _locked(
+                              castNoReplayGain || _isSaving,
+                              l10n.playbackSettingsReplayGainModeLabel,
+                              SettingsChoiceRow<String>(
+                                searchItem: null,
+                                keyPrefix: 'replay-gain-mode',
+                                title: l10n.playbackSettingsReplayGainModeLabel,
+                                subtitle: switch (_replayGainMode) {
+                                  'off' =>
+                                    l10n.playbackSettingsReplayGainModeOffDescription,
+                                  'smart' =>
+                                    l10n.playbackSettingsReplayGainModeSmartDescription,
+                                  'track' =>
+                                    l10n.playbackSettingsReplayGainModeTrackDescription,
+                                  _ =>
+                                    l10n.playbackSettingsReplayGainModeAlbumDescription,
+                                },
+                                current: _replayGainMode,
+                                choices: <SettingsChoice<String>>[
+                                  for (final (value, label)
+                                      in replayGainModeOptions(l10n))
+                                    SettingsChoice(value, label),
+                                ],
+                                onChanged: (value) => _edit(() {
+                                  _replayGainMode = value;
+                                  _untaggedPreview = null;
+                                }),
+                              ),
                             ),
                           ],
-                          onChanged: (value) => _edit(() {
-                            _replayGainMode = value;
-                            _untaggedPreview = null;
-                          }),
                         ),
                       ),
                       const Padding(

@@ -19,7 +19,13 @@ Widget _page({
   required SettingsSearchItem? focus,
   String? opt,
   required List<(SettingsSearchItem, String?)> mounted,
+  Set<SettingsSearchItem> choosing = const <SettingsSearchItem>{},
+  bool reduceMotion = false,
 }) => MaterialApp(
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+    child: child!,
+  ),
   localizationsDelegates: navisLocalizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
   home: Scaffold(
@@ -33,6 +39,9 @@ Widget _page({
               key: ValueKey('${item.name}/$itemOpt'),
               item: item,
               opt: itemOpt,
+              chooses: choosing.contains(item)
+                  ? (opt) => opt == 'Album' ? 'Album' : null
+                  : null,
               child: ListTile(title: Text('${item.name}/$itemOpt')),
             ),
         ],
@@ -261,6 +270,105 @@ void main() {
       expect(_lit(tester, SettingsSearchItem.queue), isTrue);
       // The section is not a gate: no "turn on" hint.
       expect(find.textContaining('Turn on'), findsNothing);
+    });
+
+    group('sheet options and device options (SS1 P3)', () {
+      Future<void> settle(WidgetTester tester) async {
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      final hint = _l10n.settingsSearchChooseHint('Album');
+
+      testWidgets('an option of a mounted row lights the row, with a choose '
+          'hint, and ends with the tint', (tester) async {
+        const x = SettingsSearchItem.replayGain;
+        await tester.pumpWidget(
+          _page(focus: x, opt: 'Album', mounted: [(x, null)], choosing: {x}),
+        );
+        await settle(tester);
+        expect(_lit(tester, x), isTrue);
+        expect(find.text(hint), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(hint), findsNothing);
+        expect(_lit(tester, x), isFalse);
+      });
+
+      testWidgets('Reduce Motion drops the choose hint at once', (
+        tester,
+      ) async {
+        const x = SettingsSearchItem.replayGain;
+        await tester.pumpWidget(
+          _page(
+            focus: x,
+            opt: 'Album',
+            mounted: [(x, null)],
+            choosing: {x},
+            reduceMotion: true,
+          ),
+        );
+        await settle(tester);
+        expect(find.text(hint), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 2500));
+        await tester.pump();
+        expect(find.text(hint), findsNothing);
+      });
+
+      testWidgets('an option the row does not offer lands quietly', (
+        tester,
+      ) async {
+        const x = SettingsSearchItem.replayGain;
+        await tester.pumpWidget(
+          _page(focus: x, opt: 'Nope', mounted: [(x, null)], choosing: {x}),
+        );
+        await settle(tester);
+        expect(_lit(tester, x), isTrue);
+        expect(find.textContaining('Tap to choose'), findsNothing);
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('a gated row with an option lands on the gate, gate hint '
+          'wins', (tester) async {
+        await tester.pumpWidget(
+          _page(
+            focus: SettingsSearchItem.crossfadeMode,
+            opt: 'Album',
+            mounted: [
+              (SettingsSearchItem.transitions, null),
+              (SettingsSearchItem.crossfadeEnable, null),
+            ],
+          ),
+        );
+        await settle(tester);
+        expect(_lit(tester, SettingsSearchItem.crossfadeEnable), isTrue);
+        expect(find.textContaining('Turn on'), findsOneWidget);
+        expect(find.textContaining('Tap to choose'), findsNothing);
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('a per-device option lands on Cast Devices with a device '
+          'hint', (tester) async {
+        await tester.pumpWidget(
+          _page(
+            focus: SettingsSearchItem.castGapless,
+            mounted: [(SettingsSearchItem.castDevices, null)],
+          ),
+        );
+        await settle(tester);
+        expect(_lit(tester, SettingsSearchItem.castDevices), isTrue);
+        expect(
+          find.text(
+            _l10n.settingsSearchChooseDeviceHint(_l10n.castGaplessTitle),
+          ),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.textContaining('Choose a device'), findsNothing);
+      });
     });
 
     testWidgets('a mounted row is lit directly, with no hint', (tester) async {

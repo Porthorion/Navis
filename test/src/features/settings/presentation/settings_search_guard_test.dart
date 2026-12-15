@@ -15,6 +15,8 @@ import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_settings_screen.dart';
@@ -37,6 +39,7 @@ import 'package:navis/src/features/settings/presentation/sync_settings_screen.da
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
+import '../../../../helpers/fake_eq_controller.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 
@@ -131,7 +134,6 @@ final _unindexed = <String, Map<String, String>>{
     'Preferred Format': 'value row under an indexed Playback section',
     'Preset actions': 'unmigrated control, becomes an entry in SS1 P5a',
     'Preset: Normal': 'unmigrated control, becomes an entry in SS1 P5a',
-    'ReplayGain Mode': 'unmigrated control, becomes an entry in SS1 P5a',
     'Reset Defaults': 'unmigrated control, becomes an entry in SS1 P5a',
     'Reset Speed & Pitch': 'unmigrated control, becomes an entry in SS1 P5a',
     'Scrobbling':
@@ -372,6 +374,14 @@ final _unindexed = <String, Map<String, String>>{
     'Source': 'unmigrated control, becomes an entry in SS1 P5c',
     'Use Updates': 'unmigrated control, becomes an entry in SS1 P5c',
   },
+  'equalizer': {
+    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Automatic Headroom': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Configured frequency response':
+        'unmigrated control, becomes an entry in SS1 P5b',
+    'Edit Preset': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Reset to Flat': 'unmigrated control, becomes an entry in SS1 P5b',
+  },
   'integrations-autoeq': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
     'AutoEQ': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -514,7 +524,16 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
     ),
   ],
   SettingsPage.equalizer => [
-    _case(page.name, page.location, (f) => EqualizerScreen(focus: f)),
+    _case(
+      page.name,
+      page.location,
+      (f) => EqualizerScreen(focus: f),
+      extra: [
+        audioHandlerProvider.overrideWithValue(null),
+        eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+        equalizerProvider.overrideWith(FakeEqController.new),
+      ],
+    ),
   ],
   SettingsPage.appearance => [
     _case(page.name, page.location, (f) => AppearanceSettingsScreen(focus: f)),
@@ -705,6 +724,17 @@ void main() {
             findsAtLeastNWidgets(1),
             reason: '${item.name} has no target on ${page.name}',
           );
+          // An item that lists options must name them on landing: otherwise
+          // an option result opens the row with no "Tap to choose" hint.
+          if (item.strings(_l10n).options != null) {
+            expect(
+              targets.evaluate().any(
+                (e) => (e.widget as SettingsSearchTarget).chooses != null,
+              ),
+              isTrue,
+              reason: '${item.name} lists options but no target has `chooses`',
+            );
+          }
           // A swapped item is caught here: a target shows its own row.
           expect(
             targets.evaluate().any(

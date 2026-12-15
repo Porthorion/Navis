@@ -275,6 +275,22 @@ void main() {
       expect(find.textContaining('focus=replayGain'), findsOneWidget);
     });
 
+    testWidgets('a sheet-option result keeps its option on the pane route', (
+      tester,
+    ) async {
+      await _pump(tester, size: _desktopSize, desktop: true);
+      await _type(tester, _l10n.playbackSettingsReplayGainModeTrack);
+      await tester.tap(_result(_l10n.playbackSettingsReplayGainModeLabel));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('focus=replayGain'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'opt=${Uri.encodeQueryComponent(_l10n.playbackSettingsReplayGainModeTrack)}',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('desktop Esc clears the query', (tester) async {
       await _pump(tester, size: _desktopSize, desktop: true);
       await _type(tester, 'loudness');

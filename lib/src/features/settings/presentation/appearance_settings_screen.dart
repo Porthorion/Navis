@@ -43,6 +43,7 @@ import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 /// Settings > Appearance: [page] null is the root listing Colors, Layout and
@@ -585,6 +586,8 @@ class _AppearancePageBody extends ConsumerWidget {
         children: <Widget>[
           SettingsSearchTarget(
             item: SettingsSearchItem.themeMode,
+            chooses: (opt) =>
+                themeModeOptions(l10n).any((e) => e.$2 == opt) ? opt : null,
             child: AppearanceHeading(title: l10n.appearanceThemeModeLabel),
           ),
           ThemeModeSelector(
@@ -1241,12 +1244,7 @@ class ThemeModeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final entries = <(String key, String label)>[
-      ('light', l10n.appearanceThemeLight),
-      ('dark', l10n.appearanceThemeDark),
-      ('oled', l10n.appearanceThemeOled),
-      ('system', l10n.appearanceThemeSystem),
-    ];
+    final entries = themeModeOptions(l10n);
 
     return LayoutBuilder(
       builder: (context, constraints) {

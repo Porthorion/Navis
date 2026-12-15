@@ -234,6 +234,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Searching Settings for a choice such as ReplayGain Album opens the right page, highlights the setting and tells you which option to pick, and a per-device Cast option opens Cast Devices with a hint to choose a device.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Storage & Cache bar uses fixed colours with a small gap between parts, and even a tiny part stays visible.',
         type: ChangelogEntryType.improvement,
       ),

@@ -489,6 +489,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String settingsSearchChooseHint(String option) {
+    return 'Tap to choose $option';
+  }
+
+  @override
+  String settingsSearchChooseDeviceHint(String row) {
+    return 'Choose a device to change $row';
+  }
+
+  @override
   String get settingsSearchKeywordsTransitions => 'gapless crossfade fade gap';
 
   @override
