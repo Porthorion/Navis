@@ -7,6 +7,7 @@ import 'package:navis/src/features/player/data/linux_mpris_bridge.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/utils/linux_runtime_app_id.dart';
 
 void main() {
   late _Handler handler;
@@ -112,6 +113,78 @@ void main() {
       'SupportedMimeTypes': DBusArray.string([]),
     });
   });
+
+  test('without an injected id the bridge reads the runtime app id', () async {
+    final original = LinuxMprisBridge.defaultApplicationId;
+    expect(original, same(linuxRuntimeApplicationId));
+    addTearDown(() => LinuxMprisBridge.defaultApplicationId = original);
+    LinuxMprisBridge.defaultApplicationId = () => 'com.navis.app.navis.dev';
+    final names = <String>[];
+    final devBridge = LinuxMprisBridge(
+      handler: _Handler(),
+      isLinuxRuntime: () => true,
+      createClient: () => _Client(onRequestName: names.add),
+    );
+    addTearDown(devBridge.dispose);
+    await pumpEventQueue();
+    expect(names, ['org.mpris.MediaPlayer2.navis_dev']);
+  });
+
+  test(
+    'a suffixed app id registers its own bus name and root identity',
+    () async {
+      final names = <String>[];
+      final devClient = _Client(onRequestName: names.add);
+      final devBridge = LinuxMprisBridge(
+        handler: _Handler(),
+        isLinuxRuntime: () => true,
+        createClient: () => devClient,
+        applicationId: () => 'com.navis.app.navis.dev',
+      );
+      await pumpEventQueue();
+      expect(names, ['org.mpris.MediaPlayer2.navis_dev']);
+      final root = await devClient.object.getAllProperties(
+        'org.mpris.MediaPlayer2',
+      );
+      expect(
+        root.returnValues,
+        DBusGetAllPropertiesResponse({
+          'CanQuit': const DBusBoolean(false),
+          'CanRaise': const DBusBoolean(false),
+          'HasTrackList': const DBusBoolean(false),
+          'Identity': const DBusString('Navis Dev'),
+          'DesktopEntry': const DBusString('com.navis.app.navis.dev'),
+          'SupportedUriSchemes': DBusArray.string([]),
+          'SupportedMimeTypes': DBusArray.string([]),
+        }).returnValues,
+      );
+      await devBridge.dispose();
+    },
+  );
+
+  test(
+    'a taken suffixed bus name falls back to a suffixed instance name',
+    () async {
+      final names = <String>[];
+      final devClient = _Client(
+        onRequestName: names.add,
+        firstReply: DBusRequestNameReply.exists,
+      );
+      final devBridge = LinuxMprisBridge(
+        handler: _Handler(),
+        isLinuxRuntime: () => true,
+        createClient: () => devClient,
+        applicationId: () => 'com.navis.app.navis.dev',
+      );
+      await pumpEventQueue();
+      expect(names, hasLength(2));
+      expect(
+        names.last,
+        startsWith('org.mpris.MediaPlayer2.navis_dev.instance'),
+      );
+      await devBridge.dispose();
+    },
+  );
 
   test('Get and GetAll preserve the paused player values', () async {
     await expectProperties('org.mpris.MediaPlayer2.Player', {
@@ -324,6 +397,11 @@ void main() {
 }
 
 class _Client extends Fake implements DBusClient {
+  new({this.onRequestName, this.firstReply});
+
+  final void Function(String name)? onRequestName;
+  final DBusRequestNameReply? firstReply;
+  var _requests = 0;
   late DBusObject object;
   final seeked = <DBusValue>[];
 
@@ -337,7 +415,11 @@ class _Client extends Fake implements DBusClient {
   Future<DBusRequestNameReply> requestName(
     String name, {
     Set<DBusRequestNameFlag> flags = const {},
-  }) async => DBusRequestNameReply.primaryOwner;
+  }) async {
+    onRequestName?.call(name);
+    if (_requests++ == 0 && firstReply != null) return firstReply!;
+    return DBusRequestNameReply.primaryOwner;
+  }
 
   @override
   Future<void> emitSignal({

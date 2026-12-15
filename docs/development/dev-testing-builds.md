@@ -37,6 +37,29 @@ Result:
 
 - Stable package remains `com.navis.app.navis`
 - Dev package installs as `com.navis.app.navis.dev`
+- On Linux Navis Dev is the app id `com.navis.app.navis.dev`: its own data dir
+  (`~/.local/share/com.navis.app.navis.dev`), temp dir, keyring entries, icon
+  (`navis-dev`) and desktop entry. `./tool/dev_app.sh linux` runs that identity
+  and installs nothing; `linux-icon` and `linux-release` always build and install
+  the stable Navis.
+
+### Linux Navis Dev install and self-update
+
+`./tool/dev_release.sh` also publishes the Linux bundle (see
+[../release/release-r2.md](../release/release-r2.md)). Install it next to the
+stable Navis with:
+
+```bash
+./tool/dev_install_linux.sh              # latest signed dev-channel bundle
+./tool/dev_install_linux.sh Navis-Dev-<version>-<build>-linux.tar.gz   # local tarball
+./tool/dev_install_linux.sh --uninstall  # keeps Navis Dev's data
+```
+
+It verifies the manifest signature and the tarball hash, then writes only
+`~/.local/share/navis-dev`, the `~/.local/bin/navis-dev` symlink, the
+`com.navis.app.navis.dev.desktop` entry and `navis-dev` icons. After that the
+app updates itself from the dev channel. `tool/dev_install_linux_test.sh` runs
+the installer in an isolated `HOME`.
 
 ## Desktop (Testing Without Replacing Stable)
 

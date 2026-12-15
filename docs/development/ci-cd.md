@@ -95,6 +95,8 @@ remote builds no longer seed the obsolete media_kit archive. Run
 checks (downloads are simulated). Also run with
 `-DDOWNLOAD_SOURCE="$PWD/linux/CMakeLists.txt"` for the Linux downloader and
 `cmake -P tool/libmpv_bundle_test.cmake` for extraction, install and opt-out.
+`cmake -P tool/linux_identity_test.cmake` checks the Linux app-identity block
+(`NAVIS_APP_ID_SUFFIX`: stable id by default, `.dev` Navis Dev, bad suffixes refused).
 Linux release packaging uses the bundled LGPL libmpv rather than a system-mpv
 Debian dependency; both packaging paths keep PulseAudio and ALSA loader
 dependencies. The separate `tool/libmpv/` recipe publishes binaries and source
@@ -119,7 +121,9 @@ Checks performed (in order, fail-fast):
 1. `/tmp` disk-space preflight
 2. Flutter test-log guard fixtures (`tool/check_test_log_test.sh`), test shard
    assignment (`tool/test_shards_test.sh`) and Linux
-   desktop-entry installer (`tool/linux_desktop_entry_test.sh`)
+   desktop-entry installer (`tool/linux_desktop_entry_test.sh`, which also covers the container and
+   SSH build identity guards), the runner's sidecar dir isolation (`tool/linux_runner_dirs_test.sh`), and, on Linux, the Navis Dev
+   installer (`tool/dev_install_linux_test.sh`, isolated `HOME`, fake curl)
 3. Native equalizer response/PCM (Android JVM and the Darwin C DSP, which needs
    a C compiler and is skipped with a message without one) and progressive HTTP
    retry/repeat fixtures (`tool/equalizer_native_test.sh`), Android repeat runner contract
@@ -723,11 +727,12 @@ retried with `./tool/r2_publish.sh publish --tag=<tag> --channel=<channel> --not
 Stable release tags must be plain `vX.Y.Z`; dev/staging also accept
 `vX.Y.Z-<channel>.<build>`. Other suffixes such as `-beta.1` remain rejected.
 `tool/dev_release.sh [--dry-run]` builds a release-signed arm64
-Navis Dev sidecar, publishes its unique build and cleans the previous unique dev
+Navis Dev sidecar and the Linux x64 Navis Dev bundle (container build, own bundle
+dir), publishes both in one unique build and cleans the previous unique dev
 tag after verification. It reuses `dev_app.sh` and `r2_publish.sh`; symbols stay
 in `~/.cache/navis/dev-releases/`. Build numbering and deletion guards are in
 [release-r2.md](../release/release-r2.md). `tool/check.sh` runs `tool/dev_release_test.sh`
-using fake build tools and S3, without a build, launch or remote operation.
+using fake build tools, a fake container build and S3, without a build, launch or remote operation.
 `r2_publish.sh` refuses to replace a release file whose content differs,
 so a given tag is published once with all its files.
 

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/linux_runtime_app_id.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -25,6 +26,8 @@ Future<String?> iosContainerHome({
       .path;
 }
 
+const _stockLinuxApplicationId = 'com.navis.app.navis';
+
 /// Resolves the database file, moving a legacy documents database to the
 /// application support directory before opening (every platform but Android).
 /// Directory readers use path_provider so diagnostics profile overrides apply.
@@ -35,6 +38,7 @@ Future<File> resolveDatabaseFile({
   Future<File> Function(File source, String destination)? renameFile,
   Future<File> Function(File source, String destination)? copyFile,
   Future<void> Function(File file)? deleteFile,
+  String? Function()? readApplicationId,
 }) async {
   final inSupport =
       useSupportDirectory ??
@@ -43,6 +47,16 @@ Future<File> resolveDatabaseFile({
       readApplicationDocumentsDirectory ?? getApplicationDocumentsDirectory;
   if (!inSupport) {
     return File(p.join((await readDocuments()).path, 'navis.sqlite.sqlite'));
+  }
+  // A sidecar app id (Navis Dev on Linux) never adopts the stock app's legacy
+  // documents database: its own support directory is the only place it opens.
+  final appId = (readApplicationId ?? linuxRuntimeApplicationId)();
+  if (appId != null && appId != _stockLinuxApplicationId) {
+    final support =
+        await (readApplicationSupportDirectory ??
+            getApplicationSupportDirectory)();
+    await support.create(recursive: true);
+    return File(p.join(support.path, 'navis.sqlite.sqlite'));
   }
   final legacy = File(
     p.join((await readDocuments()).path, 'navis.sqlite.sqlite'),

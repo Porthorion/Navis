@@ -5,16 +5,19 @@ import 'dart:math' as math;
 import 'package:audio_service/audio_service.dart';
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:navis/src/features/player/data/linux_mpris_identity.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/system_media_art.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/linux_runtime_app_id.dart';
 
 /// Bridges Navis playback state with the Linux MPRIS D-Bus protocol.
 ///
 /// Registers a full `org.mpris.MediaPlayer2` service at
-/// `org.mpris.MediaPlayer2.navis` and forwards control commands from the
+/// `org.mpris.MediaPlayer2.navis` (`.navis_dev` for the Navis Dev build, see
+/// [MprisIdentity]) and forwards control commands from the
 /// desktop shell (GNOME media bar, KDE, etc.) back to [NavisPlaybackHandler].
 ///
 /// This replaces the incomplete `audio_service_mpris` integration which did
@@ -24,14 +27,21 @@ class LinuxMprisBridge {
     required this._handler,
     bool Function()? isLinuxRuntime,
     DBusClient Function()? createClient,
-  }) : _isLinuxRuntime = isLinuxRuntime ?? _defaultIsLinuxRuntime,
+    String? Function()? applicationId,
+  }) : _applicationId = applicationId ?? defaultApplicationId,
+       _isLinuxRuntime = isLinuxRuntime ?? _defaultIsLinuxRuntime,
        _createClient = createClient ?? DBusClient.session {
     unawaited(_initialize());
   }
 
+  /// Where the app id comes from when none is injected: the runtime GApplication.
+  @visibleForTesting
+  static String? Function() defaultApplicationId = linuxRuntimeApplicationId;
+
   final NavisPlaybackHandler _handler;
   final bool Function() _isLinuxRuntime;
   final DBusClient Function() _createClient;
+  final String? Function() _applicationId;
 
   DBusClient? _dbusClient;
   _NavisMprisObject? _mprisObject;
@@ -51,11 +61,15 @@ class LinuxMprisBridge {
       final client = _createClient();
       _dbusClient = client;
 
-      final obj = _NavisMprisObject(onCommand: _handleCommand);
+      final identity = MprisIdentity.forAppId(_applicationId());
+      final obj = _NavisMprisObject(
+        onCommand: _handleCommand,
+        identity: identity,
+      );
       _mprisObject = obj;
 
       await client.registerObject(obj);
-      await _requestMprisBusName(client);
+      await _requestMprisBusName(client, identity);
 
       // Guard against dispose() being called while we were awaiting above.
       if (_isDisposed) {
@@ -262,9 +276,12 @@ class LinuxMprisBridge {
 
 bool _defaultIsLinuxRuntime() => !kIsWeb && Platform.isLinux;
 
-Future<void> _requestMprisBusName(DBusClient client) async {
+Future<void> _requestMprisBusName(
+  DBusClient client,
+  MprisIdentity identity,
+) async {
   final reply = await client.requestName(
-    'org.mpris.MediaPlayer2.navis',
+    identity.busName,
     flags: {DBusRequestNameFlag.doNotQueue},
   );
   if (reply == DBusRequestNameReply.primaryOwner ||
@@ -272,7 +289,7 @@ Future<void> _requestMprisBusName(DBusClient client) async {
     return;
   }
   await client.requestName(
-    'org.mpris.MediaPlayer2.navis.instance$pid',
+    identity.fallbackBusName(pid),
     flags: {DBusRequestNameFlag.doNotQueue},
   );
 }
@@ -333,10 +350,11 @@ final class _SetRateCommand extends _MprisCommand {
 /// `org.mpris.MediaPlayer2.Player` interfaces, including working `Seek`,
 /// `SetPosition`, `LoopStatus`, and `Shuffle` support.
 class _NavisMprisObject extends DBusObject {
-  new({required this.onCommand})
+  new({required this.onCommand, required this.identity})
     : super(DBusObjectPath('/org/mpris/MediaPlayer2'));
 
   final Future<void> Function(_MprisCommand) onCommand;
+  final MprisIdentity identity;
 
   // ---- State (updated by LinuxMprisBridge) ----
   String _playbackStatus = 'Stopped';
@@ -531,7 +549,9 @@ class _NavisMprisObject extends DBusObject {
       'CanQuit': _MprisProperty('b', () => const DBusBoolean(false)),
       'CanRaise': _MprisProperty('b', () => const DBusBoolean(false)),
       'HasTrackList': _MprisProperty('b', () => const DBusBoolean(false)),
-      'Identity': _MprisProperty('s', () => const DBusString('Navis')),
+      'Identity': _MprisProperty('s', () => DBusString(identity.identity)),
+      if (identity.desktopEntry case final entry?)
+        'DesktopEntry': _MprisProperty('s', () => DBusString(entry)),
       'SupportedUriSchemes': _MprisProperty('as', () => DBusArray.string([])),
       'SupportedMimeTypes': _MprisProperty('as', () => DBusArray.string([])),
     },

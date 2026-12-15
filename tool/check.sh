@@ -62,9 +62,16 @@ run_step "test log guard" ./tool/check_test_log_test.sh
 run_step "test shard assignment" ./tool/test_shards_test.sh
 run_step "linux desktop entry" ./tool/linux_desktop_entry_test.sh
 run_step "linux install script" ./tool/linux_install_test.sh
+run_step "Linux runner sidecar dirs" ./tool/linux_runner_dirs_test.sh
 run_step "macOS libmpv fetch script" ./tool/libmpv_fetch_macos_test.sh
 run_step "release tag guard" ./tool/release_tag_guard_test.sh
 run_step "dev release and R2 publishing" ./tool/dev_release_test.sh
+# GNU find/stat/tar only; the installer is Linux-only anyway.
+if [[ "$(uname -s)" == Linux ]]; then
+  run_step "Navis Dev Linux installer" ./tool/dev_install_linux_test.sh
+else
+  echo "[check] Skipping Navis Dev Linux installer: Linux-only."
+fi
 run_step "GitHub update publication" ./tool/github_release_test.sh
 run_step "iOS release path" ./tool/ios_release_test.sh
 run_step "macOS DMG wiring" ./tool/macos_dmg_test.sh
@@ -88,6 +95,7 @@ run_step "rescan harness filter read" python3 -m unittest tool.rescan_snapshot_d
 run_step "sync diagnostics action attribution" python3 -m unittest tool.sync_diagnostics_action_test
 run_step "libmpv Windows download fallback" run_cmake_script tool/libmpv_download_test.cmake
 run_step "libmpv Linux bundle" run_cmake_script tool/libmpv_bundle_test.cmake
+run_step "Linux app identity" run_cmake_script tool/linux_identity_test.cmake
 run_step "format check" ./tool/dart_format.sh --check
 run_step "code generation" dart run build_runner build
 run_step "analyze" flutter analyze --no-fatal-infos

@@ -5,9 +5,40 @@ project(runner LANGUAGES CXX)
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "navis")
-# The unique GTK application identifier for this application. See:
-# https://wiki.gnome.org/HowDoI/ChooseApplicationID
-set(APPLICATION_ID "com.navis.app.navis")
+
+# === Identity ===
+# The unique GTK application identifier (see
+# https://wiki.gnome.org/HowDoI/ChooseApplicationID). NAVIS_APP_ID_SUFFIX is the
+# same env contract android/app/build.gradle.kts reads: empty is the stable
+# Navis, ".dev" the side-by-side Navis Dev (own data dir, keyring, icon, desktop
+# file). tool/linux_identity_test.cmake runs this block and the icon block below.
+set(NAVIS_ID_SUFFIX "$ENV{NAVIS_APP_ID_SUFFIX}")
+if(NOT NAVIS_ID_SUFFIX MATCHES "^(\\.[a-z][a-z0-9_]*)?$")
+  message(FATAL_ERROR "NAVIS_APP_ID_SUFFIX must be empty or look like .dev (got '${NAVIS_ID_SUFFIX}').")
+endif()
+set(APPLICATION_ID "com.navis.app.navis${NAVIS_ID_SUFFIX}")
+set(NAVIS_APP_NAME "Navis")
+set(NAVIS_ICON_NAME "navis")
+set(NAVIS_DESKTOP_FILE "${PROJECT_SOURCE_DIR}/packaging/com.navis.app.navis.desktop")
+if(NAVIS_ID_SUFFIX)
+  # The sidecar never owns the stable icon or desktop file names: a user-level
+  # install of both would otherwise overwrite navis.png and the stable entry.
+  if(NOT "$ENV{NAVIS_APP_NAME}" STREQUAL "")
+    set(NAVIS_APP_NAME "$ENV{NAVIS_APP_NAME}")
+  endif()
+  if(NOT NAVIS_APP_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9 _.-]*$")
+    message(FATAL_ERROR "NAVIS_APP_NAME may only hold letters, digits, space, '_', '.' and '-' (got '${NAVIS_APP_NAME}').")
+  endif()
+  string(REPLACE "." "-" NAVIS_ICON_NAME "navis${NAVIS_ID_SUFFIX}")
+  file(READ "${NAVIS_DESKTOP_FILE}" navis_desktop)
+  string(REGEX REPLACE "(^|\n)Name=[^\n]*" "\\1Name=${NAVIS_APP_NAME}" navis_desktop "${navis_desktop}")
+  string(REGEX REPLACE "\nIcon=[^\n]*" "\nIcon=${NAVIS_ICON_NAME}" navis_desktop "${navis_desktop}")
+  string(REGEX REPLACE "\nExec=[^\n]*" "\nExec=${NAVIS_ICON_NAME} %U" navis_desktop "${navis_desktop}")
+  string(REGEX REPLACE "\nStartupWMClass=[^\n]*" "\nStartupWMClass=${APPLICATION_ID}" navis_desktop "${navis_desktop}")
+  set(NAVIS_DESKTOP_FILE "${CMAKE_BINARY_DIR}/navis-identity/${APPLICATION_ID}.desktop")
+  file(WRITE "${NAVIS_DESKTOP_FILE}" "${navis_desktop}")
+endif()
+# === End identity ===
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -194,15 +225,28 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
     COMPONENT Runtime)
 endif()
 
-# App icons — installed into the XDG icon theme hierarchy so both GTK and
-# Wayland compositors can find them via icon name "navis".
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor"
-  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/icons"
-  COMPONENT Runtime)
+# === App icons and desktop file ===
+# Icons go into the XDG icon theme hierarchy so GTK and Wayland compositors find
+# them by icon name (navis, or navis-dev for the sidecar).
+if(NAVIS_ICON_NAME STREQUAL "navis")
+  install(DIRECTORY "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor"
+    DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/icons"
+    COMPONENT Runtime)
+else()
+  file(GLOB_RECURSE navis_icons RELATIVE "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor"
+    "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor/*/apps/navis.png")
+  foreach(navis_icon ${navis_icons})
+    get_filename_component(navis_icon_dir "${navis_icon}" DIRECTORY)
+    install(FILES "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor/${navis_icon}"
+      DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/icons/hicolor/${navis_icon_dir}"
+      RENAME "${NAVIS_ICON_NAME}.png"
+      COMPONENT Runtime)
+  endforeach()
+endif()
 
-# Desktop file — bundled alongside the app so .deb post-install scripts
-# and the portable tar.gz setup helper can install it without unpacking
-# the Flutter assets archive.
-install(FILES "${PROJECT_SOURCE_DIR}/packaging/com.navis.app.navis.desktop"
+# Desktop file - bundled alongside the app so .deb post-install scripts and the
+# portable tar.gz setup helper can install it without unpacking the Flutter
+# assets archive. The sidecar's is generated above (Name, Icon, Exec, WM class).
+install(FILES "${NAVIS_DESKTOP_FILE}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
