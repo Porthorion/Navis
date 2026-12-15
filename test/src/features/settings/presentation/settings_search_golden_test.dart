@@ -11,8 +11,22 @@ import 'package:navis/src/routing/app_routes.dart';
 /// (category rows count). The test reports every row and ratchets the rates:
 /// later SS1 phases raise the baselines, never lower them. Owner acceptance
 /// target: >= 90% top-3 and 100% of kind A.
+///
+/// SS1 P2 enforces the matcher: rows whose expected entry exists today must
+/// reach >= 90% top-3 (100% of kind A). Rows whose entry is a P5 migration
+/// are listed in [_needsP5] and stay out of the denominator until P5 adds the
+/// entry; a guard test fails when a listed row's entry appears (so P5 flips
+/// it) or an unlisted row's entry is missing.
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
+final _lexicon = SettingsSearchLexicon.of(_l10n);
+
+/// Rows whose expected entry is not in the index yet (SS1 P5 adds them).
+const _needsP5 = <String>{
+  '4', '5', '6', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', //
+  '19', '20', '21a', '21b', '25', '27', '28', '30', '31', '33', '34', '35',
+  '36', '37', '38', '39', '45', '46', '47', '49', '52', '53',
+};
 
 enum _Kind { exact, function, deep, typo }
 
@@ -173,12 +187,34 @@ List<SettingsSearchEntry> _entries({required bool desktop}) {
   ];
 }
 
-// Baselines at dev 897fbfb2b (SS1 P0): all 7/56, kind A 4/14. Raise them with
-// each SS1 phase; the end of P5d must reach 0.9 and 1.0.
-const _baselineAll = 7 / 56;
-const _baselineExact = 4 / 14;
+// Baselines (SS1 P2): of the 22 rows whose entry exists, 22 pass; before the
+// matcher 8 of 56 passed (kind A 4/14, dev 92c27aa70). P5 adds the other 35
+// rows' entries; its end must keep 0.9 and 1.0 over all 57.
+const _baselineAll = 0.9;
+const _baselineExact = 1.0;
 
 void main() {
+  test('every row sits on the right side of the P5 line', () {
+    final titles = {
+      for (final desktop in [false, true])
+        desktop: {
+          for (final e in _entries(desktop: desktop)) e.title.toLowerCase(),
+        },
+    };
+    for (final row in _rows.where((r) => !r.pending)) {
+      final exists = row.expected.any(
+        (e) => titles[row.desktop]!.contains(e.toLowerCase()),
+      );
+      expect(
+        exists,
+        !_needsP5.contains(row.id),
+        reason:
+            '#${row.id} "${row.query}": ${exists ? 'its entry exists, drop it '
+                      'from _needsP5' : 'no entry yet, add it to _needsP5'}',
+      );
+    }
+  });
+
   test('golden queries: report and ratchet', () {
     final entries = {
       false: _entries(desktop: false),
@@ -191,22 +227,26 @@ void main() {
         for (final hit in searchSettings(
           row.query,
           entries[row.desktop]!,
+          lexicon: _lexicon,
         ).take(3))
           hit.entry.title,
       ];
       final pass = row.expected.any(
         (e) => top.any((t) => t.toLowerCase() == e.toLowerCase()),
       );
+      final needsP5 = _needsP5.contains(row.id);
       out.writeln(
         '${row.pending
             ? 'PEND'
+            : needsP5
+            ? 'P5  '
             : pass
             ? 'PASS'
             : 'FAIL'} '
         '#${row.id} [${row.kind.name}] "${row.query}" '
         'want ${row.expected} got $top',
       );
-      if (row.pending) continue;
+      if (row.pending || needsP5) continue;
       byKind.putIfAbsent(null, () => []).add(pass);
       byKind.putIfAbsent(row.kind, () => []).add(pass);
     }

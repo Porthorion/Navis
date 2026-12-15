@@ -501,7 +501,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsReplayGain =>
-      'volume loudness normalize level gain';
+      'volume loudness normalize level gain jumps consistent';
 
   @override
   String get settingsSearchKeywordsCachedPlayback =>
@@ -596,7 +596,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsLibraryPages =>
-      'genres tabs pages order visible';
+      'genres tabs pages order visible hide show playlists albums artists';
 
   @override
   String get settingsSearchKeywordsKeepVersions =>
@@ -644,6 +644,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsCache => 'storage space disk';
+
+  @override
+  String get settingsSearchKeywordsCrossfadeEnable =>
+      'crossfade length duration seconds blend overlap';
+
+  @override
+  String get settingsSearchKeywordsEqualizer =>
+      'eq bass treble sound tone headphone correction autoeq';
+
+  @override
+  String get settingsSearchKeywordsHapticsLikes =>
+      'vibrate vibration like heart alert';
+
+  @override
+  String get settingsSearchStopWords =>
+      'a an the i me my we you your it its is are was were be been am do does did can could should would will to of in on at for from with by and or but not no so as if than then too very just also how what why when where which who this that these those there here into onto off up over again please want need get got let make turn set change stop using use between about after before while each other all any some more less song songs';
+
+  @override
+  String get settingsSearchConcepts =>
+      'volume loud quiet loudness louder quieter|battery power background|data mobile cellular wifi|dark night oled black|text font size bigger larger smaller|offline download downloads cached';
 
   @override
   String get settingsSearchHint => 'Search settings';

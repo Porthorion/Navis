@@ -213,6 +213,9 @@ enum SettingsSearchItem {
   final SettingsSearchKind kind;
   final SettingsRowAvailability availability;
 
+  /// Levels under its category: 1 for a top-level row, one more per parent.
+  int get depth => 1 + (parent?.depth ?? 0);
+
   String get location =>
       appearancePage?.location ?? integrationsPage?.location ?? page.location;
 
@@ -553,7 +556,7 @@ enum SettingsSearchItem {
       hapticsLikes => (
         title: l.hapticsLikesAndAlertsTitle,
         helper: null,
-        intents: null,
+        intents: l.settingsSearchKeywordsHapticsLikes,
         options: null,
         section: null,
       ),
@@ -674,7 +677,7 @@ enum SettingsSearchItem {
       crossfadeEnable => (
         title: l.playbackSettingsCrossfadeEnableTitle,
         helper: l.playbackSettingsCrossfadeEnableSubtitle,
-        intents: null,
+        intents: l.settingsSearchKeywordsCrossfadeEnable,
         options: null,
         section: null,
       ),
@@ -715,6 +718,7 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
       SettingsPage.appearance => l.settingsSearchKeywordsAppearance,
       SettingsPage.interface => l.settingsSearchKeywordsInterface,
       SettingsPage.cache => l.settingsSearchKeywordsCache,
+      SettingsPage.equalizer => l.settingsSearchKeywordsEqualizer,
       _ => null,
     };
 
@@ -834,8 +838,26 @@ class SettingsSearchEntry {
   final String? opt;
 }
 
+/// Which field of an entry a token matched. Declared in tier order: a lower
+/// tier is a stronger hit.
+enum SettingsMatchField { title, intent, concept, helper, option, path }
+
+/// Why an entry matched, for the result's why-line (rendered in SS1 P4).
+class SettingsSearchWhy {
+  const new(this.field, this.text, this.ranges);
+
+  final SettingsMatchField field;
+
+  /// The matched intent or concept word, or the helper, option label, title
+  /// or breadcrumb that held the typed words.
+  final String text;
+
+  /// Where the typed words sit in [text] (empty for compound matches).
+  final List<TextRange> ranges;
+}
+
 class SettingsSearchHit {
-  const new(this.entry, this.score, {this.keyword, this.highlight});
+  const new(this.entry, this.score, {this.keyword, this.highlight, this.why});
 
   final SettingsSearchEntry entry;
   final int score;
@@ -845,78 +867,407 @@ class SettingsSearchHit {
 
   /// The typed run inside the title for a substring hit.
   final TextRange? highlight;
+
+  /// The weakest field the query's words matched; null for a whole-query
+  /// match (exact, prefix, contains or fuzzy on title, intents or path).
+  final SettingsSearchWhy? why;
 }
 
-/// The normalised title, keywords and path of an entry, computed once per
-/// entry (the index is memoised), not per keystroke.
-final _normalizedFields =
-    Expando<({String title, String? keywords, String? path})>(
-      'settingsSearchFields',
-    );
+/// Per-language words of the matcher: filler words dropped from a query and
+/// groups of related words. Parsed from the ARB once per locale.
+class SettingsSearchLexicon {
+  const new(this.stopWords, this.concepts);
 
-/// Entries matching [query], best first: title (+0), keywords (+8) and path
-/// (+12) scored by [searchFieldScore]; categories before rows on equal
-/// score, then the given order. Empty for a query with nothing searchable.
-// ponytail: typos are the library's missing-letter fuzz only; transposed
-// letters are not caught. Add edit distance if users ask.
+  factory of(AppLocalizations l) {
+    final cached = _cache;
+    if (cached != null &&
+        cached.stop == l.settingsSearchStopWords &&
+        cached.concepts == l.settingsSearchConcepts) {
+      return cached.lexicon;
+    }
+    final lexicon = SettingsSearchLexicon(
+      normalizeSearchText(l.settingsSearchStopWords).split(' ').toSet(),
+      [
+        for (final group in l.settingsSearchConcepts.split('|'))
+          normalizeSearchText(group).split(' '),
+      ],
+    );
+    _cache = (
+      stop: l.settingsSearchStopWords,
+      concepts: l.settingsSearchConcepts,
+      lexicon: lexicon,
+    );
+    return lexicon;
+  }
+
+  /// Searches with no stop words and no concepts.
+  static const empty = SettingsSearchLexicon(<String>{}, <List<String>>[]);
+
+  static ({String stop, String concepts, SettingsSearchLexicon lexicon})?
+  _cache;
+
+  final Set<String> stopWords;
+
+  /// Groups of normalised words; a query word expands into its group.
+  final List<List<String>> concepts;
+}
+
+/// One word of a field: normalised, stemmed, and where it sits in the field's
+/// original text.
+typedef _Word = ({String text, String stem, TextRange range});
+
+class _Field {
+  new(this.source) {
+    for (final m in _wordRuns.allMatches(source)) {
+      final text = normalizeSearchText(m[0]!);
+      if (text.isEmpty) continue;
+      words.add((
+        text: text,
+        stem: _stem(text),
+        range: TextRange(start: m.start, end: m.end),
+      ));
+    }
+    compact = words.map((w) => w.text).join();
+    var offset = 0;
+    for (final w in words) {
+      wordStarts.add(offset);
+      offset += w.text.length;
+    }
+  }
+
+  final String source;
+  final words = <_Word>[];
+
+  /// The words joined without spaces, so "crossfade" finds "Cross-Fade".
+  late final String compact;
+
+  /// Where each word begins in [compact].
+  final wordStarts = <int>{};
+
+  /// Whether [q] is [compact] read from a word start, across at least one
+  /// word break ("crossfade" in "Cross-Fade", never "nipla" in "Mini Player").
+  bool spans(String q) {
+    for (var i = compact.indexOf(q); i >= 0; i = compact.indexOf(q, i + 1)) {
+      if (wordStarts.contains(i) && !words.any((w) => w.text.contains(q))) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+class _Fields {
+  new(SettingsSearchEntry e)
+    : title = normalizeSearchText(e.title),
+      keywords = e.keywords == null ? null : normalizeSearchText(e.keywords!),
+      path = e.path == null ? null : normalizeSearchText(e.path!),
+      titleWords = _Field(e.title),
+      intentWords = e.keywords == null ? null : _Field(e.keywords!),
+      helperWords = e.helper == null ? null : _Field(e.helper!),
+      pathWords = e.path == null ? null : _Field(e.path!),
+      optionWords = [for (final o in e.options ?? const <String>[]) _Field(o)],
+      depth = e.item == null ? 0 : e.item!.depth;
+
+  // Whole-query fields, scored by [searchFieldScore] as before.
+  final String title;
+  final String? keywords;
+  final String? path;
+
+  // Per-word fields for the cross-field token match.
+  final _Field titleWords;
+  final _Field? intentWords;
+  final _Field? helperWords;
+  final _Field? pathWords;
+  final List<_Field> optionWords;
+  final int depth;
+}
+
+final _wordRuns = RegExp(r'[\p{L}\p{N}\p{M}]+', unicode: true);
+
+/// The normalised words and stems of every entry, computed once per entry
+/// (the index is memoised), not per keystroke.
+final _fieldsOf = Expando<_Fields>('settingsSearchFields');
+
+/// English suffix stemming, applied to query and field words alike so only
+/// both sides agreeing matters: ies/ier → y, ing, est, ed, er, ly, es, s, then
+/// a final e. A suffix is cut only while three letters remain.
+String _stem(String w) {
+  String cut(String s, int n) => s.substring(0, s.length - n);
+  var s = w;
+  if (s.length >= 6 && s.endsWith('ier')) {
+    s = '${cut(s, 3)}y';
+  } else if (s.length >= 6 && s.endsWith('ies')) {
+    s = '${cut(s, 3)}y';
+  } else if (s.length >= 6 && s.endsWith('ing')) {
+    s = cut(s, 3);
+  } else if (s.length >= 6 && s.endsWith('est')) {
+    s = cut(s, 3);
+  } else if (s.length >= 5 && s.endsWith('ed')) {
+    s = cut(s, 2);
+  } else if (s.length >= 5 && s.endsWith('er')) {
+    s = cut(s, 2);
+  } else if (s.length >= 5 && s.endsWith('ly')) {
+    s = cut(s, 2);
+  } else if (s.length >= 5 &&
+      s.endsWith('es') &&
+      'sxz'.contains(s[s.length - 3])) {
+    s = cut(s, 2);
+  } else if (s.length >= 4 && s.endsWith('s') && !s.endsWith('ss')) {
+    s = cut(s, 1);
+  }
+  return s.length > 3 && s.endsWith('e') ? cut(s, 1) : s;
+}
+
+/// Whether [a] and [b] are one insertion, deletion, substitution or adjacent
+/// swap apart (or equal).
+bool _withinOneEdit(String a, String b) {
+  final d = a.length - b.length;
+  if (d.abs() > 1) return false;
+  var i = 0;
+  while (i < a.length && i < b.length && a[i] == b[i]) {
+    i++;
+  }
+  if (i == a.length && i == b.length) return true;
+  if (d == 0) {
+    return a.substring(i + 1) == b.substring(i + 1) ||
+        (i + 1 < a.length &&
+            a[i] == b[i + 1] &&
+            a[i + 1] == b[i] &&
+            a.substring(i + 2) == b.substring(i + 2));
+  }
+  final (long, short) = d > 0 ? (a, b) : (b, a);
+  return long.substring(i + 1) == short.substring(i);
+}
+
+/// Match quality of [q] (with stem [qs]) in [field]: 0 the word, 1 its stem,
+/// 2 a prefix, 3 a compound across words or one typo (5+ characters, same first
+/// letter);
+/// null when nothing matches. [word] is the matched word, when one is.
+({int quality, _Word? word})? _matchToken(String q, String qs, _Field field) {
+  ({int quality, _Word? word})? best;
+  void offer(int quality, _Word? word) {
+    if (best == null || quality < best!.quality) {
+      best = (quality: quality, word: word);
+    }
+  }
+
+  for (final w in field.words) {
+    if (w.text == q) return (quality: 0, word: w);
+    if (w.stem == qs) {
+      offer(1, w);
+    } else if (q.length >= 2 &&
+        (w.text.startsWith(q) || (qs.length >= 4 && w.stem.startsWith(qs)))) {
+      offer(2, w);
+    } else if (q.length >= 5 &&
+        q[0] == w.text[0] &&
+        _withinOneEdit(q, w.text)) {
+      offer(3, w);
+    }
+  }
+  if (best == null && q.length >= 5 && field.spans(q)) {
+    offer(3, null);
+  }
+  return best;
+}
+
+const _tierWeight = <SettingsMatchField, int>{
+  SettingsMatchField.title: 0,
+  SettingsMatchField.intent: 8,
+  SettingsMatchField.concept: 16,
+  SettingsMatchField.helper: 20,
+  SettingsMatchField.option: 22,
+  SettingsMatchField.path: 24,
+};
+
+/// Where the cross-field score starts: a whole-query exact (0), prefix (10) or
+/// contains-in-title (20..40) match always ranks above it.
+const _tokenBase = 30;
+
+typedef _TokenHit = ({
+  int cost,
+  SettingsMatchField field,
+  _Field source,
+  _Word? word,
+});
+
+/// The best way [q] matches [f], or null: a direct hit in the title, intents,
+/// helper, options or path, or a hit through a word of its concept group.
+_TokenHit? _bestHit(String q, _Fields f, List<String> related) {
+  final qs = _stem(q);
+  _TokenHit? best;
+  void offer(SettingsMatchField field, _Field? source, List<String> words) {
+    if (source == null) return;
+    for (final word in words) {
+      final m = _matchToken(word, _stem(word), source);
+      if (m == null) continue;
+      final cost = _tierWeight[field]! + m.quality;
+      if (best == null || cost < best!.cost) {
+        best = (cost: cost, field: field, source: source, word: m.word);
+      }
+    }
+  }
+
+  final direct = [q];
+  offer(SettingsMatchField.title, f.titleWords, direct);
+  offer(SettingsMatchField.intent, f.intentWords, direct);
+  if (related.isNotEmpty) {
+    for (final source in [f.titleWords, f.intentWords, f.helperWords]) {
+      offer(SettingsMatchField.concept, source, related);
+    }
+  }
+  offer(SettingsMatchField.helper, f.helperWords, direct);
+  for (final o in f.optionWords) {
+    offer(SettingsMatchField.option, o, direct);
+  }
+  offer(SettingsMatchField.path, f.pathWords, direct);
+  if (qs.isEmpty) return null;
+  return best;
+}
+
+/// Entries matching [query], best first.
+///
+/// Each entry scores the better of two views. The whole query against the
+/// title (+0), intents (+8) and path (+12) by [searchFieldScore], as before,
+/// so exact and prefix names stay first and one missing letter still matches.
+/// And the cross-field view: filler words of [lexicon] are dropped from a
+/// query of two or more words, then every remaining word must hit some field
+/// of the entry (title, intents, a related word of its concept group, helper,
+/// sheet options, path), summing the tier of each hit: stems, prefixes,
+/// compounds and one typo (words of 5+ characters) count as the word. A query
+/// of filler words only matches nothing. Equal scores go to categories, then
+/// the shallower entry, then the registry order.
+// ponytail: English-only stems; other languages match whole words and
+// prefixes. Edit distance is one edit, never two.
 List<SettingsSearchHit> searchSettings(
   String query,
-  List<SettingsSearchEntry> entries,
-) {
+  List<SettingsSearchEntry> entries, {
+  SettingsSearchLexicon lexicon = SettingsSearchLexicon.empty,
+}) {
   final normalized = normalizeSearchText(query);
   if (normalized.isEmpty) return const <SettingsSearchHit>[];
-  final tokens = normalized.split(' ');
-  final hits = <SettingsSearchHit>[];
-  for (final entry in entries) {
-    final fields = _normalizedFields[entry] ??= (
-      title: normalizeSearchText(entry.title),
-      keywords: entry.keywords == null
-          ? null
-          : normalizeSearchText(entry.keywords!),
-      path: entry.path == null ? null : normalizeSearchText(entry.path!),
-    );
-    final title = searchFieldScore(fields.title, normalized, tokens);
-    final keywords = fields.keywords == null
-        ? null
-        : searchFieldScore(fields.keywords!, normalized, tokens);
-    final path = fields.path == null
-        ? null
-        : searchFieldScore(fields.path!, normalized, tokens);
-    final scores = <int>[
-      ?title,
-      ?keywords == null ? null : keywords + 8,
-      ?path == null ? null : path + 12,
+  var words = normalized.split(' ');
+  if (words.length > 1) {
+    words = [
+      for (final w in words)
+        if (!lexicon.stopWords.contains(w)) w,
     ];
-    if (scores.isEmpty) continue;
-    final score = scores.reduce((a, b) => a < b ? a : b);
+    if (words.isEmpty) return const <SettingsSearchHit>[];
+  }
+  final stripped = words.join(' ');
+  // Whole-query views: the typed query, and the one without filler words.
+  final views = <(String, List<String>)>[
+    (normalized, normalized.split(' ')),
+    if (stripped != normalized) (stripped, words),
+  ];
+  final related = <String, List<String>>{
+    for (final w in words) w: _relatedWords(w, lexicon),
+  };
+  final hits = <SettingsSearchHit>[];
+  final order = <SettingsSearchHit, int>{};
+  for (final entry in entries) {
+    final f = _fieldsOf[entry] ??= _Fields(entry);
+    int? whole;
+    bool? keywordsOnly;
+    for (final (text, tokens) in views) {
+      final title = searchFieldScore(f.title, text, tokens);
+      final keywords = f.keywords == null
+          ? null
+          : searchFieldScore(f.keywords!, text, tokens);
+      final path = f.path == null
+          ? null
+          : searchFieldScore(f.path!, text, tokens);
+      for (final s in <int>[
+        ?title,
+        ?keywords == null ? null : keywords + 8,
+        ?path == null ? null : path + 12,
+      ]) {
+        if (whole == null || s < whole) {
+          whole = s;
+          keywordsOnly = title == null && path == null;
+        }
+      }
+    }
+    var cross = 0;
+    final tokenHits = <_TokenHit>[];
+    for (final w in words) {
+      final hit = _bestHit(w, f, related[w]!);
+      if (hit == null) {
+        tokenHits.clear();
+        break;
+      }
+      cross += hit.cost;
+      tokenHits.add(hit);
+    }
+    final crossScore = tokenHits.isEmpty ? null : _tokenBase + cross;
+    if (whole == null && crossScore == null) continue;
+    final useCross =
+        crossScore != null && (whole == null || crossScore < whole);
+    final why = useCross ? _why(tokenHits) : null;
+    final score = useCross ? crossScore : whole!;
     final start = entry.title.toLowerCase().indexOf(query.trim().toLowerCase());
     hits.add(
       SettingsSearchHit(
         entry,
         score,
-        keyword: title == null && path == null
-            ? entry.keywords
-                  ?.split(' ')
-                  .where((k) => normalizeSearchText(k).contains(normalized))
-                  .firstOrNull
-            : null,
-        highlight: title != null && start >= 0
+        keyword: switch (why?.field) {
+          SettingsMatchField.intent || SettingsMatchField.concept => why!.text,
+          _ when !useCross && keywordsOnly == true =>
+            entry.keywords
+                ?.split(' ')
+                .where((k) => normalizeSearchText(k).contains(normalized))
+                .firstOrNull,
+          _ => null,
+        },
+        highlight: !useCross && start >= 0 && (f.title.contains(normalized))
             ? TextRange(start: start, end: start + query.trim().length)
             : null,
+        why: why,
       ),
     );
+    order[hits.last] = hits.length - 1;
   }
-  final order = <SettingsSearchHit, int>{
-    for (var i = 0; i < hits.length; i++) hits[i]: i,
-  };
   hits.sort((a, b) {
     final byScore = a.score.compareTo(b.score);
     if (byScore != 0) return byScore;
-    final aRow = a.entry.item == null ? 0 : 1;
-    final bRow = b.entry.item == null ? 0 : 1;
-    return aRow != bRow ? aRow - bRow : order[a]! - order[b]!;
+    final byDepth = _fieldsOf[a.entry]!.depth.compareTo(
+      _fieldsOf[b.entry]!.depth,
+    );
+    return byDepth != 0 ? byDepth : order[a]! - order[b]!;
   });
   return hits;
+}
+
+/// The other words of [word]'s concept group (empty if it has none).
+List<String> _relatedWords(String word, SettingsSearchLexicon lexicon) {
+  final stem = _stem(word);
+  for (final group in lexicon.concepts) {
+    if (group.any((g) => g == word || _stem(g) == stem)) {
+      return [
+        for (final g in group)
+          if (g != word) g,
+      ];
+    }
+  }
+  return const <String>[];
+}
+
+/// The why-line of a cross-field hit: its weakest field, with the words of
+/// every token that landed in that same text.
+SettingsSearchWhy _why(List<_TokenHit> hits) {
+  final worst = hits.reduce((a, b) => b.cost > a.cost ? b : a);
+  final intent =
+      worst.field == SettingsMatchField.intent ||
+      worst.field == SettingsMatchField.concept;
+  return SettingsSearchWhy(
+    worst.field,
+    intent && worst.word != null ? worst.word!.text : worst.source.source,
+    intent
+        ? <TextRange>[]
+        : [
+            for (final h in hits)
+              if (h.source == worst.source && h.word != null) h.word!.range,
+          ],
+  );
 }
 
 /// Hands the page's `focus` to its [SettingsSearchTarget]s, once: a row that

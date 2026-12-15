@@ -518,6 +518,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
           ),
+          lexicon: SettingsSearchLexicon.of(l10n),
         );
   final inPane = settingsInPane(context);
   void open(SettingsSearchHit hit) {
