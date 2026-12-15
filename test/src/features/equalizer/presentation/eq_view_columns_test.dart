@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_editor_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_output_section.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
@@ -15,8 +16,9 @@ import '../../../../helpers/test_database.dart';
 import 'eq_test_harness.dart';
 
 /// EQ3-D D1: on desktop and tablets the preset card and the Output card sit
-/// side by side once the page is 900 wide (text scale <= 1.4); phones and
-/// narrow panes keep one column.
+/// side by side once the page is 720 wide (900 while editing inline), text scale
+/// <= 1.4; phones and narrow panes keep one column. A 1280 desktop window gives
+/// a ~760 wide page.
 final _en = AppLocalizationsEn();
 Finder get _picker => find.byKey(const ValueKey('eq-preset-picker'));
 Finder get _edit => find.byKey(const ValueKey('eq-edit'));
@@ -72,10 +74,10 @@ void _expectOneColumn(WidgetTester tester) {
 void main() {
   for (final desktop in [true, false]) {
     final who = desktop ? 'desktop' : 'tablet';
-    testWidgets('$who: pane 899 is one column, 900 is two', (tester) async {
-      await _view(tester, const Size(899, 900), desktop: desktop);
+    testWidgets('$who: pane 719 is one column, 720 is two', (tester) async {
+      await _view(tester, const Size(719, 900), desktop: desktop);
       _expectOneColumn(tester);
-      await _view(tester, const Size(900, 900), desktop: desktop);
+      await _view(tester, const Size(720, 900), desktop: desktop);
       _expectTwoColumns(tester);
       expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
@@ -116,6 +118,51 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
+  testWidgets('desktop 1280 window (pane 760): two columns, about 55/45', (
+    tester,
+  ) async {
+    await _view(tester, const Size(760, 800));
+    _expectTwoColumns(tester);
+    final preset = tester.getRect(_presetCard);
+    final output = tester.getRect(_outputCard);
+    final share = preset.width / (preset.width + output.width);
+    expect(share, inInclusiveRange(.52, .62));
+    expect(output.width, 320);
+    expect(tester.getSize(find.byKey(const ValueKey('eq-curve'))).height, 200);
+    // The Output rows stay on single lines inside the narrower card.
+    expect(tester.getSize(find.text('Reset to Flat')).height, lessThan(24));
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('text 2.0 at 760: one column, no overflow', (tester) async {
+    await _view(tester, const Size(760, 800), scale: 2);
+    _expectOneColumn(tester);
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('editing at pane 760 needs the width: one column, then back', (
+    tester,
+  ) async {
+    await _view(tester, const Size(760, 900));
+    _expectTwoColumns(tester);
+    await tester.tap(_edit);
+    await tester.pumpAndSettle();
+    expect(find.byType(EqEditorScreen), findsOneWidget);
+    final editorCard = find.ancestor(
+      of: find.byType(EqEditorScreen),
+      matching: find.byType(Card),
+    );
+    expect(
+      tester.getRect(_outputCard).top,
+      greaterThanOrEqualTo(tester.getRect(editorCard).bottom),
+    );
+    await tester.tap(find.byKey(const ValueKey('eq-inline-done')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EqEditorScreen), findsNothing);
+    _expectTwoColumns(tester);
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
   testWidgets('desktop 960 window (pane 632): one column, Output below', (
     tester,
   ) async {
@@ -145,30 +192,34 @@ void main() {
     expect(output.width, 400);
   }, skip: !sqliteAvailable);
 
-  testWidgets('tablets: 1280x800 two columns, 800x1280 one; phones unchanged', (
-    tester,
-  ) async {
-    await _view(tester, const Size(1280, 800), desktop: false);
-    _expectTwoColumns(tester);
-    await _view(tester, const Size(800, 1280), desktop: false);
-    _expectOneColumn(tester);
-    // Phone landscape and portrait: no Output card, today's layout.
-    for (final size in const [Size(915, 412), Size(390, 844)]) {
-      await _view(tester, size, desktop: false);
-      expect(_outputCard, findsNothing, reason: '$size');
-      expect(find.byType(EqOutputSection), findsOneWidget);
-      expect(
-        tester.getSize(find.byKey(const ValueKey('eq-curve'))).height,
-        200,
-      );
-      // Full-width Edit under a centred summary, as before.
-      expect(
-        tester.getSize(_edit).width,
-        tester.getSize(_picker).width,
-        reason: '$size',
-      );
-    }
-  }, skip: !sqliteAvailable);
+  testWidgets(
+    'tablets: 1280x800 and 800x1280 two columns, 700 one; phones same',
+    (tester) async {
+      await _view(tester, const Size(1280, 800), desktop: false);
+      _expectTwoColumns(tester);
+      await _view(tester, const Size(800, 1280), desktop: false);
+      _expectTwoColumns(tester);
+      await _view(tester, const Size(700, 1280), desktop: false);
+      _expectOneColumn(tester);
+      // Phone landscape and portrait: no Output card, today's layout.
+      for (final size in const [Size(915, 412), Size(390, 844)]) {
+        await _view(tester, size, desktop: false);
+        expect(_outputCard, findsNothing, reason: '$size');
+        expect(find.byType(EqOutputSection), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(const ValueKey('eq-curve'))).height,
+          200,
+        );
+        // Full-width Edit under a centred summary, as before.
+        expect(
+          tester.getSize(_edit).width,
+          tester.getSize(_picker).width,
+          reason: '$size',
+        );
+      }
+    },
+    skip: !sqliteAvailable,
+  );
 
   testWidgets(
     'text 2.0 at 952: one column, full-width Edit under the summary',
@@ -249,6 +300,11 @@ void main() {
       'dark_1280_pane',
       buildDarkTheme(defaultColorSchemeSeedColor),
       const Size(952, 900),
+    ),
+    (
+      'dark_760_pane',
+      buildDarkTheme(defaultColorSchemeSeedColor),
+      const Size(760, 800),
     ),
     (
       'dark_960_pane',

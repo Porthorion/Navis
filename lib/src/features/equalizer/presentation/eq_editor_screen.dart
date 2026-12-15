@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -16,6 +18,8 @@ import 'package:navis/src/features/equalizer/presentation/eq_graph_editor.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_preset_library.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_response_graph.dart';
+import 'package:navis/src/routing/desktop_commands.dart'
+    show usesAppleShortcutKeys;
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
@@ -69,6 +73,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   String? _bandIdentity;
   final _graph = GlobalKey<EqGraphEditorState>();
   final _faderBank = GlobalKey<EqFaderBankState>();
+  final _shortcutFocus = FocusNode(debugLabel: 'eq-inline-shortcuts');
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   String? _parameter;
@@ -133,6 +138,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     unawaited(_owner.flushEdits());
     _input.dispose();
     _inputFocus.dispose();
+    _shortcutFocus.dispose();
     super.dispose();
   }
 
@@ -230,6 +236,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// Footer Done/Save paths end any open number entry first.
   Future<void> _settleForFooter() async {
     if (_parameter != null) await cancelNumber();
+    _faderBank.currentState?.settleWheel();
     await _owner.flushEdits();
   }
 
@@ -348,6 +355,8 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// One ±[delta] dB step of the band as a single undo entry (the graph's
   /// `_step` pattern): the −/+ buttons, the keyboard and screen readers.
   void _stepGain(int index, double delta) {
+    // A resting wheel session commits first (its token would read as a drag).
+    _faderBank.currentState?.settleWheel();
     // Not while a pointer drag owns the session or a number is being typed.
     if (_parameter != null || _dragLive) return;
     final config = ref.read(equalizerProvider).requireValue.configuration;
@@ -378,6 +387,22 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     return true;
   }
 
+  // Undo and Redo first commit a wheel session that is still waiting to rest,
+  // so its edit is its own undo entry.
+  // The controller no-ops when there is nothing to undo or redo, so the
+  // shortcuts call these unconditionally: a live wheel has not committed yet.
+  Future<void> _undo() {
+    _graph.currentState?.settleWheel();
+    _faderBank.currentState?.settleWheel();
+    return controller.undo();
+  }
+
+  Future<void> _redo() {
+    _graph.currentState?.settleWheel();
+    _faderBank.currentState?.settleWheel();
+    return controller.redo();
+  }
+
   Future<void> flushGraphEdits() => controller.flushEdits();
 
   /// Null while no graph canvas is mounted (loading, or the fader modes).
@@ -404,6 +429,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     }
     if (parameter == EqParameter.gain && !filter!.usesGain) return;
     _graph.currentState?.settleWheel();
+    _faderBank.currentState?.settleWheel();
     if (!const {
       EqParameter.frequency,
       EqParameter.gain,
@@ -512,6 +538,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       return;
     }
     _inputFocus.unfocus();
+    if (_inline) _shortcutFocus.requestFocus();
     setState(() {
       _parameter = null;
       _numberPreview = null;
@@ -524,6 +551,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     if (_parameter == null) return;
     final token = _numberToken!;
     _inputFocus.unfocus();
+    if (_inline && mounted) _shortcutFocus.requestFocus();
     if (mounted) {
       setState(() {
         _parameter = null;
@@ -538,6 +566,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   // (the page closes under a drag) ends its session after unmount.
   void _beginGraph() {
     _graph.currentState?.settleWheel();
+    _faderBank.currentState?.settleWheel();
     _graphToken = _owner.beginGraphEdit();
   }
 
@@ -708,7 +737,7 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     final hint = Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Text(
-        l10n.eqFaderHint,
+        inline ? l10n.eqFaderHintDesktop : l10n.eqFaderHint,
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: colors.onSurfaceVariant),
@@ -725,6 +754,13 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       onCommit: _endGraph,
       onCancel: () => _endGraph(cancel: true),
       onStep: _stepGain,
+      desktop: inline,
+      onEditValue: inline
+          ? (index) {
+              selectBand(index);
+              editNumber(EqParameter.gain);
+            }
+          : null,
     );
     final panel = editing
         ? _numberEditor(dense: inline || constraints.maxHeight < 360)
@@ -1014,6 +1050,43 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   /// The desktop page-card layout: top bar, notices, the editor, a footer.
   Widget _inlineWorkspace(EqState value) {
     final editing = _parameter != null;
+    final apple = usesAppleShortcutKeys(defaultTargetPlatform);
+    SingleActivator key(LogicalKeyboardKey k, {bool shift = false}) =>
+        SingleActivator(k, control: !apple, meta: apple, shift: shift);
+    final userPreset = value.selected?.builtIn == false;
+    final canSave = value.dirty && !value.pending;
+    void redo() => unawaited(_redo());
+
+    // No bindings while a number is typed: the field's own text undo wins.
+    return CallbackShortcuts(
+      bindings: editing
+          ? const {}
+          : {
+              key(LogicalKeyboardKey.keyZ): () => unawaited(_undo()),
+              key(LogicalKeyboardKey.keyZ, shift: true): redo,
+              if (!apple)
+                const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                    redo,
+              SingleActivator(
+                LogicalKeyboardKey.keyS,
+                control: !apple,
+                meta: apple,
+                includeRepeats: false,
+              ): () {
+                if (!canSave) return;
+                unawaited(userPreset ? _footerSave() : _footerSaveAs());
+              },
+            },
+      child: Focus(
+        focusNode: _shortcutFocus,
+        autofocus: true,
+        child: _inlineColumn(value),
+      ),
+    );
+  }
+
+  Widget _inlineColumn(EqState value) {
+    final editing = _parameter != null;
     return Column(
       key: const ValueKey('eq-editor'),
       mainAxisSize: MainAxisSize.min,
@@ -1092,14 +1165,22 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
                         : null,
                     child: Text(l10n.eqSaveAs),
                   ),
-                FilledButton(
-                  key: const ValueKey('eq-save'),
-                  onPressed: !canSave
-                      ? null
-                      : () => unawaited(
-                          userPreset ? _footerSave() : _footerSaveAs(),
-                        ),
-                  child: Text(userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs),
+                Tooltip(
+                  message: l10n.eqShortcutTooltip(
+                    userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs,
+                    '${usesAppleShortcutKeys(defaultTargetPlatform) ? 'Cmd' : 'Ctrl'}+S',
+                  ),
+                  child: FilledButton(
+                    key: const ValueKey('eq-save'),
+                    onPressed: !canSave
+                        ? null
+                        : () => unawaited(
+                            userPreset ? _footerSave() : _footerSaveAs(),
+                          ),
+                    child: Text(
+                      userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1112,8 +1193,16 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   Widget _topBar(EqState value) {
     final hasDraft = value.hasDraft(value.workspaceId);
     final userPreset = value.selected?.builtIn == false;
+    final apple = usesAppleShortcutKeys(defaultTargetPlatform);
+    final primary = apple ? 'Cmd' : 'Ctrl';
     return EqEditorTopBar(
       inline: _inline,
+      undoTooltip: _inline
+          ? l10n.eqShortcutTooltip(l10n.eqUndo, '$primary+Z')
+          : null,
+      redoTooltip: _inline
+          ? l10n.eqShortcutTooltip(l10n.eqRedo, '$primary+Shift+Z')
+          : null,
       name: value.displayName(l10n.eqCustom),
       eyebrow: value.selected?.builtIn == true
           ? l10n.eqEditingCopyOf(value.displayName(l10n.eqCustom))
@@ -1123,8 +1212,8 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       onMode: (mode) => unawaited(controller.changeMode(mode)),
       canUndo: controller.canUndo,
       canRedo: controller.canRedo,
-      onUndo: () => unawaited(controller.undo()),
-      onRedo: () => unawaited(controller.redo()),
+      onUndo: () => unawaited(_undo()),
+      onRedo: () => unawaited(_redo()),
       saveLabel: !_inline && value.dirty
           ? (userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs)
           : null,

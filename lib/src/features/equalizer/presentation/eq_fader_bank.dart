@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -35,6 +36,8 @@ class EqFaderBank extends StatefulWidget {
     required this.onCommit,
     required this.onCancel,
     required this.onStep,
+    this.desktop = false,
+    this.onEditValue,
     super.key,
   });
 
@@ -51,6 +54,13 @@ class EqFaderBank extends StatefulWidget {
   /// ends one session for it.
   final void Function(int index, double deltaDb) onStep;
 
+  /// Mouse and keyboard affordances of the inline desktop editor: the wheel,
+  /// the hover ring and cursors, and the value label that types a value.
+  final bool desktop;
+
+  /// Opens the number entry for a band's gain (desktop only).
+  final ValueChanged<int>? onEditValue;
+
   @override
   State<EqFaderBank> createState() => EqFaderBankState();
 }
@@ -63,6 +73,13 @@ class EqFaderBankState extends State<EqFaderBank> {
   double _trackHeight = 0;
   double _dragHeight = 0;
   int? _focused;
+  int? _hover;
+
+  // A mouse-wheel session: one edit session until the wheel rests.
+  Timer? _wheelTimer;
+  int? _wheelIndex;
+  EqConfiguration? _wheelStart;
+  double _wheelGain = 0;
 
   // The finger that went down first owns every touch interaction until it
   // lifts: other fingers neither select, nor move, nor cancel the drag.
@@ -99,6 +116,7 @@ class EqFaderBankState extends State<EqFaderBank> {
 
   @override
   void dispose() {
+    _wheelTimer?.cancel();
     for (final node in _nodes) {
       node.dispose();
     }
@@ -155,6 +173,62 @@ class EqFaderBankState extends State<EqFaderBank> {
     }
   }
 
+  /// One 0.5 dB step per this many scroll pixels (Shift: 0.1 dB).
+  // ponytail: one constant for mouse and trackpad; calibrate per platform if a
+  // notch is not one step.
+  static const _wheelPixelsPerStep = 50.0;
+
+  /// Mouse-wheel gain changes form one undo entry once the wheel rests.
+  void _wheel(int index, PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        !widget.desktop ||
+        !widget.enabled ||
+        _dragIndex != null ||
+        !widget.configuration.filters[index].usesGain) {
+      return;
+    }
+    // Registered, so the page's scroll view does not also scroll.
+    GestureBinding.instance.pointerSignalResolver.register(event, (signal) {
+      final scroll = (signal as PointerScrollEvent).scrollDelta.dy;
+      if (scroll == 0 || !mounted || !widget.enabled) return;
+      if (_wheelIndex != null && _wheelIndex != index) _endWheel();
+      if (_wheelIndex == null) {
+        widget.onSelect(index);
+        final start = widget.configuration;
+        widget.onBegin();
+        _wheelIndex = index;
+        _wheelStart = start;
+        _wheelGain = start.filters[index].gainDb;
+      }
+      final step = HardwareKeyboard.instance.isShiftPressed ? .1 : .5;
+      _wheelGain = (_wheelGain - scroll / _wheelPixelsPerStep * step).clamp(
+        -_range,
+        _range,
+      );
+      widget.onChanged(_with(index, (_wheelGain * 10).roundToDouble() / 10));
+      _wheelTimer?.cancel();
+      _wheelTimer = Timer(const Duration(milliseconds: 450), _endWheel);
+    });
+  }
+
+  /// Commits a resting wheel session before another edit starts, so its
+  /// delayed commit can never end the newer session.
+  void settleWheel() => _endWheel();
+
+  void _endWheel() {
+    _wheelTimer?.cancel();
+    _wheelTimer = null;
+    if (_wheelIndex == null) return;
+    final changed = _wheelStart != widget.configuration;
+    _wheelIndex = null;
+    _wheelStart = null;
+    if (changed) {
+      widget.onCommit();
+    } else {
+      widget.onCancel();
+    }
+  }
+
   /// Diagnostics uses the same session callbacks as a pointer drag. [dy] is in
   /// logical pixels of the measured track (positive = down = cut).
   void dragBy(int index, double dy, {bool cancel = false}) {
@@ -177,7 +251,18 @@ class EqFaderBankState extends State<EqFaderBank> {
     final key = event.logicalKey;
     final fine = keyboard.isShiftPressed;
     final count = widget.configuration.filters.length;
-    if (key == LogicalKeyboardKey.arrowUp ||
+    if (widget.desktop &&
+        widget.onEditValue != null &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.f2)) {
+      if (widget.configuration.filters[index].usesGain) {
+        widget.onEditValue!(index);
+      }
+    } else if (key == LogicalKeyboardKey.pageUp ||
+        key == LogicalKeyboardKey.pageDown) {
+      widget.onStep(index, key == LogicalKeyboardKey.pageUp ? 3 : -3);
+    } else if (key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown) {
       final step = fine ? .1 : .5;
       widget.onStep(index, key == LogicalKeyboardKey.arrowUp ? step : -step);
@@ -309,86 +394,140 @@ class EqFaderBankState extends State<EqFaderBank> {
             onPointerCancel: (e) {
               if (e.pointer == _pointer) _release(index, cancel: true);
             },
-            child: GestureDetector(
-              key: ValueKey('eq-fader-$index'),
-              behavior: HitTestBehavior.opaque,
-              dragStartBehavior: DragStartBehavior.down,
-              onVerticalDragStart: (_) {
-                if (_pointerColumn == index) _start(index, _pointerDownY);
-              },
-              onVerticalDragEnd: (_) => _end(index),
-              onVerticalDragCancel: () => _end(index, cancel: true),
+            onPointerSignal: widget.desktop ? (e) => _wheel(index, e) : null,
+            child: MouseRegion(
+              cursor: widget.desktop && editable
+                  ? SystemMouseCursors.resizeUpDown
+                  : MouseCursor.defer,
+              onEnter: widget.desktop
+                  ? (_) => setState(() => _hover = index)
+                  : null,
+              onExit: widget.desktop
+                  ? (_) {
+                      if (_hover == index) setState(() => _hover = null);
+                    }
+                  : null,
               child: DecoratedBox(
+                key: ValueKey('eq-fader-ring-$index'),
+                position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
-                  color: selected ? colors.surfaceContainerHigh : null,
                   borderRadius: BorderRadius.circular(NavisRadius.md),
-                  border:
-                      _focused == index &&
-                          FocusManager.instance.highlightMode ==
-                              FocusHighlightMode.traditional
-                      ? Border.all(color: colors.primary, width: 2)
+                  border: widget.desktop && editable && _hover == index
+                      ? Border.all(color: colors.outline)
                       : null,
                 ),
-                child: Opacity(
-                  opacity: filter.enabled ? 1 : .4,
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 20,
-                        width: double.infinity,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            eqFaderGain(filter.gainDb),
-                            maxLines: 1,
-                            style: label.copyWith(
-                              color: selected
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
-                              fontWeight: selected ? FontWeight.w700 : null,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, track) {
-                            _trackHeight = track.maxHeight;
-                            return CustomPaint(
-                              key: ValueKey('eq-fader-track-$index'),
-                              size: Size.infinite,
-                              painter: _TrackPainter(
-                                gain: filter.gainDb,
-                                selected: selected,
-                                track: colors.outlineVariant,
-                                zero: colors.onSurfaceVariant,
-                                fill: colors.primary,
+                child: GestureDetector(
+                  key: ValueKey('eq-fader-$index'),
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onVerticalDragStart: (_) {
+                    if (_pointerColumn == index) _start(index, _pointerDownY);
+                  },
+                  onVerticalDragEnd: (_) => _end(index),
+                  onVerticalDragCancel: () => _end(index, cancel: true),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: selected ? colors.surfaceContainerHigh : null,
+                      borderRadius: BorderRadius.circular(NavisRadius.md),
+                      border:
+                          _focused == index &&
+                              FocusManager.instance.highlightMode ==
+                                  FocusHighlightMode.traditional
+                          ? Border.all(color: colors.primary, width: 2)
+                          : null,
+                    ),
+                    child: Opacity(
+                      opacity: filter.enabled ? 1 : .4,
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 20,
+                            width: double.infinity,
+                            child: _value(
+                              l10n,
+                              index,
+                              Text(
+                                eqFaderGain(filter.gainDb),
+                                maxLines: 1,
+                                style: label.copyWith(
+                                  color: selected
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
+                                  fontWeight: selected ? FontWeight.w700 : null,
+                                  decoration: widget.desktop && editable
+                                      ? TextDecoration.underline
+                                      : null,
+                                  decorationStyle: TextDecorationStyle.dotted,
+                                ),
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                      SizedBox(
-                        height: 28,
-                        child: Center(
-                          child: Text(
-                            frequency,
-                            maxLines: 1,
-                            style: label.copyWith(
-                              color: selected
-                                  ? colors.onSurface
-                                  : colors.onSurfaceVariant,
+                              editable: editable,
                             ),
                           ),
-                        ),
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, track) {
+                                _trackHeight = track.maxHeight;
+                                return CustomPaint(
+                                  key: ValueKey('eq-fader-track-$index'),
+                                  size: Size.infinite,
+                                  painter: _TrackPainter(
+                                    gain: filter.gainDb,
+                                    selected: selected,
+                                    track: colors.outlineVariant,
+                                    zero: colors.onSurfaceVariant,
+                                    fill: colors.primary,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            height: 28,
+                            child: Center(
+                              child: Text(
+                                frequency,
+                                maxLines: 1,
+                                style: label.copyWith(
+                                  color: selected
+                                      ? colors.onSurface
+                                      : colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// The gain readout; on desktop a click types the value.
+  Widget _value(
+    AppLocalizations l10n,
+    int index,
+    Widget text, {
+    required bool editable,
+  }) {
+    final fitted = FittedBox(fit: BoxFit.scaleDown, child: text);
+    final onEdit = widget.onEditValue;
+    if (!widget.desktop || !editable || onEdit == null) return fitted;
+    return Tooltip(
+      message: l10n.eqTypeValue,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: ValueKey('eq-fader-value-$index'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onEdit(index),
+          child: fitted,
         ),
       ),
     );

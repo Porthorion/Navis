@@ -11487,6 +11487,24 @@ abstract class AppLocalizations {
   /// **'Drag up to boost, down to cut'**
   String get eqFaderHint;
 
+  /// No description provided for @eqFaderHintDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag, scroll or press ↑ ↓ to change by 0.5 dB. Click a value to type it.'**
+  String get eqFaderHintDesktop;
+
+  /// No description provided for @eqTypeValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a value'**
+  String get eqTypeValue;
+
+  /// No description provided for @eqShortcutTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'{action} ({keys})'**
+  String eqShortcutTooltip(String action, String keys);
+
   /// No description provided for @eqBandLabel.
   ///
   /// In en, this message translates to:

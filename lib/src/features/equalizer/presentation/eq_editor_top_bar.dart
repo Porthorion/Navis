@@ -26,6 +26,8 @@ class EqEditorTopBar extends StatelessWidget {
     required this.onClose,
     required this.onDiscardDraft,
     this.inline = false,
+    this.undoTooltip,
+    this.redoTooltip,
     super.key,
   });
 
@@ -55,6 +57,11 @@ class EqEditorTopBar extends StatelessWidget {
   /// Inside the desktop page card: no Close button (the card footer ends the
   /// session), so the title starts at the edge.
   final bool inline;
+
+  /// Tooltips that carry the keyboard shortcut (the inline editor); null keeps
+  /// the plain Undo and Redo labels.
+  final String? undoTooltip;
+  final String? redoTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -283,13 +290,13 @@ class EqEditorTopBar extends StatelessWidget {
     return [
       IconButton(
         key: const ValueKey('eq-undo'),
-        tooltip: l10n.eqUndo,
+        tooltip: undoTooltip ?? l10n.eqUndo,
         onPressed: canUndo ? onUndo : null,
         icon: const Icon(Icons.undo),
       ),
       IconButton(
         key: const ValueKey('eq-redo'),
-        tooltip: l10n.eqRedo,
+        tooltip: redoTooltip ?? l10n.eqRedo,
         onPressed: canRedo ? onRedo : null,
         icon: const Icon(Icons.redo),
       ),
