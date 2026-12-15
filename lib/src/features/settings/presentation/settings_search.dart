@@ -928,6 +928,11 @@ class _Field {
       ));
     }
     compact = words.map((w) => w.text).join();
+    var offset = 0;
+    for (final w in words) {
+      wordStarts.add(offset);
+      offset += w.text.length;
+    }
   }
 
   final String source;
@@ -935,6 +940,20 @@ class _Field {
 
   /// The words joined without spaces, so "crossfade" finds "Cross-Fade".
   late final String compact;
+
+  /// Where each word begins in [compact].
+  final wordStarts = <int>{};
+
+  /// Whether [q] is [compact] read from a word start, across at least one
+  /// word break ("crossfade" in "Cross-Fade", never "nipla" in "Mini Player").
+  bool spans(String q) {
+    for (var i = compact.indexOf(q); i >= 0; i = compact.indexOf(q, i + 1)) {
+      if (wordStarts.contains(i) && !words.any((w) => w.text.contains(q))) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 class _Fields {
@@ -963,7 +982,7 @@ class _Fields {
   final int depth;
 }
 
-final _wordRuns = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+final _wordRuns = RegExp(r'[\p{L}\p{N}\p{M}]+', unicode: true);
 
 /// The normalised words and stems of every entry, computed once per entry
 /// (the index is memoised), not per keystroke.
@@ -1021,7 +1040,8 @@ bool _withinOneEdit(String a, String b) {
 }
 
 /// Match quality of [q] (with stem [qs]) in [field]: 0 the word, 1 its stem,
-/// 2 a prefix, 3 a compound across words or one typo (5+ characters);
+/// 2 a prefix, 3 a compound across words or one typo (5+ characters, same first
+/// letter);
 /// null when nothing matches. [word] is the matched word, when one is.
 ({int quality, _Word? word})? _matchToken(String q, String qs, _Field field) {
   ({int quality, _Word? word})? best;
@@ -1036,18 +1056,15 @@ bool _withinOneEdit(String a, String b) {
     if (w.stem == qs) {
       offer(1, w);
     } else if (q.length >= 2 &&
-        (w.text.startsWith(q) || w.stem.startsWith(qs))) {
+        (w.text.startsWith(q) || (qs.length >= 4 && w.stem.startsWith(qs)))) {
       offer(2, w);
-    } else if (q.length >= 5 && _withinOneEdit(q, w.text)) {
+    } else if (q.length >= 5 &&
+        q[0] == w.text[0] &&
+        _withinOneEdit(q, w.text)) {
       offer(3, w);
     }
   }
-  // A compound that spans words ("crossfade" in "Cross-Fade"), never a part
-  // of one word ("screen" in "Fullscreen").
-  if (best == null &&
-      q.length >= 5 &&
-      field.compact.contains(q) &&
-      !field.words.any((w) => w.text.contains(q))) {
+  if (best == null && q.length >= 5 && field.spans(q)) {
     offer(3, null);
   }
   return best;

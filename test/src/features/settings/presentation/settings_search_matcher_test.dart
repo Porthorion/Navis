@@ -124,6 +124,35 @@ void main() {
     );
   });
 
+  test('short stems, other first letters and mid-word runs do not match', () {
+    final es = [
+      _e('Special Offers'),
+      _e('Light Mode'),
+      SettingsSearchEntry(
+        title: 'Other',
+        icon: Icons.circle,
+        helper: 'mini player',
+      ),
+      _e('Ordinal Rules'),
+    ];
+    expect(searchSettings('speed', es), isEmpty, reason: 'speed ~ spe-');
+    expect(searchSettings('right', es), isEmpty, reason: 'first letter');
+    expect(searchSettings('nipla', es), isEmpty, reason: 'mid-word compound');
+    expect(searchSettings('order', es), isEmpty, reason: 'order ~ ord-');
+  });
+
+  test('combining marks stay inside their word', () {
+    final es = [
+      SettingsSearchEntry(
+        title: 'Volume',
+        icon: Icons.circle,
+        helper: 'संगीत की आवाज़ बदलें',
+      ),
+    ];
+    expect(searchSettings('आवाज़', es), isNotEmpty);
+    expect(searchSettings('आवाज', es), isNotEmpty);
+  });
+
   test('diacritics fold on both sides', () {
     expect(
       searchSettings('cafe', [_e('Café Mode')]).map((h) => h.entry.title),
