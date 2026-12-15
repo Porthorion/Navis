@@ -13,6 +13,8 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_notices.dart'
     show castServerLabel;
+import 'package:navis/src/features/settings/presentation/settings_search.dart'
+    show SettingsSearchItem, SettingsSearchTarget;
 import 'package:navis/src/providers/app_providers.dart'
     show integrationAccountScopeProvider;
 import 'package:navis/src/routing/navigation_service.dart';
@@ -27,22 +29,25 @@ class CastKnownDevicesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(castingEnabledProvider)) return const SizedBox.shrink();
     final devices = ref.watch(castKnownDevicesProvider).value ?? const [];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NavisSectionHeader(
-          title: AppLocalizations.of(context)!.castKnownDevicesSectionTitle,
-          compact: true,
-          maxLines: null,
-          padding: const EdgeInsetsDirectional.only(top: 24, bottom: 8),
-        ),
-        for (final device in devices)
-          _KnownDeviceRow(
-            key: ValueKey<String>('castKnownDevice-${device.id}'),
-            device: device,
+    return SettingsSearchTarget(
+      item: SettingsSearchItem.castDevices,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NavisSectionHeader(
+            title: AppLocalizations.of(context)!.castKnownDevicesSectionTitle,
+            compact: true,
+            maxLines: null,
+            padding: const EdgeInsetsDirectional.only(top: 24, bottom: 8),
           ),
-        const _RevokeKeysTile(),
-      ],
+          for (final device in devices)
+            _KnownDeviceRow(
+              key: ValueKey<String>('castKnownDevice-${device.id}'),
+              device: device,
+            ),
+          const _RevokeKeysTile(),
+        ],
+      ),
     );
   }
 }

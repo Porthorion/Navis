@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -414,12 +414,6 @@ Set<String> _acceptableTitles(SettingsSearchItem item) {
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
-/// Cast device settings (`/settings/playback/cast/<deviceId>`) is a routed
-/// page that is not mounted here: the casting lane registers its rows and
-/// takes this line away (`SettingsSearchItem` values for Cast Devices and its
-/// options).
-const _castDeviceSettingsAllowlist = 'cast lane request (SS1)';
-
 /// A signed-in server, so the Server page shows its settings.
 class _SignedInConfig extends ServerConfigNotifier {
   @override
@@ -512,7 +506,12 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
     _case(page.name, page.location, (f) => SyncSettingsScreen(focus: f)),
   ],
   SettingsPage.playback => [
-    _case(page.name, page.location, (f) => PlaybackSettingsScreen(focus: f)),
+    _case(
+      page.name,
+      page.location,
+      (f) => PlaybackSettingsScreen(focus: f),
+      extra: [castingEnabledProvider.overrideWithValue(true)],
+    ),
   ],
   SettingsPage.equalizer => [
     _case(page.name, page.location, (f) => EqualizerScreen(focus: f)),
@@ -692,7 +691,11 @@ void main() {
         await page.mount(tester, database, items.firstOrNull);
         // A gated row is built only while its gate is on: it has no target to
         // find here, and its landing falls back to the gate (registry test).
-        for (final item in items.where((i) => i.gate == null)) {
+        // Cast device options live on a routed page this guard does not mount;
+        // a result lands on their parent, the Cast Devices row.
+        for (final item in items.where(
+          (i) => i.gate == null && i.parent != SettingsSearchItem.castDevices,
+        )) {
           final targets = find.byWidgetPredicate(
             (w) => w is SettingsSearchTarget && w.item == item,
             skipOffstage: false,
@@ -744,12 +747,6 @@ void main() {
     for (final action in configurableDesktopShortcutActions) {
       expect(intents, contains(desktopShortcutActionTitle(action, _l10n)));
     }
-  });
-
-  test('cast device settings stay allowlisted until the cast lane acts', () {
-    expect(_castDeviceSettingsAllowlist, isNotEmpty);
-    // Referencing the class keeps the allowlist honest if it is renamed.
-    expect(const CastDeviceSettingsScreen(deviceId: 'tv'), isA<Widget>());
   });
 
   test('every Settings page value is mounted by the guard', () {

@@ -6,9 +6,8 @@ import 'package:navis/src/routing/app_routes.dart';
 
 /// SS1 P0: the golden-query baseline for Settings search. Queries and expected
 /// titles come from ops/design-spacing-1-6/oq/ss1/golden-queries.md (55 rows,
-/// #21 and #54 split in two = 57; #50 is pending the cast lane and outside the
-/// denominator). Expected values are title strings, so the table runs on
-/// today's index; a row passes when any expected title is in the top 3 hits
+/// #21 and #54 split in two = 57). Expected values are title strings, so the
+/// table runs on today's index; a row passes when any expected title is in the top 3 hits
 /// (category rows count). The test reports every row and ratchets the rates:
 /// later SS1 phases raise the baselines, never lower them. Owner acceptance
 /// target: >= 90% top-3 and 100% of kind A.
@@ -121,7 +120,7 @@ final _rows = <_Row>[
   _r('47', 'library is broken missing songs', _f, ['Repair Library']),
   _r('48', 'server address', _a, ['Addresses']),
   _r('49', 'log out', _f, ['Sign out']),
-  _r('50', 'cast to tv settings', _f, ['Cast Devices'], pending: true),
+  _r('50', 'cast to tv settings', _f, ['Cast Devices']),
   _r('51', 'report a bug', _a, ['Report a Bug', 'Save Recent Logs']),
   _r('52', 'version', _a, ['Version']),
   _r('53', 'data usage', _a, ['Data usage']),

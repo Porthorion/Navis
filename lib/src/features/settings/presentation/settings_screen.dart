@@ -17,6 +17,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
@@ -515,6 +516,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
             desktop: showsLyricsModeStyleRow(context),
+            casting: ref.watch(castingEnabledProvider),
           ),
         );
   final inPane = settingsInPane(context);
