@@ -265,8 +265,8 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Cover with What\'s Next is retired on phones and moves to Cover '
-        'First, which gets the same larger cover; tablets and desktop keep '
-        'it.',
+        'First, which gets the same larger cover; tablets keep it where the '
+        'screen is wide enough, and so does desktop.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

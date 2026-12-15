@@ -3067,10 +3067,12 @@ no row fits above the cover floor.
 
 Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is retired on
 phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Cover First on a
-phone form factor, the Appearance picker and preview stage list three layouts
-there, and a one-time step in `cache_system_upgrade_service.dart` rewrites a
-stored `upNext` to `coverFirst` on a phone (a tablet or desktop install keeps
-it). Tablets and desktop keep the layout: Classic plus a list of the next songs
+phone form factor and on a touch tablet whose body is narrower than 760 dp
+(`nowPlayingUpNextRetired`, one rule for the screen, the Appearance picker and
+its preview stage, which list three layouts there); a one-time step in
+`cache_system_upgrade_service.dart` rewrites a stored `upNext` to `coverFirst`
+on a phone (a tablet or desktop install keeps it). Tablets wide enough (760 dp
+and up) and desktop keep the layout: Classic plus a list of the next songs
 under the controls, an "Up Next" header with a Queue button, then
 `QueueTrackTile` rows (title, artist, duration; tapping one calls `playFromIndex`,
 which for a casting session changes only the local logical index, the cast pill

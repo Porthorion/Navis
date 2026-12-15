@@ -16045,6 +16045,95 @@ void main() {
       });
     }
 
+    testWidgets('A2: a second finger tapping Pause during a held pull '
+        'neither throws nor moves the player; the sheet ends at a stop', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final g = await hold(tester, onActions(tester), -100);
+      expect(header, findsOneWidget, reason: 'the sheet is rising');
+      final g2 = await tester.startGesture(tester.getCenter(pause.first));
+      await g2.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      await g.up();
+      await bounded(tester);
+      expect(tester.takeException(), isNull);
+      expect(expanded(container), isTrue);
+      expect(tester.getTopLeft(find.byType(NowPlayingScreen)).dy, 0);
+      // At a stop, never mid-travel: Hidden (no header), Peek (three rows
+      // under it) or Full (the full layer is mounted).
+      final atFull = sheetRow.evaluate().isNotEmpty;
+      final atPeek = header.evaluate().isNotEmpty && !atFull;
+      expect(
+        !atPeek || peekRows.evaluate().length == 3,
+        isTrue,
+        reason: 'a Peek shows exactly three rows',
+      );
+    });
+
+    testWidgets('A2: the sheet unmounting mid-claim (rotate away and back) '
+        'drops the claim: the next down fling on the cover collapses', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      final g = await hold(tester, onActions(tester), -120);
+      setAdaptiveTestViewport(tester, const Size(844, 390));
+      await tester.pump(const Duration(milliseconds: 100));
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pump(const Duration(milliseconds: 100));
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(expanded(container), isTrue);
+      // The sheet is back at Hidden (a rotation rebuilds the screen), so a down
+      // fling on the cover is the player's own collapse again.
+      await tester.flingFrom(onCover(tester), const Offset(0, 400), 1500);
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a plain tap on the action row cast button opens the picker '
+        'with the relay attached', (tester) async {
+      await open(tester, casting: true);
+      await tester.tap(find.byTooltip('Cast to Device'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.byKey(const ValueKey<String>('castDevicePicker')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a plain tap on the transport Pause toggles with the relay '
+        'attached', (tester) async {
+      final handler = _TransportRecordingHandler();
+      await open(tester, handler: handler);
+      await tester.tap(pause.first);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(handler.calls, <String>['pause']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Back during a pull returns the sheet and the next pull '
+        'starts clean', (tester) async {
+      final container = await open(tester);
+      final g = await hold(tester, onActions(tester), -150);
+      expect(header, findsOneWidget, reason: 'the sheet is rising');
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 16));
+      await g.moveBy(const Offset(0, -200));
+      await g.up();
+      await bounded(tester);
+      expect(expanded(container), isTrue);
+      expect(header, findsNothing, reason: 'Back returned the sheet to Hidden');
+      final g2 = await hold(tester, onActions(tester), -120);
+      expect(header, findsOneWidget, reason: 'the next pull starts clean');
+      await g2.up();
+      await bounded(tester);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a slow drag that starts on the seek bar never pulls the sheet '
         '(A4)', (tester) async {
       final container = await open(tester);

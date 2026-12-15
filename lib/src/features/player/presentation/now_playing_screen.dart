@@ -106,9 +106,9 @@ enum _NpLayout {
   upNext,
   justTheMusic;
 
-  /// Cover with What's Next is retired on phones (QU1): a stored `upNext`
-  /// (a Look, a preset, diagnostics) renders Cover First there. Tablets and
-  /// desktop keep it.
+  /// Cover with What's Next is retired where the phone-style body runs (QU1,
+  /// [nowPlayingUpNextRetired]): a stored `upNext` (a Look, a preset,
+  /// diagnostics) renders Cover First there. Wide tablets and desktop keep it.
   static _NpLayout parse(String value, {required bool phone}) =>
       switch (value) {
         'coverFirst' => coverFirst,
@@ -615,7 +615,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         // The body gets the width inside the SafeArea's side insets.
         MediaQuery.sizeOf(context).width -
                 MediaQuery.paddingOf(context).horizontal <
-            760;
+            kNowPlayingPhoneBodyWidth;
 
     // The Mini Player window and compact-wide landscape always render
     // Classic; the desktop stage renders the stored layout.
@@ -628,7 +628,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             // Cover with What's Next is retired wherever the phone-style body
             // runs (phones and portrait tablets under the wide breakpoint);
             // the stored value stays, so a tablet turned wide shows it again.
-            phone: adaptiveContext.isPhoneFormFactor || phoneBody,
+            phone: nowPlayingUpNextRetired(
+              adaptiveContext,
+              bodyWidth:
+                  MediaQuery.sizeOf(context).width -
+                  MediaQuery.paddingOf(context).horizontal,
+            ),
           );
     final mediaQuery = MediaQuery.of(context);
     final flutterView = View.maybeOf(context);
@@ -2689,7 +2694,18 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       nextSongId: nextSongId,
       coverArtId: nextSong?.coverArt,
     );
-    _scheduleUpNextThumbPrefetch(playback);
+    // Only the phone-style body hosts the queue sheet; the tablet, desktop
+    // stage, Mini Player and wide embeds have no rows to warm.
+    if (!widget.wideEmbeddedMode &&
+        !widget.compactWideLandscapeMode &&
+        !widget.desktopStage &&
+        !widget.miniPlayerWindow &&
+        !resolveAdaptiveContextFor(context).desktopRuntime &&
+        MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal <
+            kNowPlayingPhoneBodyWidth) {
+      _scheduleUpNextThumbPrefetch(playback);
+    }
 
     // Clear any open overlay panel when the player collapses in compact-wide
     // mode so it does not reappear the next time the user expands the player.

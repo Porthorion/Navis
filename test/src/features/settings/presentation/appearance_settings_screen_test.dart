@@ -2566,6 +2566,21 @@ void main() {
       );
     });
 
+    testWidgets('a stored upNext on a 744x1133 tablet shows Cover First '
+        'selected (the screen renders the phone body there)', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(744, 1133));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'upNext',
+      );
+      expect(tile('upNext'), findsNothing);
+      expect(
+        tester.widget<RadioGroup<String>>(selector).groupValue,
+        'coverFirst',
+      );
+    });
+
     testWidgets('a stored justTheMusic is selected and its sub names what '
         'moved', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));

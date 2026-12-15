@@ -799,7 +799,10 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
       ),
     );
     // Cover with What's Next is retired on phones (QU1): drawn as Cover First.
-    final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
+    final phone = nowPlayingUpNextRetired(
+      resolveAdaptiveContextFor(context),
+      bodyWidth: MediaQuery.sizeOf(context).width,
+    );
     final layout =
         const <String>{
               'classic',

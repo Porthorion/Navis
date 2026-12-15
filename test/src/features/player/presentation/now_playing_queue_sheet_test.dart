@@ -636,7 +636,7 @@ void main() {
       );
     });
 
-    testWidgets('a moderate claimed fling stops at half, not full', (
+    testWidgets('a moderate claimed fling stops at the peek, not full', (
       tester,
     ) async {
       final relay = PlayerSheetInnerDrag();
@@ -651,7 +651,7 @@ void main() {
       expect(sheet(tester).debugValue, lessThan(0.95));
     });
 
-    testWidgets('a downward fling from half goes back to the peek', (
+    testWidgets('a downward fling from the peek goes to hidden', (
       tester,
     ) async {
       final relay = PlayerSheetInnerDrag();
@@ -738,7 +738,7 @@ void main() {
     );
   });
 
-  group('FL1: a fast upward fling skips the half stop', () {
+  group('FL1: a fast upward fling goes straight to full', () {
     // A claimed fling from the rest after a short drag of [drag] dp up.
     Future<ProviderContainer> claimed(
       WidgetTester tester,
@@ -777,7 +777,7 @@ void main() {
       expect(container.read(queueOverlayVisibleProvider), isTrue);
     });
 
-    testWidgets('a moderate fling released past the half stop goes to full', (
+    testWidgets('a moderate fling released past the peek stop goes to full', (
       tester,
     ) async {
       final container = await claimed(tester, 500, -800);
@@ -785,7 +785,9 @@ void main() {
       expect(sheet(tester).debugValue, 1);
     });
 
-    testWidgets('a slow release near half rests at half', (tester) async {
+    testWidgets('a slow release near the peek rests at the peek', (
+      tester,
+    ) async {
       final container = await claimed(tester, 250, 0);
       expect(container.read(queueOverlayVisibleProvider), isFalse);
       expect(sheet(tester).debugValue, inExclusiveRange(0.1, 0.95));
@@ -1250,6 +1252,7 @@ void main() {
         0,
         reason: 'under the finger',
       );
+
       s.dragEnd(-1500);
       await settle(tester);
       expect(container.read(queueOverlayVisibleProvider), isTrue);

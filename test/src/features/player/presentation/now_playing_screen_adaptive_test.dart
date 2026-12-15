@@ -877,9 +877,11 @@ void main() {
     }, skip: !sqliteAvailable);
   });
 
-  testWidgets('QU1 D precaches exactly the next 10 upcoming thumbs at the '
-      'row size and cache key', (tester) async {
-    setAdaptiveTestViewport(tester, const Size(390, 844));
+  Future<List<String>> prefetchedUpNextKeys(
+    WidgetTester tester,
+    Size size,
+  ) async {
+    setAdaptiveTestViewport(tester, size);
     final coordinator = _RecordingCoverArtCoordinator();
     final ids = List<String>.generate(16, (i) => 'song-$i');
     final container = _createContainer(
@@ -912,27 +914,33 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
 
+    return coordinator.keys;
+  }
+
+  String upNextKey(String id) =>
+      coverArtImageCacheKey('art-$id', kCoverArtStandardSize, revision: 3);
+
+  testWidgets('QU1 D precaches exactly the next 10 upcoming thumbs at the '
+      'row size and cache key', (tester) async {
+    final keys = await prefetchedUpNextKeys(tester, const Size(390, 844));
     final upcoming = <String>{
-      for (final id in ids.skip(3).take(10))
-        coverArtImageCacheKey('art-$id', kCoverArtStandardSize, revision: 3),
+      for (var i = 3; i < 13; i++) upNextKey('song-$i'),
     };
-    expect(coordinator.keys.toSet().intersection(upcoming), upcoming);
+    expect(keys.toSet().intersection(upcoming), upcoming);
     for (final id in <String>['song-0', 'song-1', 'song-13', 'song-14']) {
-      expect(
-        coordinator.keys,
-        isNot(
-          contains(
-            coverArtImageCacheKey(
-              'art-$id',
-              kCoverArtStandardSize,
-              revision: 3,
-            ),
-          ),
-        ),
-        reason: '$id is not within the next 10',
-      );
+      expect(keys, isNot(contains(upNextKey(id))), reason: '$id not in 10');
     }
   }, skip: !sqliteAvailable);
+
+  for (final size in const <Size>[Size(800, 1280), Size(1280, 800)]) {
+    testWidgets('QU1 fix1b: a tablet body ($size) has no queue sheet, so it '
+        'warms no up-next thumbs', (tester) async {
+      final keys = await prefetchedUpNextKeys(tester, size);
+      for (var i = 3; i < 13; i++) {
+        expect(keys, isNot(contains(upNextKey('song-$i'))));
+      }
+    }, skip: !sqliteAvailable);
+  }
 
   testWidgets('Server Mix starts from a remote song with a library copy', (
     tester,

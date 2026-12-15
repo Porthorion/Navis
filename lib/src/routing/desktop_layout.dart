@@ -474,6 +474,21 @@ AdaptiveShellMode resolveAdaptiveShellMode({
 bool phoneFormFactorFor({required bool desktopRuntime, required Size size}) =>
     !desktopRuntime && size.shortestSide < kAdaptiveMediumWidth;
 
+/// Body width under which Now Playing runs the phone-style body (portrait
+/// tablets included): the layout picker, its preview and the screen all
+/// retire Cover with What's Next there.
+const double kNowPlayingPhoneBodyWidth = 760;
+
+/// Cover with What's Next is retired wherever the phone-style body runs: phone
+/// form factors and touch tablets narrower than [kNowPlayingPhoneBodyWidth].
+/// One rule for the screen, the Appearance picker and its preview stage.
+bool nowPlayingUpNextRetired(
+  AdaptiveContext adaptive, {
+  required double bodyWidth,
+}) =>
+    adaptive.isPhoneFormFactor ||
+    (!adaptive.desktopRuntime && bodyWidth < kNowPlayingPhoneBodyWidth);
+
 AdaptiveContext resolveAdaptiveContext({
   required bool desktopRuntime,
   required Size viewportSize,

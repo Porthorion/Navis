@@ -393,10 +393,15 @@ class _NowPlayingLayoutOption extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final adaptive = resolveAdaptiveContextFor(context);
     final desktop = adaptive.desktopRuntime;
-    // Cover with What's Next is retired on phones (QU1): they get three.
+    // Cover with What's Next is retired where the phone-style body runs (QU1): three layouts there.
     final layouts = <String>[
       for (final key in _builtNowPlayingLayouts)
-        if (key != 'upNext' || !adaptive.isPhoneFormFactor) key,
+        if (key != 'upNext' ||
+            !nowPlayingUpNextRetired(
+              adaptive,
+              bodyWidth: MediaQuery.sizeOf(context).width,
+            ))
+          key,
     ];
     final shown = layouts.contains(value) ? value : 'coverFirst';
     // Layout names do not fit as segments on a phone (long names clip), so a
