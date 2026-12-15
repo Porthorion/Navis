@@ -116,11 +116,18 @@ Located in `lib/src/providers/app_providers.dart`:
     An unavailable saved source retains the existing explicit
     Play fallback to recent/liked music.
   - Five seconds after the overlay appears, its recovery panel offers Restart
-    Navis and Copy details alongside secondary cache reset and sign-out. Android
-    restart uses MainActivity's device channel to launch a NEW_TASK|CLEAR_TASK
-    activity and kill the old process. The same PlaybackRecoveryService owns
-    clipboard copying; About's version row exposes it through a hidden long-press
-    and the existing AppNotice confirmation.
+    Navis and Copy details alongside secondary cache reset and sign-out. The
+    playback recovery sheet offers the same two actions (Restart Navis on
+    Android only; Copy Details keeps the sheet open and shows the AppNotice).
+    Android restart uses MainActivity's device channel to launch a
+    NEW_TASK|CLEAR_TASK activity and kill the old process. The same
+    PlaybackRecoveryService owns clipboard copying; About's version row exposes
+    it through a hidden long-press and the existing AppNotice confirmation.
+    A play, add, play-next or radio tap that arrives while the handler is still
+    initializing waits for the bootstrap attempt (at most its five-second
+    deadline, via `AudioBootstrapController.settled`) instead of failing; past
+    the deadline or after a failure it opens the recovery sheet (radio shows
+    its error notice). Queue edits keep the synchronous guard.
   - Android Auto can invoke Dart before `MainActivity` exists. Navis creates
     the provider container and starts audio bootstrap immediately, while
     `AndroidUiBootstrapGate` defers `SystemChrome`, notification, diagnostics

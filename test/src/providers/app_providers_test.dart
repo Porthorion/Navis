@@ -2142,6 +2142,142 @@ void main() {
       expect(container.read(audioHandlerStateProvider), same(handler));
     });
 
+    group('settled()', () {
+      ProviderContainer settledContainer(
+        FutureOr<NavisPlaybackHandler> Function() initialize, {
+        Duration timeout = const Duration(seconds: 5),
+      }) {
+        final container = ProviderContainer(
+          overrides: [
+            audioBootstrapTimeoutProvider.overrideWithValue(timeout),
+            audioBootstrapRetryDelayProvider.overrideWithValue(
+              const Duration(hours: 1),
+            ),
+            audioHandlerInitializerProvider.overrideWithValue(
+              () async => await initialize(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      test('completes when the attempt is ready', () async {
+        final handler = _FakePlaybackHandler();
+        addTearDown(handler.dispose);
+        final pending = Completer<NavisPlaybackHandler>();
+        final container = settledContainer(() => pending.future);
+        final controller = container.read(
+          audioBootstrapControllerProvider.notifier,
+        );
+
+        controller.ensureInitialized();
+        var done = false;
+        final waiting = controller.settled().then((_) => done = true);
+        await Future<void>.delayed(Duration.zero);
+        expect(done, isFalse);
+
+        pending.complete(handler);
+        await waiting;
+        expect(
+          container.read(audioBootstrapControllerProvider).isReady,
+          isTrue,
+        );
+      });
+
+      test('completes when the attempt fails', () async {
+        final container = settledContainer(() => throw StateError('boom'));
+        final controller = container.read(
+          audioBootstrapControllerProvider.notifier,
+        )..ensureInitialized();
+        await controller.settled();
+        expect(
+          container.read(audioBootstrapControllerProvider).status,
+          AudioBootstrapStatus.failed,
+        );
+      });
+
+      test(
+        'completes at the deadline without joining the stuck construction',
+        () async {
+          final stuck = Completer<NavisPlaybackHandler>();
+          final late = _FakePlaybackHandler();
+          addTearDown(() async {
+            if (!stuck.isCompleted) stuck.complete(late);
+            await Future<void>.delayed(Duration.zero);
+            await late.dispose();
+          });
+          final container = settledContainer(
+            () => stuck.future,
+            timeout: const Duration(milliseconds: 40),
+          );
+
+          final controller = container.read(
+            audioBootstrapControllerProvider.notifier,
+          )..ensureInitialized();
+          await controller.settled();
+
+          final state = container.read(audioBootstrapControllerProvider);
+          expect(state.status, AudioBootstrapStatus.failed);
+          expect(state.timedOut, isTrue);
+          expect(stuck.isCompleted, isFalse);
+        },
+      );
+
+      test('returns at once when not initializing', () async {
+        final handler = _FakePlaybackHandler();
+        addTearDown(handler.dispose);
+        var calls = 0;
+        final container = settledContainer(() {
+          calls++;
+          return handler;
+        });
+        final controller = container.read(
+          audioBootstrapControllerProvider.notifier,
+        );
+        await controller.retry();
+        await controller.settled();
+        expect(calls, 1);
+      });
+
+      test('is released when the session is torn down mid-wait', () async {
+        final stuck = Completer<NavisPlaybackHandler>();
+        final late = _FakePlaybackHandler();
+        addTearDown(() async {
+          if (!stuck.isCompleted) stuck.complete(late);
+          await Future<void>.delayed(Duration.zero);
+          await late.dispose();
+        });
+        final container = settledContainer(() => stuck.future);
+        final controller = container.read(
+          audioBootstrapControllerProvider.notifier,
+        );
+        controller.ensureInitialized();
+        final waiting = controller.settled();
+        await Future<void>.delayed(Duration.zero);
+
+        await controller.abortForSessionTeardown();
+        await waiting.timeout(const Duration(seconds: 1));
+
+        expect(
+          container.read(audioBootstrapControllerProvider).status,
+          AudioBootstrapStatus.failed,
+        );
+      });
+
+      test('does not start an attempt nobody started', () async {
+        var calls = 0;
+        final container = settledContainer(() {
+          calls++;
+          return _FakePlaybackHandler();
+        });
+        await container
+            .read(audioBootstrapControllerProvider.notifier)
+            .settled();
+        expect(calls, 0);
+      });
+    });
+
     test('session reset waits for an in-flight audio bootstrap', () async {
       final initializer = Completer<NavisPlaybackHandler>();
       final handler = _FakePlaybackHandler();

@@ -179,7 +179,8 @@ class QueueController extends Notifier<List<String>> {
     List<String>? originalOrder,
   }) async {
     final selectionEpoch = ++_regularSelectionEpoch;
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
+    if (selectionEpoch != _regularSelectionEpoch) return;
     _markRegularQueueReplacement(notify: notifyMixSessionReset);
     final normalized = _normalizeSongIds(ids);
     if (normalized.isEmpty) {
@@ -214,7 +215,8 @@ class QueueController extends Notifier<List<String>> {
     List<String>? originalOrder,
   }) async {
     final selectionEpoch = ++_regularSelectionEpoch;
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
+    if (selectionEpoch != _regularSelectionEpoch) return;
     _markRegularQueueReplacement(notify: notifyMixSessionReset);
     if (songs.isEmpty) {
       await handler.clearQueue();
@@ -241,7 +243,7 @@ class QueueController extends Notifier<List<String>> {
     if (normalizedId.isEmpty) {
       return;
     }
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
     await handler.addToQueue(<String>[normalizedId]);
     _relinkLater(<String>[normalizedId].where(_isRemoteId));
     _prewarmLyricsForIds(<String>[normalizedId]);
@@ -249,7 +251,8 @@ class QueueController extends Notifier<List<String>> {
 
   Future<void> addTableData(List<SongsTableData> songs) async {
     if (songs.isEmpty) return;
-    await _requireHandler().addToQueue(
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
+    await handler.addToQueue(
       songs.map((song) => song.id).toList(growable: false),
       expandMatchFlows: false,
     );
@@ -266,7 +269,7 @@ class QueueController extends Notifier<List<String>> {
     Random? random,
   }) async {
     if (songs.isEmpty) return const <String>[];
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
     if (handler is QueueBatchEditor) {
       final result = await (handler as QueueBatchEditor).mergeIntoUpcoming(
         songs,
@@ -286,7 +289,7 @@ class QueueController extends Notifier<List<String>> {
   Future<List<String>> insertRuns(List<QueueInsertRun> runs) async {
     final songs = <SongsTableData>[for (final run in runs) ...run.songs];
     if (songs.isEmpty) return const <String>[];
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
     if (handler is QueueBatchEditor) {
       final result = await (handler as QueueBatchEditor).insertQueueRuns(runs);
       _relinkLater(_remoteRowIds(songs));
@@ -301,7 +304,7 @@ class QueueController extends Notifier<List<String>> {
     if (normalizedId.isEmpty) {
       return;
     }
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
     await handler.playNext(<String>[normalizedId]);
     _relinkLater(<String>[normalizedId].where(_isRemoteId));
     _prewarmLyricsForIds(<String>[normalizedId]);
@@ -321,7 +324,8 @@ class QueueController extends Notifier<List<String>> {
     List<String>? originalOrder,
   }) async {
     final selectionEpoch = ++_regularSelectionEpoch;
-    final handler = _requireHandler();
+    final handler = ref.read(audioHandlerProvider) ?? await _awaitHandler();
+    if (selectionEpoch != _regularSelectionEpoch) return;
     _markRegularQueueReplacement(notify: notifyMixSessionReset);
     if (songs.isEmpty) {
       await handler.clearQueue();
@@ -900,6 +904,16 @@ class QueueController extends Notifier<List<String>> {
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toList(growable: false);
+  }
+
+  /// The handler, waiting for a startup attempt in progress (at most its
+  /// bootstrap deadline). Starting playback uses this; queue edits keep the
+  /// synchronous [_requireHandler] guard. Callers use
+  /// `ref.read(audioHandlerProvider) ?? await _awaitHandler()` so the common
+  /// case stays synchronous.
+  Future<NavisPlaybackHandler> _awaitHandler() async {
+    await ref.read(audioBootstrapControllerProvider.notifier).settled();
+    return _requireHandler();
   }
 
   NavisPlaybackHandler _requireHandler() {
