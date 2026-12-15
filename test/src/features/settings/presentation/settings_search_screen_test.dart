@@ -606,6 +606,21 @@ void main() {
       );
     });
 
+    testWidgets('the Wi-Fi and cellular Max Bitrate results differ by path', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, 'max bitrate');
+      expect(
+        find.textContaining(_l10n.playbackSettingsWifiSectionTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(_l10n.playbackSettingsCellularSectionTitle),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('tablet: Enter opens the first result', (tester) async {
       await _pump(tester, size: const Size(800, 1200));
       await _type(tester, 'consistent');

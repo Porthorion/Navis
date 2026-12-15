@@ -185,7 +185,7 @@
   "settingsSearchKeywordsCastCompatibility": "cast compatibility flags workaround quirks tv",
   "settingsSearchKeywordsCastAudioProcessing": "cast audio processing equalizer replaygain speed dsp tv",
   "settingsSearchKeywordsScrobbling": "listenbrainz lastfm history listens",
-  "settingsSearchKeywordsSyncMobileData": "wifi metered cellular battery background",
+  "settingsSearchKeywordsSyncMobileData": "stop using mobile data cellular data usage wifi metered battery background",
   "settingsSearchKeywordsCoverArtCache": "images artwork covers precache",
   "settingsSearchKeywordsResetCache": "clear delete rebuild library data",
   "settingsSearchKeywordsThemeMode": "dark light oled auto night system theme schedule",

@@ -52,6 +52,7 @@ typedef _Row = ({
   _Kind kind,
   bool desktop,
   bool pending,
+  List<SettingsSearchItem>? items,
 });
 
 _Row _r(
@@ -61,6 +62,7 @@ _Row _r(
   List<String> expected, {
   bool desktop = false,
   bool pending = false,
+  List<SettingsSearchItem>? items,
 }) => (
   id: id,
   query: query,
@@ -68,6 +70,7 @@ _Row _r(
   kind: kind,
   desktop: desktop,
   pending: pending,
+  items: items,
 );
 
 const _a = _Kind.exact;
@@ -84,13 +87,31 @@ final _rows = <_Row>[
   _r('6', 'no gap between songs', _f, ['Enable Gapless Playback']),
   _r('7', 'fade songs into each other', _f, ['Enable Cross-Fade']),
   _r('8', 'crossfade length', _d, ['Cross-fade duration', 'Enable Cross-Fade']),
-  _r('9', 'stop using mobile data', _f, [
-    'Background Sync Only on Unmetered Networks',
-    'Max Bitrate',
-    'Wi-Fi Only Downloads',
-  ]),
-  _r('10', 'save data', _f, ['Max Bitrate']),
-  _r('11', 'better sound quality', _f, ['Max Bitrate', 'Preferred Format']),
+  _r(
+    '9',
+    'stop using mobile data',
+    _f,
+    [
+      'Background Sync Only on Unmetered Networks',
+      'Max Bitrate',
+      'Wi-Fi Only Downloads',
+    ],
+    items: [SettingsSearchItem.syncMobileData],
+  ),
+  _r(
+    '10',
+    'save data',
+    _f,
+    ['Max Bitrate'],
+    items: [SettingsSearchItem.cellularBitrate],
+  ),
+  _r(
+    '11',
+    'better sound quality',
+    _f,
+    ['Max Bitrate', 'Preferred Format'],
+    items: [SettingsSearchItem.wifiBitrate, SettingsSearchItem.wifiFormat],
+  ),
   _r('12', 'flac', _a, ['Preferred Format', 'Transcode Format']),
   _r('13', 'download quality', _a, ['Download Quality']),
   _r('14', 'download on wifi only', _f, ['Wi-Fi Only Downloads']),
@@ -246,9 +267,21 @@ void main() {
         ).take(3))
           hit.entry.title,
       ];
-      final pass = row.expected.any(
-        (e) => top.any((t) => t.toLowerCase() == e.toLowerCase()),
-      );
+      // A row with `items` compares the entry, not the title: the Wi-Fi and
+      // cellular rows share their titles.
+      final topItems = [
+        for (final hit in searchSettings(
+          row.query,
+          entries[row.desktop]!,
+          lexicon: _lexicon,
+        ).take(3))
+          hit.entry.item,
+      ];
+      final pass = row.items != null
+          ? row.items!.any(topItems.contains)
+          : row.expected.any(
+              (e) => top.any((t) => t.toLowerCase() == e.toLowerCase()),
+            );
       final needsP5 = _needsP5.contains(row.id);
       out.writeln(
         '${row.pending

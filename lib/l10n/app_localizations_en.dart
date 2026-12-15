@@ -555,7 +555,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsSyncMobileData =>
-      'wifi metered cellular battery background';
+      'stop using mobile data cellular data usage wifi metered battery background';
 
   @override
   String get settingsSearchKeywordsCoverArtCache =>

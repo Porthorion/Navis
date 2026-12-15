@@ -1057,7 +1057,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsSyncMobileData.
   ///
   /// In en, this message translates to:
-  /// **'wifi metered cellular battery background'**
+  /// **'stop using mobile data cellular data usage wifi metered battery background'**
   String get settingsSearchKeywordsSyncMobileData;
 
   /// No description provided for @settingsSearchKeywordsCoverArtCache.
