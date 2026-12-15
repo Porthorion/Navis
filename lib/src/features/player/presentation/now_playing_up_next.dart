@@ -83,6 +83,9 @@ double nowPlayingQueueHeaderHeight(BuildContext context) {
   );
 }
 
+/// The padding under the peek's last row (the sheet clips what is below it).
+const double nowPlayingUpNextPeekBottomPad = 8;
+
 /// Height of the peek for [rows] rows: top pad, header, rows, bottom pad.
 double nowPlayingUpNextPeekHeight(
   BuildContext context,
@@ -92,7 +95,7 @@ double nowPlayingUpNextPeekHeight(
     12 +
     (compact ? nowPlayingQueueHeaderHeight(context) : 48) +
     rows * nowPlayingUpNextRowHeight(context, compact: compact) +
-    8;
+    nowPlayingUpNextPeekBottomPad;
 
 /// The gap between the action row and the phone peek's top.
 const double nowPlayingUpNextRowGap = 14;

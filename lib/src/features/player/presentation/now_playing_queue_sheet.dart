@@ -105,6 +105,11 @@ class NowPlayingQueueSheet extends ConsumerStatefulWidget {
       NowPlayingQueueSheetState();
 }
 
+/// The grip above the list: gap over it, its height, both with the list's top.
+const double _handleGap = 8;
+const double _handleHeight = 4;
+const double _handleExtent = _handleGap + _handleHeight;
+
 class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
@@ -704,7 +709,9 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
               // part it does not need yet, so the list never changes size.
               final topPad = (safeTop - ((1 - progress) * _range + stripShift))
                   .clamp(0.0, safeTop);
-              final surfaceColor = theme.colorScheme.surfaceContainerLow;
+              // The list's own fill: the band behind the status bar and the grip
+              // is the same colour as the rows under it (one surface).
+              final surfaceColor = theme.colorScheme.surface;
               final onLight =
                   ThemeData.estimateBrightnessForColor(surfaceColor) ==
                   Brightness.light;
@@ -729,10 +736,10 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                           children: <Widget>[
                             Center(
                               child: Padding(
-                                padding: const EdgeInsets.only(top: 8),
+                                padding: const EdgeInsets.only(top: _handleGap),
                                 child: Container(
                                   width: 22,
-                                  height: 4,
+                                  height: _handleHeight,
                                   decoration: BoxDecoration(
                                     color: theme.colorScheme.onSurfaceVariant
                                         .withValues(alpha: 0.4),
@@ -742,21 +749,44 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
                               ),
                             ),
                             Expanded(
-                              child: QueueSheet(
-                                scrollController: _scroll,
-                                sheetDragActive: _drag.draggingSheet || !isFull,
-                                onReorderDragChanged: _drag.setReorderActive,
-                                onItemSwipeActiveChanged: _drag.setItemSwiping,
-                                onClose: _goHidden,
-                                embeddedMode: true,
-                                showBottomBar: true,
-                                showCloseButton: false,
-                                collapseButton: true,
-                                bandsReveal: reveal,
-                                listInteractive: _rowsLive,
-                                barReveal: reveal,
-                                // At the Peek the header is the way to Full.
-                                onHeaderTap: isFull ? null : _goFull,
+                              // Below the Full the list ends under the Peek's
+                              // last row: nothing paints in the padding or the
+                              // gesture-inset strip (whole rows only).
+                              child: ClipRect(
+                                clipper: _ListBottomClipper(
+                                  // Screen y of the list's last painted
+                                  // pixel: under the Peek's last row, easing
+                                  // to the surface's bottom over the reveal;
+                                  // the surface is translated, so move it
+                                  // into the list's own coordinates.
+                                  (_range -
+                                          nowPlayingUpNextPeekBottomPad +
+                                          (widget.bottomInset +
+                                                  nowPlayingUpNextPeekBottomPad) *
+                                              reveal) -
+                                      ((1 - progress) * _range +
+                                          stripShift +
+                                          topPad +
+                                          _handleExtent),
+                                ),
+                                child: QueueSheet(
+                                  scrollController: _scroll,
+                                  sheetDragActive:
+                                      _drag.draggingSheet || !isFull,
+                                  onReorderDragChanged: _drag.setReorderActive,
+                                  onItemSwipeActiveChanged:
+                                      _drag.setItemSwiping,
+                                  onClose: _goHidden,
+                                  embeddedMode: true,
+                                  showBottomBar: true,
+                                  showCloseButton: false,
+                                  collapseButton: true,
+                                  bandsReveal: reveal,
+                                  listInteractive: _rowsLive,
+                                  barReveal: reveal,
+                                  // At the Peek the header is the way to Full.
+                                  onHeaderTap: isFull ? null : _goFull,
+                                ),
                               ),
                             ),
                           ],
@@ -843,4 +873,19 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
       ],
     );
   }
+}
+
+/// Clips its child at [bottom] (the child's own coordinates): the list paints
+/// no row under the Peek's last one, nor in the gesture-inset strip.
+class _ListBottomClipper extends CustomClipper<Rect> {
+  const _ListBottomClipper(this.bottom);
+
+  final double bottom;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, size.width, math.max(0, bottom));
+
+  @override
+  bool shouldReclip(_ListBottomClipper old) => old.bottom != bottom;
 }

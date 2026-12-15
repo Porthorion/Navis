@@ -1,5 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -1517,6 +1520,114 @@ void main() {
         );
         semantics.dispose();
       });
+    });
+  });
+
+  // QU1 fix 2: fidelity gaps against the F2 board.
+  group('fidelity', () {
+    Future<void> toPeek(WidgetTester tester) async {
+      sheet(tester)
+        ..dragStart()
+        ..dragUpdate(-300)
+        ..dragEnd(0);
+      await settle(tester);
+    }
+
+    // Whether any QueueTrackRow is under [p] in a hit test (the clip hides a
+    // row from the hit test exactly where it hides it from the eye).
+    bool rowAt(WidgetTester tester, Offset p) {
+      final result = HitTestResult();
+      tester.binding.hitTestInView(result, p, tester.view.viewId);
+      final rows = find
+          .byType(QueueTrackRow)
+          .evaluate()
+          .map((e) => e.renderObject)
+          .toSet();
+      return result.path.any((e) {
+        var o = e.target is RenderObject ? e.target as RenderObject : null;
+        for (; o != null; o = o.parent) {
+          if (rows.contains(o)) return true;
+        }
+        return false;
+      });
+    }
+
+    testWidgets('Peek paints whole rows only: none reaches into the inset '
+        'strip', (tester) async {
+      await pumpSheet(tester, inset: 34);
+      await toPeek(tester);
+      const body = 844.0;
+      var whole = 0;
+      for (final e in sheetRows.evaluate()) {
+        final r = tester.getRect(find.byWidget(e.widget));
+        if (r.top < 0) continue;
+        // Whole inside the body: painted. Anything else: not painted at all,
+        // neither its top sliver nor the part in the inset strip.
+        final fits = r.bottom <= body + 1;
+        if (fits) whole++;
+        for (final y in <double>[r.top + 2, r.center.dy]) {
+          expect(
+            rowAt(tester, Offset(200, y)),
+            fits,
+            reason: 'row $r at y=$y (whole rows only)',
+          );
+        }
+      }
+      expect(whole, greaterThanOrEqualTo(1));
+    });
+
+    testWidgets('the band behind the status bar is the list\'s own surface '
+        'colour', (tester) async {
+      final container = await pumpSheet(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      final surface =
+          tester
+                  .widget<DecoratedBox>(
+                    find
+                        .ancestor(
+                          of: find.byType(QueueSheet),
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(
+        surface.color,
+        Theme.of(tester.element(find.byType(QueueSheet))).colorScheme.surface,
+      );
+    });
+
+    testWidgets('the current row title and the Shuffle / Save labels and '
+        'icons use the accent (primary) role, Clear the error role', (
+      tester,
+    ) async {
+      final container = await pumpSheet(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      final scheme = Theme.of(tester.element(find.byType(QueueSheet)))
+          .colorScheme;
+      Color? textColor(Finder f) =>
+          DefaultTextStyle.of(tester.element(f)).style.color;
+      Color? iconColor(Finder f) => IconTheme.of(tester.element(f)).color;
+      final title = tester.widget<MarqueeText>(
+        find.widgetWithText(MarqueeText, 'Track song-2'),
+      );
+      expect(title.style.color, scheme.primary, reason: 'current row title');
+      for (final label in <String>['Shuffle', 'Save as Playlist']) {
+        expect(textColor(find.text(label)), scheme.primary, reason: label);
+        expect(
+          iconColor(find.text(label)),
+          scheme.primary,
+          reason: '$label icon',
+        );
+      }
+      expect(
+        textColor(find.text('Clear')),
+        scheme.error,
+        reason: 'Clear keeps its destructive role',
+      );
     });
   });
 }
