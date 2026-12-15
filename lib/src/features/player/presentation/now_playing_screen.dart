@@ -66,6 +66,7 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
@@ -3608,6 +3609,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final peekStop = nowPlayingPeekStopFit(
           context,
           bodyHeight: constraints.maxHeight,
+          maxRows: nowPlayingPeekRows(playback, ref.watch(queueProvider)),
           fits: reflowing == null
               ? null
               : widget.layout == _NpLayout.justTheMusic
@@ -3638,7 +3640,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // What the panel takes of the body at the Peek (its height and the
         // gap above it); the drag scales it by the sheet's progress.
         final peekPanel =
-            nowPlayingUpNextPeekHeight(context, peekStop.rows, compact: true) +
+            nowPlayingQueueSheetPeekHeight(context, peekStop.rows) +
             nowPlayingUpNextRowGap;
         // Capped to what the body can pay: a body too short for even the
         // header-only panel (split screen) lets the sheet overlay the rest.

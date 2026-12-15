@@ -7,11 +7,14 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
 import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider, songByIdProvider;
+import 'package:navis/src/routing/desktop_layout.dart'
+    show resolveAdaptiveContextFor;
 import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
@@ -86,6 +89,33 @@ double nowPlayingQueueHeaderHeight(BuildContext context) {
 /// The padding under the peek's last row (the sheet clips what is below it).
 const double nowPlayingUpNextPeekBottomPad = 8;
 
+/// Whether the queue sheet lays out the phone list here (compact rows, "Up
+/// Next" header): the rule `QueueSheet` uses for its phone bar. A touch tablet
+/// keeps the standard rows and header until its redesign. The Peek's reserve
+/// and clip read the row and header size from this one rule.
+bool nowPlayingQueueSheetPhoneList(BuildContext context) {
+  final adaptive = resolveAdaptiveContextFor(context);
+  return adaptive.isPhoneFormFactor &&
+      !adaptive.useCompactWideLandscape &&
+      !adaptive.desktopRuntime;
+}
+
+/// The tablet sheet header (not the phone's): 4 dp, a 48 dp button row, 4 dp
+/// and the divider.
+const double _tabletSheetHeaderHeight = 57;
+
+/// Height of the queue sheet's Peek for [rows] rows: top pad, the header the
+/// sheet draws here, rows (the list's own extent), bottom pad.
+double nowPlayingQueueSheetPeekHeight(BuildContext context, int rows) {
+  final phone = nowPlayingQueueSheetPhoneList(context);
+  return 12 +
+      (phone
+          ? nowPlayingQueueHeaderHeight(context)
+          : _tabletSheetHeaderHeight) +
+      rows * nowPlayingUpNextRowHeight(context, compact: phone) +
+      nowPlayingUpNextPeekBottomPad;
+}
+
 /// Height of the peek for [rows] rows: top pad, header, rows, bottom pad.
 double nowPlayingUpNextPeekHeight(
   BuildContext context,
@@ -141,19 +171,42 @@ double nowPlayingPeekReserveCap(NowPlayingPhoneLayout layout) {
       math.max<double>(0, layout.artSize - NowPlayingPhoneLayout.artFloorMin);
 }
 
+/// The rows the queue list paints at the Peek: the songs after the current
+/// one (the current row and History join over the reveal), with those a
+/// repeat-all queue wraps to; the empty-queue line when none. At least one
+/// row; the stop caps it at 3.
+int nowPlayingPeekRows(PlaybackSnapshot playback, List<String> queueIds) {
+  final playing = queuePlayingIndex(playback, queueIds);
+  final current = playing != null && playing >= 0 && playing < queueIds.length
+      ? playing
+      : null;
+  final upcoming = current == null
+      ? queueIds.length
+      : nowPlayingUpNextIndexes(
+          length: queueIds.length,
+          current: current,
+          repeatAll:
+              playback.repeatMode == AudioServiceRepeatMode.all ||
+              playback.repeatMode == AudioServiceRepeatMode.group,
+          count: 3,
+        ).length;
+  return math.max(1, upcoming);
+}
+
 /// The peek stop of a sheet that rests hidden: the largest of 3, 2 or 1 rows
-/// whose panel takes at most half of the body and that the body can pay for
-/// ([fits] is told the reserve, the panel plus [nowPlayingUpNextRowGap], and
-/// says whether its cover or band stays above its floor). None fit: the
-/// header-only peek (0 rows). `top` is the sheet's top there.
+/// (at most [maxRows], what the queue has to show) whose panel takes at most
+/// half of the body and that the body can pay for ([fits] is told the
+/// reserve, the panel plus [nowPlayingUpNextRowGap], and says whether its
+/// cover or band stays above its floor). None fit: the header-only peek (0
+/// rows). `top` is the sheet's top there.
 ({double top, int rows}) nowPlayingPeekStopFit(
   BuildContext context, {
   required double bodyHeight,
+  int maxRows = 3,
   bool Function(double reserve)? fits,
 }) {
-  double panel(int rows) =>
-      nowPlayingUpNextPeekHeight(context, rows, compact: true);
-  var rows = 3;
+  double panel(int rows) => nowPlayingQueueSheetPeekHeight(context, rows);
+  var rows = math.min(3, maxRows);
   while (rows > 0 &&
       (panel(rows) > bodyHeight / 2 ||
           !(fits?.call(panel(rows) + nowPlayingUpNextRowGap) ?? true))) {
@@ -373,7 +426,10 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
     );
 
     final panel = Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      padding: const EdgeInsets.only(
+        top: 12,
+        bottom: nowPlayingUpNextPeekBottomPad,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[

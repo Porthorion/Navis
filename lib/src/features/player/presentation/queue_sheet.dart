@@ -17,6 +17,8 @@ import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/player/presentation/queue_up_next_list.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/features/player/presentation/queue_unavailable_tracks.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart'
+    show nowPlayingQueueSheetPhoneList;
 import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider;
@@ -100,9 +102,7 @@ class QueueSheet extends ConsumerWidget {
     // window edge and that has room for a labelled bar; the other hosts keep
     // the header actions.
     final phoneBar =
-        adaptive.isPhoneFormFactor &&
-        !adaptive.useCompactWideLandscape &&
-        !adaptive.desktopRuntime &&
+        nowPlayingQueueSheetPhoneList(context) &&
         (!embeddedMode || showBottomBar);
     final inset = adaptive.desktopRuntime ? 0.0 : _queueBottomInset(context);
     // Embedded panels (floating window, compact wide sheet, side panel) and

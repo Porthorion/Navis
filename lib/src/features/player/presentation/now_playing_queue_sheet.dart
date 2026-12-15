@@ -429,7 +429,11 @@ class NowPlayingQueueSheetState extends ConsumerState<NowPlayingQueueSheet>
 
   /// A slow release above this settles at the Peek (a bit more than one row).
   double get _peekFrom =>
-      nowPlayingUpNextRowHeight(context, compact: true) / _range;
+      nowPlayingUpNextRowHeight(
+        context,
+        compact: nowPlayingQueueSheetPhoneList(context),
+      ) /
+      _range;
 
   bool _inPeekZone(double v) => v > _peekFrom && v < _fullFrom(_zoneThreshold);
 

@@ -102,6 +102,7 @@ void main() {
     bool reduceMotion = false,
     VoidCallback? onBelowTap,
     double inset = 0,
+    double safeTop = 0,
     PlayerSheetInnerDrag? relay,
   }) async {
     tester.view.physicalSize = Size(size.width, size.height + inset);
@@ -161,6 +162,7 @@ void main() {
               data: MediaQuery.of(context).copyWith(
                 textScaler: TextScaler.linear(text * extra),
                 disableAnimations: reduceMotion,
+                padding: EdgeInsets.only(top: safeTop),
               ),
               child: child!,
             ),
@@ -170,7 +172,11 @@ void main() {
               valueListenable: sheetId,
               builder: (context, id, _) {
                 final body = size.height;
-                final stop = nowPlayingPeekStopFit(context, bodyHeight: body);
+                final stop = nowPlayingPeekStopFit(
+                  context,
+                  bodyHeight: body,
+                  maxRows: nowPlayingPeekRows(snapshot, ids),
+                );
                 return Stack(
                   children: <Widget>[
                     Positioned(
@@ -1575,6 +1581,99 @@ void main() {
       }
       expect(whole, greaterThanOrEqualTo(1));
     });
+
+    // QU1 fix 3: at every width and text scale the Peek shows whole rows only
+    // (the reserve and the clip follow the list's own row extent). 1280x800
+    // is not a sheet host: the wide body has no queue sheet.
+    for (final (size, text) in <(Size, double)>[
+      (const Size(390, 844), 1),
+      (const Size(390, 844), 2),
+      (const Size(320, 640), 1),
+      (const Size(320, 640), 2),
+      (const Size(800, 1280), 1),
+      (const Size(800, 1280), 2),
+    ]) {
+      testWidgets('Peek shows no partly visible row at ${size.width.toInt()}x'
+          '${size.height.toInt()}, text $text', (tester) async {
+        await pumpSheet(tester, size: size, text: text, length: 20);
+        await toPeek(tester);
+        final rows = sheetRows.evaluate().toList();
+        var whole = 0;
+        for (final e in rows) {
+          final r = tester.getRect(find.byWidget(e.widget));
+          if (r.top < 0 || r.top >= size.height) continue;
+          final hits = <bool>[
+            for (final y in <double>[r.top + 2, r.center.dy, r.bottom - 2])
+              rowAt(tester, Offset(size.width / 2, y)),
+          ];
+          expect(
+            hits.every((h) => h == hits.first),
+            isTrue,
+            reason: 'row $r painted partly: $hits',
+          );
+          if (hits.first) whole++;
+        }
+        expect(whole, greaterThanOrEqualTo(1));
+      });
+    }
+
+    // The handle sits one handle gap under the status bar and nothing (no
+    // player band) is above it, with a real inset.
+    for (final (size, safeTop) in <(Size, double)>[
+      (const Size(390, 844), 47),
+      (const Size(320, 640), 24),
+    ]) {
+      testWidgets('Full: the handle sits at safeTop + 8 on a '
+          '${size.width.toInt()}x${size.height.toInt()} body with a '
+          '${safeTop.toInt()} dp inset', (tester) async {
+        final container = await pumpSheet(tester, size: size, safeTop: safeTop);
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        final handle = find.byWidgetPredicate(
+          (w) => w is Container && w.constraints?.maxWidth == 22,
+        );
+        expect(handle, findsOneWidget);
+        expect(tester.getRect(handle).top, safeTop + 8);
+        final surface = tester.getRect(
+          find
+              .ancestor(
+                of: find.byType(QueueSheet),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        expect(surface.top, 0, reason: 'the one surface starts at the top');
+      });
+    }
+
+    // A queue shorter than the Peek's rows reserves only the rows it paints:
+    // the songs after the current one (the empty line when none).
+    for (final (length, rows) in <(int, int)>[(1, 1), (2, 1), (3, 2), (4, 3)]) {
+      testWidgets('Peek of a $length-track queue reserves $rows rows', (
+        tester,
+      ) async {
+        await pumpSheet(tester, length: length, current: 0);
+        await toPeek(tester);
+        final top = tester
+            .widget<NowPlayingQueueSheet>(find.byType(NowPlayingQueueSheet))
+            .peekTop;
+        expect(
+          top,
+          844 -
+              nowPlayingQueueSheetPeekHeight(
+                tester.element(find.byType(QueueSheet)),
+                rows,
+              ),
+        );
+        if (length > 1) {
+          // No empty room under the last upcoming row.
+          final last = tester.getRect(
+            find.byWidget(sheetRows.evaluate().last.widget),
+          );
+          expect(last.bottom, 844 - nowPlayingUpNextPeekBottomPad);
+        }
+      });
+    }
 
     testWidgets('the band behind the status bar is the list\'s own surface '
         'colour', (tester) async {
