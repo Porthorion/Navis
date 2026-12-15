@@ -994,6 +994,48 @@ abstract class AppLocalizations {
   /// **'preload data mobile cellular'**
   String get settingsSearchKeywordsPrefetchNext;
 
+  /// No description provided for @settingsSearchKeywordsCastDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'cast to tv settings chromecast google cast sonos upnp dlna speaker receiver'**
+  String get settingsSearchKeywordsCastDevices;
+
+  /// No description provided for @settingsSearchKeywordsCastGapless.
+  ///
+  /// In en, this message translates to:
+  /// **'cast gapless preload next track tv sonos'**
+  String get settingsSearchKeywordsCastGapless;
+
+  /// No description provided for @settingsSearchKeywordsCastVolumeStep.
+  ///
+  /// In en, this message translates to:
+  /// **'cast volume step increment tv sonos'**
+  String get settingsSearchKeywordsCastVolumeStep;
+
+  /// No description provided for @settingsSearchKeywordsCastStreamMode.
+  ///
+  /// In en, this message translates to:
+  /// **'cast stream proxy direct token tv sonos'**
+  String get settingsSearchKeywordsCastStreamMode;
+
+  /// No description provided for @settingsSearchKeywordsCastApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'cast direct stream key tv revoke'**
+  String get settingsSearchKeywordsCastApiKey;
+
+  /// No description provided for @settingsSearchKeywordsCastCompatibility.
+  ///
+  /// In en, this message translates to:
+  /// **'cast compatibility flags workaround quirks tv'**
+  String get settingsSearchKeywordsCastCompatibility;
+
+  /// No description provided for @settingsSearchKeywordsCastAudioProcessing.
+  ///
+  /// In en, this message translates to:
+  /// **'cast audio processing equalizer replaygain speed dsp tv'**
+  String get settingsSearchKeywordsCastAudioProcessing;
+
   /// No description provided for @settingsSearchKeywordsScrobbling.
   ///
   /// In en, this message translates to:

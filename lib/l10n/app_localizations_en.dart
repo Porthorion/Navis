@@ -512,6 +512,34 @@ class AppLocalizationsEn extends AppLocalizations {
       'preload data mobile cellular';
 
   @override
+  String get settingsSearchKeywordsCastDevices =>
+      'cast to tv settings chromecast google cast sonos upnp dlna speaker receiver';
+
+  @override
+  String get settingsSearchKeywordsCastGapless =>
+      'cast gapless preload next track tv sonos';
+
+  @override
+  String get settingsSearchKeywordsCastVolumeStep =>
+      'cast volume step increment tv sonos';
+
+  @override
+  String get settingsSearchKeywordsCastStreamMode =>
+      'cast stream proxy direct token tv sonos';
+
+  @override
+  String get settingsSearchKeywordsCastApiKey =>
+      'cast direct stream key tv revoke';
+
+  @override
+  String get settingsSearchKeywordsCastCompatibility =>
+      'cast compatibility flags workaround quirks tv';
+
+  @override
+  String get settingsSearchKeywordsCastAudioProcessing =>
+      'cast audio processing equalizer replaygain speed dsp tv';
+
+  @override
   String get settingsSearchKeywordsScrobbling =>
       'listenbrainz lastfm history listens';
 

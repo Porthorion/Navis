@@ -35,14 +35,21 @@ enum SettingsRowAvailability {
 
   /// Lyrics Style: the desktop runtime and touch tablets that can show lyrics
   /// mode.
-  lyricsStage;
+  lyricsStage,
 
-  bool isAvailable({required bool touchDock, required bool desktop}) =>
-      switch (this) {
-        always => true,
-        SettingsRowAvailability.touchDock => touchDock,
-        lyricsStage => desktop,
-      };
+  /// Cast Devices and its options: only while casting is enabled.
+  casting;
+
+  bool isAvailable({
+    required bool touchDock,
+    required bool desktop,
+    bool casting = true,
+  }) => switch (this) {
+    always => true,
+    SettingsRowAvailability.touchDock => touchDock,
+    lyricsStage => desktop,
+    SettingsRowAvailability.casting => casting,
+  };
 }
 
 /// One searchable Settings row. Each value names a widget wrapped in a
@@ -75,6 +82,42 @@ enum SettingsSearchItem {
   replayGain(SettingsPage.playback),
   cachedPlayback(SettingsPage.playback),
   prefetchNext(SettingsPage.playback),
+  castDevices(
+    SettingsPage.playback,
+    parent: streamingQuality,
+    kind: SettingsSearchKind.link,
+    availability: SettingsRowAvailability.casting,
+  ),
+  castGapless(
+    SettingsPage.playback,
+    parent: castDevices,
+    availability: SettingsRowAvailability.casting,
+  ),
+  castVolumeStep(
+    SettingsPage.playback,
+    parent: castDevices,
+    availability: SettingsRowAvailability.casting,
+  ),
+  castStreamMode(
+    SettingsPage.playback,
+    parent: castDevices,
+    availability: SettingsRowAvailability.casting,
+  ),
+  castApiKey(
+    SettingsPage.playback,
+    parent: castDevices,
+    availability: SettingsRowAvailability.casting,
+  ),
+  castCompatibility(
+    SettingsPage.playback,
+    parent: castDevices,
+    availability: SettingsRowAvailability.casting,
+  ),
+  castAudioProcessing(
+    SettingsPage.playback,
+    parent: castDevices,
+    availability: SettingsRowAvailability.casting,
+  ),
   lyrics(SettingsPage.playback),
   scrobbling(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
@@ -280,6 +323,55 @@ enum SettingsSearchItem {
         title: l.playbackSettingsPrefetchNextTitle,
         helper: null,
         intents: l.settingsSearchKeywordsPrefetchNext,
+        options: null,
+        section: null,
+      ),
+      castDevices => (
+        title: l.castKnownDevicesSectionTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastDevices,
+        options: null,
+        section: null,
+      ),
+      castGapless => (
+        title: l.castGaplessTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastGapless,
+        options: null,
+        section: null,
+      ),
+      castVolumeStep => (
+        title: l.castVolumeStepTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastVolumeStep,
+        options: null,
+        section: null,
+      ),
+      castStreamMode => (
+        title: l.castStreamModeTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastStreamMode,
+        options: null,
+        section: null,
+      ),
+      castApiKey => (
+        title: l.castApiKeyHeader,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastApiKey,
+        options: null,
+        section: null,
+      ),
+      castCompatibility => (
+        title: l.castCompatibilityHeader,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastCompatibility,
+        options: null,
+        section: null,
+      ),
+      castAudioProcessing => (
+        title: l.castAudioProcessingTitle,
+        helper: null,
+        intents: l.settingsSearchKeywordsCastAudioProcessing,
         options: null,
         section: null,
       ),
@@ -642,11 +734,13 @@ List<SettingsSearchEntry> settingsSearchEntries(
   AppLocalizations l, {
   bool touchDock = true,
   bool desktop = false,
+  bool casting = true,
 }) {
   final key = <Object?>[
     l.localeName,
     touchDock,
     desktop,
+    casting,
     for (final c in categories) ...<Object?>[
       c.page,
       c.title,
@@ -660,7 +754,11 @@ List<SettingsSearchEntry> settingsSearchEntries(
   final entries = <SettingsSearchEntry>[
     ...categories,
     for (final item in SettingsSearchItem.values)
-      if (item.availability.isAvailable(touchDock: touchDock, desktop: desktop))
+      if (item.availability.isAvailable(
+        touchDock: touchDock,
+        desktop: desktop,
+        casting: casting,
+      ))
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)
           () {

@@ -185,6 +185,26 @@ void main() {
       expect(desktop, contains(SettingsSearchItem.lyricsModeStyle));
     });
 
+    test('cast entries are listed only while casting is enabled', () {
+      const cast = {
+        SettingsSearchItem.castDevices,
+        SettingsSearchItem.castGapless,
+        SettingsSearchItem.castVolumeStep,
+        SettingsSearchItem.castStreamMode,
+        SettingsSearchItem.castApiKey,
+        SettingsSearchItem.castCompatibility,
+        SettingsSearchItem.castAudioProcessing,
+      };
+      Set<SettingsSearchItem?> items({required bool casting}) =>
+          settingsSearchEntries(
+            [playback],
+            _l10n,
+            casting: casting,
+          ).map((e) => e.item).toSet();
+      expect(items(casting: false).intersection(cast), isEmpty);
+      expect(items(casting: true).containsAll(cast), isTrue);
+    });
+
     test('a gated child is its own entry under its parent section', () {
       final entry = settingsSearchEntries([
         playback,
