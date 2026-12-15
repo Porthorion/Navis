@@ -958,6 +958,18 @@ abstract class AppLocalizations {
   /// **'Turn on {gate} to change {row}'**
   String settingsSearchGateHint(String gate, String row);
 
+  /// One line under a Settings search result that landed on a row whose choice sheet holds the option the user searched for. The sheet is never opened for them. Shown with the 2.5 s highlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to choose {option}'**
+  String settingsSearchChooseHint(String option);
+
+  /// One line under Cast Devices when a Settings search result for a per-device option landed there. Shown with the 2.5 s highlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a device to change {row}'**
+  String settingsSearchChooseDeviceHint(String row);
+
   /// No description provided for @settingsSearchKeywordsTransitions.
   ///
   /// In en, this message translates to:
