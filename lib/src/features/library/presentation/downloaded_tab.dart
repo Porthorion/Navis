@@ -134,10 +134,7 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
     setState(() {});
   }
 
-  Future<void> _play(
-    List<SongsTableData> songs, {
-    bool shuffle = false,
-  }) async {
+  Future<void> _play(List<SongsTableData> songs, {bool shuffle = false}) async {
     if (songs.isEmpty) return;
     final toQueue = List<SongsTableData>.of(songs);
     if (shuffle) toQueue.shuffle();

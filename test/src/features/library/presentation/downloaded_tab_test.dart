@@ -267,11 +267,7 @@ void main() {
   ) async {
     final never = StreamController<Map<String, SongsTableData>>();
     addTearDown(never.close);
-    await pump(
-      tester,
-      tracks: [_track('a')],
-      songsStream: never.stream,
-    );
+    await pump(tester, tracks: [_track('a')], songsStream: never.stream);
     expect(find.text('Download Your First Track'), findsNothing);
     expect(find.byType(ShimmerListPage), findsOneWidget);
   });

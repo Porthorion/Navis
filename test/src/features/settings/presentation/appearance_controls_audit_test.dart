@@ -1106,10 +1106,7 @@ void main() {
       writers: {'updateLibraryPageOrder'},
       columns: {'libraryPageOrder'},
       seed: (db) => db.appSettingsDao.updateLibraryPageOrder(
-        encodeLibraryPageOrder(
-          defaultLibraryPageOrder,
-          downloadedHidden: true,
-        ),
+        encodeLibraryPageOrder(defaultLibraryPageOrder, downloadedHidden: true),
       ),
       act: (t) async {
         await t.drag(
