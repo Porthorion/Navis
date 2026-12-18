@@ -135,18 +135,21 @@ void main() {
       '500': 500,
       'empty': sonic(const []),
     }.entries) {
-      test('capable: sonic ${failing.key} falls back to getSimilarSongs2', () async {
-        final (client, paths) = clientWith(true, {
-          '/rest/getSonicSimilarTracks.view': failing.value,
-          '/rest/getSimilarSongs2.view': generic,
-        });
-        final songs = await client.getSimilarSongs('seed');
-        expect(songs.single.id, 'generic');
-        expect(paths, [
-          '/rest/getSonicSimilarTracks.view',
-          '/rest/getSimilarSongs2.view',
-        ]);
-      });
+      test(
+        'capable: sonic ${failing.key} falls back to getSimilarSongs2',
+        () async {
+          final (client, paths) = clientWith(true, {
+            '/rest/getSonicSimilarTracks.view': failing.value,
+            '/rest/getSimilarSongs2.view': generic,
+          });
+          final songs = await client.getSimilarSongs('seed');
+          expect(songs.single.id, 'generic');
+          expect(paths, [
+            '/rest/getSonicSimilarTracks.view',
+            '/rest/getSimilarSongs2.view',
+          ]);
+        },
+      );
     }
 
     test('not capable: no sonic request is made', () async {
