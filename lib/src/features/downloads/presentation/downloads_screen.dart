@@ -721,7 +721,7 @@ class _QueueTab extends ConsumerWidget {
                       if (table && index == 0) {
                         return _QueueTableHeader(gutter: gutter);
                       }
-                      return _QueueItemTile(
+                      return DownloadQueueItemTile(
                         item: filtered[index - (table ? 1 : 0)],
                         table: table,
                         gutter: gutter,
@@ -823,8 +823,10 @@ class _QueueTableHeader extends StatelessWidget {
   }
 }
 
-class _QueueItemTile extends ConsumerWidget {
-  const new({required this.item, required this.table, required this.gutter});
+/// One queue row (cover, progress, cancel or retry); shared with the Library
+/// Downloaded page, which uses the narrow list row.
+class DownloadQueueItemTile extends ConsumerWidget {
+  const new({required this.item, this.table = false, this.gutter = 0});
 
   final DownloadQueueTableData item;
 
@@ -1253,6 +1255,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
     final songAsync = ref.watch(songByIdProvider(track.songId));
     final song = songAsync.asData?.value;
 
+    final notOnServer = song?.serverDeletedAt != null;
     final title = song?.title ?? track.songId;
     final artist = song?.artistName ?? '';
     final playbackState = ref.watch(
@@ -1268,7 +1271,13 @@ class _DownloadedTrackTile extends ConsumerWidget {
     final tile = Builder(
       builder: (rowContext) => AdaptiveTrackRow(
         title: title,
-        artist: artist,
+        // Wide rows have no badge line, so the note rides on the artist.
+        artist: notOnServer && columns
+            ? [
+                artist,
+                l10n.downloadsNotOnServerBadge,
+              ].where((part) => part.isNotEmpty).join(' · ')
+            : artist,
         album: song?.albumName,
         duration: song?.duration,
         selected: isSelected,
@@ -1282,6 +1291,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         badge: columns
             ? null
             : Text(
+                '${notOnServer ? '${l10n.downloadsNotOnServerBadge} · ' : ''}'
                 '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1387,6 +1397,15 @@ class _DownloadedTrackTile extends ConsumerWidget {
     Offset? anchor,
     BuildContext? anchorContext,
   }) async {
+    // Change quality deletes the file and then cannot re-download a song the
+    // server no longer has, so it is not offered for those.
+    final canChangeQuality =
+        ref
+            .read(songByIdProvider(track.songId))
+            .asData
+            ?.value
+            ?.serverDeletedAt ==
+        null;
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       final action = await showDesktopContextMenu<_DownloadedTrackAction>(
         context: context,
@@ -1396,10 +1415,11 @@ class _DownloadedTrackTile extends ConsumerWidget {
             value: _DownloadedTrackAction.playNow,
             child: Text(l10n.librarySongMenuPlayNow),
           ),
-          PopupMenuItem<_DownloadedTrackAction>(
-            value: _DownloadedTrackAction.changeQuality,
-            child: Text(l10n.downloadsChangeQuality),
-          ),
+          if (canChangeQuality)
+            PopupMenuItem<_DownloadedTrackAction>(
+              value: _DownloadedTrackAction.changeQuality,
+              child: Text(l10n.downloadsChangeQuality),
+            ),
           PopupMenuItem<_DownloadedTrackAction>(
             value: _DownloadedTrackAction.addQueue,
             child: Text(l10n.librarySongMenuAddToQueue),
@@ -1468,34 +1488,35 @@ class _DownloadedTrackTile extends ConsumerWidget {
                     );
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.swap_vert),
-                  title: Text(l10n.downloadsChangeQuality),
-                  subtitle: Text(
-                    l10n.downloadsChangeQualityCurrent(
-                      downloadQualityLabel(
-                        l10n,
-                        downloadedQualityChoice(
-                          track,
-                          ref
-                              .read(songByIdProvider(track.songId))
-                              .asData
-                              ?.value,
+                if (canChangeQuality)
+                  ListTile(
+                    leading: const Icon(Icons.swap_vert),
+                    title: Text(l10n.downloadsChangeQuality),
+                    subtitle: Text(
+                      l10n.downloadsChangeQualityCurrent(
+                        downloadQualityLabel(
+                          l10n,
+                          downloadedQualityChoice(
+                            track,
+                            ref
+                                .read(songByIdProvider(track.songId))
+                                .asData
+                                ?.value,
+                          ),
                         ),
                       ),
                     ),
+                    onTap: () async {
+                      Navigator.of(sheetContext).pop();
+                      await _handleTrackMenuAction(
+                        context,
+                        ref,
+                        track,
+                        l10n,
+                        _DownloadedTrackAction.changeQuality,
+                      );
+                    },
                   ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    await _handleTrackMenuAction(
-                      context,
-                      ref,
-                      track,
-                      l10n,
-                      _DownloadedTrackAction.changeQuality,
-                    );
-                  },
-                ),
                 ListTile(
                   leading: const Icon(Icons.queue_music),
                   title: Text(l10n.librarySongMenuAddToQueue),

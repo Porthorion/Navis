@@ -6663,6 +6663,132 @@ abstract class AppLocalizations {
   /// **'Remove Download'**
   String get downloadsRemoveAction;
 
+  /// No description provided for @databaseRepairTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis Needs to Repair Itself'**
+  String get databaseRepairTitle;
+
+  /// No description provided for @databaseRepairIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong with the information Navis keeps on this device, and it can\'t be fixed in place. Navis can rebuild it for you.'**
+  String get databaseRepairIntro;
+
+  /// No description provided for @databaseRepairListHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Repairing Will:'**
+  String get databaseRepairListHeading;
+
+  /// No description provided for @databaseRepairStepLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload your library from your server'**
+  String get databaseRepairStepLibrary;
+
+  /// No description provided for @databaseRepairStepSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset your settings, including the equaliser, to the defaults'**
+  String get databaseRepairStepSettings;
+
+  /// No description provided for @databaseRepairStepHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear your play queue, recent history and searches on this device'**
+  String get databaseRepairStepHistory;
+
+  /// No description provided for @databaseRepairStepSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask you to sign in again, and to reconnect ListenBrainz or Last.fm if you use them'**
+  String get databaseRepairStepSignIn;
+
+  /// No description provided for @databaseRepairStepLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove playlists and radio stations you kept only on this device'**
+  String get databaseRepairStepLocal;
+
+  /// No description provided for @databaseRepairServerSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Your music, server playlists, favourites and play counts are safe on your server. Plays and favourites from offline listening that hadn\'t reached it yet may be lost.'**
+  String get databaseRepairServerSafe;
+
+  /// No description provided for @databaseRepairDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Your downloads stay on this device. After your library reloads, Navis matches them to your library again. Any it can\'t match stay in Downloads marked \"Not on your server\", with the details Navis can read from the file, and they still play. You can remove them there.'**
+  String get databaseRepairDownloads;
+
+  /// No description provided for @databaseRepairCustomFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'If you chose your own downloads folder, choose it again in Settings › Downloads.'**
+  String get databaseRepairCustomFolder;
+
+  /// No description provided for @databaseRepairBackupDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'The damaged copy is kept as a backup in the data folder.'**
+  String get databaseRepairBackupDesktop;
+
+  /// No description provided for @databaseRepairBackupMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'The damaged copy is kept as a backup.'**
+  String get databaseRepairBackupMobile;
+
+  /// No description provided for @databaseRepairAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Repair'**
+  String get databaseRepairAction;
+
+  /// No description provided for @databaseRepairRepairing.
+  ///
+  /// In en, this message translates to:
+  /// **'Repairing…'**
+  String get databaseRepairRepairing;
+
+  /// No description provided for @databaseRepairGetHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Get Help'**
+  String get databaseRepairGetHelp;
+
+  /// No description provided for @databaseRepairGetHelpCaptionDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Get help: copies the error details and opens the data folder'**
+  String get databaseRepairGetHelpCaptionDesktop;
+
+  /// No description provided for @databaseRepairGetHelpCaptionMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Get help: copies the error details'**
+  String get databaseRepairGetHelpCaptionMobile;
+
+  /// No description provided for @databaseRepairDetailsCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Details copied'**
+  String get databaseRepairDetailsCopied;
+
+  /// No description provided for @databaseRepairFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis couldn\'t finish the repair. Close any other Navis windows and try again.'**
+  String get databaseRepairFailed;
+
+  /// No description provided for @downloadsNotOnServerBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on your server'**
+  String get downloadsNotOnServerBadge;
+
   /// No description provided for @downloadsOpenFolderAction.
   ///
   /// In en, this message translates to:
@@ -6980,6 +7106,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not update download folder: {message}'**
   String downloadsCustomFolderError(String message);
+
+  /// No description provided for @libraryDownloadedFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter downloaded music...'**
+  String get libraryDownloadedFilterHint;
+
+  /// No description provided for @libraryDownloadedSongsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs'**
+  String get libraryDownloadedSongsTitle;
+
+  /// No description provided for @libraryDownloadedStorageToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} · {size}'**
+  String libraryDownloadedStorageToggle(int count, String size);
+
+  /// No description provided for @libraryDownloadedStorageUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} Used'**
+  String libraryDownloadedStorageUsed(String size);
+
+  /// No description provided for @libraryDownloadedStorageFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'{format} {size} · {count}'**
+  String libraryDownloadedStorageFormat(String format, String size, int count);
+
+  /// No description provided for @libraryDownloadedStorageSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Settings'**
+  String get libraryDownloadedStorageSettings;
+
+  /// No description provided for @libraryDownloadedDownloadingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading'**
+  String get libraryDownloadedDownloadingTitle;
+
+  /// No description provided for @libraryDownloadedMoreWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'+ {count} More Waiting'**
+  String libraryDownloadedMoreWaiting(int count);
+
+  /// No description provided for @libraryDownloadedDownloadingSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {count} · {percent}%'**
+  String libraryDownloadedDownloadingSummary(int count, int percent);
+
+  /// No description provided for @libraryDownloadedEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Your First Track'**
+  String get libraryDownloadedEmptyTitle;
+
+  /// No description provided for @libraryDownloadedEmptySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the download icon on any song or album. Downloaded music plays without a connection.'**
+  String get libraryDownloadedEmptySubtitle;
+
+  /// No description provided for @libraryDownloadedBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse {section}'**
+  String libraryDownloadedBrowse(String section);
 
   /// No description provided for @downloadsSearchNoResults.
   ///
@@ -8762,6 +8960,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show the Radio tab in the Library screen.'**
   String get appearanceShowRadioPageSubtitle;
+
+  /// No description provided for @appearanceShowDownloadedPageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the Downloaded tab in the Library screen.'**
+  String get appearanceShowDownloadedPageSubtitle;
 
   /// No description provided for @appearanceShowPlaylistsPageSubtitle.
   ///

@@ -1167,35 +1167,37 @@ void main() {
         expect((tray.decoration as BoxDecoration).border, isNull);
       });
 
-      testWidgets('all six pages on: six rows, six dashes, Albums first', (
-        tester,
-      ) async {
-        await pumpLibrary(tester, (_) async {});
-        expect(rows(tester), <String>[
-          'albums',
-          'liked',
-          'artists',
-          'genres',
-          'playlists',
-          'radio',
-        ]);
-        expect(dashes(tester), hasLength(6));
-        expect(
-          tester
-              .widget<Text>(
-                find.byKey(const ValueKey<String>('libraryStageTitle')),
-              )
-              .data,
-          l10n.libraryTabAlbums,
-        );
-        // The first dash is the accent, twice as long.
-        final widths = dashes(tester)
-            .map((d) => d.constraints?.maxWidth)
-            .toList();
-        expect(widths, <double>[16, 8, 8, 8, 8, 8]);
-        // A count shows where the provider has one, none where it is null.
-        expect(find.text('42'), findsOneWidget);
-      });
+      testWidgets(
+        'all seven pages on: seven rows, seven dashes, Albums first',
+        (tester) async {
+          await pumpLibrary(tester, (_) async {});
+          expect(rows(tester), <String>[
+            'albums',
+            'liked',
+            'artists',
+            'genres',
+            'playlists',
+            'radio',
+            'downloaded',
+          ]);
+          expect(dashes(tester), hasLength(7));
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(const ValueKey<String>('libraryStageTitle')),
+                )
+                .data,
+            l10n.libraryTabAlbums,
+          );
+          // The first dash is the accent, twice as long.
+          final widths = dashes(tester)
+              .map((d) => d.constraints?.maxWidth)
+              .toList();
+          expect(widths, <double>[16, 8, 8, 8, 8, 8, 8]);
+          // A count shows where the provider has one, none where it is null.
+          expect(find.text('42'), findsOneWidget);
+        },
+      );
 
       testWidgets('Genres off, then Radio off: the rows and dashes follow', (
         tester,
@@ -1204,9 +1206,9 @@ void main() {
           tester,
           (dao) => dao.updateShowGenresPage(enabled: false),
         );
-        expect(rows(tester), hasLength(5));
+        expect(rows(tester), hasLength(6));
         expect(rows(tester), isNot(contains('genres')));
-        expect(dashes(tester), hasLength(5));
+        expect(dashes(tester), hasLength(6));
         await pumpLibrary(tester, (dao) async {
           await dao.updateShowGenresPage(enabled: false);
           await dao.updateShowRadioPage(enabled: false);
@@ -1216,6 +1218,7 @@ void main() {
           'liked',
           'artists',
           'playlists',
+          'downloaded',
         ]);
       });
 
@@ -1253,6 +1256,12 @@ void main() {
           await dao.updateShowGenresPage(enabled: false);
           await dao.updateShowPlaylistsPage(enabled: false);
           await dao.updateShowRadioPage(enabled: false);
+          await dao.updateLibraryPageOrder(
+            encodeLibraryPageOrder(
+              defaultLibraryPageOrder,
+              downloadedHidden: true,
+            ),
+          );
         });
         expect(rows(tester), <String>['albums']);
         expect(dashes(tester), hasLength(1));

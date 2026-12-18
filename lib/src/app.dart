@@ -13,6 +13,8 @@ import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
+import 'package:navis/src/features/database_repair/database_repair_provider.dart';
+import 'package:navis/src/features/database_repair/database_repair_screen.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
@@ -128,6 +130,23 @@ class _NavisAppState extends ConsumerState<NavisApp>
 
   @override
   Widget build(BuildContext context) {
+    // A proven-damaged database makes every setting unreadable, so the repair
+    // page replaces the app before anything below is watched. It stays up
+    // through the repair's last step, the session refresh.
+    if (ref.watch(databaseDamageProvider) != null ||
+        ref.watch(databaseRepairControllerProvider) ==
+            DatabaseRepairStatus.repairing) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        onGenerateTitle: (context) =>
+            AppLocalizations.of(context)?.appName ?? 'Navis',
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: buildLightTheme(defaultColorSchemeSeedColor),
+        darkTheme: buildDarkTheme(defaultColorSchemeSeedColor),
+        home: const DatabaseRepairScreen(),
+      );
+    }
     final router = ref.watch(appRouterProvider);
     // Media info is ready before Track Info opens (desktop and mobile).
     ref.listen(mediaInfoPrefetchProvider, (_, _) {});

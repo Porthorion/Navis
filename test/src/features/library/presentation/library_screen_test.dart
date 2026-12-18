@@ -876,7 +876,7 @@ void main() {
         ),
         isSemantics(isButton: true, hasTapAction: true),
       );
-      expect(_dashCount(), 6);
+      expect(_dashCount(), 7);
       expect(_activePill, findsOneWidget);
       expect(_pillIndex(tester), 0);
       semantics.dispose();
@@ -969,12 +969,12 @@ void main() {
       expect(_headerTitles(tester), <String>['Liked']);
       expect(_pillIndex(tester), 1);
 
-      await _pickPage(tester, LibrarySection.radio);
+      await _pickPage(tester, LibrarySection.downloaded);
       await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1500);
       await tester.pumpAndSettle();
-      expect(_section(tester), LibrarySection.radio);
-      expect(_headerTitles(tester), <String>['Radio']);
-      expect(_pillIndex(tester), 5);
+      expect(_section(tester), LibrarySection.downloaded);
+      expect(_headerTitles(tester), <String>['Downloaded']);
+      expect(_pillIndex(tester), 6);
     });
 
     _testWidgetsWithCleanup('T4 a hidden page leaves the picker and dashes', (
@@ -985,7 +985,7 @@ void main() {
         overrides: <Object?>[showGenresPageProvider.overrideWithValue(false)],
       );
 
-      expect(_dashCount(), 5);
+      expect(_dashCount(), 6);
       await _openPicker(tester);
       for (final name in <String>['albums', 'liked', 'artists', 'playlists']) {
         expect(
@@ -1373,6 +1373,7 @@ void main() {
           LibrarySection.genres: Icons.sell_outlined,
           LibrarySection.playlists: Icons.queue_music_outlined,
           LibrarySection.radio: Icons.radio_outlined,
+          LibrarySection.downloaded: Icons.download_done_outlined,
         },
       );
     });
@@ -1474,6 +1475,7 @@ void main() {
             showAlbumsPageProvider.overrideWithValue(false),
             showLikedPageProvider.overrideWithValue(false),
             showGenresPageProvider.overrideWithValue(false),
+            showDownloadedPageProvider.overrideWithValue(false),
           ],
           showArtistsPage: false,
         ),

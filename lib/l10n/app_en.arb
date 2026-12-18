@@ -1985,6 +1985,27 @@
   "downloadsDownloadedEmpty": "No Downloaded Tracks",
   "downloadsDownloadedEmptySubtitle": "Downloaded tracks will appear here.",
   "downloadsRemoveAction": "Remove Download",
+  "databaseRepairTitle": "Navis Needs to Repair Itself",
+  "databaseRepairIntro": "Something went wrong with the information Navis keeps on this device, and it can't be fixed in place. Navis can rebuild it for you.",
+  "databaseRepairListHeading": "Repairing Will:",
+  "databaseRepairStepLibrary": "Reload your library from your server",
+  "databaseRepairStepSettings": "Reset your settings, including the equaliser, to the defaults",
+  "databaseRepairStepHistory": "Clear your play queue, recent history and searches on this device",
+  "databaseRepairStepSignIn": "Ask you to sign in again, and to reconnect ListenBrainz or Last.fm if you use them",
+  "databaseRepairStepLocal": "Remove playlists and radio stations you kept only on this device",
+  "databaseRepairServerSafe": "Your music, server playlists, favourites and play counts are safe on your server. Plays and favourites from offline listening that hadn't reached it yet may be lost.",
+  "databaseRepairDownloads": "Your downloads stay on this device. After your library reloads, Navis matches them to your library again. Any it can't match stay in Downloads marked \"Not on your server\", with the details Navis can read from the file, and they still play. You can remove them there.",
+  "databaseRepairCustomFolder": "If you chose your own downloads folder, choose it again in Settings › Downloads.",
+  "databaseRepairBackupDesktop": "The damaged copy is kept as a backup in the data folder.",
+  "databaseRepairBackupMobile": "The damaged copy is kept as a backup.",
+  "databaseRepairAction": "Repair",
+  "databaseRepairRepairing": "Repairing…",
+  "databaseRepairGetHelp": "Get Help",
+  "databaseRepairGetHelpCaptionDesktop": "Get help: copies the error details and opens the data folder",
+  "databaseRepairGetHelpCaptionMobile": "Get help: copies the error details",
+  "databaseRepairDetailsCopied": "Details copied",
+  "databaseRepairFailed": "Navis couldn't finish the repair. Close any other Navis windows and try again.",
+  "downloadsNotOnServerBadge": "Not on your server",
   "downloadsOpenFolderAction": "Open Downloaded Folder",
   "downloadsOpenFolderError": "Could not open the downloaded folder.",
   "downloadsRedownloadQueued": "Queued for re-download",
@@ -2093,6 +2114,52 @@
       "message": {
         "type": "String"
       }
+    }
+  },
+  "libraryDownloadedFilterHint": "Filter downloaded music...",
+  "libraryDownloadedSongsTitle": "Songs",
+  "libraryDownloadedStorageToggle": "{count} · {size}",
+  "@libraryDownloadedStorageToggle": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "libraryDownloadedStorageUsed": "{size} Used",
+  "@libraryDownloadedStorageUsed": {
+    "placeholders": {
+      "size": { "type": "String" }
+    }
+  },
+  "libraryDownloadedStorageFormat": "{format} {size} · {count}",
+  "@libraryDownloadedStorageFormat": {
+    "placeholders": {
+      "format": { "type": "String" },
+      "size": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "libraryDownloadedStorageSettings": "Download Settings",
+  "libraryDownloadedDownloadingTitle": "Downloading",
+  "libraryDownloadedMoreWaiting": "+ {count} More Waiting",
+  "@libraryDownloadedMoreWaiting": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "libraryDownloadedDownloadingSummary": "Downloading {count} · {percent}%",
+  "@libraryDownloadedDownloadingSummary": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "percent": { "type": "int" }
+    }
+  },
+  "libraryDownloadedEmptyTitle": "Download Your First Track",
+  "libraryDownloadedEmptySubtitle": "Tap the download icon on any song or album. Downloaded music plays without a connection.",
+  "libraryDownloadedBrowse": "Browse {section}",
+  "@libraryDownloadedBrowse": {
+    "placeholders": {
+      "section": { "type": "String" }
     }
   },
   "downloadsSearchNoResults": "No results for \"{query}\"",
@@ -2675,6 +2742,7 @@
 
   "appearancePagesSectionLabel": "Page Visibility",
   "appearanceShowRadioPageSubtitle": "Show the Radio tab in the Library screen.",
+  "appearanceShowDownloadedPageSubtitle": "Show the Downloaded tab in the Library screen.",
   "appearanceShowPlaylistsPageSubtitle": "Show the Playlists tab in the Library screen.",
   "appearanceShowArtistsPageSubtitle": "Show the Artists tab in the Library screen.",
   "appearanceShowLikedPageSubtitle": "Show the Liked tab in the Library screen.",

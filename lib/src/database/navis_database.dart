@@ -7,7 +7,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, visibleForTesting;
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/database_utils.dart'
+    show isCorruptResultCode;
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:drift/native.dart';
 import 'package:navis/src/utils/search_text.dart';
@@ -168,8 +172,22 @@ class NavisDatabase extends _$NavisDatabase {
   new withBusyLimit(Duration busyLimit)
     : this(_openConnection(busyLimit: busyLimit));
 
-  new atPath(String databasePath)
-    : this(_ReopeningExecutor(() => _openFileConnection(File(databasePath))));
+  /// [checkFile] and [damageCooldown] are test seams for the damage check.
+  new atPath(
+    String databasePath, {
+    @visibleForTesting Future<DamageVerdict> Function(File)? checkFile,
+    @visibleForTesting Duration damageCooldown = const Duration(minutes: 10),
+    @visibleForTesting
+    Future<void> Function(File source, String destination)? renameFile,
+  }) : this(
+         _ReopeningExecutor(
+           () async => File(databasePath),
+           defaultBusyLimit,
+           checkFile: checkFile ?? checkDatabaseFile,
+           cooldown: damageCooldown,
+           renameFile: renameFile,
+         ),
+       );
 
   /// Reads SQLite's connection-local counter on the same writer every time.
   /// Ordinary pooled reads cannot be compared: each reader has its own counter.
@@ -197,14 +215,55 @@ class NavisDatabase extends _$NavisDatabase {
         connectionData: executor.connectionData,
       );
     }
-    return executor.interceptWith(SyncWriteFenceInterceptor());
+    // The damage interceptor sits inside the fence, so it sees raw errors,
+    // statements inside transactions included.
+    final watched = executor is _ReopeningExecutor
+        ? executor.interceptWith(_DatabaseDamageInterceptor(executor))
+        : executor;
+    final fenced = watched.interceptWith(SyncWriteFenceInterceptor());
+    if (executor is _ReopeningExecutor) _reopening[fenced] = executor;
+    return fenced;
+  }
+
+  static final _reopening = Expando<_ReopeningExecutor>('reopening');
+  static final _noDamage = ValueNotifier<DatabaseDamage?>(null);
+
+  /// The proven damage that blocks this database, or null. Executors that are
+  /// not file-backed (in-memory tests) never report damage.
+  ValueListenable<DatabaseDamage?> get damage =>
+      _reopening[executor]?.damage ?? _noDamage;
+
+  /// The file this database opens (resolved once, the same file every reopen,
+  /// check and marker uses), or null when it is not file-backed. A database
+  /// opened at a custom path (clone diagnostics) answers with that path.
+  Future<File>? get databaseFile => _reopening[executor]?._resolve();
+
+  /// The shared, deduplicated damage check: records the marker and blocks
+  /// this database when the file is proven damaged. Returns `unknown` while a
+  /// recent check cools down or when the executor has no file.
+  Future<DamageVerdict> confirmDamage([Object? error]) =>
+      _reopening[executor]?.confirmDamage(error: error) ??
+      Future.value(DamageVerdict.unknown);
+
+  /// Repair step 0: re-runs the file check unless a repair already started.
+  /// `clean` drops the marker, unblocks this database and destroys nothing.
+  Future<DamageVerdict> reverifyDamage() =>
+      _reopening[executor]?.reverify() ?? Future.value(DamageVerdict.unknown);
+
+  /// Repair steps 2-4: sets the damaged set aside (`.corrupt.N`, forward-only
+  /// and resumable), opens a fresh database on this same instance and, only
+  /// after `SELECT 1` succeeded on it, removes `.damage`. Throws when a step
+  /// fails; the marker keeps the claimed N, so the next call resumes.
+  Future<void> repairDamagedFile() async {
+    final reopening = _reopening[executor];
+    if (reopening == null) throw StateError('database has no file to repair');
+    await reopening.repair(() => customSelect('SELECT 1').get());
+    invalidateExternalChanges();
   }
 
   static QueryExecutor _openConnection({
     Duration busyLimit = defaultBusyLimit,
-  }) => _ReopeningExecutor(
-    () async => _openFileConnection(await resolveDatabaseFile(), busyLimit),
-  );
+  }) => _ReopeningExecutor(resolveDatabaseFile, busyLimit);
 
   /// Only the app engine migrates. A background engine must not race it, so
   /// any version other than the current one (or an unreadable file) defers.
@@ -2497,15 +2556,63 @@ void _configureNativeDatabase(Database database, Duration busyLimit) {
 /// Drift caches an opening or migration failure on its executor for good
 /// (`DelegatedDatabase._migrationError`, `LazyDatabase._openDelegate`). A lock
 /// timeout is transient: discard that executor and open a fresh connection, a
-/// bounded number of times. Other errors keep today's behaviour.
+/// bounded number of times. A corruption error (11/26) is retried once more,
+/// then the file is checked: proven damage is recorded in `<db>.damage` and
+/// blocks the executor. Other errors keep today's behaviour.
 class _ReopeningExecutor extends QueryExecutor {
-  new(this._opener) : _delegate = LazyDatabase(_opener);
+  new(
+    this._resolveFile,
+    this._busyLimit, {
+    this.checkFile = checkDatabaseFile,
+    this.cooldown = const Duration(minutes: 10),
+    this.renameFile,
+  }) {
+    _delegate = LazyDatabase(_opener);
+  }
 
   static const _attempts = 3;
-  final DatabaseOpener _opener;
-  QueryExecutor _delegate;
+  final Future<File> Function() _resolveFile;
+  final Duration _busyLimit;
+  final Future<DamageVerdict> Function(File) checkFile;
+
+  /// After a `clean` or `unknown` verdict no new check starts for this long.
+  final Duration cooldown;
+
+  /// Test seam of the set-aside renames.
+  final Future<void> Function(File source, String destination)? renameFile;
+  late QueryExecutor _delegate;
+  Future<void>? _repair;
+
+  /// True only while a repair probes its fresh database: the one-shot bypass
+  /// of the marker block.
+  bool _repairing = false;
   Future<bool>? _opening;
   bool _closed = false;
+  bool _launchChecked = false;
+
+  /// Set by the first successful open; the damage marker is read only before.
+  bool _opened = false;
+  Future<DamageVerdict>? _checking;
+  DateTime? _coolUntil;
+
+  /// Resolved once: every reopen, damage check and marker uses this file, so
+  /// a later legacy-location move can never redirect them.
+  Future<File>? _fileFuture;
+
+  /// Non-null while proven damage blocks this executor.
+  final damage = ValueNotifier<DatabaseDamage?>(null);
+
+  Future<File> _resolve() => _fileFuture ??= () async {
+    try {
+      return await _resolveFile();
+    } on Object {
+      _fileFuture = null; // a failed resolve is retried, as before
+      rethrow;
+    }
+  }();
+
+  Future<QueryExecutor> _opener() async =>
+      NavisDatabase._openFileConnection(await _resolve(), _busyLimit);
 
   @override
   SqlDialect get dialect => SqlDialect.sqlite;
@@ -2521,10 +2628,50 @@ class _ReopeningExecutor extends QueryExecutor {
   }
 
   Future<bool> _open(QueryExecutorUser user) async {
+    final file = await _resolve();
+    if (!_repairing) {
+      if (damage.value case final confirmed?) {
+        throw DatabaseDamagedException(confirmed);
+      }
+    }
+    // Read only until the first successful open: later damage sets
+    // `damage.value` (checked above) itself, so a statement never stats the
+    // marker.
+    final marker = _repairing || _opened ? null : readDamageMarker(file);
+    if (marker != null) {
+      // A started repair never re-verifies: the next Repair tap resumes it.
+      if (marker.setAside != null) {
+        damage.value = marker;
+        throw DatabaseDamagedException(marker);
+      }
+      if (!file.existsSync()) {
+        // The user renamed or deleted the damaged file. A fresh database
+        // opens, and it does not know the downloads on disk: hand over to
+        // re-adoption as a repair does (the orphan sweep stays off), then
+        // drop the marker.
+        await readoptMarkerFile(file).writeAsString('', flush: true);
+        await _dropMarker(file).catchError((Object _) {});
+        AppLogger.info('Database damage marker dropped: file is missing');
+      } else if (!_launchChecked) {
+        // Launch re-verify, once: the fault may have been transient.
+        _launchChecked = true;
+        switch (await checkFile(file)) {
+          case DamageVerdict.damaged:
+            damage.value = marker;
+            throw DatabaseDamagedException(marker);
+          case DamageVerdict.clean:
+            await _dropMarker(file).catchError((Object _) {});
+            AppLogger.info('Database damage marker dropped: file is clean');
+          case DamageVerdict.unknown:
+            break;
+        }
+      }
+    }
     for (var attempt = 1; ; attempt++) {
       final executor = _delegate;
       try {
         final opened = await executor.ensureOpen(user);
+        _opened = true;
         if (attempt > 1) {
           AppLogger.startup(
             StartupEvent.databaseOpen,
@@ -2534,7 +2681,8 @@ class _ReopeningExecutor extends QueryExecutor {
         }
         return opened;
       } on Object catch (error) {
-        if (!isDatabaseLockTimeout(error)) rethrow;
+        final corrupt = isDatabaseCorruption(error);
+        if (!corrupt && !isDatabaseLockTimeout(error)) rethrow;
         // Replaced before any rethrow: the next query anywhere opens afresh.
         _delegate = LazyDatabase(_opener);
         // ponytail: per-isolate write chain, rows can race the app engine.
@@ -2546,11 +2694,146 @@ class _ReopeningExecutor extends QueryExecutor {
         );
         // Only closes connections (and their isolates); never touches the file.
         await executor.close().catchError((Object _) {});
+        if (corrupt && attempt >= 2) {
+          // Second corruption error: only a file check can condemn the file.
+          await confirmDamage(stage: 'open', error: error, force: true);
+          if (damage.value case final confirmed?) {
+            throw DatabaseDamagedException(confirmed);
+          }
+          rethrow;
+        }
         if (attempt >= _attempts) rethrow;
         await Future<void>.delayed(Duration(seconds: attempt));
         if (_closed) rethrow;
       }
     }
+  }
+
+  /// The one confirm path of the open retry, the statement interceptor and
+  /// Repair Library. At most one check runs at a time; after a `clean` or
+  /// `unknown` verdict no new one starts for [cooldown] (unless [force]).
+  /// A `damaged` verdict records the marker, blocks this executor and closes
+  /// its delegate, so this process keeps no handle on the file.
+  Future<DamageVerdict> confirmDamage({
+    String stage = 'query',
+    String? statement,
+    Object? error,
+    bool force = false,
+  }) {
+    if (damage.value != null) return Future.value(DamageVerdict.damaged);
+    final running = _checking;
+    if (running != null) return running;
+    final cool = _coolUntil;
+    if (!force && cool != null && DateTime.now().isBefore(cool)) {
+      return Future.value(DamageVerdict.unknown);
+    }
+    return _checking = _confirm(
+      stage,
+      statement,
+      error,
+    ).whenComplete(() => _checking = null);
+  }
+
+  Future<DamageVerdict> _confirm(
+    String stage,
+    String? statement,
+    Object? error,
+  ) async {
+    final file = await _resolve();
+    final verdict = await checkFile(file);
+    if (verdict != DamageVerdict.damaged) {
+      _coolUntil = DateTime.now().add(cooldown);
+      AppLogger.info(
+        'Database check after a corruption error: ${verdict.name}',
+      );
+      return verdict;
+    }
+    var cause = error;
+    while (cause is DriftRemoteException) {
+      cause = cause.remoteCause;
+    }
+    final record = DatabaseDamage(
+      code: cause is SqliteException ? cause.resultCode & 0xff : 0,
+      stage: stage,
+      statement: statement,
+      at: DateTime.now().toUtc(),
+    );
+    try {
+      await writeDamageMarker(file, record);
+    } on Object catch (error) {
+      // Still blocks this process; the next launch re-detects.
+      AppLogger.warning('Database damage marker not written: $error');
+    }
+    damage.value = record;
+    AppLogger.warning('Database damage confirmed: code ${record.code}');
+    await _delegate.close().catchError((Object _) {});
+    return verdict;
+  }
+
+  /// Step 0 of a repair (see [NavisDatabase.reverifyDamage]).
+  Future<DamageVerdict> reverify() async {
+    final file = await _resolve();
+    final marker = damage.value ?? readDamageMarker(file);
+    if (marker == null) return DamageVerdict.clean;
+    if (marker.setAside != null) return DamageVerdict.damaged;
+    final verdict = await checkFile(file);
+    if (verdict == DamageVerdict.clean) {
+      await _unblock(file);
+      AppLogger.info('Database damage marker dropped: file is clean');
+    }
+    return verdict;
+  }
+
+  /// Drops the marker and clears the block; [replaceDelegate] gives the executor
+  /// a new delegate (the old one was closed when the damage was confirmed).
+  Future<void> _unblock(File file, {bool replaceDelegate = true}) async {
+    if (replaceDelegate && damage.value != null) {
+      await _delegate.close().catchError((Object _) {});
+      _delegate = LazyDatabase(_opener);
+    }
+    await _dropMarker(file);
+    damage.value = null;
+    _coolUntil = null;
+  }
+
+  /// A marker that is already gone is the state wanted, not an error.
+  Future<void> _dropMarker(File file) => damageMarkerFile(file).delete().then(
+    (_) {},
+    onError: (Object error) {
+      if (error is! PathNotFoundException) throw error;
+    },
+  );
+
+  Future<void> repair(Future<void> Function() probe) =>
+      _repair ??= _runRepair(probe).whenComplete(() => _repair = null);
+
+  Future<void> _runRepair(Future<void> Function() probe) async {
+    final file = await _resolve();
+    // The file wins: a failed earlier call recorded its claimed N there.
+    final marker = readDamageMarker(file) ?? damage.value;
+    if (marker == null) throw StateError('database is not marked damaged');
+    // Every pooled connection and its isolate, before any file moves.
+    await _delegate.close().catchError((Object _) {});
+    final number = await setAsideCorruptDatabase(
+      file,
+      marker,
+      renameFile: renameFile,
+    );
+    damage.value = marker.withSetAside(number);
+    _delegate = LazyDatabase(_opener);
+    _repairing = true;
+    try {
+      await probe();
+    } on Object {
+      await _delegate.close().catchError((Object _) {});
+      _delegate = LazyDatabase(_opener);
+      rethrow;
+    } finally {
+      _repairing = false;
+    }
+    // Only a fresh database that answered may lift the marker.
+    await _unblock(file, replaceDelegate: false);
+    AppLogger.info('Database repaired: set aside as .corrupt number $number');
   }
 
   @override
@@ -2594,6 +2877,89 @@ class _ReopeningExecutor extends QueryExecutor {
 
 /// Sync's retry delay after a lock timeout, before the normal backoff applies.
 const databaseBusyRetryDelay = Duration(minutes: 1);
+
+/// Whether [error] is SQLite's corruption (11) or not-a-database (26): the
+/// only codes that can ever send a user to repair.
+bool isDatabaseCorruption(Object error) {
+  var cause = error;
+  while (cause is DriftRemoteException) {
+    cause = cause.remoteCause;
+  }
+  return cause is SqliteException && isCorruptResultCode(cause.resultCode);
+}
+
+/// Reports a corruption error from any statement to [_executor], which
+/// confirms it with one deduplicated file check. The caller always gets the
+/// original error at once.
+class _DatabaseDamageInterceptor extends QueryInterceptor {
+  new(this._executor);
+
+  final _ReopeningExecutor _executor;
+
+  Future<T> _watch<T>(String? statement, Future<T> Function() run) async {
+    try {
+      return await run();
+    } on Object catch (error) {
+      if (isDatabaseCorruption(error)) {
+        // Statement text only, never its arguments.
+        final text = statement == null || statement.length <= 200
+            ? statement
+            : statement.substring(0, 200);
+        unawaited(
+          _executor
+              .confirmDamage(statement: text, error: error)
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) => _watch('batch', () => executor.runBatched(statements));
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => _watch(statement, () => executor.runCustom(statement, args));
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => _watch(statement, () => executor.runInsert(statement, args));
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => _watch(statement, () => executor.runDelete(statement, args));
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => _watch(statement, () => executor.runUpdate(statement, args));
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => _watch(statement, () => executor.runSelect(statement, args));
+
+  @override
+  Future<void> commitTransaction(TransactionExecutor inner) =>
+      _watch(null, inner.send);
+}
 
 bool isDatabaseLockTimeout(Object error) {
   var cause = error;

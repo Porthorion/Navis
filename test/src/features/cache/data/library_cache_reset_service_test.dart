@@ -414,6 +414,80 @@ void main() {
   );
 
   test(
+    'reset keeps the rows of local-only downloads, and only those',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      // Same shape as `registerUnmatchedDownload` and retained downloads.
+      final gone = DateTime(2026, 12, 1);
+      for (final (id, deletedAt) in <(String, DateTime?)>[
+        ('local-download', gone),
+        ('local-no-download', gone),
+        ('local-rolling', gone),
+        ('server-download', null),
+      ]) {
+        await database
+            .into(database.songsTable)
+            .insert(
+              SongsTableCompanion.insert(
+                id: id,
+                title: 'Title $id',
+                artistName: const Value('Folder'),
+                serverDeletedAt: Value(deletedAt),
+                catalogAvailability: Value(
+                  deletedAt == null
+                      ? CatalogAvailability.present.name
+                      : CatalogAvailability.confirmedMissing.name,
+                ),
+              ),
+            );
+      }
+      for (final (id, type) in <(String, CacheType)>[
+        ('local-download', CacheType.permanent),
+        ('local-rolling', CacheType.rolling),
+        ('server-download', CacheType.permanent),
+      ]) {
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: id,
+            filePath: '/tmp/navis_reset_none/$id.flac',
+            fileSize: 5,
+            format: 'flac',
+            lastAccessedAt: DateTime.now(),
+            cacheType: type,
+            downloadStatus: DownloadStatus.complete,
+          ),
+        );
+      }
+
+      for (var round = 0; round < 2; round++) {
+        await LibraryCacheResetService(database: database).reset();
+        await database.songIdentityDao
+            .garbageCollectUnreferencedProvisionalMetadata();
+
+        final songs = await database.select(database.songsTable).get();
+        expect(songs.map((song) => song.id), ['local-download']);
+        // The retained-download shape is untouched: not provisional, still
+        // confirmed missing, metadata intact, nothing re-queued for rebuild.
+        final song = songs.single;
+        expect(song.title, 'Title local-download');
+        expect(song.artistName, 'Folder');
+        expect(song.serverDeletedAt, gone);
+        expect(song.isProvisional, isFalse);
+        expect(
+          song.catalogAvailability,
+          CatalogAvailability.confirmedMissing.name,
+        );
+        expect(
+          (await database.cacheDao.getCachedTracks()).map((t) => t.songId),
+          unorderedEquals(['local-download', 'server-download']),
+        );
+      }
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test(
     'reset removes recoverable cache and metadata but keeps downloads',
     () async {
       final database = NavisDatabase(NativeDatabase.memory());

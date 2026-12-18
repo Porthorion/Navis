@@ -34,5 +34,7 @@ final librarySectionCountProvider = Provider.autoDispose
           final server = ref.watch(radioStationsProvider).asData?.value;
           return local == null ? null : local.length + (server?.length ?? 0);
         }(),
+        LibrarySection.downloaded =>
+          ref.watch(permanentCachedTracksProvider).asData?.value.length,
       };
     });
