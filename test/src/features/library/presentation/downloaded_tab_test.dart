@@ -281,9 +281,13 @@ void main() {
     expect(find.text('Download Your First Track'), findsNothing);
     expect(find.text('Nights'), findsOneWidget);
     expect(find.text('orphan'), findsOneWidget);
+    // Listed, but not playable: the queue would drop it.
     await tester.tap(find.text('orphan'));
     await tester.pumpAndSettle();
-    expect(queue.lastReplaceIds, <String>['orphan']);
+    expect(queue.lastReplaceIds, isNull);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pumpAndSettle();
+    expect(queue.lastReplaceIds, <String>['a']);
   });
 
   testWidgets('Browse points at the first visible page, never a hidden one', (

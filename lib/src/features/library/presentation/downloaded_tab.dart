@@ -163,7 +163,7 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
     final tracksAsync = ref.watch(permanentCachedTracksProvider);
     final songsAsync = ref.watch(downloadRelatedSongsProvider);
     final songsById = songsAsync.asData?.value;
-    // Albums first; never a page the user hid, and never this one.
+    // The user's first visible page, never this one.
     final browseTarget = ref
         .watch(visibleLibrarySectionsProvider)
         .where((s) => s != LibrarySection.downloaded)
@@ -203,6 +203,12 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                   )
                   .toList(growable: false);
         final songs = filtered.map((r) => r.$2).toList(growable: false);
+        // The queue drops ids without a song row (and stops playback when the
+        // first one is missing), so only real songs play.
+        final playable = songs
+            .where((s) => songsById?.containsKey(s.id) ?? false)
+            .toList(growable: false);
+        final playableIds = playable.map((s) => s.id).toList(growable: false);
         final showFilterField = !desktopMode && tracks.isNotEmpty;
         // A hidden field must not keep filtering rows that appear later.
         if (!showFilterField && _filterController.text.isNotEmpty) {
@@ -289,8 +295,8 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                           ),
                           EntityActionBar(
                             compact: compact,
-                            onPlay: () => _play(songs),
-                            onShuffle: () => _play(songs, shuffle: true),
+                            onPlay: () => _play(playable),
+                            onShuffle: () => _play(playable, shuffle: true),
                           ),
                           _StorageToggle(
                             open: _storageOpen,
@@ -311,6 +317,8 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                   SliverList(
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final (track, song) = filtered[index];
+                      final playIndex = playableIds.indexOf(song.id);
+                      final songless = playIndex < 0;
                       return TrackListTile(
                         key: ValueKey<String>('downloaded-${song.id}'),
                         song: song,
@@ -322,7 +330,9 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        trailing: desktopMode
+                        trailing: songless
+                            ? null
+                            : desktopMode
                             ? DesktopSongActions(
                                 song: song,
                                 keyPrefix: 'downloaded-song',
@@ -334,14 +344,17 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                                 onPressed: () =>
                                     showSongContextMenu(context, ref, song),
                               ),
-                        onTap: () => playSongIdInCollection(
-                          ref,
-                          songs.map((s) => s.id).toList(growable: false),
-                          index,
-                          expandMatchFlows: true,
-                        ),
-                        onLongPress: () =>
-                            showSongContextMenu(context, ref, song),
+                        onTap: songless
+                            ? null
+                            : () => playSongIdInCollection(
+                                ref,
+                                playableIds,
+                                playIndex,
+                                expandMatchFlows: true,
+                              ),
+                        onLongPress: songless
+                            ? null
+                            : () => showSongContextMenu(context, ref, song),
                       );
                     }, childCount: filtered.length),
                   ),
