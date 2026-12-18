@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -156,6 +158,13 @@ class RequiredLibraryRebuildController
         await _clearRecoverableCache();
       } on Object catch (error) {
         AppLogger.warning('Library cache reset failed: ${error.runtimeType}.');
+        // A reset that hits a damaged file can never succeed: the repair page
+        // takes over, so nothing is written here.
+        if (isDatabaseCorruption(error) &&
+            await ref.read(navisDatabaseProvider).confirmDamage(error) ==
+                DamageVerdict.damaged) {
+          return;
+        }
         if (_isCurrent(runEpoch)) {
           state = const RequiredLibraryRebuildState(
             status: RequiredLibraryRebuildStatus.failed,

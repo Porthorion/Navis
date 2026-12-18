@@ -71,18 +71,6 @@
       "path": "pubspec.yaml",
       "name": "navis_android_storage",
       "reason": "deliberate: engine-registered Android SAF playback plugin is called via a method channel"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/database/navis_database.dart",
-      "name": "NavisDatabase.reverifyDamage",
-      "reason": "deliberate: #964 P2 API, the repair page controller (P4) is its caller; remove this entry then"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/database/navis_database.dart",
-      "name": "NavisDatabase.repairDamagedFile",
-      "reason": "deliberate: #964 P2 API, the repair page controller (P4) is its caller; remove this entry then"
     }
   ],
   "dependencyUses": [

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
@@ -112,6 +115,16 @@ class _CountingCacheReset extends LibraryCacheResetService {
     resets++;
     return super.reset();
   }
+}
+
+class _FailingCacheReset extends LibraryCacheResetService {
+  new(NavisDatabase database, this.error)
+    : super(database: database, clearCoverArt: () async {});
+
+  final Object error;
+
+  @override
+  Future<void> reset() => Future<void>.error(error);
 }
 
 class _GatedSignOut implements SignOutService {
@@ -1387,6 +1400,92 @@ void main() {
       expect(cacheReset.resets, clearsCache ? 2 : 0);
     }, skip: !sqliteAvailable);
   }
+
+  group('a reset that fails on a damaged file', () {
+    for (final (verdict, expectFailure) in [
+      (DamageVerdict.damaged, false),
+      (DamageVerdict.clean, true),
+    ]) {
+      test(
+        'a $verdict check ${expectFailure ? "reports" : "hands over without"} '
+        'cacheResetFailed',
+        () async {
+          final server = ServerConfigModel(
+            id: 1,
+            url: 'https://example.test',
+            username: 'fixture',
+            password: 'fixture',
+            apiVersion: '1.16.1',
+          );
+          final directory = await Directory.systemTemp.createTemp('navis-rb-');
+          addTearDown(() => directory.delete(recursive: true));
+          final database = NavisDatabase.atPath(
+            '${directory.path}/navis.sqlite',
+            checkFile: (_) async => verdict,
+          );
+          addTearDown(database.close);
+          final sync = _ControlledSync(
+            const LibrarySyncState(
+              status: LibrarySyncStatus.failed,
+              stage: LibrarySyncStage.collectingCandidate,
+            ),
+          );
+          final container = _setupContainer(
+            database: database,
+            server: server,
+            sync: sync,
+            cacheReset: _FailingCacheReset(
+              database,
+              SqliteException(extendedResultCode: 11, message: 'malformed'),
+            ),
+          );
+          addTearDown(container.dispose);
+          const reason = RequiredLibraryRebuildReason.manualCacheReset;
+          _mount(container, reason);
+          await drainMicrotasks(turns: 12);
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+
+          final state = container.read(
+            requiredLibraryRebuildControllerProvider(reason),
+          );
+          expect(
+            state.failure,
+            expectFailure
+                ? RequiredLibraryRebuildFailure.cacheResetFailed
+                : isNull,
+          );
+          expect(
+            database.damage.value != null,
+            !expectFailure,
+            reason: 'the repair page takes over only on proven damage',
+          );
+          expect(sync.calls, 0);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    test('an error that is not corruption is still cacheResetFailed', () async {
+      final (database, server) = await _committedCatalog();
+      final container = _setupContainer(
+        database: database,
+        server: server,
+        sync: _ControlledSync(const LibrarySyncState.idle()),
+        cacheReset: _FailingCacheReset(database, StateError('disk full')),
+      );
+      addTearDown(container.dispose);
+      const reason = RequiredLibraryRebuildReason.manualCacheReset;
+      _mount(container, reason);
+      await drainMicrotasks(turns: 12);
+
+      expect(
+        container
+            .read(requiredLibraryRebuildControllerProvider(reason))
+            .failure,
+        RequiredLibraryRebuildFailure.cacheResetFailed,
+      );
+    }, skip: !sqliteAvailable);
+  });
 
   test('retry within one visit does not clear the cache again', () async {
     final (database, server) = await _committedCatalog();
