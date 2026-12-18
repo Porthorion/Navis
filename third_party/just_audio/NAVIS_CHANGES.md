@@ -547,13 +547,6 @@ over an in-flight rebind: the new listener is closed at once. Diagnostics hooks 
 `debugEnsureProxyRunning()` and `debugKillProxy({notified})` (a plain `close()`, not
 forced, like an OS reclaim), plus `debugAudioFocusDenialsRemaining`.
 
-Cast server hooks. `navisParseRangeHeader` (the proxy's `Range` parser, returns a record)
-and `navisRunWithRequestCancellation` (runs a body in the `requestCancellation` zone) let
-the LAN cast server serve a `StreamAudioSource` outside the loopback proxy.
-`LockCachingAudioSource` takes an optional `userAgent` that its origin requests use until a
-player is attached, so a source served without a player does not send Dart's default
-agent. All three are additive; the local playback path is unchanged.
-
 Android pitch resampler (BE-33, #1235). Media3's Sonic now only time-stretches, at
 `(speed / pitch, 1)`; its rate step is a two-tap linear interpolator with no low-pass, which
 dulled and aliased every pitch change (lock-pitch at 1.25 measured -23.6 dB multitone
