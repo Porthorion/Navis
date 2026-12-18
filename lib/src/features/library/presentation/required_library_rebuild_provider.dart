@@ -245,6 +245,14 @@ class RequiredLibraryRebuildController
         }
         if (_reason == RequiredLibraryRebuildReason.initialLogin) {
           ref.invalidate(initialSyncRequiredProvider);
+          // After a database repair this brings the downloads back; without
+          // one it returns at once. An incomplete album sync adopts matches
+          // only: a later catalog may still match the rest.
+          unawaited(
+            ref
+                .read(downloadServiceProvider)
+                .readoptAfterRepair(registerUnmatched: !usableIncompleteAlbums),
+          );
         }
         if (usableIncompleteAlbums) {
           ref.read(initialSyncCompletionWarningProvider.notifier).show();

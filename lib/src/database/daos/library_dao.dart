@@ -3575,6 +3575,82 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Registers a downloaded file no catalog song matched, in place and in the
+  /// retained-download shape ([retainOrRemoveServerSongs]): a server-deleted,
+  /// confirmed-missing song row with no album or artist, plus a permanent
+  /// complete `cached_tracks` row, in one transaction.
+  ///
+  /// The row takes [identityHint] when no `songs` or `cached_tracks` row uses
+  /// it (so a later catalog that lists that id heals the row), else
+  /// [fallbackId]. Plain inserts: nothing already stored is overwritten. A
+  /// path that is already registered returns its song id and writes nothing.
+  Future<String> registerUnmatchedDownload({
+    required String? identityHint,
+    required String fallbackId,
+    required String title,
+    required String filePath,
+    required int fileSize,
+    required String format,
+    String? artistName,
+    String? albumName,
+    int? track,
+    int? discNumber,
+    String? recordingMbid,
+    String? suffix,
+    String? contentType,
+  }) => transaction(() async {
+    final existing =
+        await (select(cachedTracksTable)..where(
+              (t) =>
+                  t.filePath.equals(filePath) &
+                  t.cacheType.equals(CacheType.permanent.name),
+            ))
+            .getSingleOrNull();
+    if (existing != null) return existing.songId;
+    Future<bool> inUse(String id) async =>
+        await (select(
+              songsTable,
+            )..where((t) => t.id.equals(id))).getSingleOrNull() !=
+            null ||
+        await (select(
+              cachedTracksTable,
+            )..where((t) => t.songId.equals(id))).getSingleOrNull() !=
+            null;
+    final hint = identityHint?.trim();
+    final id = hint != null && hint.isNotEmpty && !await inUse(hint)
+        ? hint
+        : fallbackId;
+    final now = DateTime.now();
+    await into(songsTable).insert(
+      SongsTableCompanion.insert(
+        id: id,
+        title: title,
+        artistName: Value(artistName),
+        albumName: Value(albumName),
+        track: Value(track),
+        discNumber: Value(discNumber),
+        recordingMbid: Value(recordingMbid),
+        suffix: Value(suffix),
+        contentType: Value(contentType),
+        size: Value(fileSize),
+        serverDeletedAt: Value(now),
+        catalogAvailability: Value(CatalogAvailability.confirmedMissing.name),
+      ),
+    );
+    await into(cachedTracksTable).insert(
+      CachedTracksTableCompanion.insert(
+        songId: id,
+        filePath: filePath,
+        fileSize: fileSize,
+        format: format,
+        cacheType: CacheType.permanent,
+        downloadStatus: DownloadStatus.complete,
+        lastAccessedAt: now,
+      ),
+    );
+    return id;
+  });
+
   /// Removes songs that disappeared from a validated server snapshot.
   ///
   /// Songs with a valid permanent download keep their local row (the classic

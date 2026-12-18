@@ -631,6 +631,8 @@ class DownloadService {
     if (!_stopped) {
       await _startQueueSubscription();
     }
+    // A repair that was interrupted before re-adoption finished resumes here.
+    if (!_stopped) unawaited(_readoptWhenCatalogReady());
   }
 
   void _checkRecovery(int? generation) {
@@ -961,6 +963,180 @@ class DownloadService {
       );
       return true;
     }
+  }
+
+  /// Final paths of downloads whose finish step is journaled but not done.
+  Future<Set<String>> _pendingFinishPaths() async => <String>{
+    for (final item in await _downloadQueueDao.watchQueue().first)
+      if (item.finishJournal case final journal?)
+        (jsonDecode(journal) as Map<String, dynamic>)['path'] as String,
+  };
+
+  Future<void>? _readoptInFlight;
+
+  /// After a database repair, brings the files under the default download
+  /// folder back: files the new catalog identifies are adopted; every other
+  /// file is registered in place as a "Not on your server" download (the
+  /// retained-download shape), so nothing is deleted and everything plays.
+  /// `<db>.readopt` is deleted, which re-enables the orphan sweep, only when
+  /// every listed file is known by path and none was inaccessible.
+  ///
+  /// [registerUnmatched] must be false unless the catalog sync that triggered
+  /// this was complete: on a partial catalog a file might still match, and
+  /// registering it first would leave a duplicate. Never throws; the marker
+  /// stays and the next trigger retries.
+  Future<void> readoptAfterRepair({required bool registerUnmatched}) =>
+      _readoptInFlight ??= _readopt(registerUnmatched: registerUnmatched)
+          .whenComplete(() => _readoptInFlight = null);
+
+  /// The start trigger: re-adopts once the persisted evidence says the active
+  /// server's first full catalog finished (the same evidence as
+  /// `hasCompletedInitialCatalog`; kept inline because that lives in the
+  /// presentation layer, which imports this file). Without it nothing happens.
+  Future<void> _readoptWhenCatalogReady() async {
+    try {
+      if (await _readoptMarker() == null) return;
+      final database = _cacheDao.attachedDatabase;
+      final server = await database.serverDao.getActiveServer();
+      final id = server?.id;
+      if (id == null) return;
+      final state = await database.librarySyncDao.getOrCreateState(id);
+      if (server!.lastSynced == null && state.lastCatalogSyncedAt == null) {
+        return;
+      }
+      await readoptAfterRepair(registerUnmatched: true);
+    } on Object catch (error) {
+      AppLogger.warning('DownloadService: Re-adoption skipped: $error');
+    }
+  }
+
+  Future<File?> _readoptMarker() async {
+    final read = _readDatabaseFile;
+    if (read == null) return null;
+    try {
+      final marker = readoptMarkerFile(await read());
+      return marker.existsSync() ? marker : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _readopt({required bool registerUnmatched}) async {
+    try {
+      final marker = await _readoptMarker();
+      if (marker == null) return;
+      final root = await _permanentPathResolver.resolveDefaultRoot();
+      // Keep metadata access asynchronous so storage latency cannot stall UI.
+      // ignore: avoid_slow_async_io
+      if (!await root.exists()) {
+        await marker.delete();
+        return;
+      }
+      final import = _permanentDownloadImportService;
+      final preview = await import.preview(root, trustOwnFolder: true);
+      final identity = await DownloadRootIdentity.resolve(root.path);
+
+      // Identity matches, one file per song: cache rows are keyed by song id,
+      // so a second file for the same song would orphan the first. A name-only
+      // match is not trusted; that file is registered below instead.
+      final winners = <String, PermanentDownloadImportItem>{};
+      for (final item in preview.items) {
+        final songId = item.songId;
+        if (songId == null ||
+            item.disposition != PermanentDownloadImportDisposition.recognized ||
+            item.matchOrigin == PermanentDownloadMatchOrigin.filenameOnly) {
+          continue;
+        }
+        final best = winners[songId];
+        if (best == null ||
+            (best.matchOrigin == PermanentDownloadMatchOrigin.filenameArtist &&
+                item.matchOrigin !=
+                    PermanentDownloadMatchOrigin.filenameArtist)) {
+          winners[songId] = item;
+        }
+      }
+      if (winners.isNotEmpty) {
+        await import.commit(
+          PermanentDownloadImportPreview(
+            rootPath: preview.rootPath,
+            items: winners.values.toList(),
+          ),
+        );
+      }
+
+      // Path-keyed from here on, never by disposition: an item may be
+      // "already registered" by song id while its own file has no row.
+      Future<Set<String>> knownKeys() async => <String>{
+        for (final path in [
+          ...(await _cacheDao.getPermanentEntries()).map((e) => e.filePath),
+          ...await _pendingFinishPaths(),
+        ])
+          if (identity.keyFor(path) case final key?) identity.lookupKey(key),
+      };
+      var known = await knownKeys();
+      if (registerUnmatched) {
+        for (final item in preview.items) {
+          if (item.disposition ==
+                  PermanentDownloadImportDisposition.inaccessible ||
+              item.disposition ==
+                  PermanentDownloadImportDisposition.profileMismatch ||
+              known.contains(identity.lookupKey(item.relativePath))) {
+            continue;
+          }
+          await _registerUnmatchedDownload(item, identity);
+        }
+        known = await knownKeys();
+      }
+      final done = preview.items.every(
+        (item) =>
+            item.disposition !=
+                PermanentDownloadImportDisposition.inaccessible &&
+            known.contains(identity.lookupKey(item.relativePath)),
+      );
+      if (done) await marker.delete();
+    } on Object catch (error) {
+      AppLogger.warning('DownloadService: Re-adoption will retry: $error');
+    }
+  }
+
+  /// Registers one unmatched file in place with what Navis can read from it:
+  /// FLAC comments, else the file name (a trailing ` [hash]` is the path
+  /// resolver's collision suffix) and the folder as artist. No duration or
+  /// artwork.
+  Future<void> _registerUnmatchedDownload(
+    PermanentDownloadImportItem item,
+    DownloadRootIdentity identity,
+  ) {
+    String? tag(String key) {
+      final value = item.tags[key]?.trim();
+      return value == null || value.isEmpty ? null : value;
+    }
+
+    int? number(String key) => int.tryParse(tag(key)?.split('/').first ?? '');
+    final segments = p.posix.split(item.relativePath);
+    final stem = p.posix.basenameWithoutExtension(item.relativePath);
+    final nameTitle = stem.replaceFirst(
+      RegExp(r'\s\[[0-9a-f]{8}(?:-\d+)?\]$'),
+      '',
+    );
+    return _libraryDao.registerUnmatchedDownload(
+      identityHint: item.identityHint,
+      fallbackId:
+          'local-file-${sha256.convert(utf8.encode(item.relativePath)).toString().substring(0, 16)}',
+      title: tag('TITLE') ?? (nameTitle.isEmpty ? stem : nameTitle),
+      artistName:
+          tag('ARTIST') ??
+          (segments.length > 1 ? segments[segments.length - 2] : null),
+      albumName: tag('ALBUM'),
+      track: number('TRACKNUMBER'),
+      discNumber: number('DISCNUMBER'),
+      recordingMbid: tag('MUSICBRAINZ_TRACKID'),
+      suffix: item.format,
+      contentType: _mimeTypeFor(item.format),
+      filePath: identity.pathFor(item.relativePath),
+      fileSize: item.fileSize,
+      format: item.format,
+    );
   }
 
   /// The one place download artwork is pruned, behind the readopt gate.
@@ -2965,11 +3141,7 @@ class DownloadService {
       if (!await permDir.exists()) return;
 
       final knownEntries = await _cacheDao.getPermanentEntries();
-      final pendingPaths = <String>{
-        for (final item in await _downloadQueueDao.watchQueue().first)
-          if (item.finishJournal case final journal?)
-            (jsonDecode(journal) as Map<String, dynamic>)['path'] as String,
-      };
+      final pendingPaths = await _pendingFinishPaths();
       // Compared by key, so a stored path spelled differently (letter case
       // on Windows, a linked folder) never gets a real download deleted.
       final identity = await DownloadRootIdentity.resolve(permDir.path);
@@ -3354,6 +3526,7 @@ class DownloadService {
         // adopted ones, keep their names and are never rewritten.
         keepEntriesInsideTarget: customDownloadFolderEnabled,
         keepEntriesOutsideAppStorage: !customDownloadFolderEnabled,
+        keepServerDeleted: true,
       );
     } on _RecoveryCancelled {
       rethrow;
@@ -3563,6 +3736,7 @@ class DownloadService {
     bool rollbackOnFailure = false,
     bool keepEntriesInsideTarget = false,
     bool keepEntriesOutsideAppStorage = false,
+    bool keepServerDeleted = false,
     Set<String> leaveSongIds = const <String>{},
     int? recoveryGeneration,
   }) async {
@@ -3634,6 +3808,12 @@ class DownloadService {
           continue;
         }
         final song = songsById[entry.songId];
+        if (keepServerDeleted && song?.serverDeletedAt != null) {
+          // Retained and unmatched downloads keep the name they have: a
+          // rename would also rewrite their identity tag and manifest record.
+          reservedTargetPaths.add(entry.filePath);
+          continue;
+        }
         final storedFormat = _resolveStoredFormat(entry, song: song);
         final targetPath = await _resolvePermanentPathForEntry(
           songId: entry.songId,
