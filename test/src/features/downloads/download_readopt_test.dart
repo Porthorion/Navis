@@ -471,6 +471,36 @@ void main() {
     expect(marker().existsSync(), isFalse);
   });
 
+  test('a name match never registers cover art or lyrics', () async {
+    await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+      SongsTableCompanion.insert(
+        id: 'song-3',
+        title: 'Cover',
+        artistName: const Value('Tagger'),
+      ),
+    ]);
+    final jpg = put('Tagger/Cover.jpg');
+    final lrc = put('Tagger/Cover.lrc');
+
+    await buildService().readoptAfterRepair(registerUnmatched: true);
+
+    expect(await database.cacheDao.getPermanentEntries(), isEmpty);
+    expect(jpg.existsSync() && lrc.existsSync(), isTrue);
+  });
+
+  test('.bin and upper-case suffixes are registered', () async {
+    final files = [put('Mystery/T.bin'), put('Mystery/A.FLAC')];
+
+    await buildService().readoptAfterRepair(registerUnmatched: true);
+
+    final entries = await database.cacheDao.getPermanentEntries();
+    expect(
+      entries.map((e) => e.filePath).toSet(),
+      files.map((f) => f.path).toSet(),
+    );
+    expect(marker().existsSync(), isFalse);
+  });
+
   test('without .readopt it does nothing', () async {
     marker().deleteSync();
     put('Mystery/Unknown.mp3');

@@ -55,7 +55,8 @@ const int maxRetries = 3;
 const _audioExtensions = <String>{
   'mp3', 'flac', 'm4a', 'm4b', 'mp4', 'aac', 'alac', 'ogg', 'oga', 'opus', //
   'spx', 'wav', 'wma', 'mpc', 'ape', 'wv', 'aif', 'aiff', 'dsf', 'dff', //
-  'tta', 'mka', 'webm', 'caf', '3gp', 'amr', 'ac3', 'dts',
+  'tta', 'mka', 'webm', 'caf', '3gp', 'amr', 'ac3', 'dts', 'bin', 'aifc', //
+  'asf', 'tak', 'shn', 'mp2', 'dsd',
 };
 
 typedef _RelocatedPermanentDownload = ({
@@ -1049,14 +1050,19 @@ class DownloadService {
       final preview = await import.preview(root, trustOwnFolder: true);
       // Only audio: the root can hold the user's own files (iOS shows it in
       // Files), and a file that is never registered must not hold re-adoption
-      // open either. A recognized file is Navis's own whatever its suffix, and
-      // an unreadable entry keeps the marker because it cannot be checked.
+      // open either. A file Navis identified by its manifest or embedded
+      // identity is its own whatever its suffix; a name match must still pass
+      // the audio check (a song without a suffix can name-match Cover.jpg). An
+      // unreadable entry keeps the marker because it cannot be checked.
       final items = [
         for (final item in preview.items)
           if (item.disposition ==
                   PermanentDownloadImportDisposition.inaccessible ||
-              item.disposition ==
-                  PermanentDownloadImportDisposition.recognized ||
+              (item.disposition ==
+                      PermanentDownloadImportDisposition.recognized &&
+                  (item.matchOrigin == PermanentDownloadMatchOrigin.manifest ||
+                      item.matchOrigin ==
+                          PermanentDownloadMatchOrigin.embeddedIdentity)) ||
               _audioExtensions.contains(item.format.toLowerCase()))
             item,
       ];
