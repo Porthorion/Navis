@@ -18,7 +18,7 @@ enum DamageVerdict {
   unknown,
 }
 
-/// Runs `PRAGMA integrity_check(1)` on [file] in a short-lived isolate through
+/// Runs `PRAGMA integrity_check` on [file] in a short-lived isolate through
 /// a raw, never-creating connection. `integrity_check` rather than
 /// `quick_check`: only it compares index content with the tables.
 /// Allowlist only: SQLITE_CORRUPT (11), and SQLITE_NOTADB (26) on a readable
@@ -34,8 +34,9 @@ Future<DamageVerdict> _checkSync(String path) async {
   try {
     final db = sqlite3.open(path, mode: OpenMode.readWrite);
     try {
-      final rows = db.select('PRAGMA integrity_check(1)');
-      return rows.length == 1 && rows.first.values.first == 'ok'
+      // Not `(1)`: a constraint row listed first would hide real damage.
+      final rows = db.select('PRAGMA integrity_check');
+      return rows.every((row) => _isOkOrConstraintRow(row.values.first))
           ? DamageVerdict.clean
           : DamageVerdict.damaged;
     } finally {
@@ -51,6 +52,15 @@ Future<DamageVerdict> _checkSync(String path) async {
     return DamageVerdict.unknown;
   }
 }
+
+/// `integrity_check` also reports rows that break a CHECK or NOT NULL
+/// constraint. Those say nothing about the file's structure, so they are not
+/// damage.
+bool _isOkOrConstraintRow(Object? message) =>
+    message is String &&
+    (message == 'ok' ||
+        message.startsWith('CHECK constraint failed') ||
+        message.startsWith('NULL value in'));
 
 /// The record `<db>.damage` holds once a database was proven damaged.
 class DatabaseDamage {

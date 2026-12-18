@@ -439,6 +439,19 @@ void main() {
     },
   );
 
+  test('only audio files are registered; other files are left alone', () async {
+    final document = put('Documents/taxes.pdf');
+    final audio = put('Mystery/Unknown.flac');
+
+    await buildService().readoptAfterRepair(registerUnmatched: true);
+
+    final entries = await database.cacheDao.getPermanentEntries();
+    expect(entries.map((e) => e.filePath), [audio.path]);
+    expect(document.existsSync(), isTrue);
+    // A file that is not registered must not hold the sweep off forever.
+    expect(marker().existsSync(), isFalse);
+  });
+
   test('without .readopt it does nothing', () async {
     marker().deleteSync();
     put('Mystery/Unknown.mp3');

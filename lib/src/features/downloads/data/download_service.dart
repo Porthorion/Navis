@@ -36,6 +36,8 @@ import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/player/data/lyrics_resolver.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart'
+    show isLosslessPlaybackFormat;
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -590,8 +592,9 @@ class DownloadService {
   final Map<int, ({String title, int received, int total})> _transferProgress =
       <int, ({String title, int received, int total})>{};
 
-  /// Where the database file lives, to find `<db>.readopt`. Null: no gate.
-  final Future<File> Function()? _readDatabaseFile;
+  /// Where the database file lives, to find `<db>.readopt`. Null (or a null
+  /// answer, a database without a file): no gate.
+  final Future<File?> Function()? _readDatabaseFile;
 
   Future<void>? _startInFlight;
   Future<void>? _recoveryInFlight;
@@ -958,7 +961,8 @@ class DownloadService {
     final read = _readDatabaseFile;
     if (read == null) return false;
     try {
-      return readoptMarkerExists(await read());
+      final file = await read();
+      return file != null && readoptMarkerExists(file);
     } on Object catch (error) {
       AppLogger.warning(
         'DownloadService: Repair marker unreadable: ${error.runtimeType}',
@@ -1016,8 +1020,9 @@ class DownloadService {
     final read = _readDatabaseFile;
     if (read == null) return null;
     try {
-      final marker = readoptMarkerFile(await read());
-      return marker.existsSync() ? marker : null;
+      final file = await read();
+      final marker = file == null ? null : readoptMarkerFile(file);
+      return marker != null && marker.existsSync() ? marker : null;
     } on Object {
       return null;
     }
@@ -1036,13 +1041,24 @@ class DownloadService {
       }
       final import = _permanentDownloadImportService;
       final preview = await import.preview(root, trustOwnFolder: true);
+      // Only audio: the root can hold the user's own files (iOS shows it in
+      // Files), and a file that is never registered must not hold re-adoption
+      // open either. An unreadable entry has no usable extension and still
+      // keeps the marker.
+      final items = [
+        for (final item in preview.items)
+          if (item.disposition ==
+                  PermanentDownloadImportDisposition.inaccessible ||
+              _isAudioFormat(item.format))
+            item,
+      ];
       final identity = await DownloadRootIdentity.resolve(root.path);
 
       // Identity matches, one file per song: cache rows are keyed by song id,
       // so a second file for the same song would orphan the first. A name-only
       // match is not trusted; that file is registered below instead.
       final winners = <String, PermanentDownloadImportItem>{};
-      for (final item in preview.items) {
+      for (final item in items) {
         final songId = item.songId;
         if (songId == null ||
             item.disposition != PermanentDownloadImportDisposition.recognized ||
@@ -1077,7 +1093,7 @@ class DownloadService {
       };
       var known = await knownKeys();
       if (registerUnmatched) {
-        for (final item in preview.items) {
+        for (final item in items) {
           if (item.disposition ==
                   PermanentDownloadImportDisposition.inaccessible ||
               item.disposition ==
@@ -1089,7 +1105,7 @@ class DownloadService {
         }
         known = await knownKeys();
       }
-      final done = preview.items.every(
+      final done = items.every(
         (item) =>
             item.disposition !=
                 PermanentDownloadImportDisposition.inaccessible &&
@@ -4159,6 +4175,12 @@ class DownloadService {
         .substring(0, 8);
     return '$artist/$title [$identity].${safeFileExtension(format)}';
   }
+
+  /// A format Navis plays: the one list [_mimeTypeFor] maps plus the lossless
+  /// ones playback knows.
+  bool _isAudioFormat(String format) =>
+      _mimeTypeFor(format) != 'application/octet-stream' ||
+      isLosslessPlaybackFormat(format);
 
   String _mimeTypeFor(String format) => switch (format.toLowerCase()) {
     'flac' => 'audio/flac',

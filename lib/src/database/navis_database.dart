@@ -231,6 +231,11 @@ class NavisDatabase extends _$NavisDatabase {
   ValueListenable<DatabaseDamage?> get damage =>
       _reopening[executor]?.damage ?? _noDamage;
 
+  /// The file this database opens (resolved once, the same file every reopen,
+  /// check and marker uses), or null when it is not file-backed. A database
+  /// opened at a custom path (clone diagnostics) answers with that path.
+  Future<File>? get databaseFile => _reopening[executor]?._resolve();
+
   /// The shared, deduplicated damage check: records the marker and blocks
   /// this database when the file is proven damaged. Returns `unknown` while a
   /// recent check cools down or when the executor has no file.
@@ -2474,6 +2479,9 @@ class _ReopeningExecutor extends QueryExecutor {
   Future<bool>? _opening;
   bool _closed = false;
   bool _launchChecked = false;
+
+  /// Set by the first successful open; the damage marker is read only before.
+  bool _opened = false;
   Future<DamageVerdict>? _checking;
   DateTime? _coolUntil;
 
@@ -2509,24 +2517,33 @@ class _ReopeningExecutor extends QueryExecutor {
         throw DatabaseDamagedException(confirmed);
       }
     }
-    final marker = _repairing ? null : readDamageMarker(file);
+    // Read only until the first successful open: later damage sets
+    // `damage.value` (checked above) itself, so a statement never stats the
+    // marker.
+    final marker = _repairing || _opened ? null : readDamageMarker(file);
     if (marker != null) {
       // A started repair never re-verifies: the next Repair tap resumes it.
       if (marker.setAside != null) {
         damage.value = marker;
         throw DatabaseDamagedException(marker);
       }
-      // Launch re-verify, once: the fault may have been transient.
-      if (!_launchChecked) {
+      if (!file.existsSync()) {
+        // The user renamed or deleted the damaged file. A fresh database
+        // opens, and it does not know the downloads on disk: hand over to
+        // re-adoption as a repair does (the orphan sweep stays off), then
+        // drop the marker.
+        await readoptMarkerFile(file).writeAsString('', flush: true);
+        await _dropMarker(file).catchError((Object _) {});
+        AppLogger.info('Database damage marker dropped: file is missing');
+      } else if (!_launchChecked) {
+        // Launch re-verify, once: the fault may have been transient.
         _launchChecked = true;
         switch (await checkFile(file)) {
           case DamageVerdict.damaged:
             damage.value = marker;
             throw DatabaseDamagedException(marker);
           case DamageVerdict.clean:
-            await damageMarkerFile(file)
-                .delete()
-                .catchError((Object _) => File(''));
+            await _dropMarker(file).catchError((Object _) {});
             AppLogger.info('Database damage marker dropped: file is clean');
           case DamageVerdict.unknown:
             break;
@@ -2537,6 +2554,7 @@ class _ReopeningExecutor extends QueryExecutor {
       final executor = _delegate;
       try {
         final opened = await executor.ensureOpen(user);
+        _opened = true;
         if (attempt > 1) {
           AppLogger.startup(
             StartupEvent.databaseOpen,
@@ -2656,10 +2674,18 @@ class _ReopeningExecutor extends QueryExecutor {
       await _delegate.close().catchError((Object _) {});
       _delegate = LazyDatabase(_opener);
     }
-    await damageMarkerFile(file).delete();
+    await _dropMarker(file);
     damage.value = null;
     _coolUntil = null;
   }
+
+  /// A marker that is already gone is the state wanted, not an error.
+  Future<void> _dropMarker(File file) => damageMarkerFile(file).delete().then(
+    (_) {},
+    onError: (Object error) {
+      if (error is! PathNotFoundException) throw error;
+    },
+  );
 
   Future<void> repair(Future<void> Function() probe) =>
       _repair ??= _runRepair(probe).whenComplete(() => _repair = null);

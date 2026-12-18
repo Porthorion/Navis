@@ -30,7 +30,6 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/match_flow_dao.dart';
 import 'package:navis/src/database/daos/network_usage_dao.dart';
-import 'package:navis/src/database/database_location.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -3039,7 +3038,7 @@ DownloadService buildDownloadService(
       return config == null ? null : '${config.url}|${config.username}';
     },
     readApplicationSupportDirectory: _downloadSupportDirectoryOverride,
-    readDatabaseFile: resolveDatabaseFile,
+    readDatabaseFile: () => db.databaseFile ?? Future<File?>.value(),
     artworkStore: ref.read(permanentArtworkStoreProvider),
     readLocalizations: () =>
         resolveNotificationLocalizations(ref.read(appLocaleProvider)),

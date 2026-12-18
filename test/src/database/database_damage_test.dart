@@ -41,6 +41,11 @@ void main() {
     final database = NavisDatabase.atPath(file.path);
     await database.customSelect('SELECT 1').get();
     await database.close();
+    // The migration can still sit in the WAL after close (it flaked 1 run in
+    // ~70): a later truncation would then be healed by WAL recovery.
+    final raw = sqlite3.open(file.path);
+    raw.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    raw.close();
   }
 
   group('checkDatabaseFile', () {
@@ -69,6 +74,36 @@ void main() {
 
     test('a truncated file is damaged', () async {
       truncated(healthyDatabase(file));
+      expect(await checkDatabaseFile(file), DamageVerdict.damaged);
+    });
+
+    test('a CHECK or NOT NULL violation alone is not damage', () async {
+      final db = sqlite3.open(file.path);
+      db.execute('CREATE TABLE t (a INTEGER CHECK (a > 0), b TEXT NOT NULL)');
+      db.execute('PRAGMA ignore_check_constraints = ON');
+      db.execute("INSERT INTO t VALUES (-1, 'x')");
+      db.execute('PRAGMA ignore_check_constraints = OFF');
+      db.close();
+      // Proves the fixture: integrity_check does report the row.
+      final probe = sqlite3.open(file.path);
+      expect(
+        probe.select('PRAGMA integrity_check(1)').first.values.first,
+        isNot('ok'),
+      );
+      probe.close();
+
+      expect(await checkDatabaseFile(file), DamageVerdict.clean);
+    });
+
+    test('a constraint row does not hide structural damage', () async {
+      healthyDatabase(file);
+      final db = sqlite3.open(file.path);
+      db.execute('CREATE TABLE t (a INTEGER CHECK (a > 0))');
+      db.execute('PRAGMA ignore_check_constraints = ON');
+      db.execute('INSERT INTO t VALUES (-1)');
+      db.close();
+      indexOnly(file, 'idx_items_name');
+
       expect(await checkDatabaseFile(file), DamageVerdict.damaged);
     });
 
@@ -126,6 +161,50 @@ void main() {
         expect(second.damage.value!.code, database.damage.value!.code);
       });
     }
+
+    test('a marker over a missing file hands over to re-adoption', () async {
+      // The user renamed or deleted the damaged file: a fresh database opens,
+      // and the orphan sweep must stay off until downloads are re-adopted.
+      await writeDamageMarker(
+        file,
+        DatabaseDamage(code: 11, stage: 'open', at: DateTime.now().toUtc()),
+      );
+      final database = NavisDatabase.atPath(file.path);
+      addTearDown(database.close);
+
+      await database.customSelect('SELECT 1').get();
+
+      expect(readoptMarkerExists(file), isTrue);
+      expect(damageMarkerExists(file), isFalse);
+      expect(database.damage.value, isNull);
+    });
+
+    test(
+      'the marker is read until the first open, not on every query',
+      () async {
+        await createNavisDatabase();
+        final calls = <int>[];
+        final database = NavisDatabase.atPath(
+          file.path,
+          checkFile: (f) async {
+            calls.add(1);
+            return DamageVerdict.damaged;
+          },
+        );
+        addTearDown(database.close);
+        await database.customSelect('SELECT 1').get();
+
+        // A marker that appears later is only read once damage is confirmed.
+        await writeDamageMarker(
+          file,
+          DatabaseDamage(code: 11, stage: 'query', at: DateTime.now().toUtc()),
+        );
+        await database.customSelect('SELECT 1').get();
+
+        expect(calls, isEmpty);
+        expect(database.damage.value, isNull);
+      },
+    );
 
     test('nothing is renamed or deleted', () async {
       await createNavisDatabase();

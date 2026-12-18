@@ -18,9 +18,14 @@ import '../../helpers/damaged_database_fakes.dart';
 
 /// Settings that cannot be read: the database is proven damaged.
 class _DamagedSettingsRepository implements SettingsRepository {
+  new([this.error]);
+
+  final Object? error;
+
   @override
-  Future<AppSettingsModel> getSettings() async =>
-      throw DatabaseDamagedException(DamagedDatabaseFake.testDamage());
+  Future<AppSettingsModel> getSettings() => Future.error(
+    error ?? DatabaseDamagedException(DamagedDatabaseFake.testDamage()),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -282,6 +287,26 @@ void main() {
           desktopRuntime: true,
           stateFile: stateFile,
           settingsRepository: _DamagedSettingsRepository(),
+          adapter: adapter,
+        );
+
+        await controller.initialize();
+
+        expect(controller.mode, DesktopWindowMode.desktop);
+        expect(adapter.shown, isTrue);
+      },
+    );
+
+    test(
+      'a raw settings read error does not cost the window its controller',
+      () async {
+        final adapter = _FakeWindowManagerAdapter(
+          bounds: const Rect.fromLTWH(40, 50, 1366, 900),
+        );
+        final controller = DesktopWindowController(
+          desktopRuntime: true,
+          stateFile: stateFile,
+          settingsRepository: _DamagedSettingsRepository(StateError('sqlite')),
           adapter: adapter,
         );
 

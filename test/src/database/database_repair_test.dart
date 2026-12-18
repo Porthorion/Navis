@@ -139,4 +139,25 @@ void main() {
       expect(damageMarkerExists(file), isTrue);
     },
   );
+
+  test('reverify clean with the marker already gone still unblocks', () async {
+    healthyDatabase(file);
+    final first = NavisDatabase.atPath(file.path);
+    await first.customSelect('SELECT 1').get();
+    await first.close();
+    final verdicts = [DamageVerdict.damaged, DamageVerdict.clean];
+    final database = NavisDatabase.atPath(
+      file.path,
+      checkFile: (_) async => verdicts.removeAt(0),
+    );
+    addTearDown(database.close);
+    expect(await database.confirmDamage(), DamageVerdict.damaged);
+    expect(database.damage.value, isNotNull);
+    damageMarkerFile(file).deleteSync();
+
+    expect(await database.reverifyDamage(), DamageVerdict.clean);
+
+    expect(database.damage.value, isNull);
+    await database.customSelect('SELECT 1').get();
+  });
 }
