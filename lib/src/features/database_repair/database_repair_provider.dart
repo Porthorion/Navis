@@ -40,6 +40,15 @@ class DatabaseRepairController extends Notifier<DatabaseRepairStatus> {
   @override
   DatabaseRepairStatus build() => DatabaseRepairStatus.idle;
 
+  /// The sign-out (or a launch that hit the blocked file) left the playback
+  /// bootstrap failed, and nothing else restarts it before a login. Start it
+  /// before the app returns, so the new splash overlay first sees
+  /// `initializing`, not the stale failure. Not awaited: the page must close.
+  void _restartBootstrap() {
+    if (!ref.exists(audioBootstrapControllerProvider)) return;
+    unawaited(ref.read(audioBootstrapControllerProvider.notifier).retry());
+  }
+
   /// Re-verify, sign out, swap the file, refresh the session, in that order.
   /// The re-verify is the only gate: a file that is clean now (a transient
   /// fault) goes back to the app with nothing destroyed. Any failure leaves
@@ -54,6 +63,7 @@ class DatabaseRepairController extends Notifier<DatabaseRepairStatus> {
         case DamageVerdict.clean:
           // The delegate was replaced; streams that failed re-read.
           database.invalidateExternalChanges();
+          _restartBootstrap();
           state = DatabaseRepairStatus.idle;
           return;
         case DamageVerdict.unknown:
@@ -78,6 +88,7 @@ class DatabaseRepairController extends Notifier<DatabaseRepairStatus> {
           'Repair session refresh failed: ${error.runtimeType}.',
         );
       }
+      _restartBootstrap();
       state = DatabaseRepairStatus.idle;
     } on Object catch (error) {
       AppLogger.warning('Database repair failed: ${error.runtimeType}.');

@@ -41,6 +41,18 @@ class _RecordingServerConfig extends ServerConfigNotifier {
   Future<void> refresh() async => calls.add('refresh');
 }
 
+class _RecordingBootstrap extends AudioBootstrapController {
+  new(this.calls);
+
+  final List<String> calls;
+
+  @override
+  AudioBootstrapState build() => const AudioBootstrapState.initializing();
+
+  @override
+  Future<void> retry() async => calls.add('bootstrapRetry');
+}
+
 ProviderContainer _container(
   DamagedDatabaseFake database,
   List<String> calls, {
@@ -53,8 +65,13 @@ ProviderContainer _container(
         _RecordingSignOut(calls, fail: signOutFails),
       ),
       serverConfigProvider.overrideWith(() => _RecordingServerConfig(calls)),
+      audioBootstrapControllerProvider.overrideWith(
+        () => _RecordingBootstrap(calls),
+      ),
     ],
   );
+  // The bootstrap exists in the running app; the repair restarts it.
+  container.read(audioBootstrapControllerProvider);
   addTearDown(container.dispose);
   return container;
 }
@@ -74,6 +91,7 @@ void main() {
         'signOut(wipe=false)',
         'repair',
         'refresh',
+        'bootstrapRetry',
       ]);
       expect(
         container.read(databaseRepairControllerProvider),
@@ -93,7 +111,7 @@ void main() {
 
     await container.read(databaseRepairControllerProvider.notifier).repair();
 
-    expect(calls, <String>['reverify', 'invalidate']);
+    expect(calls, <String>['reverify', 'invalidate', 'bootstrapRetry']);
     expect(container.read(databaseDamageProvider), isNull);
     expect(
       container.read(databaseRepairControllerProvider),
@@ -114,6 +132,7 @@ void main() {
       await container.read(databaseRepairControllerProvider.notifier).repair();
 
       expect(calls, <String>['reverify']);
+      expect(calls, isNot(contains('bootstrapRetry')));
       expect(
         container.read(databaseRepairControllerProvider),
         DatabaseRepairStatus.failed,
@@ -164,6 +183,7 @@ void main() {
       );
       expect(container.read(databaseDamageProvider), isNotNull);
       expect(calls, isNot(contains('refresh')));
+      expect(calls, isNot(contains('bootstrapRetry')));
 
       calls.clear();
       await controller.repair();
@@ -173,6 +193,7 @@ void main() {
         'signOut(wipe=false)',
         'repair',
         'refresh',
+        'bootstrapRetry',
       ]);
       expect(container.read(databaseDamageProvider), isNull);
       expect(

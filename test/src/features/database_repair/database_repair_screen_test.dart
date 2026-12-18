@@ -12,6 +12,7 @@ import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/login_screen.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/features/database_repair/database_repair_screen.dart';
@@ -27,6 +28,17 @@ class _SignOut implements SignOutService {
 
   @override
   Future<void> signOut({required bool wipeLocalData}) async {}
+}
+
+/// What the sign-out leaves behind: a failed bootstrap that only a restart
+/// (the repair's `retry()`) brings back.
+class _FailedBootstrap extends AudioBootstrapController {
+  @override
+  AudioBootstrapState build() => const AudioBootstrapState.failed('stopped');
+
+  @override
+  Future<void> retry() async =>
+      state = const AudioBootstrapState(status: AudioBootstrapStatus.ready);
 }
 
 class _ServerConfig extends ServerConfigNotifier {
@@ -295,5 +307,42 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     expect(find.byType(DatabaseRepairScreen), findsNothing);
+  });
+
+  testWidgets('after a repair the login page shows, not the playback recovery '
+      'overlay of the sign-out-failed bootstrap', (tester) async {
+    final database = DamagedDatabaseFake();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          navisDatabaseProvider.overrideWithValue(database),
+          signOutServiceProvider.overrideWithValue(_SignOut()),
+          serverConfigProvider.overrideWith(_ServerConfig.new),
+          serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+          audioBootstrapControllerProvider.overrideWith(_FailedBootstrap.new),
+        ],
+        child: const NavisApp(
+          requirePlaybackBootstrap: true,
+          schedulePlaybackBootstrap: false,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(DatabaseRepairScreen), findsOneWidget);
+    // main() starts the bootstrap at launch, so the repair finds it existing.
+    ProviderScope.containerOf(tester.element(find.byType(DatabaseRepairScreen)))
+        .read(audioBootstrapControllerProvider);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Repair'));
+    await tester.pump();
+    await tester.pump();
+    // The recovery card appears after a 5 s delay.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DatabaseRepairScreen), findsNothing);
+    expect(find.text('Playback Is Taking Longer Than Usual'), findsNothing);
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 }
