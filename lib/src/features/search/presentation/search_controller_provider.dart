@@ -13,6 +13,7 @@ import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
+import 'package:navis/src/features/search/data/deezer_library_artists.dart';
 import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
 import 'package:navis/src/features/search/domain/search_result_ranker.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -237,6 +238,11 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
         var ranked = 0;
         if (hits != null) {
           try {
+            merged = await addLibraryArtistsDeezerFound(
+              ref.read(navisDatabaseProvider).libraryDao,
+              merged,
+              hits,
+            );
             final boost = matchDeezerSearchHits(
               result: merged,
               hits: hits,
@@ -408,7 +414,7 @@ Future<SearchResult3> _searchLocal(
   final dao = ref.read(navisDatabaseProvider).libraryDao;
 
   final artistRows = filter == null || filter == SearchResultType.artists
-      ? await dao.searchArtistsLocal(query)
+      ? await dao.searchArtistsLocal(query, includeInitials: true)
       : <ArtistsTableData>[];
 
   final albumRows = filter == null || filter == SearchResultType.albums

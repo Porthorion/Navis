@@ -37,6 +37,9 @@ class SubsonicApiClient {
     this.enableLogging = true,
     this.maxConnectionsPerHost,
     this._reportNetworkUsage,
+    // Read per request: the stored OpenSubsonic capabilities may arrive after
+    // the client is built.
+    this.readSupportsSonicSimilarity,
   }) : connectionIdentity = sha256
            .convert(
              utf8.encode(
@@ -82,6 +85,7 @@ class SubsonicApiClient {
   final bool enableLogging;
   final int? maxConnectionsPerHost;
   final NetworkUsageReporter? _reportNetworkUsage;
+  final bool Function()? readSupportsSonicSimilarity;
 
   void close({bool force = true}) {
     _dio.close(force: force);
@@ -352,13 +356,56 @@ class SubsonicApiClient {
         .toList(growable: false);
   }
 
+  /// OpenSubsonic `sonicSimilarity` (AudioMuse plugin): audio-analysis matches
+  /// for [seedSongId], in server order. 404 when no plugin is loaded.
+  Future<List<Song>> getSonicSimilarTracks(
+    String seedSongId, {
+    int count = 50,
+    CancelToken? cancelToken,
+  }) async {
+    final root = await _readRoot(
+      '/rest/getSonicSimilarTracks.view',
+      query: {'id': seedSongId, 'count': count},
+      cancelToken: cancelToken,
+    );
+    // A malformed match is skipped, not fatal, and the seed itself is never
+    // returned as its own neighbour.
+    final songs = <Song>[];
+    for (final match in _asMapList(root['sonicMatch'])) {
+      try {
+        final song = Song.fromJson(_asMap(match['entry']));
+        if (song.id != seedSongId) songs.add(song);
+      } on Object catch (error) {
+        AppLogger.debug('sonicSimilarity: skipped a malformed match: $error');
+      }
+    }
+    return songs;
+  }
+
   /// Generic server similarity without endpoint fallback. A caller can
   /// distinguish an unsupported endpoint from an empty or unindexed seed.
+  ///
+  /// When the server advertises `sonicSimilarity` it asks that first and falls
+  /// back silently here on any error or an empty result. Every song-seeded
+  /// similar call routes through this method.
   Future<List<Song>> getSimilarSongs2(
     String seedSongId, {
     int count = 50,
     CancelToken? cancelToken,
   }) async {
+    if (readSupportsSonicSimilarity?.call() ?? false) {
+      try {
+        final sonic = await getSonicSimilarTracks(
+          seedSongId,
+          count: count,
+          cancelToken: cancelToken,
+        );
+        if (sonic.isNotEmpty) return sonic;
+      } on Object catch (error) {
+        if (cancelToken?.isCancelled ?? false) rethrow;
+        AppLogger.debug('sonicSimilarity unavailable, using generic: $error');
+      }
+    }
     final root = await _readRoot(
       '/rest/getSimilarSongs2.view',
       query: {'id': seedSongId, 'count': count},

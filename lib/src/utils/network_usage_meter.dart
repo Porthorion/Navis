@@ -141,6 +141,7 @@ NetworkUsageCategory networkUsageCategoryForSubsonicPath(String path) {
     case '/rest/getRandomSongs.view':
     case '/rest/getSimilarSongs.view':
     case '/rest/getSimilarSongs2.view':
+    case '/rest/getSonicSimilarTracks.view':
       return NetworkUsageCategory.recommendations;
     default:
       return NetworkUsageCategory.otherApi;
