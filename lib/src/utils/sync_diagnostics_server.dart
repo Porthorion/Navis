@@ -4800,6 +4800,7 @@ class SyncDiagnosticsServer {
               label: artist.name,
               apiIsExternal: artist.isExternal,
               query: query,
+              tier: artistRelevanceTier,
             ),
         ],
         'albums': <Map<String, Object?>>[
@@ -4867,12 +4868,13 @@ class SyncDiagnosticsServer {
     required String label,
     required bool? apiIsExternal,
     required String query,
+    SearchRelevanceTier Function(String, String) tier = searchRelevanceTier,
   }) {
     final source = classifyCatalogSource(id: id, apiIsExternal: apiIsExternal);
     return <String, Object?>{
       'id': id,
       'source': source == CatalogSource.external ? 'remote' : 'onServer',
-      'relevance': searchRelevanceTier(label, query).name,
+      'relevance': tier(label, query).name,
     };
   }
 

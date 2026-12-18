@@ -251,6 +251,7 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
               ref.read(navisDatabaseProvider).libraryDao,
               merged,
               hits,
+              query,
             );
             final boost = matchDeezerSearchHits(
               result: merged,
