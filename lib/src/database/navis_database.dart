@@ -7,7 +7,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, visibleForTesting;
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/database_utils.dart'
+    show isCorruptResultCode;
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:drift/native.dart';
 import 'package:navis/src/utils/search_text.dart';
@@ -167,7 +171,9 @@ class NavisDatabase extends _$NavisDatabase {
     : this(_openConnection(busyLimit: busyLimit));
 
   new atPath(String databasePath)
-    : this(_ReopeningExecutor(() => _openFileConnection(File(databasePath))));
+    : this(
+        _ReopeningExecutor(() async => File(databasePath), defaultBusyLimit),
+      );
 
   /// Reads SQLite's connection-local counter on the same writer every time.
   /// Ordinary pooled reads cannot be compared: each reader has its own counter.
@@ -195,14 +201,22 @@ class NavisDatabase extends _$NavisDatabase {
         connectionData: executor.connectionData,
       );
     }
-    return executor.interceptWith(SyncWriteFenceInterceptor());
+    final fenced = executor.interceptWith(SyncWriteFenceInterceptor());
+    if (executor is _ReopeningExecutor) _reopening[fenced] = executor;
+    return fenced;
   }
+
+  static final _reopening = Expando<_ReopeningExecutor>('reopening');
+  static final _noDamage = ValueNotifier<DatabaseDamage?>(null);
+
+  /// The proven damage that blocks this database, or null. Executors that are
+  /// not file-backed (in-memory tests) never report damage.
+  ValueListenable<DatabaseDamage?> get damage =>
+      _reopening[executor]?.damage ?? _noDamage;
 
   static QueryExecutor _openConnection({
     Duration busyLimit = defaultBusyLimit,
-  }) => _ReopeningExecutor(
-    () async => _openFileConnection(await resolveDatabaseFile(), busyLimit),
-  );
+  }) => _ReopeningExecutor(resolveDatabaseFile, busyLimit);
 
   /// Only the app engine migrates. A background engine must not race it, so
   /// any version other than the current one (or an unreadable file) defers.
@@ -2387,15 +2401,32 @@ void _configureNativeDatabase(Database database, Duration busyLimit) {
 /// Drift caches an opening or migration failure on its executor for good
 /// (`DelegatedDatabase._migrationError`, `LazyDatabase._openDelegate`). A lock
 /// timeout is transient: discard that executor and open a fresh connection, a
-/// bounded number of times. Other errors keep today's behaviour.
+/// bounded number of times. A corruption error (11/26) is retried once more,
+/// then the file is checked: proven damage is recorded in `<db>.damage` and
+/// blocks the executor. Other errors keep today's behaviour.
 class _ReopeningExecutor extends QueryExecutor {
-  new(this._opener) : _delegate = LazyDatabase(_opener);
+  new(this._resolveFile, this._busyLimit) {
+    _delegate = LazyDatabase(_opener);
+  }
 
   static const _attempts = 3;
-  final DatabaseOpener _opener;
-  QueryExecutor _delegate;
+  final Future<File> Function() _resolveFile;
+  final Duration _busyLimit;
+  late QueryExecutor _delegate;
   Future<bool>? _opening;
   bool _closed = false;
+
+  /// Resolved once: every reopen, damage check and marker uses this file, so
+  /// a later legacy-location move can never redirect them.
+  File? _file;
+
+  /// Non-null while proven damage blocks this executor.
+  final damage = ValueNotifier<DatabaseDamage?>(null);
+
+  Future<File> _resolve() async => _file ??= await _resolveFile();
+
+  Future<QueryExecutor> _opener() async =>
+      NavisDatabase._openFileConnection(await _resolve(), _busyLimit);
 
   @override
   SqlDialect get dialect => SqlDialect.sqlite;
@@ -2411,6 +2442,13 @@ class _ReopeningExecutor extends QueryExecutor {
   }
 
   Future<bool> _open(QueryExecutorUser user) async {
+    final file = await _resolve();
+    // ponytail: a marker blocks without re-verifying; P1b re-checks at launch.
+    final known = damage.value ?? readDamageMarker(file);
+    if (known != null) {
+      damage.value = known;
+      throw DatabaseDamagedException(known);
+    }
     for (var attempt = 1; ; attempt++) {
       final executor = _delegate;
       try {
@@ -2424,7 +2462,8 @@ class _ReopeningExecutor extends QueryExecutor {
         }
         return opened;
       } on Object catch (error) {
-        if (!isDatabaseLockTimeout(error)) rethrow;
+        final corrupt = isDatabaseCorruption(error);
+        if (!corrupt && !isDatabaseLockTimeout(error)) rethrow;
         // Replaced before any rethrow: the next query anywhere opens afresh.
         _delegate = LazyDatabase(_opener);
         // ponytail: per-isolate write chain, rows can race the app engine.
@@ -2436,11 +2475,40 @@ class _ReopeningExecutor extends QueryExecutor {
         );
         // Only closes connections (and their isolates); never touches the file.
         await executor.close().catchError((Object _) {});
+        if (corrupt && attempt >= 2) {
+          // Second corruption error: only a file check can condemn the file.
+          if (await checkDatabaseFile(file) == DamageVerdict.damaged) {
+            await _confirmDamage(file, error, stage: 'open');
+          }
+          rethrow;
+        }
         if (attempt >= _attempts) rethrow;
         await Future<void>.delayed(Duration(seconds: attempt));
         if (_closed) rethrow;
       }
     }
+  }
+
+  /// Records the marker, blocks this executor and drops its handle on the file.
+  Future<Never> _confirmDamage(
+    File file,
+    Object error, {
+    required String stage,
+  }) async {
+    var cause = error;
+    while (cause is DriftRemoteException) {
+      cause = cause.remoteCause;
+    }
+    final record = DatabaseDamage(
+      code: cause is SqliteException ? cause.resultCode & 0xff : 0,
+      stage: stage,
+      at: DateTime.now().toUtc(),
+    );
+    await writeDamageMarker(file, record);
+    damage.value = record;
+    AppLogger.warning('Database damage confirmed: code ${record.code}');
+    await _delegate.close().catchError((Object _) {});
+    throw DatabaseDamagedException(record);
   }
 
   @override
@@ -2484,6 +2552,16 @@ class _ReopeningExecutor extends QueryExecutor {
 
 /// Sync's retry delay after a lock timeout, before the normal backoff applies.
 const databaseBusyRetryDelay = Duration(minutes: 1);
+
+/// Whether [error] is SQLite's corruption (11) or not-a-database (26): the
+/// only codes that can ever send a user to repair.
+bool isDatabaseCorruption(Object error) {
+  var cause = error;
+  while (cause is DriftRemoteException) {
+    cause = cause.remoteCause;
+  }
+  return cause is SqliteException && isCorruptResultCode(cause.resultCode);
+}
 
 bool isDatabaseLockTimeout(Object error) {
   var cause = error;

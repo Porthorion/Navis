@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -57,6 +58,9 @@ Future<File> resolveDatabaseFile({
         await (readApplicationSupportDirectory ??
             getApplicationSupportDirectory)();
     final target = File(p.join(support.path, 'navis.sqlite.sqlite'));
+    // A damaged target (set aside or about to be) never pulls the legacy set
+    // in: the crash window before a fresh database must not resurrect it.
+    if (damageMarkerExists(target)) return target;
     await _deleteStaleParts(legacy, target);
     if (await _exists(target)) {
       // The target main file marks a finished move. With the legacy main file

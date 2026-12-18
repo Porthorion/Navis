@@ -1,0 +1,137 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:navis/src/database/database_utils.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+/// What [checkDatabaseFile] proved about a database file.
+enum DamageVerdict {
+  /// SQLite reported corruption, or `integrity_check` found a problem.
+  damaged,
+
+  /// `integrity_check` returned `ok`.
+  clean,
+
+  /// The check could not run (missing file, busy, iOS before first unlock...).
+  /// Never treated as damage.
+  unknown,
+}
+
+/// Runs `PRAGMA integrity_check(1)` on [file] in a short-lived isolate through
+/// a raw, never-creating connection. `integrity_check` rather than
+/// `quick_check`: only it compares index content with the tables.
+/// Allowlist only: SQLITE_CORRUPT (11), and SQLITE_NOTADB (26) on a readable
+/// file without the SQLite header, count as damage; every other failure is
+/// [DamageVerdict.unknown].
+Future<DamageVerdict> checkDatabaseFile(File file) {
+  final path = file.path;
+  return Isolate.run(() => _checkSync(path));
+}
+
+Future<DamageVerdict> _checkSync(String path) async {
+  if (!File(path).existsSync()) return DamageVerdict.unknown;
+  try {
+    final db = sqlite3.open(path, mode: OpenMode.readWrite);
+    try {
+      final rows = db.select('PRAGMA integrity_check(1)');
+      return rows.length == 1 && rows.first.values.first == 'ok'
+          ? DamageVerdict.clean
+          : DamageVerdict.damaged;
+    } finally {
+      db.close();
+    }
+  } on SqliteException catch (error) {
+    if (!isCorruptResultCode(error.resultCode)) return DamageVerdict.unknown;
+    if ((error.resultCode & 0xff) == 11) return DamageVerdict.damaged;
+    return await isReadableWithoutSqliteHeader(File(path))
+        ? DamageVerdict.damaged
+        : DamageVerdict.unknown;
+  } on Object {
+    return DamageVerdict.unknown;
+  }
+}
+
+/// The record `<db>.damage` holds once a database was proven damaged.
+class DatabaseDamage {
+  const new({
+    required this.code,
+    required this.stage,
+    required this.at,
+    this.statement,
+    this.appVersion,
+    this.setAside,
+  });
+
+  /// Lenient: a marker that is present but unreadable still blocks.
+  factory fromJson(Map<String, Object?> json) => DatabaseDamage(
+    code: json['code'] as int? ?? 0,
+    stage: json['stage'] as String? ?? 'open',
+    statement: json['statement'] as String?,
+    at:
+        DateTime.tryParse(json['at'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    appVersion: json['appVersion'] as String?,
+    setAside: json['setAside'] as int?,
+  );
+  final int code;
+
+  /// `open` or `query`.
+  final String stage;
+  final DateTime at;
+
+  /// The failing statement, never its arguments.
+  final String? statement;
+  final String? appVersion;
+
+  /// The `.corrupt.N` number a started repair claimed, if any.
+  final int? setAside;
+
+  Map<String, Object?> toJson() => {
+    'code': code,
+    'stage': stage,
+    'statement': statement,
+    'at': at.toUtc().toIso8601String(),
+    'appVersion': appVersion,
+    'setAside': setAside,
+  };
+}
+
+/// Thrown by the database executor while a damage marker blocks it.
+class DatabaseDamagedException implements Exception {
+  const new(this.damage);
+
+  final DatabaseDamage damage;
+
+  @override
+  String toString() => 'DatabaseDamagedException(code ${damage.code})';
+}
+
+File damageMarkerFile(File database) => File('${database.path}.damage');
+
+bool damageMarkerExists(File database) =>
+    damageMarkerFile(database).existsSync();
+
+DatabaseDamage? readDamageMarker(File database) {
+  final marker = damageMarkerFile(database);
+  if (!marker.existsSync()) return null;
+  try {
+    return DatabaseDamage.fromJson(
+      jsonDecode(marker.readAsStringSync()) as Map<String, Object?>,
+    );
+  } on Object {
+    return DatabaseDamage(
+      code: 0,
+      stage: 'open',
+      at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    );
+  }
+}
+
+/// Atomic: a temp file renamed into place, so a kill never leaves half a marker.
+Future<void> writeDamageMarker(File database, DatabaseDamage damage) async {
+  final marker = damageMarkerFile(database);
+  final temp = File('${marker.path}.tmp');
+  await temp.writeAsString(jsonEncode(damage.toJson()), flush: true);
+  await temp.rename(marker.path);
+}

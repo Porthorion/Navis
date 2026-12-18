@@ -339,8 +339,11 @@ Future<_DesktopBootstrap?> _configureDesktopWindow({
     return null;
   }
 
+  // An instance created here is closed unless the bootstrap keeps it, so no
+  // handle on the file survives (a second one is opened by the provider).
+  final database = databaseOverride ?? NavisDatabase();
+  var keepDatabase = false;
   try {
-    final database = databaseOverride ?? NavisDatabase();
     final settingsRepository = SettingsRepository(database.appSettingsDao);
     final controller = await DesktopWindowController.bootstrap(
       desktopRuntime: _isDesktopRuntime,
@@ -350,6 +353,7 @@ Future<_DesktopBootstrap?> _configureDesktopWindow({
       return null;
     }
     AppLogger.info('Desktop window manager initialized.');
+    keepDatabase = true;
     return _DesktopBootstrap(
       database: database,
       settingsRepository: settingsRepository,
@@ -362,6 +366,8 @@ Future<_DesktopBootstrap?> _configureDesktopWindow({
       '$error\n$stackTrace',
     );
     return null;
+  } finally {
+    if (!keepDatabase && databaseOverride == null) await database.close();
   }
 }
 
