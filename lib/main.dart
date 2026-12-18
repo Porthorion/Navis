@@ -139,14 +139,16 @@ Future<void> _runNavis() async {
       void onCleared() {
         if (damage.value != null) return;
         damage.removeListener(onCleared);
-        unawaited(
-          forget().catchError(
-            (Object error) => AppLogger.warning(
+        unawaited(() async {
+          try {
+            await forget();
+          } on Object catch (error) {
+            AppLogger.warning(
               'Clone diagnostics: forgetting cached tracks failed: '
               '${error.runtimeType}.',
-            ),
-          ),
-        );
+            );
+          }
+        }());
       }
 
       damage.addListener(onCleared);
