@@ -5741,7 +5741,7 @@ works like the weekly playlists. `homeTrendingProvider`
   queue's "Save as playlist" still creates a server playlist only.
 - Library › Playlists shows each section under a `NavisSectionHeader` only when
   more than one section has rows (the retired `listenBrainzPlaylistDivider`).
-  Touch layouts put a `ListFilterField` (shared with Downloads) above the list;
+  Touch layouts put a `ListFilterField` above the list;
   desktop layouts use the Library type-to-filter query. Both match the
   displayed title case-insensitively, including the localized Trending Now
   title, and a filtered-empty list offers the clear action. Desktop versus touch

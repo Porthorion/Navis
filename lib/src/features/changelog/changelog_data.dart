@@ -218,7 +218,7 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'The Downloaded page matches the other Library pages: Play, Shuffle and search sit in the toolbar, the count line (songs and size) opens the storage breakdown with the free space, rows use the same layout as Albums, and desktop shows a table with Format, Size and Time.',
+        'The Downloaded page matches the other Library pages: Play, Shuffle and search sit in the toolbar, the count line (songs and size) opens the storage breakdown with the free space, rows use the same layout as Albums, and desktop shows a table with Format, Size and Time, with a More button on hover.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
