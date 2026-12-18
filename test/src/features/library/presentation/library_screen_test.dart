@@ -640,6 +640,7 @@ void main() {
             showAlbumsPageProvider.overrideWithValue(false),
             showLikedPageProvider.overrideWithValue(false),
             showGenresPageProvider.overrideWithValue(false),
+            showDownloadedPageProvider.overrideWithValue(false),
           ],
           showArtistsPage: false,
         ),
@@ -1120,7 +1121,7 @@ void main() {
         expect(find.byType(TabBar), findsOneWidget);
         expect(find.text('Library'), findsNothing);
         expect(find.text('Albums'), findsOneWidget);
-        expect(find.text('Downloaded'), findsOneWidget);
+        expect(find.widgetWithText(Tab, 'Downloaded'), findsOneWidget);
         expect(find.text('Recently Added'), findsOneWidget);
         final downloadedFilter = find.widgetWithText(FilterChip, 'Downloaded');
         final sortDropdown = find.byKey(

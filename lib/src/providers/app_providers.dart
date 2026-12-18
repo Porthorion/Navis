@@ -791,6 +791,15 @@ final showRadioPageProvider = Provider<bool>((ref) {
   return settings.showRadioPage;
 });
 
+/// The Downloaded page's switch lives in the stored page order (see
+/// [hiddenDownloadedPageMarker]); on unless the marker is there.
+final showDownloadedPageProvider = Provider<bool>((ref) {
+  final settings =
+      ref.watch(appSettingsProvider).asData?.value ??
+      const AppSettingsModel.defaults();
+  return !isDownloadedPageHidden(settings.libraryPageOrder);
+});
+
 final showPlaylistsPageProvider = Provider<bool>((ref) {
   final settings =
       ref.watch(appSettingsProvider).asData?.value ??
@@ -3583,6 +3592,7 @@ final visibleLibrarySectionsProvider = Provider<List<LibrarySection>>((ref) {
     showGenres: ref.watch(showGenresPageProvider),
     showPlaylists: ref.watch(showPlaylistsPageProvider),
     showRadio: ref.watch(showRadioPageProvider),
+    showDownloaded: ref.watch(showDownloadedPageProvider),
   );
 });
 

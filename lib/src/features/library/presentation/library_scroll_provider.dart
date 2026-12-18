@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,7 +21,15 @@ final libraryScrollToTopRequestProvider =
       _LibraryScrollToTopNotifier.new,
     );
 
-enum LibrarySection { albums, liked, artists, genres, playlists, radio }
+enum LibrarySection {
+  albums,
+  liked,
+  artists,
+  genres,
+  playlists,
+  radio,
+  downloaded,
+}
 
 const List<LibrarySection> defaultLibraryPageOrder = <LibrarySection>[
   LibrarySection.albums,
@@ -29,6 +38,7 @@ const List<LibrarySection> defaultLibraryPageOrder = <LibrarySection>[
   LibrarySection.genres,
   LibrarySection.playlists,
   LibrarySection.radio,
+  LibrarySection.downloaded,
 ];
 
 LibrarySection? librarySectionFromId(String id) {
@@ -39,6 +49,25 @@ LibrarySection? librarySectionFromId(String id) {
   }
   return null;
 }
+
+/// Entry in the stored page order that switches the Downloaded page off.
+/// The page has no setting column of its own (the 1.5 line cannot change the
+/// schema), so its switch rides in the order list. Unknown ids are ignored by
+/// [sanitizeLibraryPageOrder], so older builds skip it.
+const String hiddenDownloadedPageMarker = '!downloaded';
+
+bool isDownloadedPageHidden(List<String>? persistedOrder) =>
+    persistedOrder?.contains(hiddenDownloadedPageMarker) ?? false;
+
+/// The JSON stored for [order]; every writer of the order goes through here
+/// so a reorder never drops the Downloaded switch.
+String encodeLibraryPageOrder(
+  List<LibrarySection> order, {
+  required bool downloadedHidden,
+}) => jsonEncode(<String>[
+  for (final section in order) section.name,
+  if (downloadedHidden) hiddenDownloadedPageMarker,
+]);
 
 List<LibrarySection> sanitizeLibraryPageOrder(List<String>? persistedOrder) {
   final seen = <LibrarySection>{};
@@ -71,6 +100,7 @@ List<LibrarySection> visibleLibrarySections({
   required bool showGenres,
   required bool showPlaylists,
   required bool showRadio,
+  bool showDownloaded = true,
 }) {
   return orderedSections
       .where((section) {
@@ -81,6 +111,7 @@ List<LibrarySection> visibleLibrarySections({
           LibrarySection.genres => showGenres,
           LibrarySection.playlists => showPlaylists,
           LibrarySection.radio => showRadio,
+          LibrarySection.downloaded => showDownloaded,
         };
       })
       .toList(growable: false);

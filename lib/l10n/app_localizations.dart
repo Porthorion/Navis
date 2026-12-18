@@ -6405,6 +6405,78 @@ abstract class AppLocalizations {
   /// **'Could not update download folder: {message}'**
   String downloadsCustomFolderError(String message);
 
+  /// No description provided for @libraryDownloadedFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter downloaded music...'**
+  String get libraryDownloadedFilterHint;
+
+  /// No description provided for @libraryDownloadedSongsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs'**
+  String get libraryDownloadedSongsTitle;
+
+  /// No description provided for @libraryDownloadedStorageToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} · {size}'**
+  String libraryDownloadedStorageToggle(int count, String size);
+
+  /// No description provided for @libraryDownloadedStorageUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} Used'**
+  String libraryDownloadedStorageUsed(String size);
+
+  /// No description provided for @libraryDownloadedStorageFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'{format} {size} · {count}'**
+  String libraryDownloadedStorageFormat(String format, String size, int count);
+
+  /// No description provided for @libraryDownloadedStorageSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Settings'**
+  String get libraryDownloadedStorageSettings;
+
+  /// No description provided for @libraryDownloadedDownloadingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading'**
+  String get libraryDownloadedDownloadingTitle;
+
+  /// No description provided for @libraryDownloadedMoreWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'+ {count} More Waiting'**
+  String libraryDownloadedMoreWaiting(int count);
+
+  /// No description provided for @libraryDownloadedDownloadingSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {count} · {percent}%'**
+  String libraryDownloadedDownloadingSummary(int count, int percent);
+
+  /// No description provided for @libraryDownloadedEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Your First Track'**
+  String get libraryDownloadedEmptyTitle;
+
+  /// No description provided for @libraryDownloadedEmptySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the download icon on any song or album. Downloaded music plays without a connection.'**
+  String get libraryDownloadedEmptySubtitle;
+
+  /// No description provided for @libraryDownloadedBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse {section}'**
+  String libraryDownloadedBrowse(String section);
+
   /// No description provided for @downloadsSearchNoResults.
   ///
   /// In en, this message translates to:
@@ -8054,6 +8126,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show the Radio tab in the Library screen.'**
   String get appearanceShowRadioPageSubtitle;
+
+  /// No description provided for @appearanceShowDownloadedPageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the Downloaded tab in the Library screen.'**
+  String get appearanceShowDownloadedPageSubtitle;
 
   /// No description provided for @appearanceShowPlaylistsPageSubtitle.
   ///

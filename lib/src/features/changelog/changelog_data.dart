@@ -198,6 +198,38 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.5.4',
+    entries: [
+      ChangelogEntry(
+        'New Downloaded page in the Library: see every song you have '
+        'downloaded, play or shuffle them all, watch downloads in progress, '
+        'and open a storage breakdown by format. Turn it off or move it in '
+        'Settings > Appearance > Page Visibility',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Search finds artists by their initials, such as "rhcp" for Red Hot '
+        'Chili Peppers. With Deezer search on, library artists that Deezer '
+        'names differently are found too',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'If your server offers sonic similarity (AudioMuse), Server Mix, '
+        'Same Vibes and Home recommendations use it to pick songs that sound '
+        'alike. Same Vibes still uses Deezer by default, and Navis falls back '
+        'quietly when the server cannot answer',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Changing the pitch no longer dulls the treble or adds harsh '
+        'distortion',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.3',
     summary:
         'Navis 1.5.3 adds a Loudness setting that controls how loud '
