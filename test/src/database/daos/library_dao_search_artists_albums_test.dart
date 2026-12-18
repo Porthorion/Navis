@@ -103,4 +103,68 @@ void main() {
       expect(row.data['b'], isNull);
     },
   );
+
+  group('initials', () {
+    Future<List<String>> withInitials(String q, {int limit = 20}) async => [
+      for (final a in await database.libraryDao.searchArtistsLocal(
+        q,
+        limit: limit,
+        includeInitials: true,
+      ))
+        a.name,
+    ];
+
+    test('finds an artist by its initials, below name matches', () async {
+      await artists([
+        'Cigarettes After Sex',
+        'Cascada',
+        'Cas',
+        'Other Band Name',
+        'Red Hot Chili Peppers',
+        "Guns N' Roses",
+      ]);
+      expect(await withInitials('cas'), [
+        'Cas',
+        'Cascada',
+        'Cigarettes After Sex',
+      ]);
+      expect(await withInitials('RHCP'), ['Red Hot Chili Peppers']);
+      expect(await withInitials('gnr'), ["Guns N' Roses"]);
+    });
+
+    test('off by default and under three characters', () async {
+      await artists(['Cigarettes After Sex', 'Alice Cooper']);
+      expect(await artistNames('cas'), isEmpty);
+      expect(await withInitials('ac'), isEmpty);
+    });
+
+    test('initials survive a full name-match limit', () async {
+      await artists([
+        for (var i = 0; i < 30; i++) 'Cas $i',
+        'Cigarettes After Sex',
+      ]);
+      expect(
+        await withInitials('cas', limit: 5),
+        contains('Cigarettes After Sex'),
+      );
+    });
+
+    test('no duplicate when the name also matches', () async {
+      await artists(['Cas Ann Sam']);
+      expect(await withInitials('cas'), ['Cas Ann Sam']);
+    });
+
+    test('non-Latin names do not crash or match', () async {
+      await artists(['أم كلثوم', '東京 事変 好き', 'Plain']);
+      expect(await withInitials('abc'), isEmpty);
+      expect(await withInitials('東京事'), isEmpty);
+    });
+
+    test('a common short word gives no false top result', () async {
+      await artists(['The Who', 'Tom Hanks Orchestra', 'Thin']);
+      // "the": name match first; initials of "Tom Hanks Orchestra" is tho.
+      expect((await withInitials('the')).first, 'The Who');
+      expect(await withInitials('and'), isEmpty);
+    });
+  });
 }

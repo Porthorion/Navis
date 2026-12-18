@@ -3803,6 +3803,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<List<ArtistsTableData>> searchArtistsLocal(
     String query, {
     int limit = 20,
+    bool includeInitials = false,
   }) async {
     final folded = foldSearchLetters(query.trim().toLowerCase());
     if (folded.isEmpty || limit < 1) return const <ArtistsTableData>[];
@@ -3817,6 +3818,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       limit,
       artistsTable,
     );
+    if (includeInitials) ids.addAll(await _artistIdsByInitials(query, ids));
     if (ids.isEmpty) return const <ArtistsTableData>[];
     final rows = {
       for (final row in await (select(
@@ -3825,6 +3827,38 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         row.id: row,
     };
     return [for (final id in ids) rows[id]!];
+  }
+
+  /// Up to [kMaxInitialsMatches] artists whose initials equal [query] (see
+  /// [initialsQuery]), not in [found], by name. They go after the name
+  /// matches whatever [searchArtistsLocal]'s limit. Derived at query time: one
+  /// pass over the artist names (~30k rows read and scanned in a few ms to
+  /// tens of ms), only for a short single-word query, no stored column.
+  Future<List<String>> _artistIdsByInitials(
+    String query,
+    List<String> found,
+  ) async {
+    final wanted = initialsQuery(query);
+    if (wanted == null) return const <String>[];
+    final rows = await customSelect(
+      '''
+      SELECT id, name FROM artists
+      WHERE is_provisional = 0
+        AND (navis_fold(name) LIKE ?1 OR navis_fold(name) LIKE ?2)
+      ORDER BY name
+      ''',
+      variables: [
+        Variable<String>('${wanted[0]}%'),
+        Variable<String>('the ${wanted[0]}%'),
+      ],
+      readsFrom: {artistsTable},
+    ).get();
+    return [
+      for (final row in rows)
+        if (artistInitials(row.read<String>('name')) == wanted &&
+            !found.contains(row.read<String>('id')))
+          row.read<String>('id'),
+    ].take(kMaxInitialsMatches).toList();
   }
 
   /// Search albums by name or artist name; same matching as

@@ -252,9 +252,14 @@ class _GatedLibraryDao extends LibraryDao {
   Future<List<ArtistsTableData>> searchArtistsLocal(
     String query, {
     int limit = 20,
+    bool includeInitials = false,
   }) async {
     await artistsGate.future;
-    return await super.searchArtistsLocal(query, limit: limit);
+    return await super.searchArtistsLocal(
+      query,
+      limit: limit,
+      includeInitials: includeInitials,
+    );
   }
 
   @override

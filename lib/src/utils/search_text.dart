@@ -209,3 +209,37 @@ final Map<String, int> _voicedKana = {
   'ヺ': 0x30FA,
   'ヾ': 0x30FE,
 };
+
+/// The most artists a query that is an initials abbreviation adds.
+const int kMaxInitialsMatches = 5;
+
+/// [query] as an initials abbreviation ("CAS", "rhcp"): one normalized word of
+/// 3 to 10 ASCII letters or digits, else null. Under 3 characters nearly every
+/// two-word artist would match ("ac", "bb") and a half-typed word would
+/// flicker an unrelated artist in; 3 is the shortest fan abbreviation (CAS).
+String? initialsQuery(String query) {
+  final normalized = normalizeSearchText(query);
+  return RegExp(r'^[a-z0-9]{3,10}$').hasMatch(normalized) ? normalized : null;
+}
+
+/// The first letters of [name]'s words ("Cigarettes After Sex" is "cas"),
+/// skipping "the" and "and" ("&" and punctuation are separators, so
+/// "Guns N' Roses" is "gnr"). Empty for a one-word name and for any name with
+/// a word that does not start with an ASCII letter or digit (Arabic, CJK):
+/// those have no abbreviation to type, and a partial one would be bogus.
+String artistInitials(String name) {
+  final words = [
+    for (final word in normalizeSearchText(name).split(' '))
+      if (word.isNotEmpty && word != 'the' && word != 'and') word,
+  ];
+  if (words.length < 2) return '';
+  final buffer = StringBuffer();
+  for (final word in words) {
+    final first = word.codeUnitAt(0);
+    final isAscii =
+        (first >= 0x61 && first <= 0x7a) || (first >= 0x30 && first <= 0x39);
+    if (!isAscii) return '';
+    buffer.writeCharCode(first);
+  }
+  return buffer.toString();
+}
