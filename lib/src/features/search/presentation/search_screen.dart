@@ -635,6 +635,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ] else
                       ...<Widget?>[
                         top,
+                        // The type heading is gone under a filter: keep the
+                        // gap it used to give below Top Results.
+                        if (filter != null && top != null)
+                          const SizedBox(height: 8),
                         artists,
                         genres,
                         albums,
