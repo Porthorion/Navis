@@ -327,7 +327,7 @@ const List<ChangelogVersion> changelogs = [
         'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
-        'The player opens in Cover First with an Artwork background on new '
+        'The player opens in Modern with an Artwork background on new '
         'installs. If you never changed the player layout or background, '
         'updating moves you to them once; change either in Settings, '
         'Appearance. Anyone who picked their own, or has a Look selected, '
@@ -430,8 +430,8 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Phones: one queue sheet from peek to full. Swiping up from the '
-        'title, info row or controls on Classic and Cover First, or from the '
-        'controls on Just the Music, or tapping Queue, raises it; History '
+        'title, info row or controls on Classic and Modern, or tapping Queue, '
+        'raises it; History '
         'folds and the playing song stays pinned. '
         'Screen readers get a Show Up Next action.',
         type: ChangelogEntryType.improvement,
@@ -532,7 +532,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'On phones, Now Playing has one row of five actions (Queue, Like, '
         'Lyrics, Cast and Settings) that sits on the bottom edge in every '
-        'layout; Just the Music keeps its title centred with Like in the row.',
+        'layout.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
@@ -552,18 +552,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'New Cover First layout for Now Playing: the album art fills the top '
+        'New Modern layout for Now Playing: the album art fills the top '
         'of the screen. Pick it in Appearance › Layout.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
         'New Cover with What\'s Next layout for tablets and desktop: see the '
         'next songs under the controls and tap one to play it.',
-        type: ChangelogEntryType.newFeature,
-      ),
-      ChangelogEntry(
-        'New Just the Music layout: just the cover and big controls; '
-        'Equalizer, Instant Mix, Repeat and Speed sit at the top of Settings.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
@@ -664,7 +659,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'The desktop Now Playing screen now follows the Layout setting in '
         'Appearance: a big centred cover, three columns with the next songs '
-        'beside it, or just the music.',
+        'beside it.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,
       ),

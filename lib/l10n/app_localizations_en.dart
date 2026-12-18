@@ -5649,14 +5649,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Framed cover above the controls.';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirst => 'Cover First';
+  String get appearanceNowPlayingLayoutModern => 'Modern';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirstSub =>
+  String get appearanceNowPlayingLayoutModernSub =>
       'The cover fills the top of the screen. Artwork shape does not apply.';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirstHint =>
+  String get appearanceNowPlayingLayoutModernHint =>
       'Looks best with Background set to Artwork.';
 
   @override
@@ -5671,19 +5671,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cover beside the controls.';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirstSubDesktop =>
+  String get appearanceNowPlayingLayoutModernSubDesktop =>
       'A big centred cover with the controls beneath.';
 
   @override
   String get appearanceNowPlayingLayoutUpNextSubDesktop =>
       'Classic, with the next songs beside it on wide windows and under the controls otherwise.';
-
-  @override
-  String get appearanceNowPlayingLayoutJustTheMusic => 'Just the Music';
-
-  @override
-  String get appearanceNowPlayingLayoutJustTheMusicSub =>
-      'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.';
 
   @override
   String get appearanceNowPlayingTitleAlign => 'Title Alignment';

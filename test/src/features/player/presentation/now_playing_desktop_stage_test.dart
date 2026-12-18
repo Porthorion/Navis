@@ -7,6 +7,8 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
@@ -293,6 +295,42 @@ void main() {
         greaterThan(tester.getRect(transport).right),
       );
     }, skip: !sqliteAvailable);
+
+    // The inline volume drives the cast device, mute included: the slider on
+    // the Classic stage, the mute icon in the narrow lyrics strip.
+    for (final iconOnly in const <bool>[false, true]) {
+      testWidgets(
+        '(v7) casting, ${iconOnly ? 'lyrics strip icon-only' : 'classic slider'}: '
+        'the inline volume drives the device, mute included',
+        (tester) async {
+          final c = await pump(
+            tester,
+            iconOnly ? const Size(520, 800) : const Size(1280, 800),
+            layout: 'classic',
+            initialShowLyrics: iconOnly,
+            casting: true,
+          );
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull);
+          final fake = c.read(castControllerProvider) as FakeCastController;
+          expect(fake.session.volume, 0.4);
+          expect(volume, findsOneWidget);
+          expect(
+            tester.widget(volume),
+            iconOnly ? isA<IconButton>() : isA<SizedBox>(),
+          );
+          final mute = iconOnly
+              ? volume
+              : find
+                    .descendant(of: volume, matching: find.byType(IconButton))
+                    .first;
+          await tester.tap(mute);
+          await tester.pump();
+          expect(fake.session.volume, 0);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
   });
   // N5c phase 3 (T3): lyrics mode on the stage. Pump sizes are screen sizes
   // (body + the 56 px top bar). `_stageLyricsOn` is posted after the frame, so
@@ -487,12 +525,7 @@ void main() {
       expect(forceArtwork(tester), isFalse);
     }, skip: _skipN5c);
 
-    for (final layout in const <String>[
-      'classic',
-      'coverFirst',
-      'upNext',
-      'justTheMusic',
-    ]) {
+    for (final layout in const <String>['classic', 'coverFirst', 'upNext']) {
       testWidgets('(l5) stored $layout: one lyrics body, no Up Next peek, '
           'cast in the top bar', (tester) async {
         await pump(tester, const Size(1040, 800), layout: layout, cast: true);

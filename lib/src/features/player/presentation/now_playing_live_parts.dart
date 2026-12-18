@@ -176,9 +176,7 @@ class _ActionRow extends ConsumerWidget {
     this.onSlotGrid = false,
     this.includeCast = true,
     this.trailing,
-    this.trailingCompact,
     this.denseTrailing = false,
-    this.quiet = false,
     this.phoneGrid = false,
     this.phoneHalfSpan,
   });
@@ -188,7 +186,6 @@ class _ActionRow extends ConsumerWidget {
   final ValueListenable<double?>? phoneHalfSpan;
   final bool showLyrics;
   final Widget? trailing;
-  final Widget? trailingCompact;
   final bool denseTrailing;
   final VoidCallback? onLyricsToggle;
   final bool wideEmbeddedMode;
@@ -197,7 +194,6 @@ class _ActionRow extends ConsumerWidget {
   final ValueSetter<BuildContext>? onOpenSettingsSheet;
   final bool onSlotGrid;
   final bool includeCast;
-  final bool quiet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => NowPlayingActionRow(
@@ -205,11 +201,9 @@ class _ActionRow extends ConsumerWidget {
     showLyrics: showLyrics,
     onSlotGrid: onSlotGrid,
     includeCast: includeCast,
-    quiet: quiet,
     phoneGrid: phoneGrid,
     phoneHalfSpan: phoneHalfSpan,
     trailing: trailing,
-    trailingCompact: trailingCompact,
     denseTrailing: denseTrailing,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () => _toggleLike(ref, vm),
@@ -232,15 +226,4 @@ void _toggleLike(WidgetRef ref, NowPlayingViewModel vm) {
     NavisHaptics.confirm(HapticCategory.likesAndAlerts);
   }
   unawaited(ref.read(audioHandlerProvider)?.toggleLike());
-}
-
-/// The Like beside the Just the Music title.
-class _LikeAction extends ConsumerWidget {
-  const new({required this.vm});
-
-  final NowPlayingViewModel vm;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      NowPlayingLikeButton(vm: vm, onLike: () => _toggleLike(ref, vm));
 }

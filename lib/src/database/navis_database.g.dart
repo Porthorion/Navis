@@ -4958,9 +4958,10 @@ class AppSettingsTableData extends DataClass
   /// shown; the cast controller emits it at most once ever.
   final bool castKeyNoteShown;
 
-  /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
-  /// What's Next) or 'justTheMusic'. Default 'coverFirst' (1.6; before that
-  /// 'classic'). `from123To124` pins 'classic' for upgraders, then
+  /// Now Playing layout: 'classic', 'coverFirst' (Modern) or 'upNext' (Cover
+  /// with What's Next); a stored 'justTheMusic' (retired in 1.6) reads as
+  /// 'coverFirst'. Default 'coverFirst' (1.6; before that 'classic').
+  /// `from123To124` pins 'classic' for upgraders, then
   /// `applyNowPlayingDefaultsOnce` decides.
   final String nowPlayingLayout;
 

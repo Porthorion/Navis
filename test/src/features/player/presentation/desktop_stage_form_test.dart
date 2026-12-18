@@ -125,17 +125,15 @@ void main() {
   });
 
   group('desktopStageStackGeometry', () {
-    // Each row: width, minimal, column, cover cap.
-    const rows = <(double, bool, double, double)>[
-      (952, false, 480, 640),
-      (1040, false, 520, 640),
-      (1040, true, 560, 760),
-      (600, false, 480, 640),
-      (600, true, 504, 760),
+    // Each row: width, column, cover cap.
+    const rows = <(double, double, double)>[
+      (952, 480, 640),
+      (1040, 520, 640),
+      (600, 480, 640),
     ];
-    for (final (w, minimal, column, cap) in rows) {
-      test('w $w ${minimal ? 'minimal' : 'stack'}', () {
-        final g = desktopStageStackGeometry(Size(w, 744), minimal: minimal);
+    for (final (w, column, cap) in rows) {
+      test('w $w', () {
+        final g = desktopStageStackGeometry(Size(w, 744));
         expect(g.side, isFalse);
         expect(g.column, closeTo(column, 0.01));
         expect(g.cover, closeTo(cap, 0.01));

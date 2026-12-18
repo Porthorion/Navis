@@ -16397,7 +16397,7 @@ void main() {
       expect(peekRows, findsNothing);
     });
 
-    for (final layout in <String>['classic', 'coverFirst', 'justTheMusic']) {
+    for (final layout in <String>['classic', 'coverFirst']) {
       testWidgets('$layout casting: the peek shows the cast status and the '
           'action row stays in semantics; full keeps the cast header', (
         tester,
@@ -16576,7 +16576,7 @@ void main() {
       return found;
     }
 
-    for (final layout in <String>['classic', 'coverFirst', 'justTheMusic']) {
+    for (final layout in <String>['classic', 'coverFirst']) {
       testWidgets('$layout: the "Show Up Next" action sits on the track title '
           'node, raises the peek, and is gone once the sheet is up', (
         tester,
@@ -16787,7 +16787,7 @@ void main() {
       handle.dispose();
     });
 
-    for (final layout in <String>['coverFirst', 'justTheMusic']) {
+    for (final layout in <String>['coverFirst']) {
       group('QP1 P2b-2 $layout', () {
         Future<ProviderContainer> openL(
           WidgetTester tester, {
@@ -18620,14 +18620,6 @@ void main() {
               false,
               null,
               'coverFirst',
-            ),
-            (
-              'minimal_1280x800',
-              w1280,
-              _activePlayback,
-              false,
-              null,
-              'justTheMusic',
             ),
             (
               'upnext_folded_1280x800',

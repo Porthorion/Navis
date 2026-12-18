@@ -8883,23 +8883,23 @@ abstract class AppLocalizations {
   /// **'Framed cover above the controls.'**
   String get appearanceNowPlayingLayoutClassicSub;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirst.
+  /// No description provided for @appearanceNowPlayingLayoutModern.
   ///
   /// In en, this message translates to:
-  /// **'Cover First'**
-  String get appearanceNowPlayingLayoutCoverFirst;
+  /// **'Modern'**
+  String get appearanceNowPlayingLayoutModern;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSub.
+  /// No description provided for @appearanceNowPlayingLayoutModernSub.
   ///
   /// In en, this message translates to:
   /// **'The cover fills the top of the screen. Artwork shape does not apply.'**
-  String get appearanceNowPlayingLayoutCoverFirstSub;
+  String get appearanceNowPlayingLayoutModernSub;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirstHint.
+  /// No description provided for @appearanceNowPlayingLayoutModernHint.
   ///
   /// In en, this message translates to:
   /// **'Looks best with Background set to Artwork.'**
-  String get appearanceNowPlayingLayoutCoverFirstHint;
+  String get appearanceNowPlayingLayoutModernHint;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNext.
   ///
@@ -8919,29 +8919,17 @@ abstract class AppLocalizations {
   /// **'Cover beside the controls.'**
   String get appearanceNowPlayingLayoutClassicSubDesktop;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSubDesktop.
+  /// No description provided for @appearanceNowPlayingLayoutModernSubDesktop.
   ///
   /// In en, this message translates to:
   /// **'A big centred cover with the controls beneath.'**
-  String get appearanceNowPlayingLayoutCoverFirstSubDesktop;
+  String get appearanceNowPlayingLayoutModernSubDesktop;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNextSubDesktop.
   ///
   /// In en, this message translates to:
   /// **'Classic, with the next songs beside it on wide windows and under the controls otherwise.'**
   String get appearanceNowPlayingLayoutUpNextSubDesktop;
-
-  /// No description provided for @appearanceNowPlayingLayoutJustTheMusic.
-  ///
-  /// In en, this message translates to:
-  /// **'Just the Music'**
-  String get appearanceNowPlayingLayoutJustTheMusic;
-
-  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.'**
-  String get appearanceNowPlayingLayoutJustTheMusicSub;
 
   /// No description provided for @appearanceNowPlayingTitleAlign.
   ///

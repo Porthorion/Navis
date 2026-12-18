@@ -1221,7 +1221,7 @@ targeted production DAO methods. The same endpoint also accepts `themeMode`
 `density` (comfortable/compact). `flatAreas` is an integer mask 0–7;
 `albumArtShade`, `albumArtColoredShade` and `keepTitleVersionVisible` are
 booleans. The layout settings are `nowPlayingLayout`
-(classic/coverFirst/upNext/justTheMusic), `miniPlayerStyle`
+(classic/coverFirst (Modern)/upNext), `miniPlayerStyle`
 (floating/docked/compact/dockedCompact: `compact` is Floating plus Compact,
 `dockedCompact` Docked plus Compact; drives the phone dock card, including
 through this endpoint, so runtime checks can flip it), `miniPlayerProgress`

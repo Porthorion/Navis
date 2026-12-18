@@ -1137,7 +1137,7 @@ void main() {
           ),
         ),
         (
-          'just the music',
+          'plain title',
           NowPlayingTitleBlock(
             title: 'T',
             artist: 'A',
@@ -1437,9 +1437,9 @@ void main() {
     });
   });
 
-  // N2d D1: the quiet parts of Just the Music (`NowPlayingTransport.quiet`,
-  // `NowPlayingActionRow.quiet`, `NowPlayingLikeButton`,
-  // `NowPlayingTitleBlock.onTitleLongPress`).
+  // N2d D1: the quiet transport of the immersive lyrics strip
+  // (`NowPlayingTransport.quiet`), `NowPlayingLikeButton` and
+  // `NowPlayingTitleBlock.onTitleLongPress`.
   group('N2d quiet parts', () {
     Finder byKey(String k) => find.byKey(ValueKey<String>(k));
 
@@ -1492,43 +1492,24 @@ void main() {
       matching: find.byType(FilledButton),
     );
 
-    for (final (width, scale, span) in <(double, double, bool)>[
-      (390, 1, false),
-      (320, 1, false),
-      (320, 2, false),
-      (440, 1, true),
-    ]) {
-      testWidgets(
-        '(a) quiet song transport at $width x$scale span=$span: Previous, '
-        'Play, Next only; Play is big',
-        (tester) async {
-          await pumpTransport(
-            tester,
-            _vm(),
-            width: width,
-            scale: scale,
-            spanColumn: span,
-          );
-          expect(tester.takeException(), isNull);
-          expect(find.byTooltip('Previous'), findsOneWidget);
-          expect(find.byTooltip('Play'), findsOneWidget);
-          expect(find.byTooltip('Next'), findsOneWidget);
-          for (final k in const [
-            'nowPlayingEqualizerButton',
-            'nowPlayingMixButton',
-            'nowPlayingSpeedButton',
-          ]) {
-            expect(byKey(k), findsNothing, reason: k);
-          }
-          expect(find.byTooltip('Repeat Off'), findsNothing);
-          final play = tester.getSize(playButton);
-          final want = span ? 96.0 : 88.0;
-          expect(play.width, greaterThanOrEqualTo(want));
-          expect(play.height, play.width);
-        },
-        skip: !sqliteAvailable,
-      );
-    }
+    testWidgets('(a) quiet song transport: Previous, Play, Next only', (
+      tester,
+    ) async {
+      await pumpTransport(tester, _vm());
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Previous'), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byTooltip('Next'), findsOneWidget);
+      for (final k in const [
+        'nowPlayingEqualizerButton',
+        'nowPlayingMixButton',
+        'nowPlayingSpeedButton',
+      ]) {
+        expect(byKey(k), findsNothing, reason: k);
+      }
+      expect(find.byTooltip('Repeat Off'), findsNothing);
+      expect(tester.getSize(playButton), const Size.square(48));
+    }, skip: !sqliteAvailable);
 
     testWidgets(
       '(b) quiet radio transport: Play and Stop only, Stop stops the radio',
@@ -1539,84 +1520,11 @@ void main() {
         expect(byKey('nowPlayingEqualizerButton'), findsNothing);
         expect(find.byTooltip('Previous'), findsNothing);
         expect(find.byTooltip('Next'), findsNothing);
-        expect(tester.getSize(playButton).width, greaterThanOrEqualTo(88));
         await tester.tap(find.byTooltip('Stop Radio'));
         expect(calls, ['stopRadio']);
       },
       skip: !sqliteAvailable,
     );
-
-    Future<void> pumpRow(
-      WidgetTester tester,
-      NowPlayingViewModel vm, {
-      required bool quiet,
-      double width = 390,
-    }) async {
-      final container = createNowPlayingContainer(
-        overrides: [castingEnabledProvider.overrideWith((ref) => true)],
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: _app(
-            SizedBox(
-              width: width,
-              child: NowPlayingActionRow(
-                quiet: quiet,
-                includeCast: true,
-                vm: vm,
-                onQueue: () {},
-                onLike: () {},
-                onLyrics: () {},
-                onSettings: (_) {},
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    for (final width in <double>[390, 320]) {
-      for (final cast in <bool>[false, true]) {
-        testWidgets(
-          '(c) quiet row at $width, cast=$cast: no Like, Cast < Queue < Lyrics < '
-          'Settings, centred',
-          (tester) async {
-            await pumpRow(
-              tester,
-              _vm(showCastButton: cast),
-              quiet: true,
-              width: width,
-            );
-            expect(tester.takeException(), isNull);
-            expect(byKey('nowPlayingLikeAction'), findsNothing);
-            final xs = <double>[
-              if (cast) tester.getCenter(find.byType(CastButton)).dx,
-              for (final k in const [
-                'nowPlayingQueueAction',
-                'nowPlayingLyricsAction',
-              ])
-                tester.getCenter(byKey(k)).dx,
-              tester.getCenter(byKey('nowPlayingSettingsAction')).dx,
-            ];
-            for (var i = 1; i < xs.length; i++) {
-              expect(xs[i], greaterThan(xs[i - 1]));
-            }
-            final row = tester.getRect(find.byType(NowPlayingActionRow));
-            final first = tester.getRect(
-              cast ? find.byType(CastButton) : byKey('nowPlayingQueueAction'),
-            );
-            final last = tester.getRect(byKey('nowPlayingSettingsAction'));
-            expect(
-              first.left - row.left,
-              closeTo(row.right - last.right, 1),
-              reason: 'centred, not left-bunched',
-            );
-          },
-          skip: !sqliteAvailable,
-        );
-      }
-    }
 
     group('(e) title long press', () {
       Future<List<String>> pumpTitle(
@@ -1851,44 +1759,36 @@ void main() {
       );
     });
 
-    for (final compact in <bool>[true, false]) {
-      testWidgets('quiet transport compact=$compact', (tester) async {
-        final container = createNowPlayingContainer();
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: _app(
-              SizedBox(
-                width: 400,
-                child: NowPlayingTransport(
-                  vm: _vm(),
-                  quiet: true,
-                  compact: compact,
-                  onPlayPause: () {},
-                  onPrevious: () {},
-                  onNext: () {},
-                  onRepeat: () {},
-                  onStopRadio: () {},
-                ),
+    testWidgets('quiet transport', (tester) async {
+      final container = createNowPlayingContainer();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _app(
+            SizedBox(
+              width: 400,
+              child: NowPlayingTransport(
+                vm: _vm(),
+                quiet: true,
+                onPlayPause: () {},
+                onPrevious: () {},
+                onNext: () {},
+                onRepeat: () {},
+                onStopRadio: () {},
               ),
             ),
           ),
-        );
-        final buttons = find.descendant(
-          of: find.byType(NowPlayingTransport),
-          matching: find.byType(IconButton),
-        );
-        expect(find.byType(FilledButton), findsOneWidget);
-        final play = tester.getSize(find.byType(FilledButton));
-        if (compact) {
-          // Previous, Play, Next only; Play stays within a 48 target.
-          expect(buttons, findsNWidgets(2));
-          expect(play, const Size.square(48));
-          expect(tester.getSize(buttons.first).width, greaterThanOrEqualTo(44));
-        } else {
-          expect(play, const Size.square(88));
-        }
-      }, skip: !sqliteAvailable);
-    }
+        ),
+      );
+      final buttons = find.descendant(
+        of: find.byType(NowPlayingTransport),
+        matching: find.byType(IconButton),
+      );
+      expect(find.byType(FilledButton), findsOneWidget);
+      // Previous, Play, Next only; Play stays within a 48 target.
+      expect(buttons, findsNWidgets(2));
+      expect(tester.getSize(find.byType(FilledButton)), const Size.square(48));
+      expect(tester.getSize(buttons.first).width, greaterThanOrEqualTo(44));
+    }, skip: !sqliteAvailable);
   });
 }

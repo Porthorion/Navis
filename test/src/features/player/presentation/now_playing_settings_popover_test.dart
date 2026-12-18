@@ -78,6 +78,7 @@ Future<ProviderContainer> _pump(
   TextScaler? textScaler,
   EdgeInsets padding = EdgeInsets.zero,
   bool casting = false,
+  bool immersive = false,
   ValueListenable<bool>? stageShown,
 }) async {
   setAdaptiveTestViewport(tester, size);
@@ -130,6 +131,12 @@ Future<ProviderContainer> _pump(
       .read(navisDatabaseProvider)
       .appSettingsDao
       .updateNowPlayingLayout(layout);
+  if (immersive) {
+    await container
+        .read(navisDatabaseProvider)
+        .appSettingsDao
+        .updateLyricsModeStyle('immersive');
+  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -156,9 +163,10 @@ Future<ProviderContainer> _pump(
             builder: (_, shown, _) => !shown
                 ? const SizedBox()
                 : desktop
-                ? const NowPlayingScreen(
+                ? NowPlayingScreen(
                     wideEmbeddedMode: true,
                     desktopStage: true,
+                    initialShowLyrics: immersive,
                   )
                 : const NowPlayingScreen(),
           ),
@@ -324,12 +332,7 @@ void main() {
 
   testWidgets('T7 Speed & Pitch toggle: the popover closes, the quick panel '
       'opens', (tester) async {
-    await _pump(
-      tester,
-      const Size(1280, 800),
-      desktop: true,
-      layout: 'justTheMusic',
-    );
+    await _pump(tester, const Size(1280, 800), desktop: true, immersive: true);
     await _openSettings(tester);
     expect(_popover, findsOneWidget);
     await tester.tap(_key('nowPlayingQuickToggle-speed'));
@@ -344,8 +347,9 @@ void main() {
   ) async {
     await _pump(
       tester,
-      const Size(1024, 1366),
-      layout: 'justTheMusic',
+      const Size(1280, 800),
+      desktop: true,
+      immersive: true,
       casting: true,
     );
     await _openSettings(tester);
@@ -390,10 +394,10 @@ void main() {
     handle.dispose();
   }, skip: !sqliteAvailable);
 
-  testWidgets('T10 Just the Music: quick toggles lead the popover', (
+  testWidgets('T10 Immersive lyrics strip: quick toggles lead the popover', (
     tester,
   ) async {
-    await _pump(tester, const Size(1024, 1366), layout: 'justTheMusic');
+    await _pump(tester, const Size(1280, 800), desktop: true, immersive: true);
     await _openSettings(tester);
     expect(_popover, findsOneWidget);
     final toggle = tester.getRect(_key('nowPlayingQuickToggle-eq'));

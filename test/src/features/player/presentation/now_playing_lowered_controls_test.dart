@@ -14,7 +14,6 @@ import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
-import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
@@ -29,7 +28,7 @@ import '../../../../helpers/now_playing_harness.dart';
 // NP-o1 phase A: on the phone the action row is five equal slots over the full
 // width (Queue, Like, Lyrics, Cast, Settings) on the same grid as the
 // transport's outer buttons, its bottom sits on the safe area (above the peek
-// for Cover with What's Next), Just the Music has no Like beside the title.
+// for Cover with What's Next).
 
 const _playback = PlaybackSnapshot(
   queueSongIds: <String>['song-1', 'song-2', 'song-3', 'song-4', 'song-5'],
@@ -63,7 +62,7 @@ class _QueueSpy extends QueueController {
 }
 
 // Phone sizes only: Cover with What's Next is retired on phones (QU1).
-const _layouts = <String>['classic', 'coverFirst', 'justTheMusic'];
+const _layouts = <String>['classic', 'coverFirst'];
 const _sizes = <Size>[Size(320, 640), Size(390, 844), Size(412, 915)];
 const _insets = <double>[34, 48];
 
@@ -249,16 +248,13 @@ void main() {
               closeTo(size.width / 2, 1),
               reason: 'Play axis',
             );
-            // Quiet transport (Just the Music) has its own outer buttons.
-            if (layout != 'justTheMusic') {
-              final (left, right) = _transportOuter(tester);
-              expect(xs.first, closeTo(left, 1), reason: 'Cast on outer-left');
-              expect(
-                xs.last,
-                closeTo(right, 1),
-                reason: 'Settings on outer-right',
-              );
-            }
+            final (left, right) = _transportOuter(tester);
+            expect(xs.first, closeTo(left, 1), reason: 'Cast on outer-left');
+            expect(
+              xs.last,
+              closeTo(right, 1),
+              reason: 'Settings on outer-right',
+            );
             // One cast entry: in the row, none in the top bar.
             expect(find.byType(CastButton), findsOneWidget);
             expect(_key('nowPlayingCastAction'), findsNothing);
@@ -266,44 +262,6 @@ void main() {
         }
       }
     }
-
-    testWidgets('Just the Music: no dead band around the cover', (
-      tester,
-    ) async {
-      for (final size in _sizes) {
-        await _pump(tester, size, layout: 'justTheMusic');
-        final cover = tester.getRect(find.byType(NowPlayingCover).first);
-        final title = tester.getTopLeft(find.text('Midnight Drive').first).dy;
-        final bar = tester
-            .getBottomLeft(
-              find.byKey(const ValueKey<String>('nowPlayingHandle')),
-            )
-            .dy;
-        expect(
-          (cover.top - bar) - (title - cover.bottom),
-          closeTo(0, 24),
-          reason: '$size',
-        );
-        // Nothing but the safe inset below the row.
-        expect(
-          tester.getRect(_button('nowPlayingSettingsAction')).bottom,
-          closeTo(size.height - 34, 1),
-        );
-      }
-    });
-
-    testWidgets('Just the Music: title centred, Like only in the row', (
-      tester,
-    ) async {
-      await _pump(tester, const Size(390, 844), layout: 'justTheMusic');
-      expect(_key('nowPlayingLikeAction'), findsOneWidget);
-      expect(
-        tester.getCenter(find.text('Midnight Drive').first).dx,
-        closeTo(195, 1),
-      );
-      final like = tester.getCenter(_button('nowPlayingLikeAction'));
-      expect(like.dy, greaterThan(tester.getCenter(_play).dy));
-    });
   });
 
   // NP-o1 phase B: the Title Alignment setting, phone Now Playing only.
@@ -494,25 +452,6 @@ void main() {
       await _pump(tester, const Size(390, 844), radio: true);
       expect(_key('nowPlayingQueueAction'), findsNothing);
       expect(_key('nowPlayingCastAction'), findsOneWidget);
-    });
-
-    testWidgets('Just the Music radio: Cast first on slot 1, EQ on slot 5', (
-      tester,
-    ) async {
-      await _pump(tester, const Size(390, 844), layout: 'justTheMusic');
-      final slot1 = tester.getCenter(_castButton).dx;
-      final slot5 = tester.getCenter(_button('nowPlayingSettingsAction')).dx;
-      await _pump(
-        tester,
-        const Size(390, 844),
-        layout: 'justTheMusic',
-        radio: true,
-      );
-      expect(tester.getCenter(_castButton).dx, closeTo(slot1, 1));
-      expect(
-        tester.getCenter(_key('nowPlayingEqualizerButton')).dx,
-        closeTo(slot5, 1),
-      );
     });
   });
 

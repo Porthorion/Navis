@@ -441,15 +441,11 @@ class AppSettingsModel {
   /// When true on desktop, the navigation sidebar autohides.
   final bool desktopNavbarAutohide;
 
-  /// Now Playing layouts, default first: Cover First, Classic, Cover with
-  /// What's Next, Just the Music. Strings, not an enum, until a screen
-  /// switches on them.
-  static const nowPlayingLayouts = [
-    'coverFirst',
-    'classic',
-    'upNext',
-    'justTheMusic',
-  ];
+  /// Now Playing layouts, default first: Modern (stored as `coverFirst`, its
+  /// name before 1.6), Classic, Cover with What's Next. Strings, not an enum,
+  /// until a screen switches on them. The retired Just the Music
+  /// (`justTheMusic`) is not listed, so a stored one reads as the default.
+  static const nowPlayingLayouts = ['coverFirst', 'classic', 'upNext'];
 
   /// Mini player styles, default first.
   static const miniPlayerStyles = [

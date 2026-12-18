@@ -377,11 +377,10 @@ const List<String> _builtNowPlayingLayouts = <String>[
   'classic',
   'coverFirst',
   'upNext',
-  'justTheMusic',
 ];
 
-/// Now Playing Layout: Classic, Cover First, Cover with What's Next or Just
-/// the Music.
+/// Now Playing Layout: Classic, Modern (stored as `coverFirst`) or Cover with
+/// What's Next.
 class _NowPlayingLayoutOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -414,20 +413,16 @@ class _NowPlayingLayoutOption extends StatelessWidget {
             : l10n.appearanceNowPlayingLayoutClassicSub,
       ),
       'coverFirst': (
-        l10n.appearanceNowPlayingLayoutCoverFirst,
+        l10n.appearanceNowPlayingLayoutModern,
         desktop
-            ? l10n.appearanceNowPlayingLayoutCoverFirstSubDesktop
-            : l10n.appearanceNowPlayingLayoutCoverFirstSub,
+            ? l10n.appearanceNowPlayingLayoutModernSubDesktop
+            : l10n.appearanceNowPlayingLayoutModernSub,
       ),
       'upNext': (
         l10n.appearanceNowPlayingLayoutUpNext,
         desktop
             ? l10n.appearanceNowPlayingLayoutUpNextSubDesktop
             : l10n.appearanceNowPlayingLayoutUpNextSub,
-      ),
-      'justTheMusic': (
-        l10n.appearanceNowPlayingLayoutJustTheMusic,
-        l10n.appearanceNowPlayingLayoutJustTheMusicSub,
       ),
     };
     return AppearanceChoiceSection(
@@ -452,7 +447,7 @@ class _NowPlayingLayoutOption extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(copy[key]!.$2),
-                          Text(l10n.appearanceNowPlayingLayoutCoverFirstHint),
+                          Text(l10n.appearanceNowPlayingLayoutModernHint),
                         ],
                       )
                     : Text(copy[key]!.$2),

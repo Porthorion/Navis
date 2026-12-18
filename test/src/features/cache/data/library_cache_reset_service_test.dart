@@ -807,7 +807,7 @@ void main() {
       ('classic', 'plain'),
       ('classic', 'artwork'),
       ('upNext', 'tinted'),
-      ('justTheMusic', 'tinted'),
+      ('upNext', 'artwork'),
       ('coverFirst', 'tinted'),
     ]) {
       test('$layout + $background is kept', () async {
@@ -933,7 +933,7 @@ void main() {
       expect(await layout(database), 'upNext');
     }, skip: !sqliteAvailable);
 
-    for (final stored in ['classic', 'coverFirst', 'justTheMusic']) {
+    for (final stored in ['classic', 'coverFirst']) {
       test('a phone with $stored keeps it, marker written', () async {
         final database = await install(stored);
         await serviceFor(database)

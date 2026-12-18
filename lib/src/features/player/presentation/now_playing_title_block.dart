@@ -62,7 +62,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
   final bool compact;
   final VoidCallback? onTitleTap;
 
-  /// Holding the title (Just the Music: opens the track info). Announced to
+  /// Holding the title (Modern: opens the track info). Announced to
   /// screen readers as a hint and a custom action; null changes nothing.
   final Future<void> Function()? onTitleLongPress;
 
@@ -94,8 +94,9 @@ class NowPlayingTitleBlock extends StatelessWidget {
   final bool scriptAligned;
 
   /// The title keeps the plain text colour instead of the accent. A [phone]
-  /// layout implies it (the boards draw the phone title white); Just the Music
-  /// has no phone layout, so it sets this; tablet and desktop keep the accent.
+  /// layout implies it (the boards draw the phone title white); a phone-style
+  /// title without a [phone] layout sets this; tablet and desktop keep the
+  /// accent.
   final bool plainTitle;
 
   /// False drops the album line (title and artist only). Without a [phone]

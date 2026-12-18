@@ -2451,7 +2451,7 @@ void main() {
 
     Finder tile(String v) =>
         find.byKey(ValueKey<String>('nowPlayingLayout-$v'));
-    const order = ['classic', 'coverFirst', 'upNext', 'justTheMusic'];
+    const order = ['classic', 'coverFirst', 'upNext'];
 
     Future<void> tapAndRead(
       WidgetTester tester,
@@ -2476,7 +2476,7 @@ void main() {
       expect(stored!.nowPlayingLayout, expected);
     }
 
-    testWidgets('a phone shows three radio tiles, Classic selected', (
+    testWidgets('a phone shows two radio tiles, Classic selected', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
@@ -2492,7 +2492,7 @@ void main() {
             .widgetList<RadioListTile<String>>(tiles)
             .map((t) => t.value)
             .toList(),
-        ['classic', 'coverFirst', 'justTheMusic'],
+        ['classic', 'coverFirst'],
       );
       expect(tester.widget<RadioGroup<String>>(selector).groupValue, 'classic');
     });
@@ -2501,7 +2501,7 @@ void main() {
       ('a tablet', const Size(834, 1800)),
       ('the desktop', const Size(1400, 1800)),
     ]) {
-      testWidgets('$name shows four radio tiles in order', (tester) async {
+      testWidgets('$name shows three radio tiles in order', (tester) async {
         setAdaptiveTestViewport(tester, size);
         await pumpAppearance(tester, page: AppearancePage.layout);
         final tiles = find.descendant(
@@ -2518,16 +2518,12 @@ void main() {
       });
     }
 
-    testWidgets('tapping Cover First writes coverFirst', (tester) async {
+    testWidgets('tapping Modern writes coverFirst', (tester) async {
       await tapAndRead(tester, 'coverFirst', 'coverFirst');
     });
 
     testWidgets("tapping Cover with What's Next writes upNext", (tester) async {
       await tapAndRead(tester, 'upNext', 'upNext', size: const Size(834, 1800));
-    });
-
-    testWidgets('tapping Just the Music writes justTheMusic', (tester) async {
-      await tapAndRead(tester, 'justTheMusic', 'justTheMusic');
     });
 
     testWidgets('a stored upNext is selected, its sub is on its own tile', (
@@ -2550,7 +2546,7 @@ void main() {
       );
     });
 
-    testWidgets('a stored upNext on a phone shows Cover First selected', (
+    testWidgets('a stored upNext on a phone shows Modern selected', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
@@ -2566,7 +2562,7 @@ void main() {
       );
     });
 
-    testWidgets('a stored upNext on a 744x1133 tablet shows Cover First '
+    testWidgets('a stored upNext on a 744x1133 tablet shows Modern '
         'selected (the screen renders the phone body there)', (tester) async {
       setAdaptiveTestViewport(tester, const Size(744, 1133));
       await pumpAppearance(
@@ -2581,39 +2577,20 @@ void main() {
       );
     });
 
-    testWidgets('a stored justTheMusic is selected and its sub names what '
-        'moved', (tester) async {
+    testWidgets('a stored justTheMusic (retired) shows Modern selected', (
+      tester,
+    ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
         nowPlayingLayout: 'justTheMusic',
       );
-      expect(selector, findsOneWidget);
+      expect(tile('justTheMusic'), findsNothing);
       expect(
         tester.widget<RadioGroup<String>>(selector).groupValue,
-        'justTheMusic',
+        'coverFirst',
       );
-      final sub = find.descendant(
-        of: tile('justTheMusic'),
-        matching: find.textContaining('hold the title for track info'),
-      );
-      expect(sub, findsOneWidget);
-      for (final word in const [
-        'Equalizer',
-        'Instant Mix',
-        'Repeat',
-        'Speed',
-      ]) {
-        expect(
-          find.descendant(
-            of: tile('justTheMusic'),
-            matching: find.textContaining(word),
-          ),
-          findsOneWidget,
-          reason: word,
-        );
-      }
     });
 
     for (final scale in <double>[1.3, 2.0]) {
@@ -2635,8 +2612,7 @@ void main() {
         expect(tester.takeException(), isNull);
         final titles = <String>[
           l10n.appearanceNowPlayingLayoutClassic,
-          l10n.appearanceNowPlayingLayoutCoverFirst,
-          l10n.appearanceNowPlayingLayoutJustTheMusic,
+          l10n.appearanceNowPlayingLayoutModern,
         ];
         // A phone has no Cover with What's Next (QU1).
         for (final (i, v) in order.where((v) => v != 'upNext').indexed) {
@@ -3149,13 +3125,13 @@ void main() {
       expect(
         find.descendant(
           of: coverFirst,
-          matching: find.text(l10n.appearanceNowPlayingLayoutCoverFirstHint),
+          matching: find.text(l10n.appearanceNowPlayingLayoutModernHint),
         ),
         findsOneWidget,
       );
       // The hint is the tile's second line, not repeated in the first.
       expect(
-        find.text(l10n.appearanceNowPlayingLayoutCoverFirstSub),
+        find.text(l10n.appearanceNowPlayingLayoutModernSub),
         findsOneWidget,
       );
       final dao = container.read(navisDatabaseProvider).appSettingsDao;
@@ -3282,7 +3258,7 @@ void main() {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       final tops = <double>[
-        for (final key in <String>['classic', 'coverFirst', 'justTheMusic'])
+        for (final key in <String>['classic', 'coverFirst'])
           tester
               .getTopLeft(find.byKey(ValueKey<String>('nowPlayingLayout-$key')))
               .dy,
@@ -3293,8 +3269,8 @@ void main() {
           of: find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
           matching: find.byType(RadioListTile<String>),
         ),
-        findsNWidgets(3),
-        reason: 'one group holds the three phone layouts',
+        findsNWidgets(2),
+        reason: 'one group holds the two phone layouts',
       );
     });
 
