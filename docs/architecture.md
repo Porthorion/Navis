@@ -704,6 +704,24 @@ header shows the tag too while it is new). Global search lists matching genres a
 from the local index, so they also work offline, and never when the page is
 hidden or a type filter is active; song results do not match on genre text.
 
+Downloaded page (1.5.4). `LibrarySection.downloaded` is the last Library page
+and is on by default. It has no settings column (the 1.5 line cannot change the
+schema): `sanitizeLibraryPageOrder` appends it to any saved order, and its off
+switch is the entry `!downloaded` (`hiddenDownloadedPageMarker`) kept in the
+stored `library_page_order` JSON, read by `showDownloadedPageProvider`. Every
+writer of the order goes through `encodeLibraryPageOrder`, so a reorder keeps
+the switch. `DownloadedTabContent` (`downloaded_tab.dart`) lists
+`permanentCachedTracksProvider` joined with `downloadRelatedSongsProvider`
+through `TrackListTile` and the song menu (Delete Download lives there); a
+download whose song is retained after leaving the server (`serverDeletedAt`)
+shows and plays like any other. Above the songs, "Downloading" reuses
+`DownloadQueueItemTile` (at most two rows plus "+ N More Waiting"; more than
+three running transfers collapse to one line, see `summarizeDownloading`); See
+All and that line open the Queue tab of Downloads. The storage breakdown (format
+bar and legend from the page's own tracks, link to Download Settings, opened
+with `?tab=settings`) is closed on every visit. An empty page shows the
+standard empty state with a Browse Albums action.
+
 ### Import Guidelines
 
 1. **Feature code should import from feature providers first**:

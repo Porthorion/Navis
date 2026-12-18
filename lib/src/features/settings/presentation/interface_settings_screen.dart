@@ -275,12 +275,14 @@ class _InterfaceSettingsScreenState
                     showGenres: ref.watch(showGenresPageProvider),
                     showPlaylists: ref.watch(showPlaylistsPageProvider),
                     showRadio: ref.watch(showRadioPageProvider),
+                    showDownloaded: ref.watch(showDownloadedPageProvider),
                   ).toSet(),
                   onReorder: (newOrder) async {
                     final db = ref.read(navisDatabaseProvider);
                     await db.appSettingsDao.updateLibraryPageOrder(
-                      jsonEncode(
-                        newOrder.map((section) => section.name).toList(),
+                      encodeLibraryPageOrder(
+                        newOrder,
+                        downloadedHidden: !ref.read(showDownloadedPageProvider),
                       ),
                     );
                   },
@@ -310,6 +312,15 @@ class _InterfaceSettingsScreenState
                       case LibrarySection.radio:
                         await db.appSettingsDao.updateShowRadioPage(
                           enabled: visible,
+                        );
+                      case LibrarySection.downloaded:
+                        // No column of its own: the switch is stored with
+                        // the page order.
+                        await db.appSettingsDao.updateLibraryPageOrder(
+                          encodeLibraryPageOrder(
+                            libraryPageOrder,
+                            downloadedHidden: !visible,
+                          ),
                         );
                     }
                   },
@@ -562,6 +573,7 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
       LibrarySection.genres => l10n.libraryTabGenres,
       LibrarySection.playlists => l10n.navPlaylists,
       LibrarySection.radio => l10n.navRadio,
+      LibrarySection.downloaded => l10n.downloadsTabDownloaded,
     };
   }
 
@@ -573,6 +585,7 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
       LibrarySection.genres => l10n.appearanceShowGenresPageSubtitle,
       LibrarySection.playlists => l10n.appearanceShowPlaylistsPageSubtitle,
       LibrarySection.radio => l10n.appearanceShowRadioPageSubtitle,
+      LibrarySection.downloaded => l10n.appearanceShowDownloadedPageSubtitle,
     };
   }
 

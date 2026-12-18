@@ -1875,6 +1875,47 @@
       }
     }
   },
+  "libraryDownloadedFilterHint": "Filter downloaded music...",
+  "libraryDownloadedSongsTitle": "Songs",
+  "libraryDownloadedStorageToggle": "{count} · {size}",
+  "@libraryDownloadedStorageToggle": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "libraryDownloadedStorageUsed": "{size} Used",
+  "@libraryDownloadedStorageUsed": {
+    "placeholders": {
+      "size": { "type": "String" }
+    }
+  },
+  "libraryDownloadedStorageFormat": "{format} {size} · {count}",
+  "@libraryDownloadedStorageFormat": {
+    "placeholders": {
+      "format": { "type": "String" },
+      "size": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "libraryDownloadedStorageSettings": "Download Settings",
+  "libraryDownloadedDownloadingTitle": "Downloading",
+  "libraryDownloadedMoreWaiting": "+ {count} More Waiting",
+  "@libraryDownloadedMoreWaiting": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "libraryDownloadedDownloadingSummary": "Downloading {count} · {percent}%",
+  "@libraryDownloadedDownloadingSummary": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "percent": { "type": "int" }
+    }
+  },
+  "libraryDownloadedEmptyTitle": "Download Your First Track",
+  "libraryDownloadedEmptySubtitle": "Tap the download icon on any song or album. Downloaded music plays without a connection.",
+  "libraryDownloadedBrowseAlbums": "Browse Albums",
   "downloadsSearchNoResults": "No results for \"{query}\"",
   "@downloadsSearchNoResults": {
     "placeholders": {
@@ -2408,6 +2449,7 @@
   "updatesSettingsSectionLabel": "Updates",
   "appearancePagesSectionLabel": "Page Visibility",
   "appearanceShowRadioPageSubtitle": "Show the Radio tab in the Library screen.",
+  "appearanceShowDownloadedPageSubtitle": "Show the Downloaded tab in the Library screen.",
   "appearanceShowPlaylistsPageSubtitle": "Show the Playlists tab in the Library screen.",
   "appearanceShowArtistsPageSubtitle": "Show the Artists tab in the Library screen.",
   "appearanceShowLikedPageSubtitle": "Show the Liked tab in the Library screen.",

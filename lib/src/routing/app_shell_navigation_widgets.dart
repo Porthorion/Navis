@@ -341,6 +341,7 @@ String _librarySectionShellLabel(BuildContext context, LibrarySection section) {
     LibrarySection.genres => l10n.libraryTabGenres,
     LibrarySection.playlists => l10n.navPlaylists,
     LibrarySection.radio => l10n.navRadio,
+    LibrarySection.downloaded => l10n.downloadsTabDownloaded,
   };
 }
 
