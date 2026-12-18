@@ -2,20 +2,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/async_body.dart';
-import 'package:navis/src/common_widgets/desktop_song_actions.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
-import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/song_context_menu.dart';
-import 'package:navis/src/common_widgets/track_list_tile.dart';
+import 'package:navis/src/common_widgets/song_playback_indicator.dart';
+import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
+import 'package:navis/src/features/library/presentation/library_list_rows.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/player/presentation/play_song_in_collection.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -23,7 +26,10 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_density_scope.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/utils/search_text.dart';
@@ -209,9 +215,11 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
             .where((s) => songsById?.containsKey(s.id) ?? false)
             .toList(growable: false);
         final playableIds = playable.map((s) => s.id).toList(growable: false);
-        final showFilterField = !desktopMode && tracks.isNotEmpty;
-        // A hidden field must not keep filtering rows that appear later.
-        if (!showFilterField && _filterController.text.isNotEmpty) {
+        final tableColumns = _downloadedTableColumns(l10n);
+        // An empty page has nothing to search, play or size: no toolbar. A
+        // hidden toolbar must not keep filtering rows that appear later.
+        final showToolbar = tracks.isNotEmpty;
+        if (!showToolbar && _filterController.text.isNotEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             _filterController.clear();
@@ -227,16 +235,19 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
               double.infinity,
             );
             final compact = width < kAdaptiveMediumWidth;
-            final titleStyle = compact
-                ? Theme.of(context).textTheme.titleMedium
-                : Theme.of(context).textTheme.titleLarge;
+            final tablePadding = EdgeInsets.symmetric(horizontal: padding);
             return CustomScrollView(
               key: const PageStorageKey<String>('library-downloaded'),
               controller: widget.scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
+                if (_storageOpen && showToolbar)
+                  SliverToBoxAdapter(child: _StoragePanel(tracks: tracks)),
                 SliverToBoxAdapter(
-                  child: _DownloadingSection(compact: compact),
+                  child: _DownloadingSection(
+                    compact: compact,
+                    showSongsHeader: filtered.isNotEmpty,
+                  ),
                 ),
                 if (tracks.isEmpty)
                   SliverFillRemaining(
@@ -272,89 +283,34 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                     child: FilterNoResults(query: query, onClear: _clearFilter),
                   )
                 else ...<Widget>[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        16,
-                        12,
-                        16,
-                        8,
-                      ),
-                      // Wrap, not Row: at text scale 2 the pieces stack.
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
-                          Semantics(
-                            header: true,
-                            child: Text(
-                              l10n.libraryDownloadedSongsTitle,
-                              style: titleStyle,
-                            ),
-                          ),
-                          EntityActionBar(
-                            compact: compact,
-                            onPlay: () => _play(playable),
-                            onShuffle: () => _play(playable, shuffle: true),
-                          ),
-                          _StorageToggle(
-                            open: _storageOpen,
-                            onPressed: () =>
-                                setState(() => _storageOpen = !_storageOpen),
-                          ),
-                        ],
+                  if (desktopMode)
+                    SliverToBoxAdapter(
+                      child: LibraryTableHeader(
+                        columns: tableColumns,
+                        actionsWidth: kLibraryTableArtistActions,
+                        padding: tablePadding,
                       ),
                     ),
-                  ),
-                  if (_storageOpen)
-                    SliverToBoxAdapter(child: _StoragePanel(tracks: tracks)),
-                  SliverToBoxAdapter(
-                    child: AdaptiveTrackHeader(
-                      actionExtent: desktopMode ? null : 48,
-                    ),
-                  ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final (track, song) = filtered[index];
                       final playIndex = playableIds.indexOf(song.id);
-                      final songless = playIndex < 0;
-                      return TrackListTile(
+                      return _DownloadedSongRow(
                         key: ValueKey<String>('downloaded-${song.id}'),
                         song: song,
-                        actionExtent: desktopMode ? null : 48,
-                        badge: Text(
-                          '${track.format.toUpperCase()} · '
-                          '${formatBytes(track.fileSize)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        track: track,
+                        // Not on the server: listed, but the queue would drop
+                        // it.
+                        songless: playIndex < 0,
+                        table: desktopMode,
+                        columns: tableColumns,
+                        padding: tablePadding,
+                        onTap: () => playSongIdInCollection(
+                          ref,
+                          playableIds,
+                          playIndex,
+                          expandMatchFlows: true,
                         ),
-                        trailing: songless
-                            ? null
-                            : desktopMode
-                            ? DesktopSongActions(
-                                song: song,
-                                keyPrefix: 'downloaded-song',
-                              )
-                            : IconButton(
-                                tooltip: MaterialLocalizations.of(context)
-                                    .showMenuTooltip,
-                                icon: const Icon(Icons.more_vert),
-                                onPressed: () =>
-                                    showSongContextMenu(context, ref, song),
-                              ),
-                        onTap: songless
-                            ? null
-                            : () => playSongIdInCollection(
-                                ref,
-                                playableIds,
-                                playIndex,
-                                expandMatchFlows: true,
-                              ),
-                        onLongPress: songless
-                            ? null
-                            : () => showSongContextMenu(context, ref, song),
                       );
                     }, childCount: filtered.length),
                   ),
@@ -363,15 +319,55 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
             );
           },
         );
-        if (!showFilterField) return body;
+        if (!showToolbar) return body;
+
+        // "214 songs · 6.2 GB" is the storage toggle.
+        final stats = ref.watch(permanentCacheStatsProvider).asData?.value;
+        final count = stats == null
+            ? null
+            : l10n.libraryDownloadedStorageToggle(
+                stats.trackCount,
+                formatBytes(stats.totalBytes),
+              );
+        void toggleStorage() => setState(() => _storageOpen = !_storageOpen);
+        final actions = EntityActionBar(
+          compact: !desktopMode,
+          onPlay: () => _play(playable),
+          onShuffle: () => _play(playable, shuffle: true),
+        );
+        const countKey = ValueKey<String>('downloadedStorageToggle');
+        if (desktopMode) {
+          return LibraryDesktopPage(
+            title: librarySectionLabel(l10n, LibrarySection.downloaded),
+            count: count,
+            countKey: countKey,
+            onCountTap: toggleStorage,
+            countExpanded: _storageOpen,
+            controller: _filterController,
+            hint: l10n.libraryDownloadedFilterHint,
+            typedQuery: widget.typeFilterQuery,
+            onChanged: (_) => setState(() {}),
+            onClear: _clearFilter,
+            onClearTyped: () => widget.onClearTypeFilter?.call(),
+            actions: <Widget>[actions],
+            capWidth: true,
+            child: body,
+          );
+        }
         return Column(
           children: <Widget>[
-            ListFilterField(
+            LibraryToolbar(
+              // Rows sit on the fixed 16 inset, like the Albums list.
+              inset: 16,
+              count: count,
+              countKey: countKey,
+              onCountTap: toggleStorage,
+              countExpanded: _storageOpen,
               controller: _filterController,
-              alignWithContent: true,
               hint: l10n.libraryDownloadedFilterHint,
               onChanged: (_) => setState(() {}),
               onClear: _clearFilter,
+              actions: <Widget>[actions],
             ),
             Expanded(child: body),
           ],
@@ -405,9 +401,12 @@ String _sectionLabel(AppLocalizations l10n, LibrarySection section) =>
 /// "Downloading" above the songs: queue rows, or one line past three
 /// running transfers. Both open the Queue tab of Downloads.
 class _DownloadingSection extends ConsumerWidget {
-  const new({required this.compact});
+  const new({required this.compact, required this.showSongsHeader});
 
   final bool compact;
+
+  /// Songs follow: a "Songs" header tells the two lists apart.
+  final bool showSongsHeader;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -420,18 +419,32 @@ class _DownloadingSection extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     void openQueue() =>
         NavService.openSettingsPage(context, ref, SettingsPage.downloads);
+    final songsHeader = showSongsHeader
+        ? NavisSectionHeader(
+            title: l10n.libraryDownloadedSongsTitle,
+            compact: compact,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 4),
+          )
+        : null;
     if (summary.collapsed) {
-      return ListTile(
+      return Column(
         key: const ValueKey<String>('downloadedDownloadingSummary'),
-        leading: const Icon(Icons.download_outlined),
-        title: Text(
-          l10n.libraryDownloadedDownloadingSummary(
-            summary.active,
-            summary.percent,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          ListTile(
+            minTileHeight: kLibraryListRowHeight,
+            leading: const Icon(Icons.download_outlined),
+            title: Text(
+              l10n.libraryDownloadedDownloadingSummary(
+                summary.active,
+                summary.percent,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: openQueue,
           ),
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: openQueue,
+          ?songsHeader,
+        ],
       );
     }
     return Column(
@@ -453,35 +466,153 @@ class _DownloadingSection extends ConsumerWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
+        ?songsHeader,
       ],
     );
   }
 }
 
-/// "214 · 6.2 GB" with a chevron; opens the breakdown in place.
-class _StorageToggle extends ConsumerWidget {
-  const new({required this.open, required this.onPressed});
+/// The wide table's columns: Title, Artist, Album, Format, Size, Time.
+List<LibraryTableColumn> _downloadedTableColumns(AppLocalizations l10n) =>
+    <LibraryTableColumn>[
+      LibraryTableColumn(
+        id: 'title',
+        label: l10n.trackColumnTitle,
+        flex: 4,
+        sorted: true,
+      ),
+      LibraryTableColumn(id: 'artist', label: l10n.trackColumnArtist, flex: 3),
+      LibraryTableColumn(id: 'album', label: l10n.trackColumnAlbum, flex: 3),
+      LibraryTableColumn(
+        id: 'format',
+        label: l10n.downloadsColumnFormat,
+        width: 72,
+      ),
+      LibraryTableColumn(
+        id: 'size',
+        label: l10n.mediaInfoSize,
+        width: 88,
+        numeric: true,
+      ),
+      LibraryTableColumn(
+        id: 'time',
+        label: l10n.trackColumnDuration,
+        width: 72,
+        numeric: true,
+      ),
+    ];
 
-  final bool open;
-  final VoidCallback onPressed;
+/// One download: a 64 px touch row (cover, title, "Artist · FORMAT · size",
+/// ⋯) or, [table], a wide table row with the columns of the header. A
+/// [songless] download (no song row) is listed but neither plays nor opens a
+/// menu.
+class _DownloadedSongRow extends ConsumerWidget {
+  const new({
+    super.key,
+    required this.song,
+    required this.track,
+    required this.songless,
+    required this.table,
+    required this.columns,
+    required this.padding,
+    required this.onTap,
+  });
+
+  final SongsTableData song;
+  final CachedTracksTableData track;
+  final bool songless;
+  final bool table;
+  final List<LibraryTableColumn> columns;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final stats = ref.watch(permanentCacheStatsProvider).asData?.value;
-    if (stats == null) return const SizedBox.shrink();
-    return TextButton.icon(
-      key: const ValueKey<String>('downloadedStorageToggle'),
-      onPressed: onPressed,
-      iconAlignment: IconAlignment.end,
-      icon: Icon(open ? Icons.expand_less : Icons.expand_more),
-      label: Text(
-        l10n.libraryDownloadedStorageToggle(
-          stats.trackCount,
-          formatBytes(stats.totalBytes),
-        ),
+    final playback = ref.watch(songPlaybackIndicatorStateProvider(song.id));
+    final density = NavisDensityScope.of(context);
+    final format = track.format.toUpperCase();
+    final size = formatBytes(track.fileSize);
+    final cover = ArtworkPlaybackMarker(
+      state: playback,
+      child: CoverArtImage(
+        coverArtId: song.coverArt,
+        revision: song.coverArtRevision ?? 0,
+        size: 96,
+        width: !table && density.compact ? 36 : 40,
+        height: !table && density.compact ? 36 : 40,
+        shape: ArtworkShapeRole.cover,
+        isExternalSource: song.isExternal,
+        remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
       ),
     );
+    void showMenu(Offset? anchor) =>
+        showSongContextMenu(context, ref, song, anchor: anchor);
+    final row = table
+        ? LibraryTableRow(
+            padding: padding,
+            cover: cover,
+            columns: columns,
+            cells: <Widget>[
+              LibraryTableText(song.title),
+              LibraryTableText(song.artistName ?? '', muted: true),
+              LibraryTableText(song.albumName ?? '', muted: true),
+              LibraryTableText(format, muted: true),
+              LibraryTableText(size, muted: true),
+              LibraryTableText(
+                formatSeconds(song.duration, fallback: ''),
+                muted: true,
+              ),
+            ],
+            actionsWidth: kLibraryTableArtistActions,
+            actions: <Widget>[
+              if (!songless)
+                LibraryMoreButton(
+                  key: ValueKey<String>('downloaded-song-more-${song.id}'),
+                  onPressed: showMenu,
+                ),
+            ],
+            onTap: songless ? null : onTap,
+            onSecondaryTapDown: songless
+                ? null
+                : (details) => showMenu(details.globalPosition),
+          )
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: NavisSpace.sm),
+            child: ListTile(
+              dense: density.compact,
+              minTileHeight: density.compact ? null : kLibraryListRowHeight,
+              // Two text lines plus this padding fill the 64 row.
+              minVerticalPadding: density.compact ? null : 10,
+              visualDensity: density.compact ? VisualDensity.compact : null,
+              selected: playback.isSelected,
+              leading: cover,
+              title: Text(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                <String>[
+                  if (song.artistName case final artist? when artist.isNotEmpty)
+                    artist,
+                  format,
+                  size,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: songless
+                  ? null
+                  : LibraryMoreButton(onPressed: showMenu),
+              shape: NavisShapeData.of(context).mdShape,
+              onTap: songless ? null : onTap,
+              enableFeedback: false,
+              onLongPress: songless
+                  ? null
+                  : withLongPressHaptic(() => showMenu(null)),
+            ),
+          );
+    return SongPlaybackSemantics(state: playback, child: row);
   }
 }
 
@@ -497,6 +628,7 @@ class _StoragePanel extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final free = ref.watch(downloadFreeBytesProvider).asData?.value;
     final bytes = <String, int>{};
     final counts = <String, int>{};
     for (final t in tracks) {
@@ -521,7 +653,10 @@ class _StoragePanel extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            l10n.libraryDownloadedStorageUsed(formatBytes(total)),
+            free == null
+                ? l10n.libraryDownloadedStorageUsed(formatBytes(total))
+                : '${l10n.libraryDownloadedStorageUsed(formatBytes(total))}'
+                      ' · ${l10n.libraryDownloadedStorageFree(formatBytes(free))}',
             style: theme.textTheme.titleSmall,
           ),
           const SizedBox(height: 8),

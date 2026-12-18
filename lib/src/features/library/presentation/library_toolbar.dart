@@ -6,6 +6,7 @@ import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/library_section_navigation_scope.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 /// A filter the page applies, listed under the toolbar so a shortened list is
 /// never unexplained. [onRemove] switches it off.
@@ -37,10 +38,19 @@ class LibraryToolbar extends StatefulWidget {
     this.filters = const <LibraryActiveFilter>[],
     this.inset,
     this.listRowsWhenNarrow = false,
+    this.onCountTap,
+    this.countExpanded = false,
+    this.countKey,
   });
 
   /// The count line ("412 albums"); null hides it.
   final String? count;
+
+  /// Turns the count line into a toggle (Downloaded: "214 songs · 6.2 GB"
+  /// opens the storage breakdown); [countExpanded] flips its chevron.
+  final VoidCallback? onCountTap;
+  final bool countExpanded;
+  final Key? countKey;
 
   /// The start inset; null follows [ContentLayout.padding], like a grid. Pass
   /// 16 above rows that sit on the fixed list inset (the artists list).
@@ -92,7 +102,6 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
     final controller = widget.controller;
     final open = _open && controller != null;
     return LayoutBuilder(
@@ -133,13 +142,14 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
                     : Row(
                         children: <Widget>[
                           Expanded(
-                            child: Text(
-                              widget.count ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
+                            child: LibraryCountLine(
+                              key: widget.countKey,
+                              text: widget.count ?? '',
+                              onTap: widget.count == null
+                                  ? null
+                                  : widget.onCountTap,
+                              expanded: widget.countExpanded,
+                              minHeight: 48,
                             ),
                           ),
                           if (controller != null)
@@ -182,6 +192,65 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   }
 }
 
+/// The count line of a Library page. With [onTap] it is a button (a chevron
+/// shows [expanded]) that opens something under the toolbar; [minHeight] gives
+/// a touch row its 48 dp target.
+class LibraryCountLine extends StatelessWidget {
+  const new({
+    super.key,
+    required this.text,
+    this.onTap,
+    this.expanded = false,
+    this.minHeight = 0,
+  });
+
+  final String text;
+  final VoidCallback? onTap;
+  final bool expanded;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    final label = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(color: color),
+    );
+    if (onTap == null) return label;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Semantics(
+        button: true,
+        expanded: expanded,
+        excludeSemantics: true,
+        label: text,
+        onTap: onTap,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(NavisRadius.sm),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Flexible(child: label),
+                Icon(
+                  expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                  color: color,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Desktop list pages stop here and centre: the toolbar and the list under it
 /// line up on wide windows. Grids add columns instead and use the full width.
 const double kLibraryDesktopMaxWidth = 1200;
@@ -210,9 +279,17 @@ class LibraryDesktopPage extends StatefulWidget {
     this.actions = const <Widget>[],
     this.inset,
     this.capWidth = false,
+    this.onCountTap,
+    this.countExpanded = false,
+    this.countKey,
   });
 
   final String title;
+
+  /// See [LibraryToolbar.onCountTap].
+  final VoidCallback? onCountTap;
+  final bool countExpanded;
+  final Key? countKey;
 
   /// True when [child] is a list: the page stops at [kLibraryDesktopMaxWidth]
   /// and centres.
@@ -339,11 +416,11 @@ class _LibraryDesktopPageState extends State<LibraryDesktopPage> {
                           if (showTitle && count != null)
                             const SizedBox(width: 12),
                           if (count != null)
-                            Text(
-                              count,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
+                            LibraryCountLine(
+                              key: widget.countKey,
+                              text: count,
+                              onTap: widget.onCountTap,
+                              expanded: widget.countExpanded,
                             ),
                         ],
                       ),

@@ -42,6 +42,7 @@ import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwo
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/library/presentation/library_screen.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
@@ -1491,6 +1492,135 @@ void main() {
       expect(find.text('Interface settings libraryPages'), findsOneWidget);
     },
   );
+
+  group('Downloaded page chrome', () {
+    final songs = <SongsTableData>[
+      for (final (id, title) in <(String, String)>[
+        ('a', 'Nights'),
+        ('b', 'Redbone'),
+      ])
+        SongsTableData(
+          id: id,
+          title: title,
+          artistName: 'Artist $id',
+          isProvisional: false,
+          isExternal: false,
+        ),
+    ];
+    final tracks = <CachedTracksTableData>[
+      for (final song in songs)
+        CachedTracksTableData(
+          songId: song.id,
+          filePath: '/tmp/${song.id}.flac',
+          storageKind: 'filesystem',
+          fileSize: 2000000,
+          format: 'flac',
+          bitRate: 320,
+          lastAccessedAt: DateTime(2026),
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+        ),
+    ];
+
+    Future<void> pumpDownloaded(
+      WidgetTester tester,
+      Size size, {
+      double scale = 1,
+      bool empty = false,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final desktop = size.width > 900;
+      await _pumpLibraryScreen(
+        tester,
+        showPlaylistsPage: true,
+        showRadioPage: true,
+        textScaler: TextScaler.linear(scale),
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: desktop,
+          viewportSize: size,
+          safePadding: EdgeInsets.zero,
+        ),
+        desktopRuntime: desktop,
+        overrides: <Object?>[
+          ..._pickerOverrides(),
+          permanentCachedTracksProvider.overrideWithValue(
+            AsyncData(empty ? const <CachedTracksTableData>[] : tracks),
+          ),
+          permanentCacheStatsProvider.overrideWithValue(
+            AsyncData(
+              CacheStats(
+                trackCount: empty ? 0 : tracks.length,
+                totalBytes: empty ? 0 : tracks.length * 2000000,
+              ),
+            ),
+          ),
+          downloadRelatedSongsProvider.overrideWith(
+            (ref) => Stream.value({for (final s in songs) s.id: s}),
+          ),
+          downloadQueueProvider.overrideWithValue(
+            const AsyncData(<DownloadQueueTableData>[]),
+          ),
+          downloadFreeBytesProvider.overrideWith((ref) async => 41000000000),
+        ],
+      );
+      await _goToPage(tester, 'Downloaded');
+    }
+
+    _testWidgetsWithCleanup(
+      'touch page: toolbar count toggles storage, Play and Shuffle sit in it',
+      (tester) async {
+        await pumpDownloaded(tester, const Size(320, 640), scale: 1.3);
+        expect(_section(tester), LibrarySection.downloaded);
+        expect(find.byType(LibraryToolbar), findsOneWidget);
+        expect(find.byTooltip('Play'), findsOneWidget);
+        expect(find.byTooltip('Shuffle'), findsOneWidget);
+        expect(find.byTooltip('Search'), findsOneWidget);
+        final toggle = find.byKey(const ValueKey('downloadedStorageToggle'));
+        expect(
+          find.descendant(of: toggle, matching: find.text('2 songs · 3.8 MB')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('downloadedStoragePanel')),
+          findsNothing,
+        );
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('downloadedStoragePanel')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        // The panel is closed on every visit.
+        await _pickPage(tester, LibrarySection.albums);
+        await _pickPage(tester, LibrarySection.downloaded);
+        expect(
+          find.byKey(const ValueKey('downloadedStoragePanel')),
+          findsNothing,
+        );
+      },
+    );
+
+    _testWidgetsWithCleanup('empty page shows no toolbar', (tester) async {
+      await pumpDownloaded(tester, const Size(390, 844), empty: true);
+      expect(find.text('Download Your First Track'), findsOneWidget);
+      expect(find.byType(LibraryToolbar), findsNothing);
+      expect(find.byTooltip('Search'), findsNothing);
+    });
+
+    _testWidgetsWithCleanup('wide page is the desktop page with a table', (
+      tester,
+    ) async {
+      await pumpDownloaded(tester, const Size(1280, 800));
+      expect(find.byKey(const ValueKey('libraryDesktopPage')), findsOneWidget);
+      expect(find.byType(LibraryToolbar), findsNothing);
+      expect(find.byType(LibraryTableHeader), findsOneWidget);
+      expect(find.text('Format'), findsOneWidget);
+      expect(find.text('Size'), findsOneWidget);
+      expect(find.text('Nights'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   group('LibraryScreen', () {
     for (final active in [true, false]) {

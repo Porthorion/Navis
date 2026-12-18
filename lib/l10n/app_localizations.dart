@@ -7122,7 +7122,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryDownloadedStorageToggle.
   ///
   /// In en, this message translates to:
-  /// **'{count} · {size}'**
+  /// **'{count, plural, =1{1 song} other{{count} songs}} · {size}'**
   String libraryDownloadedStorageToggle(int count, String size);
 
   /// No description provided for @libraryDownloadedStorageUsed.
@@ -7130,6 +7130,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{size} Used'**
   String libraryDownloadedStorageUsed(String size);
+
+  /// No description provided for @libraryDownloadedStorageFree.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} Free'**
+  String libraryDownloadedStorageFree(String size);
 
   /// No description provided for @libraryDownloadedStorageFormat.
   ///

@@ -4561,12 +4561,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String libraryDownloadedStorageToggle(int count, String size) {
-    return '$count · $size';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count songs',
+      one: '1 song',
+    );
+    return '$_temp0 · $size';
   }
 
   @override
   String libraryDownloadedStorageUsed(String size) {
     return '$size Used';
+  }
+
+  @override
+  String libraryDownloadedStorageFree(String size) {
+    return '$size Free';
   }
 
   @override
