@@ -201,10 +201,10 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.4',
     summary:
         'Navis 1.5.4 adds a Downloaded page in the Library, finds artists by '
-        'their initials in search, and uses your server\'s sonic similarity '
-        'for Server Mix, Same Vibes and Home recommendations when it offers '
-        'it. It also repairs a '
-        'damaged library database instead of failing to start, and fixes '
+        'their initials in search, and can use your server\'s sonic '
+        'similarity (AudioMuse) for Server Mix, Same Vibes and Home '
+        'recommendations. It also repairs a damaged library database instead '
+        'of failing to start, and fixes '
         'pitch changes dulling the sound on Android.',
     entries: [
       ChangelogEntry(
