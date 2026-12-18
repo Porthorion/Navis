@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -419,10 +420,17 @@ class DesktopWindowController extends ChangeNotifier
     adapter.addListener(this);
     _screenAdapter?.addListener(this);
     _stateRecord = await _readStateRecord();
-    final legacyFocusEnabled =
-        (await _settingsRepository?.getSettings())
-            ?.desktopFocusPlayerModeEnabled ??
-        false;
+    var legacyFocusEnabled = false;
+    try {
+      legacyFocusEnabled =
+          (await _settingsRepository?.getSettings())
+              ?.desktopFocusPlayerModeEnabled ??
+          false;
+    } on DatabaseDamagedException {
+      // The repair page opens over a damaged database; the window must still
+      // get its controller, so the setting is only a log hint here.
+      AppLogger.debug('[DESKTOP_WINDOW] settings unreadable: database damaged');
+    }
     if (legacyFocusEnabled ||
         _stateRecord.activeMode == DesktopWindowMode.miniPlayer) {
       AppLogger.info(

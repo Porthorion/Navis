@@ -13,6 +13,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/bootstrap/android_ui_bootstrap_gate.dart';
 import 'package:navis/src/bootstrap/bundled_libmpv.dart';
 import 'package:navis/src/bootstrap/file_picker_bootstrap.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/data/android_background_sync_entrypoint.dart'
     as android_background_sync;
@@ -112,14 +113,43 @@ Future<void> _runNavis() async {
     // name the user's own files. Forget those before any service starts, so
     // nothing in the clone can move, rename or delete them. (An Android
     // sidecar's own cache lives outside its root and is not the user's.)
-    final forgotten = await diagnosticsDatabase.cacheDao.forgetEntriesOutside(
-      _syncDiagnosticsRoot,
-    );
-    if (forgotten > 0) {
-      AppLogger.info(
-        'Clone diagnostics: forgot $forgotten cached tracks outside the '
-        'diagnostics root.',
+    Future<void> forget() async {
+      final forgotten = await diagnosticsDatabase.cacheDao.forgetEntriesOutside(
+        _syncDiagnosticsRoot,
       );
+      if (forgotten > 0) {
+        AppLogger.info(
+          'Clone diagnostics: forgot $forgotten cached tracks outside the '
+          'diagnostics root.',
+        );
+      }
+    }
+
+    try {
+      await forget();
+    } on DatabaseDamagedException {
+      // Damage blocks every statement, and the repair page must still open.
+      // Forget once the block lifts: a clean re-verify reopens the original
+      // file with the user's real paths, a repair leaves a fresh one.
+      // ponytail: queued, not awaited before services; Drift runs it first.
+      AppLogger.warning(
+        'Clone diagnostics: database damaged, forgetting cached tracks later.',
+      );
+      final damage = diagnosticsDatabase.damage;
+      void onCleared() {
+        if (damage.value != null) return;
+        damage.removeListener(onCleared);
+        unawaited(
+          forget().catchError(
+            (Object error) => AppLogger.warning(
+              'Clone diagnostics: forgetting cached tracks failed: '
+              '${error.runtimeType}.',
+            ),
+          ),
+        );
+      }
+
+      damage.addListener(onCleared);
     }
   }
   final desktopBootstrap = await _configureDesktopWindow(

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -12,6 +13,18 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
+
+import '../../helpers/damaged_database_fakes.dart';
+
+/// Settings that cannot be read: the database is proven damaged.
+class _DamagedSettingsRepository implements SettingsRepository {
+  @override
+  Future<AppSettingsModel> getSettings() async =>
+      throw DatabaseDamagedException(DamagedDatabaseFake.testDamage());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeWindowManagerAdapter implements WindowManagerAdapter {
   new({required this.bounds, this.maximized = false});
@@ -24,6 +37,7 @@ class _FakeWindowManagerAdapter implements WindowManagerAdapter {
   bool alwaysOnTop = false;
   bool preventClose = false;
   int closeCalls = 0;
+  bool shown = false;
   int hideCalls = 0;
   int hidesDone = 0;
   final events = <String>[];
@@ -145,7 +159,7 @@ class _FakeWindowManagerAdapter implements WindowManagerAdapter {
   }
 
   @override
-  Future<void> show() async {}
+  Future<void> show() async => shown = true;
 
   @override
   Future<void> unmaximize() async {
@@ -255,6 +269,26 @@ void main() {
         expect(persisted.normalBounds?.bounds.size, const Size(1366, 900));
 
         expect(persisted.version, DesktopWindowStateRecord.currentVersion);
+      },
+    );
+
+    test(
+      'a damaged database does not cost the window its controller',
+      () async {
+        final adapter = _FakeWindowManagerAdapter(
+          bounds: const Rect.fromLTWH(40, 50, 1366, 900),
+        );
+        final controller = DesktopWindowController(
+          desktopRuntime: true,
+          stateFile: stateFile,
+          settingsRepository: _DamagedSettingsRepository(),
+          adapter: adapter,
+        );
+
+        await controller.initialize();
+
+        expect(controller.mode, DesktopWindowMode.desktop);
+        expect(adapter.shown, isTrue);
       },
     );
 
