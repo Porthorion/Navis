@@ -25,6 +25,7 @@ import 'package:navis/src/database/daos/history_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/match_flow_dao.dart';
 import 'package:navis/src/database/daos/playlist_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/daos/star_sync_dao.dart';
@@ -131,6 +132,7 @@ class NavisAudioHandler extends BaseAudioHandler
     required this._listenBrainzFeedbackService,
     required this._readRuntimeSettings,
     required this._starSyncDao,
+    this._damage,
     this.reconcileNetwork,
     this.checkDeviceConnected,
     Stream<void>? recoveredNetwork,
@@ -588,6 +590,25 @@ class NavisAudioHandler extends BaseAudioHandler
   int _navigationTimeoutCount = 0;
   int? _navigationInFlightRevision;
   String _queueRestoreOutcome = 'not_attempted';
+
+  /// The database's proven damage, or null (no gate): startup restores stand
+  /// down while it is set and the repair page owns the database.
+  final ValueListenable<DatabaseDamage?>? _damage;
+
+  /// Whether the restore must stand down ([error] given: that failure is the
+  /// damage surfacing); the outcome stays retryable until the damage clears.
+  bool _standDownForDamage([Object? error]) {
+    final damage = _damage;
+    if (damage == null || !databaseStandsDown(damage, 'queue restore', error)) {
+      return false;
+    }
+    _queueRestoreOutcome = 'deferred_damage';
+    return true;
+  }
+
+  bool get _restoreDeferred =>
+      _queueRestoreOutcome == 'deferred_auth' ||
+      _queueRestoreOutcome == 'deferred_damage';
 
   /// Why the latest restore was deferred, and how many deferred restores
   /// were retried (diagnostics only; resolver messages carry no identities).
@@ -1621,6 +1642,7 @@ class NavisAudioHandler extends BaseAudioHandler
     int? ownershipGeneration,
     bool prepareSources = true,
   }) async {
+    if (_standDownForDamage()) return;
     final queueState = await _playQueueDao.getQueueState();
     final entries = await _playQueueDao.getQueueEntries();
     var queuedSongs = <SongsTableData>[for (final entry in entries) entry.song];
@@ -1746,6 +1768,7 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on Object catch (error, stackTrace) {
       token?.checkCancelled();
+      if (_standDownForDamage(error)) return;
       _queueRestoreOutcome = 'failed';
       AppLogger.warning(
         'Queue restore failed with an unrecoverable source/setup error. '

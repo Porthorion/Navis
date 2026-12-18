@@ -4720,6 +4720,16 @@ delegate and blocks the executor with `DatabaseDamagedException`;
 drops it when the file is clean. The Android background worker defers while a
 marker exists.
 
+While damage is set, background paths stand down quietly (no notice, one
+info log per damage record, `databaseStandsDown` / `isDatabaseDamageError` in
+`database_damage.dart`): the library sync coordinator defers with plan reason
+`databaseDamaged` and the sync controller skips its startup, periodic and
+persisted-state reads; `DownloadService` starts no work and errors from its
+queue streams are ignored; the startup queue restore keeps the saved queue and
+reports `deferred_damage`. Each resumes when the damage clears (repair or a
+clean re-verify). The executor itself never swallows damage: it is what opens
+the repair page.
+
 While the database is blocked, `NavisApp` shows `DatabaseRepairScreen` before it
 watches any setting (default Navis theme, system locale). Repair
 (`DatabaseRepairController`) runs, in this order: `reverifyDamage()` (a `clean`

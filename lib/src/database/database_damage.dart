@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:navis/src/database/database_utils.dart';
+import 'package:navis/src/database/navis_database.dart'
+    show isDatabaseCorruption;
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// What [checkDatabaseFile] proved about a database file.
@@ -125,6 +129,40 @@ class DatabaseDamagedException implements Exception {
 
   @override
   String toString() => 'DatabaseDamagedException(code ${damage.code})';
+}
+
+/// Whether [error] comes from a database that [damage] reports as damaged:
+/// the executor's own [DatabaseDamagedException], or, while damage is set,
+/// corruption (code 11/26) or a closed connection from a statement already in
+/// flight when the file was condemned. Never true while no damage is set, so a
+/// healthy database's errors are never hidden.
+bool isDatabaseDamageError(
+  Object error,
+  ValueListenable<DatabaseDamage?> damage,
+) =>
+    error is DatabaseDamagedException ||
+    (damage.value != null &&
+        (isDatabaseCorruption(error) || error is StateError));
+
+final _announced = Expando<bool>('database damage stand-down');
+
+/// Whether a background path must stand down: [error] is a damage error, or,
+/// without [error], damage is set. Silent self-healing: the repair page is the
+/// only surface, so this only logs, once per damage record.
+bool databaseStandsDown(
+  ValueListenable<DatabaseDamage?> damage,
+  String what, [
+  Object? error,
+]) {
+  final record = damage.value;
+  if (error == null ? record == null : !isDatabaseDamageError(error, damage)) {
+    return false;
+  }
+  if (record != null && _announced[record] == null) {
+    _announced[record] = true;
+    AppLogger.info('Database damaged: $what stands down until it is repaired.');
+  }
+  return true;
 }
 
 File damageMarkerFile(File database) => File('${database.path}.damage');

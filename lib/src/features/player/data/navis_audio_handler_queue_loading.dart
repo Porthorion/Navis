@@ -13,7 +13,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _crossfadeFailedFrom = null;
     _crossfadeDisabledReason = null;
     // The user's command replaces any startup queue still waiting to restore.
-    if (_queueRestoreOutcome == 'deferred_auth') {
+    if (_restoreDeferred) {
       _queueRestoreOutcome = 'superseded';
     }
     // Navigation keeps the queue, so a coalesced save of an earlier edit

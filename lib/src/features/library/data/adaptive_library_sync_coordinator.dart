@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:convert/convert.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
@@ -197,12 +198,24 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         nextRetryAt: _now().add(databaseBusyRetryDelay),
       );
 
+  /// No retry time and no completion stamp: the repair page ends the damage,
+  /// and the next request then runs normally and is not counted as a check.
+  LibrarySyncState _damageDeferral() => const LibrarySyncState(
+    status: LibrarySyncStatus.deferred,
+    stage: LibrarySyncStage.completed,
+    planReason: 'databaseDamaged',
+  );
+
   @override
   Future<LibrarySyncState> requestSync(
     LibrarySyncRequest request, {
     Iterable<String> priorityAlbumIds = const <String>[],
     LibrarySyncProgressCallback? onProgress,
   }) async {
+    // Damaged database: the repair page owns it; no work, no failure record.
+    if (databaseStandsDown(_database.damage, 'library sync')) {
+      return _damageDeferral();
+    }
     final cancellationGeneration = _cancellationGeneration;
     final LibrarySyncState result;
     try {
@@ -215,6 +228,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       // Another engine's long transaction (a worker promotion) held the writer
       // lock past the busy wait on any write of this request: contention, not
       // a sync failure.
+      if (databaseStandsDown(_database.damage, 'library sync', error)) {
+        return _damageDeferral();
+      }
       if (!isDatabaseLockTimeout(error)) rethrow;
       return _busyDeferral();
     }
