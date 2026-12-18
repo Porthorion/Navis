@@ -161,10 +161,53 @@ void main() {
     });
 
     test('a common short word gives no false top result', () async {
-      await artists(['The Who', 'Tom Hanks Orchestra', 'Thin']);
-      // "the": name match first; initials of "Tom Hanks Orchestra" is tho.
+      await artists([
+        'The Who',
+        'Tom Hanks Orchestra',
+        'Alice Lee Lane',
+        'Nine Elf Workers',
+        'Yellow Orange Umbrella',
+        'Ann Nora Dee',
+      ]);
       expect((await withInitials('the')).first, 'The Who');
       expect(await withInitials('and'), isEmpty);
+      for (final q in ['all', 'new', 'you', 'the']) {
+        // Only real name matches; no initials guess ("Tom Hanks Orchestra").
+        expect(await withInitials(q), isNot(contains('Tom Hanks Orchestra')));
+      }
+      expect(await withInitials('all'), isNot(contains('Alice Lee Lane')));
+      expect(await withInitials('new'), isNot(contains('Nine Elf Workers')));
+      expect(
+        await withInitials('you'),
+        isNot(contains('Yellow Orange Umbrella')),
+      );
+    });
+
+    test('fan abbreviations with the, and, apostrophes, digits', () async {
+      await artists([
+        'Rage Against the Machine',
+        'Of Monsters and Men',
+        "Sam's Town Band",
+        '5 Seconds of Summer',
+        'Twenty One Pilots',
+      ]);
+      expect(await withInitials('ratm'), ['Rage Against the Machine']);
+      expect(await withInitials('omam'), ['Of Monsters and Men']);
+      expect(await withInitials('omm'), ['Of Monsters and Men']);
+      expect(await withInitials('stb'), ["Sam's Town Band"]);
+      expect(await withInitials('5sos'), ['5 Seconds of Summer']);
+      expect(await withInitials('top'), ['Twenty One Pilots']);
+    });
+
+    test('names starting with punctuation or an article match', () async {
+      await artists([
+        '(G)I-DLE Group',
+        'The Red Hot Chili Peppers',
+        'Jay-Z Big',
+      ]);
+      expect(await withInitials('gidg'), ['(G)I-DLE Group']);
+      expect(await withInitials('rhcp'), ['The Red Hot Chili Peppers']);
+      expect(await withInitials('jzb'), ['Jay-Z Big']);
     });
   });
 }

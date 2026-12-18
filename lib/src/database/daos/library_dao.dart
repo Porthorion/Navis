@@ -3829,11 +3829,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     return [for (final id in ids) rows[id]!];
   }
 
-  /// Up to [kMaxInitialsMatches] artists whose initials equal [query] (see
+  /// Up to [kMaxInitialsMatches] artists whose initials include [query] (see
   /// [initialsQuery]), not in [found], by name. They go after the name
-  /// matches whatever [searchArtistsLocal]'s limit. Derived at query time: one
-  /// pass over the artist names (~30k rows read and scanned in a few ms to
-  /// tens of ms), only for a short single-word query, no stored column.
+  /// matches whatever [searchArtistsLocal]'s limit. Derived at query time, no
+  /// stored column, only for a short single-word query. The SQL does no
+  /// prefilter (any first-character test disagrees with [artistInitials] on
+  /// names like "(G)I-DLE"): one pass over every non-provisional artist name,
+  /// O(artists), measured in artist_initials_perf_test.
   Future<List<String>> _artistIdsByInitials(
     String query,
     List<String> found,
@@ -3841,21 +3843,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final wanted = initialsQuery(query);
     if (wanted == null) return const <String>[];
     final rows = await customSelect(
-      '''
-      SELECT id, name FROM artists
-      WHERE is_provisional = 0
-        AND (navis_fold(name) LIKE ?1 OR navis_fold(name) LIKE ?2)
-      ORDER BY name
-      ''',
-      variables: [
-        Variable<String>('${wanted[0]}%'),
-        Variable<String>('the ${wanted[0]}%'),
-      ],
+      'SELECT id, name FROM artists WHERE is_provisional = 0 ORDER BY name',
       readsFrom: {artistsTable},
     ).get();
     return [
       for (final row in rows)
-        if (artistInitials(row.read<String>('name')) == wanted &&
+        if (artistInitials(row.read<String>('name')).contains(wanted) &&
             !found.contains(row.read<String>('id')))
           row.read<String>('id'),
     ].take(kMaxInitialsMatches).toList();

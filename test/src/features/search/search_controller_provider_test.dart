@@ -393,8 +393,10 @@ void main() {
         bool online = true,
         SearchResultType? filter,
         SearchResult3 server = karaokeAndAdele,
+        Future<void> Function(NavisDatabase database)? seed,
       }) async {
         final database = createTestDatabase();
+        await seed?.call(database);
         final recorder = IntegrationCallRecorder();
         final container = _createContainer(
           database,
@@ -614,6 +616,35 @@ void main() {
           }
         },
       );
+
+      Future<List<String>> artistIdsFor(IntegrationPolicy policy) async {
+        final run = await start(
+          _FakeDeezerCatalog(
+            artists: const [DeezerArtist(id: 5, name: 'Beyoncé')],
+          ),
+          policy: policy,
+          server: const SearchResult3(),
+          seed: (db) => _insertArtist(db, id: 'bey', name: 'Beyoncé'),
+        );
+        run.container.read(searchQueryProvider.notifier).submit('queen bee');
+        await _waitForEmissions(run.emissions, 2);
+        return [for (final a in run.emissions.last.result.artists) a.id];
+      }
+
+      test('Deezer on adds the library artist it names', () async {
+        if (!sqliteAvailable) return;
+        expect(await artistIdsFor(allowed), ['bey']);
+      });
+
+      test('Deezer off leaves the result unchanged', () async {
+        if (!sqliteAvailable) return;
+        expect(
+          await artistIdsFor(
+            const IntegrationPolicy(disabledKeys: {'deezer.searchRanking'}),
+          ),
+          isEmpty,
+        );
+      });
 
       test('offline sends nothing to Deezer', () async {
         if (!sqliteAvailable) return;
