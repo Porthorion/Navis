@@ -23,6 +23,7 @@ import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/utils/search_text.dart';
 
@@ -464,7 +465,7 @@ class _StoragePanel extends ConsumerWidget {
           const SizedBox(height: 8),
           if (total > 0)
             ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: NavisRadius.xsAll,
               child: SizedBox(
                 height: 8,
                 child: Row(
