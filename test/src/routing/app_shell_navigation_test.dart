@@ -6946,7 +6946,10 @@ void main() {
 
     // The 120 dp guard sits above the system strip (the larger of the two
     // insets, not their sum): a fling starting on its boundary (690) is
-    // still the sheet's one stop, one dp above it (688) opens the queue.
+    // still the sheet's one stop, one dp above it (688) opens the queue. Radio
+    // hosts no queue sheet, so this is the player's own fling, never a pull the
+    // sheet claims (Classic and Cover First claim everything from the title to
+    // the icon row, #1321).
     for (final (startY, opens) in <(double, bool)>[(690, false), (688, true)]) {
       testWidgets('docked: a fling starting at y=$startY with 34 dp insets '
           '${opens ? 'opens the queue' : 'stays inside the guard'}', (
@@ -6960,7 +6963,11 @@ void main() {
         addTearDown(tester.view.resetPadding);
         addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetSystemGestureInsets);
-        final (container, _) = await pumpDock(tester, style: 'docked');
+        final (container, _) = await pumpDock(
+          tester,
+          style: 'docked',
+          radio: true,
+        );
         container.read(playerOverlayStackProvider.notifier).expand();
         await tester.pumpAndSettle();
         await tester.flingFrom(

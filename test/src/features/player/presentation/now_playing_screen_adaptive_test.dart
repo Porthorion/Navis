@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
+    show InnerDragClaim, PlayerSheetInnerDrag;
 import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -41,6 +43,7 @@ import 'package:navis/src/features/player/presentation/now_playing_cover_first_l
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
@@ -184,6 +187,7 @@ Future<void> _pumpNowPlaying(
   VoidCallback? onShowQueue,
   double? screenWidth,
   BackInterceptorSetter? onBackInterceptorChanged,
+  PlayerSheetInnerDrag? innerDrag,
 }) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -217,6 +221,7 @@ Future<void> _pumpNowPlaying(
                 onCollapse: onCollapse,
                 onShowQueue: onShowQueue,
                 onBackInterceptorChanged: onBackInterceptorChanged,
+                innerDrag: innerDrag,
               ),
             ),
           ),
@@ -4161,6 +4166,7 @@ void main() {
       Brightness brightness = Brightness.light,
       TextDirection? direction,
       ({String title, String artist})? playing,
+      PlayerSheetInnerDrag? innerDrag,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
       // dispose timer fire before the test ends.
@@ -4229,6 +4235,7 @@ void main() {
         reduceMotion: reduceMotion,
         brightness: brightness,
         textDirection: direction,
+        innerDrag: innerDrag,
       );
       expect(tester.takeException(), isNull);
       return (container: container, spy: spy);
@@ -5108,6 +5115,60 @@ void main() {
         );
       }, skip: !sqliteAvailable);
     }
+
+    // #1321: Classic pulls the queue sheet up exactly like Cover First (one
+    // sheet, one claim rule): an upward drag from the title, info or controls
+    // is the sheet's, the seek bar's own press stays the player's.
+    group('#1321 upward drag opens the queue on Classic and Cover First', () {
+      for (final layout in const <String>['classic', 'coverFirst']) {
+        testWidgets('$layout: a drag from the title or the transport is '
+            'claimed upward, the seek bar and the top are not', (tester) async {
+          final relay = PlayerSheetInnerDrag();
+          await pump(
+            tester,
+            const Size(390, 844),
+            layout: layout,
+            innerDrag: relay,
+          );
+          Offset at(Finder f) => tester.getCenter(f);
+          expect(
+            relay.probe!(at(byKey('nowPlayingTrackInfoSwitcher'))),
+            InnerDragClaim.upward,
+            reason: 'title',
+          );
+          expect(relay.probe!(at(play)), InnerDragClaim.upward);
+          expect(
+            relay.probe!(at(find.byType(NowPlayingSeekBar))),
+            InnerDragClaim.none,
+            reason: 'seek bar',
+          );
+          expect(
+            relay.probe!(const Offset(195, 30)),
+            InnerDragClaim.none,
+            reason: 'the top bar band',
+          );
+        }, skip: !sqliteAvailable);
+
+        testWidgets('$layout: a claimed upward fling opens the queue', (
+          tester,
+        ) async {
+          final relay = PlayerSheetInnerDrag();
+          final p = await pump(
+            tester,
+            const Size(390, 844),
+            layout: layout,
+            innerDrag: relay,
+          );
+          expect(relay.probe!(tester.getCenter(play)), InnerDragClaim.upward);
+          relay.begin!();
+          relay.update!(-60);
+          await tester.pump();
+          relay.end!(-2500);
+          await settleSheet(tester);
+          expect(p.container.read(queueOverlayVisibleProvider), isTrue);
+        }, skip: !sqliteAvailable);
+      }
+    });
 
     // QU1 P2: at full the sheet owns the screen's top edge. The top bar (a
     // second handle and the cast pill) leaves hit testing, semantics and focus,

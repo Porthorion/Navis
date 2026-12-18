@@ -3666,10 +3666,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // The one way a phone body hosts the sheet: [body] under it, a pull
         // from [claimRegions] raising it to the peek (3, 2 or 1 rows) and on
         // to full. Full is the queue route: the body then rests like Up Next's.
+        // The default claim is Cover First's and Classic's (#1321): the
+        // controls from the title to the icon row, never the seek bar.
         Widget withQueueSheet(
           Widget body, {
-          List<GlobalKey> claimRegions = const <GlobalKey>[],
-          List<GlobalKey> claimExclusions = const <GlobalKey>[],
+          List<GlobalKey>? claimRegions,
+          List<GlobalKey>? claimExclusions,
         }) {
           final full =
               ref.watch(queueOverlayVisibleProvider) &&
@@ -3699,8 +3701,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   onCloseQueue: widget.onHideQueue ?? closeQueueFromSheet,
                   onHostedChanged: widget.onHostsQueueChanged,
                   innerDrag: widget.innerDrag,
-                  claimRegions: claimRegions,
-                  claimExclusions: claimExclusions,
+                  claimRegions:
+                      claimRegions ??
+                      <GlobalKey>[_titleKey, _transportKey, _actionsKey],
+                  claimExclusions: claimExclusions ?? <GlobalKey>[_seekKey],
                 ),
               ),
             ],
@@ -3904,7 +3908,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     );
                     final p = phoneLayout!;
                     return FittedBox(
-                      key: _controlsKey,
                       fit: BoxFit.scaleDown,
                       child: SizedBox(
                         width: constraints.maxWidth,
@@ -4001,11 +4004,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           }
           if (!widget.wideEmbeddedMode) {
             return hostsQueueSheet && !tablet
-                ? withQueueSheet(
-                    cfLayout,
-                    claimRegions: <GlobalKey>[_controlsKey],
-                    claimExclusions: <GlobalKey>[_seekKey],
-                  )
+                ? withQueueSheet(cfLayout)
                 : cfLayout;
           }
           final onSwipeUp = tablet ? showQueue : null;
@@ -4298,7 +4297,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             )!,
             titleBlock: entrance(
               NowPlayingEntranceGroup.meta,
-              trackInfoSwitcher,
+              KeyedSubtree(key: _titleKey, child: trackInfoSwitcher),
             )!,
             info: entrance(
               NowPlayingEntranceGroup.meta,
@@ -4330,7 +4329,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       nowPlayingPeekReflow(phoneLayout, peekReserve * t),
                     ),
                   ),
-                  claimRegions: <GlobalKey>[_transportKey, _actionsKey],
                 )
               : column(phoneLayout);
         }

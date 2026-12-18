@@ -436,6 +436,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Phones: on Classic, swiping up from the title or the info row now '
+        'raises the queue, the same as on Cover First.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Phones: a light tick when the queue locks at Peek (not on a fast '
         'flick to full, and not when Haptics is off).',
         type: ChangelogEntryType.improvement,
