@@ -2642,8 +2642,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             anchorContext: buttonContext,
             transportQuickActionsShown: _transportQuickActionsShown,
             // Immersive's strip has no EQ, Mix, repeat or speed buttons.
-            // The half stop's quiet transport has no Mix, repeat or speed
-            // buttons either.
             quickToggles: halfStop || (stageLyrics && stageImmersive),
             fullscreenLyricsSongId: playback.currentSongId,
             fullscreenLyricsTitle: playback.currentSongId == null
@@ -3580,7 +3578,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         }
 
         // The peek stop. The body re-flows around its panel (Classic's cover
-        // shrinks, Cover First's band shrinks and its controls rise), so the panel never covers the controls.
+        // shrinks, Cover First's band shrinks and its controls rise), so the
+        // panel never covers the controls.
         // Its rows are what the body can pay for, down to a header only.
         final reflowing = phoneLayout;
         final peekStop = nowPlayingPeekStopFit(

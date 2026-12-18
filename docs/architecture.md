@@ -3027,19 +3027,19 @@ before 1.6; the stored id is unchanged), `upNext` to Cover with What's Next,
 `classic` to Classic and every other value (garbage) to Modern, the default.
 The retired Just the Music (`justTheMusic`, removed in 1.6) is not in
 `AppSettingsModel.nowPlayingLayouts`, so `SettingsRepository` reads a stored
-one as Modern and any rewrite of the settings stores Modern; a Look saved with
-it applies Modern (`AppearanceSnapshot.fromJson`). The desktop stage renders
+one as Modern (the stored row is untouched until the user picks a layout); a
+Look saved with it applies Modern (`AppearanceSnapshot.fromJson`). The desktop stage renders
 the stored layout as its three forms (see the desktop stage section); the desktop Mini Player
 window, legacy desktop paths and the compact-wide landscape strip stay Classic.
-The settings row is visible on every platform; on desktop its Classic, Cover
-First and Cover with What's Next tiles use desktop subtitles
+The settings row is visible on every platform; on desktop its Classic, Modern
+and Cover with What's Next tiles use desktop subtitles
 (`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
-own sub per tile), not segments: four names clip on phones. Looks capture the
+own sub per tile), not segments: three names clip on phones. Looks capture the
 setting (NPL1; starters do not carry it).
 
 `AppSettings.nowPlayingTitleAlign` (`now_playing_title_align`; Appearance › Layout,
 Title Alignment, a Centred / Aligned segmented control right under the layout list)
-aligns the title block on the phone body in all four layouts: Aligned puts each
+aligns the title block on the phone body in all three layouts: Aligned puts each
 line at the edge of its own script (`NowPlayingTitleBlock.scriptAligned`: the
 title, the artist line and the album line, or the folded "Artist · Album" line,
 each by `firstStrongDirection` of its text, so an Arabic artist sits right under

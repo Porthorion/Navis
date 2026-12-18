@@ -1,8 +1,8 @@
 part of 'now_playing_screen.dart';
 
 /// The four quick toggles on top of the settings sheet where the transport has
-/// no EQ, Mix, Repeat or Speed buttons (the half stop, the immersive lyrics
-/// strip): Equalizer, Instant Mix, Repeat and Speed. They replace the Sound
+/// no EQ, Mix, Repeat or Speed buttons (the immersive lyrics strip):
+/// Equalizer, Instant Mix, Repeat and Speed. They replace the Sound
 /// section, so each tile only reuses
 /// the existing providers and panels. Blocked tiles stay in place, disabled
 /// with their reason: a hole in the row would read as a bug.

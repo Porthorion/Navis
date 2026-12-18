@@ -26,8 +26,8 @@ Widget _coverControlsStack({
   ),
 );
 
-/// The desktop stage body (N5a, N5b) for Classic, Backdrop and Up Next. [form] picks the
-/// arrangement: the cover, the controls column (title block, chip, seek,
+/// The desktop stage body (N5a, N5b) for Classic, Backdrop and Up Next. [form]
+/// picks the arrangement: the cover, the controls column (title block, chip, seek,
 /// transport, actions with the volume on the column's end edge) and, for the
 /// Up Next forms, the list. No vertical-drag detector: a mouse drag must not
 /// collapse the stage.

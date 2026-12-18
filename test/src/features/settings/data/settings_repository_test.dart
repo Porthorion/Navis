@@ -122,22 +122,31 @@ void main() {
       skip: !sqliteAvailable,
     );
 
-    test('the retired Just the Music layout reads as Modern, stays Modern when '
-        'the settings are saved, and Modern keeps its stored id', () async {
-      expect(
-        AppSettingsModel.nowPlayingLayouts,
-        isNot(contains('justTheMusic')),
-      );
-      final dao = database.appSettingsDao;
-      await dao.updateNowPlayingLayout('justTheMusic');
-      final read = await repository.getSettings();
-      expect(read.nowPlayingLayout, 'coverFirst');
-      await repository.saveSettings(read.copyWith(fastSeekingEnabled: false));
-      expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
-      // Modern is the renamed Cover First: its stored id is unchanged.
-      await dao.updateNowPlayingLayout('coverFirst');
-      expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
-    }, skip: !sqliteAvailable);
+    test(
+      'the retired Just the Music layout reads as Modern, saving other '
+      'settings leaves the stored row alone, and Modern keeps its stored id',
+      () async {
+        expect(
+          AppSettingsModel.nowPlayingLayouts,
+          isNot(contains('justTheMusic')),
+        );
+        final dao = database.appSettingsDao;
+        await dao.updateNowPlayingLayout('justTheMusic');
+        final read = await repository.getSettings();
+        expect(read.nowPlayingLayout, 'coverFirst');
+        await repository.saveSettings(read.copyWith(fastSeekingEnabled: false));
+        expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
+        // Only a deliberate layout pick rewrites the raw row.
+        expect(
+          (await database.appSettingsDao.getSettings())?.nowPlayingLayout,
+          'justTheMusic',
+        );
+        // Modern is the renamed Cover First: its stored id is unchanged.
+        await dao.updateNowPlayingLayout('coverFirst');
+        expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
+      },
+      skip: !sqliteAvailable,
+    );
 
     test('saveSettings leaves the redesign layout columns untouched', () async {
       final dao = database.appSettingsDao;
