@@ -546,3 +546,25 @@ load fails natively once and the player recovery reloads it). `stop()` (dispose)
 over an in-flight rebind: the new listener is closed at once. Diagnostics hooks (`@visibleForTesting`): `AudioPlayer.debugProxyState`,
 `debugEnsureProxyRunning()` and `debugKillProxy({notified})` (a plain `close()`, not
 forced, like an OS reclaim), plus `debugAudioFocusDenialsRemaining`.
+
+Android pitch resampler (BE-33, #1235). Media3's Sonic now only time-stretches, at
+`(speed / pitch, 1)`; its rate step is a two-tap linear interpolator with no low-pass, which
+dulled and aliased every pitch change (lock-pitch at 1.25 measured -23.6 dB multitone
+noise+distortion). `NavisPitchResampler` (a `BaseAudioProcessor`, Kaiser beta 8.6, cutoff
+0.91 x Nyquist/ratio, `64 x max(1, ratio)` taps capped at 128 so ratios above 2 keep a bounded
+per-frame cost with a weaker stopband, 256 phases, tables built in `onFlush` and cached per scale) applies the pitch ratio after
+Sonic and before the equalizer; it reaches -76 dB (the s16 floor). `NavisAudioProcessorChain`
+sends `pitch` to the resampler and `(speed / pitch, 1)` to Sonic, still returns the requested
+`PlaybackParameters` to the sink, and composes `getMediaDuration` (`playout x ratio`, then
+Sonic's). At pitch 1 the stage is out of the pipeline, so speed-only and null playback are
+byte-identical to stock Media3. `onConfigure` only returns the format; the ratio, tables and
+buffers are taken in `onFlush`, and the flush that follows an end-of-stream drain (gapless
+join, parameter change) carries the history and output phase once. A stage that drops out of
+the pipeline after a drain loses its held-back tail (at most `32 / min(1, ratio)` frames: 0.7 ms
+at ratio >= 1, 7.3 ms at 0.1 at 44.1 kHz); after a carry the sink's position leads the audio by
+that tail until its next checkpoint. A seek after the queue ended would look like a gapless join,
+so `NavisEqualizerProcessor.dropPendingStreams()` (run by `NavisAudioRenderer` on every seek or
+disable before the sink flushes) clears the carry. A fresh start fills the history with the first
+frame, not zeros. Tests:
+`JustAudioPitchQualityTest` (the app module takes `media3-exoplayer` as `testImplementation`
+for the types).

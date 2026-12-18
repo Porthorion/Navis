@@ -4772,7 +4772,14 @@ top-songs track matcher (`pickBestArtistTopTrackMatch`, per source group,
 skipping karaoke, instrumental, tribute and cover versions the Deezer title
 does not name), every copy sharing the hit's rank; artists by
 `ext-deezer-artist-<id>` or loose name; albums by `ext-deezer-album-<id>` or
-title plus artist; Top Results show the on-server copy before a remote one. `search.deezer`
+title plus artist; Top Results show the on-server copy before a remote one. One
+exception to "only ranks": a Deezer artist hit naming a library artist the text
+search missed (`addLibraryArtistsDeezerFound`) adds that artist. Independently of
+Deezer, `searchArtistsLocal(includeInitials: true)` appends up to 5 library
+artists whose initials equal a one-word query of 3 to 10 characters
+(`artistInitials`, "cas" finds Cigarettes After Sex), derived at query time and
+ranked below name matches; the server's `search3` is name-only, so initials are
+a library-DB match that the merged result keeps. `search.deezer`
 (Deezer's own time and hit counts) and `search.deezerRank` (how long Search
 waited and whether the answer was in time) spans on `IntegrationCallRecorder`
 measure the cap. The Search screen draws Top Results in
@@ -5047,12 +5054,14 @@ Song-based **Server Mix** and **Same Vibes** (through Deezer or, with a user
 key, Last.fm) are the Instant Mix modes. The Settings › Integrations › Instant
 Mix picker chooses among them (`preferredMixModeProvider`); Server Mix is used
 when chosen or when neither source is allowed. Server Mix calls the standard Subsonic
-`getSimilarSongs2` endpoint, then the original `getSimilarSongs` when
+`getSimilarSongs2` endpoint (first `getSonicSimilarTracks`, AudioMuse, when
+the server advertises the OpenSubsonic `sonicSimilarity` extension; any error,
+404 or empty result falls back silently inside `SubsonicApiClient.getSimilarSongs2`,
+so Server Mix, the Same Vibes server top-up and Home discovery all use it), then the original `getSimilarSongs` when
 unsupported. The existing Navidrome `getInstantMix` endpoint is a final
 compatibility fallback only when both standard endpoints are unsupported.
-AudioMuse's installed Navidrome plugin answers the standard similarity calls
-through the server; the client neither calls AudioMuse directly nor attributes
-generic server results to it.
+Without the extension the client makes no sonic request and never attributes
+server results to AudioMuse.
 
 A mix starts from the song its caller chose, which need not be the one
 playing (Android Auto starts mixes from browsed songs): the first refill uses
