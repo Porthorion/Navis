@@ -3,6 +3,123 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/search/domain/search_result_ranker.dart';
 
 void main() {
+  group('artist initials tier', () {
+    const ratm = Artist(id: 'ratm', name: 'Rage Against the Machine');
+    List<String> ids(SearchResult3 r) => [for (final a in r.artists) a.id];
+
+    test('abbreviation artist outranks name prefix matches', () {
+      final result = rankSearchResult(
+        SearchResult3(
+          artists: [
+            for (var i = 0; i < 6; i++)
+              Artist(id: 'r$i', name: 'Ratmir $i', isExternal: true),
+            ratm,
+          ],
+        ),
+        'ratm',
+      );
+      expect(ids(result).first, 'ratm');
+    });
+
+    test('an exact name still beats the abbreviation', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            ratm,
+            Artist(id: 'exact', name: 'Ratm', isExternal: true),
+          ],
+        ),
+        'ratm',
+      );
+      expect(ids(result), ['exact', 'ratm']);
+    });
+
+    test('a common word query gets no initials tier', () {
+      expect(
+        artistRelevanceTier('The Hot Eagles', 'the'),
+        SearchRelevanceTier.prefix,
+      );
+      expect(
+        artistRelevanceTier('Tom Hanks Experience', 'the'),
+        SearchRelevanceTier.other,
+      );
+    });
+
+    test('one-word names and albums/songs are unaffected', () {
+      expect(artistRelevanceTier('AFI', 'afi'), SearchRelevanceTier.exact);
+      expect(artistRelevanceTier('Afire', 'afi'), SearchRelevanceTier.prefix);
+      final result = rankSearchResult(
+        const SearchResult3(
+          albums: [
+            Album(id: 'a1', name: 'Ratmir'),
+            Album(id: 'a2', name: 'Rage Against the Machine'),
+          ],
+          songs: [
+            Song(id: 's1', title: 'Ratmir'),
+            Song(id: 's2', title: 'Rage Against the Machine'),
+          ],
+        ),
+        'ratm',
+      );
+      expect([for (final a in result.albums) a.id], ['a1', 'a2']);
+      expect([for (final s in result.songs) s.id], ['s1', 's2']);
+    });
+
+    test('popularity beats an initials match: "bad" keeps Bad Bunny first', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'bad', name: 'B.A.D.'),
+            Artist(id: 'bd', name: 'Brooks & Dunn'),
+            Artist(id: 'bunny', name: 'Bad Bunny', isExternal: true),
+          ],
+        ),
+        'bad',
+        popularity: const SearchPopularity(artists: {'bunny': 0}),
+      );
+      expect(ids(result).first, 'bunny');
+    });
+
+    test('initials match leads plain prefix without popularity', () {
+      final result = rankSearchResult(
+        SearchResult3(
+          artists: [
+            for (var i = 0; i < 5; i++)
+              Artist(id: 'r$i', name: 'Ratmir $i', isExternal: true),
+            ratm,
+          ],
+        ),
+        'ratm',
+      );
+      expect(ids(result).first, 'ratm');
+    });
+
+    test('popularity ranking the abbreviated artist first keeps it first', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'r0', name: 'Ratmir', isExternal: true),
+            ratm,
+          ],
+        ),
+        'ratm',
+        popularity: const SearchPopularity(artists: {'ratm': 0, 'r0': 1}),
+      );
+      expect(ids(result), ['ratm', 'r0']);
+    });
+
+    test('mergeAndRankSearchResults applies it', () {
+      final result = mergeAndRankSearchResults(
+        local: const SearchResult3(artists: [ratm]),
+        api: const SearchResult3(
+          artists: [Artist(id: 'ext-1', name: 'Ratmir', isExternal: true)],
+        ),
+        query: 'ratm',
+      );
+      expect(ids(result), ['ratm', 'ext-1']);
+    });
+  });
+
   test('relevance remains more important than source', () {
     final result = rankSearchResult(
       const SearchResult3(
