@@ -5149,24 +5149,33 @@ void main() {
           );
         }, skip: !sqliteAvailable);
 
-        testWidgets('$layout: a claimed upward fling opens the queue', (
-          tester,
-        ) async {
-          final relay = PlayerSheetInnerDrag();
-          final p = await pump(
+        // Starts on the title and the info row: the parts Classic did not claim
+        // before #1321 (it claimed only the transport and the action row).
+        for (final start in <String>[
+          'nowPlayingTrackInfoSwitcher',
+          // Cover First has no info row.
+          if (layout == 'classic') 'nowPlayingInfoSwitcher',
+        ]) {
+          testWidgets('$layout: an upward fling from $start opens the queue', (
             tester,
-            const Size(390, 844),
-            layout: layout,
-            innerDrag: relay,
-          );
-          expect(relay.probe!(tester.getCenter(play)), InnerDragClaim.upward);
-          relay.begin!();
-          relay.update!(-60);
-          await tester.pump();
-          relay.end!(-2500);
-          await settleSheet(tester);
-          expect(p.container.read(queueOverlayVisibleProvider), isTrue);
-        }, skip: !sqliteAvailable);
+          ) async {
+            final relay = PlayerSheetInnerDrag();
+            final p = await pump(
+              tester,
+              const Size(390, 844),
+              layout: layout,
+              innerDrag: relay,
+            );
+            final from = tester.getCenter(byKey(start));
+            expect(relay.probe!(from), InnerDragClaim.upward);
+            relay.begin!();
+            relay.update!(-60);
+            await tester.pump();
+            relay.end!(-2500);
+            await settleSheet(tester);
+            expect(p.container.read(queueOverlayVisibleProvider), isTrue);
+          }, skip: !sqliteAvailable);
+        }
       }
     });
 

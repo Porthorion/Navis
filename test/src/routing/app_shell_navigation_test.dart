@@ -6981,6 +6981,35 @@ void main() {
       });
     }
 
+    // Classic's claim box ends at the action row; a pull that starts below it,
+    // inside the 120 dp guard (above the 34 dp system strip), is neither the
+    // sheet's nor the player's: it stays blocked (#1321).
+    testWidgets('docked: Classic, a pull from below the action row inside the '
+        'guard stays blocked', (tester) async {
+      const inset = FakeViewPadding(bottom: 34);
+      tester.view
+        ..padding = inset
+        ..viewPadding = inset
+        ..systemGestureInsets = inset;
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetSystemGestureInsets);
+      final (container, _) = await pumpDock(tester, style: 'docked');
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      // The action row ends at 810 here, where the 34 dp system strip begins.
+      final actionRowBottom = tester
+          .getRect(find.byKey(const ValueKey('nowPlayingQueueAction')))
+          .bottom;
+      const guardTop = 844 - 34 - 120;
+      final startY = actionRowBottom + 8;
+      expect(startY, greaterThan(guardTop));
+      await tester.flingFrom(Offset(195, startY), const Offset(0, -150), 2000);
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(expanded(container), isTrue);
+    });
+
     testWidgets('docked: back dismisses the queue, then Now Playing, and '
         'brings the nav bar back', (tester) async {
       final (container, _) = await pumpDock(tester, style: 'docked');

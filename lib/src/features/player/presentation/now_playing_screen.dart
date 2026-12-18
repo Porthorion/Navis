@@ -1637,12 +1637,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   /// how far the rest block has given way to the half header (0..1).
   final _upNextSheetKey = GlobalKey<NowPlayingQueueSheetState>();
 
-  /// The transport and the action row: their bounding box is where a pull-up
-  /// starts the Up Next sheet.
+  /// The title down to the action row, the seek bar excluded (Classic and
+  /// Cover First): their bounding box is where a pull-up starts the Up Next
+  /// sheet.
   final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
   final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
   final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
-  // The block a pull raises the Up Next sheet from (Cover First, Just the Music).
+  // The block a pull raises the Up Next sheet from (Just the Music only).
   final _controlsKey = GlobalKey(debugLabel: 'nowPlayingControls');
   final _titleKey = GlobalKey(debugLabel: 'nowPlayingTitle');
   final _peekProgress = ValueNotifier<double>(0);
