@@ -32,16 +32,29 @@ abstract class ServerCapabilities with _$ServerCapabilities {
   bool get supportsTranscodeOffset =>
       extensions.any((extension) => extension.name == 'transcodeOffset');
 
+  /// OpenSubsonic `sonicSimilarity`: `getSonicSimilarTracks` (AudioMuse).
+  bool get supportsSonicSimilarity =>
+      extensions.any((extension) => extension.name == 'sonicSimilarity');
+
   /// Reads the capability JSON stored in `server_config.capabilities`, which
   /// may be absent, empty or invalid legacy text.
-  static bool supportsTranscodeOffsetIn(String? capabilitiesJson) {
+  static bool supportsTranscodeOffsetIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson, (c) => c.supportsTranscodeOffset);
+
+  static bool supportsSonicSimilarityIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson, (c) => c.supportsSonicSimilarity);
+
+  static bool _read(
+    String? capabilitiesJson,
+    bool Function(ServerCapabilities) flag,
+  ) {
     if (capabilitiesJson == null || capabilitiesJson.trim().isEmpty) {
       return false;
     }
     try {
       final decoded = jsonDecode(capabilitiesJson);
       return decoded is Map<String, dynamic> &&
-          ServerCapabilities.fromJson(decoded).supportsTranscodeOffset;
+          flag(ServerCapabilities.fromJson(decoded));
     } on FormatException {
       return false;
     }
