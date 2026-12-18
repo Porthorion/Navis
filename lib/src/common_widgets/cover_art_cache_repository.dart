@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:navis/src/database/database_utils.dart' as db_utils;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -73,7 +74,7 @@ class NavisCacheObjectProvider extends CacheObjectProvider {
   /// Whether a SQLite result code, extended or primary, means a damaged file.
   @visibleForTesting
   static bool isCorruptResultCode(int? code) =>
-      code != null && ((code & 0xff) == 26 || (code & 0xff) == 11);
+      db_utils.isCorruptResultCode(code);
 
   int _refs = 0;
   bool _opened = false;
@@ -332,19 +333,8 @@ class NavisCacheObjectProvider extends CacheObjectProvider {
     // iOS data protection makes a healthy file unreadable before first unlock,
     // which can also surface as NOTADB: delete only a file that is readable
     // and does not carry the SQLite header.
-    try {
-      final file = await File(await _indexPath()).open();
-      try {
-        return !listEquals(await file.read(16), _sqliteHeader);
-      } finally {
-        await file.close();
-      }
-    } on Object {
-      return false;
-    }
+    return db_utils.isReadableWithoutSqliteHeader(File(await _indexPath()));
   }
-
-  static final List<int> _sqliteHeader = [...'SQLite format 3'.codeUnits, 0];
 
   Future<String> _indexPath() async =>
       p.join((await getApplicationSupportDirectory()).path, '$_name.db');

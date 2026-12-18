@@ -3409,6 +3409,65 @@ void main() {
       },
       skip: sqliteAvailable ? null : 'sqlite3 not available',
     );
+
+    test(
+      'removeDownloadedTracks removes the row of a local-only song only',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('navis_remove_rows_');
+        addTearDown(() => dir.delete(recursive: true));
+        final service = DownloadService(
+          appSettingsDao: database.appSettingsDao,
+          cacheDao: database.cacheDao,
+          downloadQueueDao: database.downloadQueueDao,
+          libraryDao: database.libraryDao,
+          readApiClient: () => null,
+          readWifiOnly: () => false,
+          readIsWifi: () => true,
+          readCustomDownloadFolderEnabled: () => true,
+          readCustomDownloadFolderPath: () => dir.path,
+          lrclibClient: LrclibClient(),
+          readCoverArtCacheManager: _MockCacheManager.new,
+          artworkStore: _OfflineArtworkStore(),
+        );
+        addTearDown(service.stop);
+        final files = <String, File>{};
+        for (final id in ['local-only', 'on-server']) {
+          files[id] = File('${dir.path}/$id.mp3')..writeAsBytesSync([1, 2, 3]);
+          await database
+              .into(database.songsTable)
+              .insert(
+                SongsTableCompanion.insert(
+                  id: id,
+                  title: id,
+                  serverDeletedAt: Value(
+                    id == 'local-only' ? DateTime(2026) : null,
+                  ),
+                ),
+              );
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: files[id]!.path,
+              fileSize: 3,
+              format: 'mp3',
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+              lastAccessedAt: DateTime.now(),
+            ),
+          );
+        }
+
+        await service.removeDownloadedTracks(['local-only', 'on-server']);
+
+        expect(files.values.any((file) => file.existsSync()), isFalse);
+        expect(await database.cacheDao.getCachedTracks(), isEmpty);
+        expect(
+          (await database.select(database.songsTable).get()).map((s) => s.id),
+          ['on-server'],
+        );
+      },
+      skip: sqliteAvailable ? null : 'sqlite3 not available',
+    );
   });
 
   test('progress persistence is limited to whole-percent steps', () {

@@ -378,8 +378,10 @@ class _RailSidebar extends ConsumerWidget {
                         ? 42.0
                         : 64.0) +
                     navTextGrowth;
+                // A half pixel over: seven pages (Downloaded) overflowed by a pixel at
+                // 115 percent text when this was exactly 44.
                 final subNavTileEstimatedHeight =
-                    (compact ? 42.0 : 44.0) + subTextGrowth;
+                    (compact ? 42.0 : 44.5) + subTextGrowth;
                 final subNavTrailingGap = compact ? 0.0 : 6.0;
                 const railCutoffSlack = 4.0;
                 final librarySubSectionCount = visibleLibrarySections.length;
@@ -812,6 +814,7 @@ String _librarySectionShellLabel(BuildContext context, LibrarySection section) {
     LibrarySection.genres => l10n.libraryTabGenres,
     LibrarySection.playlists => l10n.navPlaylists,
     LibrarySection.radio => l10n.navRadio,
+    LibrarySection.downloaded => l10n.downloadsTabDownloaded,
   };
 }
 

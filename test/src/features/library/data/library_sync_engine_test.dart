@@ -3,6 +3,7 @@ import '../../../../helpers/library_sync_plan.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -10,6 +11,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -3944,6 +3946,96 @@ void main() {
       expect(song.catalogAvailability, isNull);
       expect(song.isProvisional, isFalse);
       expect(song.albumId, 'album-1');
+    }, skip: !sqliteAvailable);
+
+    // Unmatched downloads registered by a database repair (#964): a server
+    // song row in the retained shape plus a permanent cache row.
+    Future<File> registerUnmatched(String id) async {
+      final file = File('${Directory.systemTemp.path}/navis-unmatched-$id.mp3')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      addTearDown(() {
+        if (file.existsSync()) file.deleteSync();
+      });
+      await database.libraryDao.registerUnmatchedDownload(
+        identityHint: id,
+        fallbackId: 'local-file-$id',
+        title: 'Old Title',
+        artistName: 'Old Artist',
+        filePath: file.path,
+        fileSize: 3,
+        format: 'mp3',
+        suffix: 'mp3',
+      );
+      return file;
+    }
+
+    void serveCatalog(String songId) {
+      api.artists.add(const Artist(id: 'artist-1', name: 'Artist'));
+      api.fastPathPages[0] = const <Album>[
+        Album(
+          id: 'album-1',
+          name: 'Album',
+          artistId: 'artist-1',
+          artist: 'Artist',
+          songCount: 1,
+        ),
+      ];
+      api.albumDetails['album-1'] = Album(
+        id: 'album-1',
+        name: 'Album',
+        artistId: 'artist-1',
+        songCount: 1,
+        songs: <Song>[
+          Song(
+            id: songId,
+            title: 'Track',
+            albumId: 'album-1',
+            artistId: 'artist-1',
+          ),
+        ],
+      );
+    }
+
+    test('a full sync whose catalog lacks an unmatched download keeps its row '
+        'and cache row', () async {
+      await saveSession();
+      final file = await registerUnmatched('old-song');
+      serveCatalog('other-song');
+
+      final result = await engine.executeSyncPlan(
+        syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+      );
+
+      expect(result.status, LibrarySyncStatus.succeeded);
+      final song = await database.libraryDao.getSongById('old-song');
+      expect(song, isNotNull);
+      expect(song!.title, 'Old Title');
+      expect(song.serverDeletedAt, isNotNull);
+      expect(song.catalogAvailability, 'confirmedMissing');
+      final cached = await database.cacheDao.getCachedTrack('old-song');
+      expect(cached?.filePath, file.path);
+      expect(cached?.cacheType, CacheType.permanent);
+    }, skip: !sqliteAvailable);
+
+    test('a later catalog that lists the unmatched id turns it into a normal '
+        'download', () async {
+      await saveSession();
+      await registerUnmatched('old-song');
+      serveCatalog('old-song');
+
+      final result = await engine.executeSyncPlan(
+        syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+      );
+
+      expect(result.status, LibrarySyncStatus.succeeded);
+      final song = (await database.libraryDao.getSongById('old-song'))!;
+      expect(song.serverDeletedAt, isNull);
+      expect(song.catalogAvailability, isNull);
+      expect(song.albumId, 'album-1');
+      expect(
+        (await database.cacheDao.getCachedTrack('old-song'))?.cacheType,
+        CacheType.permanent,
+      );
     }, skip: !sqliteAvailable);
 
     test('compatibility audit rotates at most 24 artists per run', () async {

@@ -593,6 +593,77 @@ void main() {
   );
 
   test(
+    'worker defers while a damage marker is present and writes no status row',
+    () async {
+      final support = await Directory.systemTemp.createTemp('navis-support');
+      final documents = await Directory.systemTemp.createTemp('navis-docs');
+      addTearDown(() async {
+        await support.delete(recursive: true);
+        await documents.delete(recursive: true);
+      });
+      // A real database file one schema version behind the app: the gate must
+      // defer before anything opens or writes it.
+      final file = File('${support.path}/navis.sqlite.sqlite');
+      final database = createTestDatabase(file: file);
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.test',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+        ),
+      );
+      await database.close();
+      File('${file.path}.damage').writeAsStringSync('{}');
+
+      final previousProvider = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _TempPathProvider(
+        support: support,
+        documents: documents,
+      );
+      addTearDown(() => PathProviderPlatform.instance = previousProvider);
+
+      // Drive the real retained entrypoint, not the databaseOverride seam, so
+      // the schema gate itself runs.
+      final entry = navisBackgroundSyncEntrypoint();
+      await Future<void>.delayed(Duration.zero);
+      const codec = StandardMethodCodec();
+      final response = Completer<Object?>();
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(
+          const MethodCall('runAutomaticBackgroundSync', <String, Object?>{
+            'profileKey': '00000000000000000000000000000000',
+            'workId': 'a1b2c3',
+            'attemptCount': 0,
+          }),
+        ),
+        (data) => response.complete(codec.decodeEnvelope(data!)),
+      );
+      final result = (await response.future)! as Map<Object?, Object?>;
+      final stopped = Completer<void>();
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(const MethodCall('shutdown')),
+        (_) => stopped.complete(),
+      );
+      await stopped.future;
+      await entry;
+      channel.setMethodCallHandler(null);
+
+      expect(result['category'], 'deferredUpgrade');
+      final after = sqlite3.open(file.path, mode: OpenMode.readOnly);
+      addTearDown(after.close);
+      expect(after.userVersion, NavisDatabase.currentSchemaVersion);
+      final statusRows = after.select(
+        'SELECT COUNT(*) AS c FROM library_sync_state '
+        'WHERE android_worker_result IS NOT NULL',
+      );
+      expect(statusRows.first['c'], 0);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test(
     'the real worker entrypoint waits past the app 5 s busy bound for the lock',
     () async {
       final support = await Directory.systemTemp.createTemp('navis-support');

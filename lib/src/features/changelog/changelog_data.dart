@@ -772,6 +772,51 @@ const List<ChangelogVersion> changelogs = [
     ],
   ),
   ChangelogVersion(
+    version: '1.5.4',
+    summary:
+        'Navis 1.5.4 adds a Downloaded page in the Library, finds artists by '
+        'their initials in search, and can use your server\'s sonic '
+        'similarity (AudioMuse) for Server Mix, Same Vibes and Home '
+        'recommendations. It also repairs a damaged library database instead '
+        'of failing to start, and fixes '
+        'pitch changes dulling the sound on Android.',
+    entries: [
+      ChangelogEntry(
+        'New Downloaded page in the Library: see every song you have '
+        'downloaded, play or shuffle them all, watch downloads in progress, '
+        'and open a storage breakdown by format. Turn it off or move it in '
+        'Settings > Appearance > Page Visibility',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Search finds artists by their initials, such as "rhcp" for Red Hot '
+        'Chili Peppers. With Deezer search on, library artists that Deezer '
+        'names differently are found too',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'If your server offers sonic similarity (AudioMuse), Server Mix, '
+        'Same Vibes and Home recommendations use it to pick songs that sound '
+        'alike. Same Vibes still uses Deezer by default, and Navis falls back '
+        'quietly when the server cannot answer',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'If the library database on your device is damaged, Navis now shows '
+        'a repair page instead of failing to start. Repair keeps the damaged '
+        'file aside, asks you to sign in again and picks your downloads back up',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Changing the pitch no longer dulls the treble or adds harsh '
+        'distortion',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.3',
     summary:
         'Navis 1.5.3 adds a Loudness setting that controls how loud '

@@ -1528,13 +1528,45 @@ void main() {
           LibrarySection.genres,
           LibrarySection.playlists,
           LibrarySection.radio,
+          LibrarySection.downloaded,
         ]);
         expect(container.read(visibleLibrarySectionsProvider), <LibrarySection>[
           LibrarySection.liked,
           LibrarySection.radio,
+          LibrarySection.downloaded,
         ]);
       },
     );
+
+    test('the hidden marker switches the Downloaded page off', () {
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                libraryPageOrder: <String>[
+                  'downloaded',
+                  'albums',
+                  hiddenDownloadedPageMarker,
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(container.read(showDownloadedPageProvider), isFalse);
+      expect(
+        container.read(visibleLibrarySectionsProvider),
+        isNot(contains(LibrarySection.downloaded)),
+      );
+      // Still ordered, so switching it back on restores its slot.
+      expect(
+        container.read(libraryPageOrderProvider).first,
+        LibrarySection.downloaded,
+      );
+    });
 
     test('artistsProvider streams rows from drift database', () async {
       final database = NavisDatabase(NativeDatabase.memory());

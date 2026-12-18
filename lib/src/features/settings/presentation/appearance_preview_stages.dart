@@ -1295,9 +1295,9 @@ class HomeSectionsPreviewStage extends ConsumerWidget {
 class LibraryPagesPreviewStage extends ConsumerWidget {
   const new({super.key});
 
-  static const double _phoneWidth = 104;
+  static const double _phoneWidth = 106;
   static const double _pickerWidth = 150;
-  static const double _height = 148;
+  static const double _height = 164;
   static const double _row = 20;
 
   @override

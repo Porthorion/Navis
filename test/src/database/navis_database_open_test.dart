@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 // ignore: experimental_member_use, reason: DriftRemoteException is how drift's isolates report a SQLite error.
 import 'package:drift/remote.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -339,7 +340,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test(
-    'a non-lock error during migration surfaces and is not retried',
+    'a not-a-database file is proven damaged and keeps blocking the path',
     () async {
       final directory = await Directory.systemTemp.createTemp('navis-open-');
       addTearDown(() => directory.delete(recursive: true));
@@ -351,16 +352,15 @@ void main() {
       addTearDown(database.close);
       final error = await selectOne(database);
 
-      final cause = unwrapRemote(error!);
-      expect(cause, isA<SqliteException>());
-      expect((cause as SqliteException).resultCode, 26);
+      expect(error, isA<DatabaseDamagedException>());
+      expect((error! as DatabaseDamagedException).damage.code, 26);
       expect(isDatabaseLockTimeout(error), isFalse);
+      expect(File('$path.damage').existsSync(), isTrue);
 
-      // A non-lock failure keeps the delegate, so Drift's cached migration
-      // error replays instead of opening the valid database now at the path.
+      // The marker keeps blocking even when a valid database appears at the
+      // path: only the later phases (re-verify, repair) lift it.
       File(valid).copySync(path);
-      final replayed = unwrapRemote((await selectOne(database))!);
-      expect((replayed as SqliteException).resultCode, 26);
+      expect(await selectOne(database), isA<DatabaseDamagedException>());
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
