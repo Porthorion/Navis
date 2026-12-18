@@ -100,12 +100,12 @@ part 'now_playing_desktop_stage.dart';
 part 'now_playing_settings_items.dart';
 part 'now_playing_quick_toggles.dart';
 
-/// The Now Playing layouts that are built; any other stored value is Cover First.
+/// The Now Playing layouts that are built; any other stored value is Modern
+/// (`coverFirst`).
 enum _NpLayout {
   classic,
   coverFirst,
-  upNext,
-  justTheMusic;
+  upNext;
 
   /// Cover with What's Next is retired where the phone-style body runs (QU1,
   /// [nowPlayingUpNextRetired]): a stored `upNext` (a Look, a preset,
@@ -114,7 +114,6 @@ enum _NpLayout {
       switch (value) {
         'coverFirst' => coverFirst,
         'upNext' => phone ? coverFirst : upNext,
-        'justTheMusic' => justTheMusic,
         'classic' => classic,
         _ => coverFirst,
       };
@@ -441,7 +440,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   final bool wideEmbeddedMode;
 
   /// The desktop Now Playing stage (N5a/N5b): renders the stored layout as
-  /// Side by side, Backdrop, three columns or minimal (`desktopStageForm`), the
+  /// Side by side, Backdrop or three columns (`desktopStageForm`), the
   /// chevron at the start, cast and [topBarTrailing] at the end, the volume in
   /// the action row and no drag-to-collapse.
   final bool desktopStage;
@@ -759,15 +758,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               showCast && (playback.isRadioMode || _stageLyricsOn);
           final coverFirstPill =
               phoneBody && !playback.isRadioMode && !_stageLyricsOn && castLive;
-          // Just the Music keeps cast in the bottom row, except in lyrics mode
-          // (its strip has no cast) and on the desktop stage, where it leads
-          // the top-right buttons. Phone songs have cast in the action row.
-          final classicCast =
-              showCast &&
-              (layout != _NpLayout.justTheMusic ||
-                  _stageLyricsOn ||
-                  widget.desktopStage) &&
-              !(phoneBody && !playback.isRadioMode);
+          // Phone songs have cast in the action row.
+          final classicCast = showCast && !(phoneBody && !playback.isRadioMode);
           final classicPill = phoneBody && !playback.isRadioMode && castLive;
           final classicBarHeight = _NowPlayingTopBar.heightFor(
             showCast: classicCast,
@@ -840,7 +832,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   },
                 )
               : hostsSheet
-              // Classic, Just the Music and Up Next take the same structure:
+              // Classic and Up Next take the same structure:
               // the column keeps its constraints (the body shifts it down by
               // the bar's extent), the sheet spans the full-bleed body.
               ? Stack(
@@ -966,15 +958,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
 /// LY1: the room between the lyrics band and the title block below it.
 const double _lyricsBandGap = 12;
-
-/// Just the Music's phone controls beyond the shared blocks: the 20, 28 and
-/// 10 dp between its title, seek bar, transport and icon row, plus what its
-/// quiet transport and row take over the shared estimate (measured 61 dp at
-/// 320x568, text 1.0 and 2.0).
-///
-/// ponytail: an estimate; measure the controls' box if a text scale or a tier
-/// overflows it.
-const double _jtmControlGaps = 20 + 28 + 10 + 64;
 
 /// The strip above the Now Playing body: the drag handle, the cast entry at
 /// the end and (on the rail host) room for the chevron at the start. It is
@@ -1568,7 +1551,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   final double bottomInset;
 
   /// QU1 P2: the status bar plus the floating top bar, when this body hosts the
-  /// queue sheet full-bleed (0 otherwise). Classic, Just the Music and Up Next
+  /// queue sheet full-bleed (0 otherwise). Classic and Up Next
   /// start their column below it (their constraints stay what the SafeArea and
   /// bar gave them); Cover First already draws under it. The sheet fades the
   /// bar through [topBarFade] as it covers it.
@@ -1643,8 +1626,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   final _transportKey = GlobalKey(debugLabel: 'nowPlayingTransport');
   final _actionsKey = GlobalKey(debugLabel: 'nowPlayingActions');
   final _seekKey = GlobalKey(debugLabel: 'nowPlayingSeek');
-  // The block a pull raises the Up Next sheet from (Just the Music only).
-  final _controlsKey = GlobalKey(debugLabel: 'nowPlayingControls');
   final _titleKey = GlobalKey(debugLabel: 'nowPlayingTitle');
   final _peekProgress = ValueNotifier<double>(0);
 
@@ -2617,8 +2598,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             : null,
         onArtistTap: isRadio ? null : normalArtistTap,
         onAlbumTap: isRadio ? null : normalAlbumTap,
-        // Just the Music and Cover First have no info chip: hold the title for
-        // Track Info.
+        // Cover First has no info chip: hold the title for Track Info.
         onTitleLongPress:
             holdForInfo && !isRadio && playback.currentSongId != null
             ? () async {
@@ -2664,10 +2644,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             // Immersive's strip has no EQ, Mix, repeat or speed buttons.
             // The half stop's quiet transport has no Mix, repeat or speed
             // buttons either.
-            quickToggles:
-                halfStop ||
-                widget.layout == _NpLayout.justTheMusic ||
-                (stageLyrics && stageImmersive),
+            quickToggles: halfStop || (stageLyrics && stageImmersive),
             fullscreenLyricsSongId: playback.currentSongId,
             fullscreenLyricsTitle: playback.currentSongId == null
                 ? null
@@ -2721,7 +2698,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       }
     });
 
-    // QU1 P2: Classic, Just the Music and Up Next host the sheet full-bleed and
+    // QU1 P2: Classic and Up Next host the sheet full-bleed and
     // shift their column below the status and top bars; the column keeps the
     // constraints it always had, so every fit below sees its own height. Cover
     // First already draws under the bar (its geometry is full-bleed).
@@ -3153,7 +3130,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               )
             : null;
         // QP1 P2b: a portrait phone body that hosts the Up Next sheet, hidden
-        // at rest (Classic; Cover First and Just the Music follow). Radio keeps
+        // at rest (Classic; Cover First follows). Radio keeps
         // the overlay: it has no upcoming list to show.
         final hostsQueueSheet =
             !isRadio &&
@@ -3264,7 +3241,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           fadeEdges: true,
         );
         // The layer that fills the room above the title block on the phone
-        // Classic, Up Next and Just the Music bodies; the cover fades out
+        // Classic and Up Next bodies; the cover fades out
         // under it (see [buildArtOrLyrics]'s `lyricsInBand`).
         final lyricsBandLayer = AnimatedSwitcher(
           key: const ValueKey<String>('nowPlayingLyricsBandSwitcher'),
@@ -3603,8 +3580,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         }
 
         // The peek stop. The body re-flows around its panel (Classic's cover
-        // shrinks, Cover First's band shrinks and its controls rise, Just the
-        // Music's content recentres), so the panel never covers the controls.
+        // shrinks, Cover First's band shrinks and its controls rise), so the panel never covers the controls.
         // Its rows are what the body can pay for, down to a header only.
         final reflowing = phoneLayout;
         final peekStop = nowPlayingPeekStopFit(
@@ -3614,18 +3590,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           queueIds: ref.watch(queueProvider),
           fits: reflowing == null
               ? null
-              : widget.layout == _NpLayout.justTheMusic
-              // Its controls (title, seek bar, transport and icon row with
-              // their fixed gaps) must keep their room; the cover may hide.
-              ? (reserve) =>
-                    constraints.maxHeight -
-                        (reflowing.titleBlock +
-                            reflowing.seekBlock +
-                            reflowing.transportBlock +
-                            reflowing.actionBlock +
-                            _jtmControlGaps) -
-                        reserve >=
-                    0
               : coverFirst != null
               ? (reserve) =>
                     constraints.maxHeight -
@@ -3649,19 +3613,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // Cover First caps it in its stack delegate.
         final peekReserve = reflowing == null || coverFirst != null
             ? peekPanel
-            : widget.layout == _NpLayout.justTheMusic
-            ? math.min(
-                peekPanel,
-                math.max<double>(
-                  0,
-                  constraints.maxHeight -
-                      (reflowing.titleBlock +
-                          reflowing.seekBlock +
-                          reflowing.transportBlock +
-                          reflowing.actionBlock +
-                          _jtmControlGaps),
-                ),
-              )
             : math.min(peekPanel, nowPlayingPeekReserveCap(reflowing));
 
         // The one way a phone body hosts the sheet: [body] under it, a pull
@@ -3848,7 +3799,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           );
         }
 
-        if (widget.desktopStage && widget.layout != _NpLayout.justTheMusic) {
+        if (widget.desktopStage) {
           return stageOut(
             _desktopStageBody(
               form: desktopStageForm(
@@ -4026,266 +3977,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   topReserve: MediaQuery.paddingOf(context).top + 56,
                 )
               : cfSwipe;
-        }
-
-        if (widget.layout == _NpLayout.justTheMusic &&
-            (layoutMode == _NowPlayingLayoutMode.compact || classicWide)) {
-          // N2d: Just the Music. Its own title, transport and row instances;
-          // the shared ones above stay Classic's.
-          final tablet = classicWide;
-          final g = nowPlayingWideGeometry(constraints.biggest);
-          final column = math.min<double>(g.column, 440);
-          final phoneStart = titleStart && !tablet && !widget.desktopStage;
-          final quietTitle = AnimatedSwitcher(
-            key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
-            duration: motion.track,
-            transitionBuilder: songSwapTransitionBuilder,
-            child: SizedBox(
-              key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
-              width: phoneStart ? double.infinity : null,
-              child: buildTrackInfo(
-                compact: false,
-                holdForInfo: true,
-                startAligned: phoneStart,
-                scriptAligned: true,
-                phoneTitle: !tablet && !widget.desktopStage,
-                upNext: hostsQueueSheet && !tablet,
-              ),
-            ),
-          );
-          final quietTransport = _TransportControls(
-            vm: vm,
-            spanColumn: tablet,
-            quiet: true,
-            onSkipPrevious: _handleManualPreviousButton,
-            onSkipNext: _handleManualNextButton,
-          );
-          final quietRow = _ActionRow(
-            vm: vm,
-            showLyrics: _showLyrics,
-            // The stage has cast in its top bar and the volume ending the
-            // cluster (the icon-only mute button when the column is narrow).
-            includeCast: !widget.desktopStage,
-            trailing: widget.desktopStage
-                ? const _NowPlayingEmbeddedVolumeControl()
-                : null,
-            trailingCompact: widget.desktopStage
-                ? const _NowPlayingEmbeddedVolumeControl(iconOnly: true)
-                : null,
-            quiet: true,
-            onOpenSettingsSheet: settingsSheetAction(splitPanelOverlay: false),
-            onLyricsToggle: onLyricsToggle,
-            onOpenQueuePanel: tablet ? widget.onShowQueue : null,
-            phoneGrid: !tablet,
-            phoneHalfSpan: null,
-          );
-          // Tablet and stage: Like and the title share one row (radio has
-          // no Like). The phone has the title alone and Like in the row.
-          Widget quietControls(double room, {required double width}) =>
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: math.max(room, 0)),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: SizedBox(
-                    width: width,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        ?entrance(
-                          NowPlayingEntranceGroup.meta,
-                          Row(
-                            children: <Widget>[
-                              const SizedBox(width: 56),
-                              Expanded(child: quietTitle),
-                              SizedBox(
-                                width: 56,
-                                child: isRadio
-                                    ? null
-                                    : Center(child: _LikeAction(vm: vm)),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        ?entrance(NowPlayingEntranceGroup.meta, seekBar),
-                        SizedBox(height: isRadio ? 24 : 28),
-                        ?entrance(
-                          NowPlayingEntranceGroup.transport,
-                          quietTransport,
-                        ),
-                        const SizedBox(height: 24),
-                        ?entrance(NowPlayingEntranceGroup.actions, quietRow),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-          // The cover takes what the controls leave; slack splits around it.
-          Widget stack({
-            required double coverCap,
-            required double gap,
-            required double width,
-          }) => _coverControlsStack(
-            coverCap: coverCap,
-            gap: gap,
-            coverFloor: NowPlayingPhoneLayout.artFloorMin,
-            cover: (size) => entrance(
-              NowPlayingEntranceGroup.cover,
-              buildArtOrLyrics(size),
-            )!,
-            controls: (room) => quietControls(room, width: width),
-          );
-          Widget quiet;
-          if (widget.desktopStage) {
-            final sg = desktopStageStackGeometry(
-              constraints.biggest,
-              minimal: true,
-            );
-            quiet = Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(48, 8, 48, 48),
-              child: stack(coverCap: sg.cover, gap: sg.gap, width: sg.column),
-            );
-          } else if (!tablet) {
-            // Phone: the controls are pinned to the bottom, the cover is
-            // centred in what is left (at least 24 above and below) and
-            // hidden under 80.
-            const m = NowPlayingPhoneLayout.contentMargin;
-            const inset = EdgeInsets.symmetric(horizontal: m);
-            final phoneColumn = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      LayoutBuilder(
-                        builder: (context, room) {
-                          final side = math.min(
-                            constraints.maxWidth - 2 * m,
-                            room.maxHeight - 48,
-                          );
-                          return side < 80
-                              ? const SizedBox.shrink()
-                              : Center(
-                                  child: SizedBox.square(
-                                    dimension: side,
-                                    child: entrance(
-                                      NowPlayingEntranceGroup.cover,
-                                      buildArtOrLyrics(
-                                        side,
-                                        lyricsInBand: true,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                        },
-                      ),
-                      // LY1: the lyrics fill the room above the title.
-                      Positioned(
-                        left: m,
-                        right: m,
-                        top: 0,
-                        bottom: _lyricsBandGap,
-                        child: lyricsBandLayer,
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  key: _controlsKey,
-                  padding: inset,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      ?entrance(
-                        NowPlayingEntranceGroup.meta,
-                        KeyedSubtree(key: _titleKey, child: quietTitle),
-                      ),
-                      const SizedBox(height: 20),
-                      ?entrance(
-                        NowPlayingEntranceGroup.meta,
-                        seekBar == null
-                            ? null
-                            : KeyedSubtree(key: _seekKey, child: seekBar),
-                      ),
-                      SizedBox(height: isRadio ? 24 : 28),
-                      ?entrance(
-                        NowPlayingEntranceGroup.transport,
-                        KeyedSubtree(key: _transportKey, child: quietTransport),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                  ),
-                ),
-                ?entrance(
-                  NowPlayingEntranceGroup.actions,
-                  KeyedSubtree(key: _actionsKey, child: quietRow),
-                ),
-              ],
-            );
-            // The Peek lifts the whole column by what its panel takes; the
-            // cover recentres in the room that is left.
-            quiet = hostsQueueSheet
-                ? ValueListenableBuilder<double>(
-                    valueListenable: _peekProgress,
-                    child: phoneColumn,
-                    builder: (context, t, child) => Padding(
-                      padding: EdgeInsets.only(bottom: peekReserve * t),
-                      child: child,
-                    ),
-                  )
-                : phoneColumn;
-          } else {
-            const margin = nowPlayingWideMargin;
-            const pad = nowPlayingWideVerticalPad;
-            quiet = Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: margin,
-                vertical: pad,
-              ),
-              child: g.side
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        SizedBox.square(
-                          dimension: g.cover,
-                          child: entrance(
-                            NowPlayingEntranceGroup.cover,
-                            buildArtOrLyrics(g.cover),
-                          ),
-                        ),
-                        SizedBox(width: g.gap),
-                        quietControls(
-                          constraints.maxHeight - 2 * pad,
-                          width: column,
-                        ),
-                      ],
-                    )
-                  : stack(coverCap: g.cover, gap: g.gap, width: column),
-            );
-          }
-          if (widget.desktopStage) return stageOut(quiet);
-          if (!widget.wideEmbeddedMode) {
-            return hostsQueueSheet && !tablet
-                ? withQueueSheet(
-                    quiet,
-                    claimRegions: <GlobalKey>[_controlsKey, _actionsKey],
-                    claimExclusions: <GlobalKey>[_seekKey],
-                  )
-                : quiet;
-          }
-          final onSwipeUp = tablet ? showQueue : null;
-          final jtmSwipe = GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: _handleWideVerticalDragStart,
-            onVerticalDragUpdate: (details) =>
-                _handleWideVerticalDragUpdate(details, onSwipeUp: onSwipeUp),
-            onVerticalDragEnd: (details) =>
-                _handleWideVerticalDragEnd(details, onSwipeUp: onSwipeUp),
-            onVerticalDragCancel: _handleWideVerticalDragCancel,
-            child: quiet,
-          );
-          return widget.touchLyricsMode ? stageOut(jtmSwipe) : jtmSwipe;
         }
 
         if (phoneLayout != null) {

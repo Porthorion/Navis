@@ -969,8 +969,7 @@ void main() {
 
     for (final (name, label) in <(String, String)>[
       ('classic', l10n.appearanceNowPlayingLayoutClassic),
-      ('coverFirst', l10n.appearanceNowPlayingLayoutCoverFirst),
-      ('justTheMusic', l10n.appearanceNowPlayingLayoutJustTheMusic),
+      ('coverFirst', l10n.appearanceNowPlayingLayoutModern),
     ])
       _Control(
         search: SettingsSearchItem.nowPlayingLayout,
@@ -979,7 +978,7 @@ void main() {
         writers: {'updateNowPlayingLayout'},
         columns: {'nowPlayingLayout'},
         fields: {'nowPlayingLayout'},
-        // Cover First is the default, so start from Classic to see a write.
+        // Modern is the default, so start from Classic to see a write.
         seed: name == 'coverFirst'
             ? (db) => db.appSettingsDao.updateNowPlayingLayout('classic')
             : null,

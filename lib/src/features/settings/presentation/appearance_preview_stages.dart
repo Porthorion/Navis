@@ -798,18 +798,13 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
         (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
       ),
     );
-    // Cover with What's Next is retired on phones (QU1): drawn as Cover First.
+    // Cover with What's Next is retired on phones (QU1): drawn as Modern.
     final phone = nowPlayingUpNextRetired(
       resolveAdaptiveContextFor(context),
       bodyWidth: MediaQuery.sizeOf(context).width,
     );
     final layout =
-        const <String>{
-              'classic',
-              'coverFirst',
-              'upNext',
-              'justTheMusic',
-            }.contains(stored) &&
+        const <String>{'classic', 'coverFirst', 'upNext'}.contains(stored) &&
             !(phone && stored == 'upNext')
         ? stored
         : 'coverFirst';
@@ -818,9 +813,8 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
       children: <Widget>[
         _Captioned(
           caption: switch (layout) {
-            'coverFirst' => l10n.appearanceNowPlayingLayoutCoverFirst,
+            'coverFirst' => l10n.appearanceNowPlayingLayoutModern,
             'upNext' => l10n.appearanceNowPlayingLayoutUpNext,
-            'justTheMusic' => l10n.appearanceNowPlayingLayoutJustTheMusic,
             _ => l10n.appearanceNowPlayingLayoutClassic,
           },
           child: _ShapeSwitcher(
@@ -889,11 +883,6 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
           spacing: 3,
           children: <Widget>[nextRow(), nextRow()],
         ),
-      ],
-      'justTheMusic' => <Widget>[
-        _cover(52, ArtworkShapeRole.nowPlaying),
-        text(),
-        transport(14, 24),
       ],
       _ => <Widget>[
         _cover(48, ArtworkShapeRole.nowPlaying),

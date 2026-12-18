@@ -487,12 +487,7 @@ void main() {
       expect(forceArtwork(tester), isFalse);
     }, skip: _skipN5c);
 
-    for (final layout in const <String>[
-      'classic',
-      'coverFirst',
-      'upNext',
-      'justTheMusic',
-    ]) {
+    for (final layout in const <String>['classic', 'coverFirst', 'upNext']) {
       testWidgets('(l5) stored $layout: one lyrics body, no Up Next peek, '
           'cast in the top bar', (tester) async {
         await pump(tester, const Size(1040, 800), layout: layout, cast: true);

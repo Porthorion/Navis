@@ -68,13 +68,13 @@ void main() {
         expect(AppSettingsModel.miniPlayerProgressStyles.first, 'ring');
         expect(AppSettingsModel.desktopSidePanelTabs.first, 'queue');
         final dao = database.appSettingsDao;
-        await dao.updateNowPlayingLayout('justTheMusic');
+        await dao.updateNowPlayingLayout('classic');
         await dao.updateMiniPlayerStyle('docked');
         await dao.updateMiniPlayerProgress('coverRing');
         await dao.updateMiniPlayerArtShape('circle');
         await dao.updateDesktopSidePanel(open: true, tab: 'info');
         final stored = await repository.getSettings();
-        expect(stored.nowPlayingLayout, 'justTheMusic');
+        expect(stored.nowPlayingLayout, 'classic');
         expect(stored.miniPlayerStyle, 'docked');
         expect(stored.miniPlayerProgress, 'coverRing');
         expect(stored.miniPlayerArtShape, 'circle');
@@ -122,10 +122,27 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('the retired Just the Music layout reads as Modern, stays Modern when '
+        'the settings are saved, and Modern keeps its stored id', () async {
+      expect(
+        AppSettingsModel.nowPlayingLayouts,
+        isNot(contains('justTheMusic')),
+      );
+      final dao = database.appSettingsDao;
+      await dao.updateNowPlayingLayout('justTheMusic');
+      final read = await repository.getSettings();
+      expect(read.nowPlayingLayout, 'coverFirst');
+      await repository.saveSettings(read.copyWith(fastSeekingEnabled: false));
+      expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
+      // Modern is the renamed Cover First: its stored id is unchanged.
+      await dao.updateNowPlayingLayout('coverFirst');
+      expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
+    }, skip: !sqliteAvailable);
+
     test('saveSettings leaves the redesign layout columns untouched', () async {
       final dao = database.appSettingsDao;
       final initial = await repository.getSettings();
-      await dao.updateNowPlayingLayout('justTheMusic');
+      await dao.updateNowPlayingLayout('classic');
       await dao.updateMiniPlayerStyle('docked');
       await dao.updateMiniPlayerProgress('coverRing');
       await dao.updateDesktopSidePanel(open: true, tab: 'info');
@@ -137,7 +154,7 @@ void main() {
       );
       final stored = await repository.getSettings();
       expect(stored.fastSeekingEnabled, isFalse);
-      expect(stored.nowPlayingLayout, 'justTheMusic');
+      expect(stored.nowPlayingLayout, 'classic');
       expect(stored.miniPlayerStyle, 'docked');
       expect(stored.miniPlayerProgress, 'coverRing');
       expect(stored.desktopSidePanelOpen, isTrue);

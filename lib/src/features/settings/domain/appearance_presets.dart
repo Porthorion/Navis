@@ -173,7 +173,10 @@ class AppearanceSnapshot {
         AppSettingsModel.miniPlayerProgressStyles,
       ),
       nowPlayingLayout: _choice(
-        raw['nowPlayingLayout'],
+        // The retired Just the Music applies the default, Modern.
+        raw['nowPlayingLayout'] == 'justTheMusic'
+            ? 'coverFirst'
+            : raw['nowPlayingLayout'],
         AppSettingsModel.nowPlayingLayouts,
       ),
       nowPlayingTitleAlign: _choice(

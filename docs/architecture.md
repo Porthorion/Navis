@@ -3022,10 +3022,14 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
-in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
-Cover with What's Next, `classic` to Classic and every other value (garbage)
-to Cover First, the default. The desktop stage renders the stored layout
-as its four forms (see the desktop stage section); the desktop Mini Player
+in `now_playing_screen.dart` maps `coverFirst` to Modern (named Cover First
+before 1.6; the stored id is unchanged), `upNext` to Cover with What's Next,
+`classic` to Classic and every other value (garbage) to Modern, the default.
+The retired Just the Music (`justTheMusic`, removed in 1.6) is not in
+`AppSettingsModel.nowPlayingLayouts`, so `SettingsRepository` reads a stored
+one as Modern and any rewrite of the settings stores Modern; a Look saved with
+it applies Modern (`AppearanceSnapshot.fromJson`). The desktop stage renders
+the stored layout as its three forms (see the desktop stage section); the desktop Mini Player
 window, legacy desktop paths and the compact-wide landscape strip stay Classic.
 The settings row is visible on every platform; on desktop its Classic, Cover
 First and Cover with What's Next tiles use desktop subtitles
@@ -3042,11 +3046,11 @@ each by `firstStrongDirection` of its text, so an Arabic artist sits right under
 an English title, whatever the app locale; the tap target hugs the glyphs). The
 phone `buildTrackInfo` calls in `now_playing_screen.dart` pass `startAligned` and wrap
 the block in a full-width `SizedBox` (the switcher's `Stack` would otherwise centre
-a shrink-wrapped block). Just the Music's phone title stays full width. Tablet,
+a shrink-wrapped block). Tablet,
 the desktop stage (which already starts its lyrics-mode title at the cover edge),
 compact-wide and the Mini Player ignore it. Centred is the default.
 
-Cover First (phone, and touch tablets from 760 dp) draws the cover edge to edge
+Modern (phone, and touch tablets from 760 dp) draws the cover edge to edge
 under the status bar, ignoring the artwork shape (`NowPlayingCover.ignoreArtShape`).
 The top bar floats over the art with a white handle on a top scrim. The pure
 `nowPlayingCoverFirstGeometry` picks the side form (`w >= 1.25 h` and half the
@@ -3059,30 +3063,29 @@ the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid; cast shows the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
-down to the title, cropped at the sides. Cover First has no info chip (the cover stays unobstructed;
+down to the title, cropped at the sides. Modern has no info chip (the cover stays unobstructed;
 its info lives in Track Info, opened by holding the title); only the cast
 next-track hint keeps the info slot while casting rendered audio, and
 `NowPlayingPhoneLayout.compute(showInfoChip: false)` gives the freed height to
 the gaps.
 
-**Phone action row (NP-o1).** On the portrait phone the four layouts share one
+**Phone action row (NP-o1).** On the portrait phone the layouts share one
 row of five equal slots over the full body width, in order Cast, Queue, Like,
 Lyrics, Settings (owner 2026-12-11; `NowPlayingActionRow.phoneGrid`). With casting
 off the row collapses to four buttons spread evenly over the same span, Queue
-first, never an empty slot; radio in Just the Music shows Cast then Equalizer
-(a lone one is centred); Classic, Cover First and Up Next radio have no row. The
+first, never an empty slot; Classic, Modern and Up Next radio have no row. The
 grid is centred on the body's axis, so with Cast present Like sits under Play (the collapsed four-button row has no centre slot), and its outer slots sit under the transport's
 outer buttons: the transport row measures the distance after layout
 (`NowPlayingTransport.outerHalfSpan`, published like `quickActionsShown`) and
-the row reads it (Just the Music's quiet transport has no outer buttons and
-uses an outer inset of 48). The step is 56-73 dp. Cast moves out
+the row reads it (until it reports, the outer slots sit 48 dp from the edges).
+The step is 56-73 dp. Cast moves out
 of the phone top bar for songs (it stays there for radio). The row ends on the
 safe area; in Cover with What's Next it ends 14 dp above the peek, which
 becomes header-only (and drops the info line) when the body is under 700 dp or
 no row fits above the cover floor.
 
 Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is retired on
-phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Cover First on a
+phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Modern on a
 phone form factor and on a touch tablet whose body is narrower than 760 dp
 (`nowPlayingUpNextRetired`, one rule for the screen, the Appearance picker and
 its preview stage, which list three layouts there); a one-time step in
@@ -3146,9 +3149,9 @@ that hosts it runs full-bleed (a hit test stops at its parent's bounds, so a
 sheet bled up by paint alone would lose touches in the bled band): the
 screen's `Stack` puts the body in `Positioned.fill` with the top bar floating
 over it, and `_NowPlayingBody.topBarExtent` (status bar + bar) shifts Classic
-and Just the Music's column down by that much, with `MediaQuery`'s top
+and Up Next's column down by that much, with `MediaQuery`'s top
 padding removed there. The column keeps the constraints the `SafeArea` and bar
-gave it (the fit helpers and every rest golden see its height); Cover First
+gave it (the fit helpers and every rest golden see its height); Modern
 already drew under the bar. The sheet's `bodyHeight` is the full-bleed height
 (`_range` and `halfTop` grow by the extent). Inside the surface the top padding
 is `clamp(safeTop - sheetTopY, 0, safeTop)`, and an `AnnotatedRegion` sets the
@@ -3157,10 +3160,9 @@ the screen owns, like `halfFade`) rises 0 → 1 as the sheet covers the bar; the
 bar fades and, from the first overlap, leaves hit testing, semantics and focus.
 `withQueueSheet(body, claimRegions:, claimExclusions:)` in `now_playing_screen.dart`
 is the one way a phone body hosts it. A pull raises the sheet only from the
-body's controls. Classic and Cover First share one default claim (the title
+body's controls. Classic and Modern share one default claim (the title
 block, transport and action row keys, so the box runs from the title to the
-icon row: #1321); Just the Music passes its own, the bottom column and action
-row. The seek bar is excluded (`claimExclusions`: a vertical drag taking the
+icon row: #1321). The seek bar is excluded (`claimExclusions`: a vertical drag taking the
 gesture off a pressed slider would seek on its cancel), as are the cover and
 band, where a slow up-drag does nothing and a fling still opens the queue (the
 title block sits inside every layout's controls region and pulls). The
@@ -3173,7 +3175,7 @@ semantics and focus.
 The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
 `npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
 phone player drag is off while the queue is open, and `showQueueOnly` with Now
-Playing collapsed keeps the overlay. Radio, Classic and Cover First keep the
+Playing collapsed keeps the overlay. Radio, Classic and Modern keep the
 overlay; rotating to landscape closes the queue as before. While inline lyrics show
 on a phone layout (LY1), they fill a band from the drag handle (+18 dp) to
 `_lyricsBandGap` (12 dp) above the title block, 24 dp side margins, with the
@@ -3202,32 +3204,13 @@ start, so the Listener is the only swipe owner there; on tablets it is
 disabled when the host `GestureDetector` owns the swipe (wide embedded), so
 exactly one handler fires.
 
-Just the Music (`justTheMusic`, the Just the Music branch of
-`_NowPlayingBodyState.build`) shows the cover, the title with Like, the seek bar,
-three big transport buttons and a quiet bottom row. It has no
-`NowPlayingPhoneLayout` (that models Classic's info chip and re-tiers below
-620 dp): it reuses the Classic tablet stack pattern, a centred `Column` of a
-square cover (`Flexible`) over a `quietControls` block (`FittedBox(scaleDown)`
-in a `ConstrainedBox`, never a scroll view, so the swipe-down drag stays free),
-or on a wide touch body `nowPlayingWideGeometry` in side or stack form with the
-column capped at 440. The branch builds its own `_TransportControls(quiet:
-true)` and `_ActionRow(quiet: true)`; the shared transport and row used by
-the other layouts are unchanged. The quiet transport is Previous, a large Play
-(88/96) and Next; radio is Play and a Stop button. The quiet row is Cast,
-Queue, Lyrics and Settings on tablets (Like sits beside the title), laid out centred (radio: Cast, then
-Equalizer, only when supported and not cast-blocked), and Cast, hidden from the top bar in this layout
-on touch, glows while casting. On the desktop stage the row
-holds no Cast (the top bar's icon glows) and `NowPlayingActionRow`'s
-`trailing` volume ends the cluster (radio: Equalizer if supported, then the
-volume).
-The phone's Just the Music body is its own column (cover centred in the room
-above the pinned controls, hidden under 80 dp; the title alone and centred, no
-Like beside it) ending on the phone grid below. The sheet's Sound section is replaced by
-`_NowPlayingQuickToggles` (`now_playing_quick_toggles.dart`): Equalizer, Instant
-Mix, Repeat and Speed tiles. Equalizer and Speed read
+The sheet's Sound section is replaced by `_NowPlayingQuickToggles`
+(`now_playing_quick_toggles.dart`) where the transport has no EQ, Mix, Repeat
+or Speed buttons (the desktop stage's Immersive lyrics strip): Equalizer,
+Instant Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
-available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`, anchored to the line or body that opened it). The desktop Mini Player window and compact-wide strip
+available while casting"; the tiles hide on radio. Holding the Modern title
+opens Track Info (`showMediaInfo`, anchored to the line or body that opened it). The desktop Mini Player window and compact-wide strip
 stay Classic.
 
 ### Now Playing phone layout
@@ -3633,7 +3616,7 @@ install only records the marker. A failure is logged and retried next launch.
 It then runs `applyNowPlayingDefaultsOnce` (row 3, value 1006, same lifetime).
 In one transaction with the marker, a settings row that still holds
 `now_playing_layout = 'classic'` and `now_playing_background = 'tinted'` with
-no selected Look moves to `coverFirst` and `artwork`; any other combination,
+no selected Look moves to `coverFirst` (Modern) and `artwork`; any other combination,
 or a selected Look, is kept. The column defaults are `coverFirst` and
 `artwork`; `from123To124` pins `'classic'` for 1.5.x upgraders so this step is
 the only place that decides who moves.
@@ -4210,19 +4193,16 @@ beside the rail and above the window bottom), built by `AppShell` when
 set (`showDesktopStage`). Clicking any cover on the player bar opens it (the
 bar's Lyrics button opens it on lyrics, `_openDesktopStage({lyrics})`); the
 chevron, Esc and the Mini Player button close it. N5b renders the stored
-`nowPlayingLayout` as four forms, picked by `desktopStageForm` from the stage
+`nowPlayingLayout` as three forms, picked by `desktopStageForm` from the stage
 body's width (window minus sidebar and docked panel): Classic is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
-row, so its volume row spans the column); Cover First is Backdrop (a centred
+row, so its volume row spans the column); Modern is Backdrop (a centred
 cover, the controls in one centred group beneath); Cover with What's Next is
 three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
 Side by side with the list folded under the controls from 860 to 1399, and
 hidden for radio and while the Queue panel is shown
 (`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
-Queue tab); Just the Music is minimal (its own quiet branch; cast leads the
-top-right buttons, Cast then the panel and Mini Player buttons, and the volume
-ends the centred quiet row, a 156 x 44 box 32 dp after the last action, or the
-icon-only mute button when the column is narrower than the whole cluster). Any stage under 860 px wide stacks like Backdrop. The
+Queue tab). Any stage under 860 px wide stacks like Backdrop. The
 Mini Player window and legacy desktop paths stay Classic.
 
 Lyrics mode (N5c) is a mode of the stage, not an inline swap: the bar's Lyrics
@@ -4231,7 +4211,7 @@ Fullscreen Mode Lyrics setting is ignored there (the stage is already full) and
 radio never shows it (a song to radio change also clears the flag).
 `_StageLyricsSwitcher` crossfades the rest body out and the lyrics body in
 (`MotionPolicy.tint`, a 12 px rise, instant under Reduce Motion). One body
-serves all four stored layouts (no Up Next): `_desktopLyricsBody` places the
+serves every stored layout (no Up Next): `_desktopLyricsBody` places the
 lyrics, the cover and the title block from `desktopLyricsGeometry` in body
 pixels (the area under the 56 px top bar), the Classic rest cover coming from
 `desktopStageRestCoverRect`. Lyrics Style (`lyrics_mode_style`) picks the look.
@@ -4244,15 +4224,13 @@ lyrics over the Artwork backdrop (`NowPlayingBackdrop.forceArtwork`, reported
 by the body after the frame; the stored Background is never written) and an 80
 px strip with a 48 px cover, title, a centred quiet transport over the seek bar
 and the actions, so Settings opens with the quick toggles. Cast stays in the
-top bar in both styles (stored Just the Music shows it there while in lyrics
-mode). On touch (N4) the same body serves landscape windows where the side
+top bar in both styles. On touch (N4) the same body serves landscape windows where the side
 panel fits (`touchSidePanelFits`, 1200 px and wider, not portrait): the screen
 computes `touchLyricsMode` from the window, not the body: opening the 400 px
 Queue and Info panel keeps the mode and only narrows the body, which drops the
 cover for header mode under 912 px (880 at 1280) while a 976 px body (1376)
-keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Cover First,
-Just the Music) goes through `stageOut` with the swipe detector on the rest
-body only, so a drag scrolls the lyrics. Cover First reserves the status bar
+keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Modern) goes through `stageOut` with the swipe detector on the rest
+body only, so a drag scrolls the lyrics. Modern reserves the status bar
 and top bar above its lyrics body. The strip has no volume (hardware buttons
 own it) and its Queue action opens the host's panel; its actions are 48 px and its
 transport buttons at least 44 px. Fullscreen Mode Lyrics is

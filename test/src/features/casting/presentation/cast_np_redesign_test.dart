@@ -200,12 +200,7 @@ void main() {
       (Size(320, 640), 1.3),
       (Size(320, 640), 2.0),
     ]) {
-      for (final layout in const <String>[
-        'classic',
-        'coverFirst',
-        'justTheMusic',
-        'upNext',
-      ]) {
+      for (final layout in const <String>['classic', 'coverFirst', 'upNext']) {
         testWidgets('$layout at ${size.width.toInt()}x${size.height.toInt()} '
             'text x$scale: the drag handle sits above the pill', (
           tester,

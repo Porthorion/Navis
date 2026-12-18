@@ -1,6 +1,6 @@
 part of 'now_playing_screen.dart';
 
-/// Cover above controls (Backdrop, minimal): the cover takes the height the
+/// Cover above controls (Backdrop): the cover takes the height the
 /// controls leave (down to [coverFloor]), slack splits around the pair.
 Widget _coverControlsStack({
   required double coverCap,
@@ -26,8 +26,7 @@ Widget _coverControlsStack({
   ),
 );
 
-/// The desktop stage body (N5a, N5b) for Classic, Backdrop and Up Next; Just
-/// the Music renders through its own quiet branch. [form] picks the
+/// The desktop stage body (N5a, N5b) for Classic, Backdrop and Up Next. [form] picks the
 /// arrangement: the cover, the controls column (title block, chip, seek,
 /// transport, actions with the volume on the column's end edge) and, for the
 /// Up Next forms, the list. No vertical-drag detector: a mouse drag must not
@@ -65,7 +64,7 @@ Widget _desktopStageBody({
   final w = constraints.maxWidth;
 
   if (form == DesktopStageForm.backdrop) {
-    final g = desktopStageStackGeometry(constraints.biggest, minimal: false);
+    final g = desktopStageStackGeometry(constraints.biggest);
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(48, 8, 48, 48),
       child: _coverControlsStack(

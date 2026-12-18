@@ -525,9 +525,8 @@ void main() {
     ) async {
       const names = <String, String>{
         'classic': 'Classic',
-        'coverFirst': 'Cover First',
+        'coverFirst': 'Modern',
         'upNext': "Cover with What's Next",
-        'justTheMusic': 'Just the Music',
       };
       for (final MapEntry(:key, :value) in names.entries) {
         await pumpLayout(tester, layout: key);
@@ -537,8 +536,8 @@ void main() {
       }
     });
 
-    testWidgets('layouts differ: Cover First fills the width, Just the Music '
-        'has no seek bar, What\'s Next adds rows', (tester) async {
+    testWidgets('layouts differ: Modern fills the width, What\'s Next adds '
+        'rows', (tester) async {
       Size cover() => tester.getSize(sampleCover().first);
       Size phone(String layout) => tester.getSize(schematic(layout));
       await pumpLayout(tester, layout: 'classic');
@@ -548,21 +547,24 @@ void main() {
       expect(cover().width, greaterThan(classicCover));
       await pumpLayout(tester, layout: 'upNext');
       expect(sampleCover(), findsNWidgets(3));
-      await pumpLayout(tester, layout: 'justTheMusic');
-      expect(sampleCover(), findsOneWidget);
     });
 
-    testWidgets('a phone draws a stored upNext as Cover First', (tester) async {
+    testWidgets('a phone draws a stored upNext as Modern', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 844));
       await pumpLayout(tester, layout: 'upNext');
-      expect(find.text('Cover First'), findsOneWidget);
+      expect(find.text('Modern'), findsOneWidget);
       expect(schematic('coverFirst'), findsOneWidget);
       expect(schematic('upNext'), findsNothing);
     });
 
-    testWidgets('an unknown stored layout draws Cover First', (tester) async {
+    testWidgets('a retired or unknown stored layout draws Modern', (
+      tester,
+    ) async {
+      await pumpLayout(tester, layout: 'justTheMusic');
+      expect(find.text('Modern'), findsOneWidget);
+      expect(schematic('coverFirst'), findsOneWidget);
       await pumpLayout(tester, layout: 'sideways');
-      expect(find.text('Cover First'), findsOneWidget);
+      expect(find.text('Modern'), findsOneWidget);
       expect(schematic('coverFirst'), findsOneWidget);
     });
 

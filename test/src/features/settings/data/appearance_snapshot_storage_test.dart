@@ -171,15 +171,32 @@ void main() {
         .getSettings();
     final after = await applyLook(database, {
       ...AppearanceSnapshot.capture(before).toJson(),
-      'nowPlayingLayout': 'justTheMusic',
+      'nowPlayingLayout': 'classic',
       'nowPlayingTitleAlign': 'start',
       'lyricsModeStyle': 'coverStays',
     });
-    expect(after.nowPlayingLayout, 'justTheMusic');
+    expect(after.nowPlayingLayout, 'classic');
     expect(after.nowPlayingTitleAlign, 'start');
     expect(after.lyricsModeStyle, 'coverStays');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
+
+  test(
+    'a Look saved with the retired Just the Music layout applies Modern',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final before = await SettingsRepository(database.appSettingsDao)
+          .getSettings();
+      await database.appSettingsDao.updateNowPlayingLayout('classic');
+      final after = await applyLook(database, {
+        ...AppearanceSnapshot.capture(before).toJson(),
+        'nowPlayingLayout': 'justTheMusic',
+      });
+      expect(after.nowPlayingLayout, 'coverFirst');
+    },
+    skip: !sqliteAvailable,
+  );
 
   test('applying a Look without the mini player or Now Playing keys keeps '
       'the stored values', () async {
