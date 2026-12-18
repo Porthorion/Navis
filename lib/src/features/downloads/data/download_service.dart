@@ -36,8 +36,6 @@ import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/player/data/lyrics_resolver.dart';
-import 'package:navis/src/features/player/data/playback_source_resolver.dart'
-    show isLosslessPlaybackFormat;
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -51,6 +49,14 @@ import 'package:path/path.dart' as p;
 
 /// Maximum number of automatic retries before marking a download as failed.
 const int maxRetries = 3;
+
+/// Every audio suffix a Navidrome download can carry: downloads keep the
+/// server's original suffix, so this is wider than what Navis plays itself.
+const _audioExtensions = <String>{
+  'mp3', 'flac', 'm4a', 'm4b', 'mp4', 'aac', 'alac', 'ogg', 'oga', 'opus', //
+  'spx', 'wav', 'wma', 'mpc', 'ape', 'wv', 'aif', 'aiff', 'dsf', 'dff', //
+  'tta', 'mka', 'webm', 'caf', '3gp', 'amr', 'ac3', 'dts',
+};
 
 typedef _RelocatedPermanentDownload = ({
   CachedTracksTableData entry,
@@ -1043,13 +1049,15 @@ class DownloadService {
       final preview = await import.preview(root, trustOwnFolder: true);
       // Only audio: the root can hold the user's own files (iOS shows it in
       // Files), and a file that is never registered must not hold re-adoption
-      // open either. An unreadable entry has no usable extension and still
-      // keeps the marker.
+      // open either. A recognized file is Navis's own whatever its suffix, and
+      // an unreadable entry keeps the marker because it cannot be checked.
       final items = [
         for (final item in preview.items)
           if (item.disposition ==
                   PermanentDownloadImportDisposition.inaccessible ||
-              _isAudioFormat(item.format))
+              item.disposition ==
+                  PermanentDownloadImportDisposition.recognized ||
+              _audioExtensions.contains(item.format.toLowerCase()))
             item,
       ];
       final identity = await DownloadRootIdentity.resolve(root.path);
@@ -4175,12 +4183,6 @@ class DownloadService {
         .substring(0, 8);
     return '$artist/$title [$identity].${safeFileExtension(format)}';
   }
-
-  /// A format Navis plays: the one list [_mimeTypeFor] maps plus the lossless
-  /// ones playback knows.
-  bool _isAudioFormat(String format) =>
-      _mimeTypeFor(format) != 'application/octet-stream' ||
-      isLosslessPlaybackFormat(format);
 
   String _mimeTypeFor(String format) => switch (format.toLowerCase()) {
     'flac' => 'audio/flac',

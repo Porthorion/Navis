@@ -452,6 +452,25 @@ void main() {
     expect(marker().existsSync(), isFalse);
   });
 
+  test('every audio format the server may serve is registered', () async {
+    final audio = [
+      for (final ext in ['wma', 'mpc', 'oga', 'webm', 'ape'])
+        put('Mystery/Track.$ext'),
+    ];
+    final pdf = put('Documents/taxes.pdf');
+    final jpg = put('Documents/photo.jpg');
+
+    await buildService().readoptAfterRepair(registerUnmatched: true);
+
+    final entries = await database.cacheDao.getPermanentEntries();
+    expect(
+      entries.map((e) => e.filePath).toSet(),
+      audio.map((f) => f.path).toSet(),
+    );
+    expect(pdf.existsSync() && jpg.existsSync(), isTrue);
+    expect(marker().existsSync(), isFalse);
+  });
+
   test('without .readopt it does nothing', () async {
     marker().deleteSync();
     put('Mystery/Unknown.mp3');

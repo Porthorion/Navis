@@ -101,7 +101,10 @@ class DatabaseRepairController extends Notifier<DatabaseRepairStatus> {
 /// The folder holding the database and its `.corrupt` sets.
 final databaseDataFolderProvider = Provider<Future<Directory> Function()>(
   (ref) =>
-      () async => (await resolveDatabaseFile()).parent,
+      () async =>
+          (await (ref.read(navisDatabaseProvider).databaseFile ??
+                  resolveDatabaseFile()))
+              .parent,
 );
 
 /// What Get help copies: enough to diagnose, never a statement's arguments.

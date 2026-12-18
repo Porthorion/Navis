@@ -2487,12 +2487,19 @@ class _ReopeningExecutor extends QueryExecutor {
 
   /// Resolved once: every reopen, damage check and marker uses this file, so
   /// a later legacy-location move can never redirect them.
-  File? _file;
+  Future<File>? _fileFuture;
 
   /// Non-null while proven damage blocks this executor.
   final damage = ValueNotifier<DatabaseDamage?>(null);
 
-  Future<File> _resolve() async => _file ??= await _resolveFile();
+  Future<File> _resolve() => _fileFuture ??= () async {
+    try {
+      return await _resolveFile();
+    } on Object {
+      _fileFuture = null; // a failed resolve is retried, as before
+      rethrow;
+    }
+  }();
 
   Future<QueryExecutor> _opener() async =>
       NavisDatabase._openFileConnection(await _resolve(), _busyLimit);
