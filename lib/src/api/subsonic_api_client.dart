@@ -369,10 +369,18 @@ class SubsonicApiClient {
       query: {'id': seedSongId, 'count': count},
       cancelToken: cancelToken,
     );
-    return [
-      for (final match in _asMapList(root['sonicMatch']))
-        Song.fromJson(_asMap(match['entry'])),
-    ];
+    // A malformed match is skipped, not fatal, and the seed itself is never
+    // returned as its own neighbour.
+    final songs = <Song>[];
+    for (final match in _asMapList(root['sonicMatch'])) {
+      try {
+        final song = Song.fromJson(_asMap(match['entry']));
+        if (song.id != seedSongId) songs.add(song);
+      } on Object catch (error) {
+        AppLogger.debug('sonicSimilarity: skipped a malformed match: $error');
+      }
+    }
+    return songs;
   }
 
   /// Generic server similarity without endpoint fallback. A caller can

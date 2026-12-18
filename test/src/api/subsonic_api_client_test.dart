@@ -120,6 +120,18 @@ void main() {
       expect(paths, ['/rest/getSonicSimilarTracks.view']);
     });
 
+    test('skips malformed matches and the seed itself', () async {
+      final answer = sonic(['seed', 'a']);
+      (answer['sonicMatch'] as List).insert(1, <String, dynamic>{
+        'similarity': 0.5,
+      });
+      final (client, _) = clientWith(true, {
+        '/rest/getSonicSimilarTracks.view': answer,
+      });
+      final songs = await client.getSonicSimilarTracks('seed');
+      expect(songs.map((s) => s.id), ['a']);
+    });
+
     test('capable: getSimilarSongs2 returns sonic results', () async {
       final (client, paths) = clientWith(true, {
         '/rest/getSonicSimilarTracks.view': sonic(['s1']),
