@@ -896,13 +896,14 @@ class _ArtistResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchArtistsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: artists.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchArtistsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: artists.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map((artist) {
           final isRemote = isExternalCatalogSource(
             id: artist.id,
@@ -1105,13 +1106,14 @@ class _PlaylistResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchPlaylistsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: playlists.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchPlaylistsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: playlists.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map(
           (playlist) => _collectionRow(
             desktopMode: desktopMode,
@@ -1169,13 +1171,14 @@ class _RadioResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchRadioSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: stations.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchRadioSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: stations.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map((station) {
           final playing = activeStationId == station.id;
           void toggle() =>
@@ -1232,13 +1235,14 @@ class _AlbumResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchAlbumsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: albums.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchAlbumsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: albums.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map((album) {
           final isRemote = isExternalCatalogSource(
             id: album.id,
@@ -1315,13 +1319,14 @@ class _SongResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchSongsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: songs.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchSongsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: songs.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         if (expanded && visible.isNotEmpty)
           AdaptiveTrackHeader(actionExtent: desktopMode ? null : 0),
         ...visible.asMap().entries.map((entry) {
