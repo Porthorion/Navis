@@ -2,7 +2,10 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/search_text.dart';
 
-enum SearchRelevanceTier { exact, prefix, substring, tokens, other }
+/// [initials] (artists only) labels an abbreviation match ("ratm" for "Rage
+/// Against the Machine"). It ranks in [prefix]'s tier, ahead of a plain prefix
+/// match once popularity ties (see [rankSearchResult]).
+enum SearchRelevanceTier { exact, initials, prefix, substring, tokens, other }
 
 SearchRelevanceTier searchRelevanceTier(String field, String query) {
   final normalizedField = foldSearchLetters(field.toLowerCase());
@@ -22,6 +25,18 @@ SearchRelevanceTier searchRelevanceTier(String field, String query) {
   return SearchRelevanceTier.other;
 }
 
+/// [searchRelevanceTier] for an artist [name]: an abbreviation of the name
+/// ([initialsQuery], [artistInitials]) is [SearchRelevanceTier.initials]
+/// unless the name matches exactly.
+SearchRelevanceTier artistRelevanceTier(String name, String query) {
+  final tier = searchRelevanceTier(name, query);
+  if (tier == SearchRelevanceTier.exact) return tier;
+  final wanted = initialsQuery(query);
+  return wanted != null && artistInitials(name).contains(wanted)
+      ? SearchRelevanceTier.initials
+      : tier;
+}
+
 /// How popular Deezer finds the items of a search, by item id and type: 0 is
 /// the most popular. An item missing here is unranked.
 class SearchPopularity {
@@ -39,9 +54,16 @@ class SearchPopularity {
 /// Orders unranked items after every ranked one.
 const int _unranked = 1 << 30;
 
+/// The tier [tier] sorts in: an initials match shares [prefix]'s tier.
+int _sortTier(SearchRelevanceTier tier) =>
+    (tier == SearchRelevanceTier.initials ? SearchRelevanceTier.prefix : tier)
+        .index;
+
 /// Ranks [result] by text relevance, then source and server order. With
 /// [popularity], Deezer's rank breaks ties inside a relevance tier, ahead of
-/// source: ranked items first by rank, unranked after. Without it, or with
+/// source: ranked items first by rank, unranked after. An initials match
+/// ("ratm") shares the prefix tier and leads plain prefix matches once
+/// popularity ties. Without it, or with
 /// nothing ranked, the order is exactly the one without popularity.
 SearchResult3 rankSearchResult(
   SearchResult3 result,
@@ -54,6 +76,7 @@ SearchResult3 rankSearchResult(
     required String Function(T) id,
     required String Function(T) label,
     required bool? Function(T) isExternal,
+    SearchRelevanceTier Function(String, String) tier = searchRelevanceTier,
   }) {
     final indexed = List<(int, T)>.generate(
       items.length,
@@ -62,16 +85,21 @@ SearchResult3 rankSearchResult(
     indexed.sort((left, right) {
       final leftItem = left.$2;
       final rightItem = right.$2;
-      final relevanceDifference = searchRelevanceTier(
-        label(leftItem),
-        query,
-      ).index.compareTo(searchRelevanceTier(label(rightItem), query).index);
+      final leftTier = tier(label(leftItem), query);
+      final rightTier = tier(label(rightItem), query);
+      final relevanceDifference = _sortTier(leftTier)
+          .compareTo(_sortTier(rightTier));
       if (relevanceDifference != 0) return relevanceDifference;
 
       if (ranks != null && ranks.isNotEmpty) {
         final popularityDifference = (ranks[id(leftItem)] ?? _unranked)
             .compareTo(ranks[id(rightItem)] ?? _unranked);
         if (popularityDifference != 0) return popularityDifference;
+      }
+
+      if (leftTier != rightTier) {
+        if (leftTier == SearchRelevanceTier.initials) return -1;
+        if (rightTier == SearchRelevanceTier.initials) return 1;
       }
 
       final sourceDifference =
@@ -97,6 +125,7 @@ SearchResult3 rankSearchResult(
       id: (artist) => artist.id,
       label: (artist) => artist.name,
       isExternal: (artist) => artist.isExternal,
+      tier: artistRelevanceTier,
     ),
     albums: rank(
       result.albums,
