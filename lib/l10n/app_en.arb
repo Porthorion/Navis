@@ -1765,6 +1765,7 @@
   "downloadsDownloadedEmpty": "No Downloaded Tracks",
   "downloadsDownloadedEmptySubtitle": "Downloaded tracks will appear here.",
   "downloadsRemoveAction": "Remove Download",
+  "downloadsNotOnServerBadge": "Not on your server",
   "downloadsOpenFolderAction": "Open Downloaded Folder",
   "downloadsOpenFolderError": "Could not open the downloaded folder.",
   "downloadsRedownloadQueued": "Queued for re-download",

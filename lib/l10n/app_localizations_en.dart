@@ -3862,6 +3862,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsRemoveAction => 'Remove Download';
 
   @override
+  String get downloadsNotOnServerBadge => 'Not on your server';
+
+  @override
   String get downloadsOpenFolderAction => 'Open Downloaded Folder';
 
   @override

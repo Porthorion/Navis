@@ -169,6 +169,130 @@ void main() {
     }
   }
 
+  // #964 P3b: a download whose song is no longer on the server (a retained
+  // download, or a file the repair registered in place) is labelled, plays
+  // from its file, and cannot be "re-downloaded at another quality" (that
+  // action deletes the file first and the enqueue is then skipped).
+  for (final desktop in <bool>[false, true]) {
+    testWidgets(
+      'not-on-server download is labelled, plays and has no Change Quality '
+      '(${desktop ? 'desktop menu' : 'sheet'})',
+      (tester) async {
+        const size = Size(900, 700);
+        setAdaptiveTestViewport(tester, size);
+        final songs = <SongsTableData>[
+          SongsTableData(
+            id: 'local-file-1',
+            title: 'Unmatched song',
+            serverDeletedAt: DateTime(2026, 12),
+            isProvisional: false,
+            isExternal: false,
+          ),
+          const SongsTableData(
+            id: 'server-1',
+            title: 'Server song',
+            isProvisional: false,
+            isExternal: false,
+          ),
+        ];
+        final tracks = [
+          for (final song in songs)
+            CachedTracksTableData(
+              songId: song.id,
+              filePath: '/tmp/${song.id}.mp3',
+              storageKind: 'filesystem',
+              fileSize: 1000000,
+              format: 'mp3',
+              bitRate: 320,
+              lastAccessedAt: DateTime(2026),
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+            ),
+        ];
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: withTestDatabase(
+              database,
+              overrides: [
+                downloadFolderProblemProvider.overrideWithValue(
+                  const AsyncData(null),
+                ),
+                albumQueueEnabledProvider.overrideWithValue(false),
+                queueProvider.overrideWith(QueueReplaceSpy.new),
+                downloadQueueProvider.overrideWithValue(
+                  const AsyncData(<DownloadQueueTableData>[]),
+                ),
+                permanentCachedTracksProvider.overrideWithValue(
+                  AsyncData(tracks),
+                ),
+                downloadRelatedSongsProvider.overrideWith(
+                  (ref) => Stream.value({for (final s in songs) s.id: s}),
+                ),
+                songByIdProvider.overrideWith(
+                  (ref, id) =>
+                      Stream.value(songs.firstWhere((s) => s.id == id)),
+                ),
+              ],
+            ),
+            child: MaterialApp(
+              theme: testTheme(),
+              localizationsDelegates: navisLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: AdaptiveContextScope(
+                adaptiveContext: resolveAdaptiveContext(
+                  desktopRuntime: desktop,
+                  viewportSize: size,
+                  safePadding: EdgeInsets.zero,
+                ),
+                child: const DownloadsScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Downloaded'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Not on your server · MP3'), findsOneWidget);
+
+        Future<void> openMenu(String title) async {
+          if (desktop) {
+            final gesture = await tester.startGesture(
+              tester.getCenter(find.text(title)),
+              kind: PointerDeviceKind.mouse,
+              buttons: kSecondaryButton,
+            );
+            await gesture.up();
+          } else {
+            await tester.longPress(find.text(title));
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await openMenu('Server song');
+        expect(find.text('Change Download Quality'), findsOneWidget);
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+
+        await openMenu('Unmatched song');
+        expect(find.text('Play Now'), findsOneWidget);
+        expect(find.text('Remove Download'), findsOneWidget);
+        expect(find.text('Change Download Quality'), findsNothing);
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Unmatched song'));
+        await tester.pumpAndSettle();
+        final queue = ProviderScope.containerOf(
+          tester.element(find.byType(DownloadsScreen)),
+        ).read(queueProvider.notifier) as QueueReplaceSpy;
+        expect(queue.lastReplaceIds, <String>['local-file-1']);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  }
+
   for (final inFilesApp in [true, false]) {
     testWidgets(
       'settings ${inFilesApp ? 'show the Files app note instead of' : 'keep'} '

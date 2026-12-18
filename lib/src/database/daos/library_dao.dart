@@ -3308,12 +3308,21 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     }
   }
 
+  /// Local-only songs (server-deleted or registered from a file no catalog
+  /// song matched) that own a permanent download. The server cannot give
+  /// these rows back, so a library reset keeps them as they are.
+  static const _localOnlyDownloadIds =
+      'SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
+      'AND id IN (SELECT song_id FROM cached_tracks '
+      "WHERE cache_type = 'permanent')";
+
   Future<void> clearLibraryData() async {
     await transaction(() async {
       // Song deletion cascades to listening history and pending submissions too.
       // Keep user-owned references while server metadata is re-fetched.
       await customUpdate(
-        'DELETE FROM songs WHERE id NOT IN '
+        'DELETE FROM songs WHERE id NOT IN ($_localOnlyDownloadIds) '
+        'AND id NOT IN '
         '(SELECT song_id FROM play_queue_items) '
         'AND id NOT IN (SELECT ps.song_id FROM playlist_songs ps '
         'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1) '
@@ -3331,8 +3340,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {songGenreIndexTable},
         updateKind: UpdateKind.delete,
       );
-      await update(songsTable)
-          .write(const SongsTableCompanion(isProvisional: Value(true)));
+      await customUpdate(
+        'UPDATE songs SET is_provisional = 1 '
+        'WHERE id NOT IN ($_localOnlyDownloadIds)',
+        updates: {songsTable},
+        updateKind: UpdateKind.update,
+      );
       await (update(songsTable)..where(
             (table) =>
                 table.isExternal.equals(false) & table.serverDeletedAt.isNull(),

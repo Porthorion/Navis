@@ -6081,6 +6081,12 @@ abstract class AppLocalizations {
   /// **'Remove Download'**
   String get downloadsRemoveAction;
 
+  /// No description provided for @downloadsNotOnServerBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on your server'**
+  String get downloadsNotOnServerBadge;
+
   /// No description provided for @downloadsOpenFolderAction.
   ///
   /// In en, this message translates to:
