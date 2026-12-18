@@ -5,6 +5,7 @@ import 'package:navis/src/common_widgets/async_body.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
@@ -133,16 +134,29 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
     setState(() {});
   }
 
-  void _play(List<SongsTableData> songs, {bool shuffle = false}) {
+  Future<void> _play(
+    List<SongsTableData> songs, {
+    bool shuffle = false,
+  }) async {
     if (songs.isEmpty) return;
-    final ids = songs.map((s) => s.id).toList();
-    final queue = ref.read(queueProvider.notifier);
-    queue.fireAndForget(
-      () => shuffle
-          ? queue.replace((List<String>.of(ids)..shuffle()), originalOrder: ids)
-          : queue.replace(ids),
-      label: 'playNow',
-    );
+    final toQueue = List<SongsTableData>.of(songs);
+    if (shuffle) toQueue.shuffle();
+    try {
+      await ref
+          .read(queueProvider.notifier)
+          .replaceWithTableData(
+            toQueue,
+            autoPlay: true,
+            originalOrder: shuffle ? songs.map((s) => s.id).toList() : null,
+          );
+    } on Object {
+      if (!mounted) return;
+      showAppNotice(
+        context,
+        message: AppLocalizations.of(context)!.playbackActionFailed,
+        level: AppNoticeLevel.error,
+      );
+    }
   }
 
   @override
@@ -150,13 +164,13 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
     final l10n = AppLocalizations.of(context)!;
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final tracksAsync = ref.watch(permanentCachedTracksProvider);
-    final songsById =
-        ref.watch(downloadRelatedSongsProvider).asData?.value ??
-        const <String, SongsTableData>{};
-    final queue =
-        ref.watch(downloadQueueProvider).asData?.value ??
-        const <DownloadQueueTableData>[];
-    final summary = summarizeDownloading(queue);
+    final songsAsync = ref.watch(downloadRelatedSongsProvider);
+    final songsById = songsAsync.asData?.value;
+    // Albums first; never a page the user hid, and never this one.
+    final browseTarget = ref
+        .watch(visibleLibrarySectionsProvider)
+        .where((s) => s != LibrarySection.downloaded)
+        .firstOrNull;
 
     return AsyncBody(
       value: tracksAsync,
@@ -164,11 +178,19 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
       errorTitle: l10n.downloadsErrorLoadingQueue,
       onRetry: () => ref.invalidate(permanentCachedTracksProvider),
       data: (tracks) {
-        // A download whose song row is gone has nothing to show; the
-        // Downloads screen still lists it. Not-on-server songs keep their row.
+        // Songs not loaded yet must not read as "nothing downloaded".
+        if (tracks.isNotEmpty && songsById == null && songsAsync.isLoading) {
+          return const ShimmerListPage(
+            count: 8,
+            songRows: true,
+            songBadge: true,
+          );
+        }
+        // A download whose song row is gone keeps its row, titled by its id
+        // like the Downloads screen does.
         final rows = <(CachedTracksTableData, SongsTableData)>[
           for (final t in tracks)
-            if (songsById[t.songId] case final song?) (t, song),
+            (t, songsById?[t.songId] ?? _songlessDownload(t)),
         ];
         final query = _query;
         final normalized = normalizeSearchText(query);
@@ -184,7 +206,7 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                   )
                   .toList(growable: false);
         final songs = filtered.map((r) => r.$2).toList(growable: false);
-        final showFilterField = !desktopMode && rows.isNotEmpty;
+        final showFilterField = !desktopMode && tracks.isNotEmpty;
         // A hidden field must not keep filtering rows that appear later.
         if (!showFilterField && _filterController.text.isNotEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -210,31 +232,35 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
               controller: widget.scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
-                if (!summary.isEmpty)
-                  SliverToBoxAdapter(
-                    child: _DownloadingSection(
-                      summary: summary,
-                      compact: compact,
-                    ),
-                  ),
-                if (rows.isEmpty)
+                SliverToBoxAdapter(
+                  child: _DownloadingSection(compact: compact),
+                ),
+                if (tracks.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: EmptyState(
                       title: l10n.libraryDownloadedEmptyTitle,
                       subtitle: l10n.libraryDownloadedEmptySubtitle,
                       icon: Icons.download_done_outlined,
-                      action: FilledButton.tonalIcon(
-                        style: NavisColorStyleData.tonalStyleOf(context),
-                        key: const ValueKey<String>('downloadedBrowseAlbums'),
-                        onPressed: () => NavService.openLibrarySection(
-                          context,
-                          ref,
-                          LibrarySection.albums,
-                        ),
-                        icon: const Icon(Icons.album_outlined),
-                        label: Text(l10n.libraryDownloadedBrowseAlbums),
-                      ),
+                      action: browseTarget == null
+                          ? null
+                          : FilledButton.tonalIcon(
+                              style: NavisColorStyleData.tonalStyleOf(context),
+                              key: const ValueKey<String>(
+                                'downloadedBrowseAlbums',
+                              ),
+                              onPressed: () => NavService.openLibrarySection(
+                                context,
+                                ref,
+                                browseTarget,
+                              ),
+                              icon: const Icon(Icons.library_music_outlined),
+                              label: Text(
+                                l10n.libraryDownloadedBrowse(
+                                  _sectionLabel(l10n, browseTarget),
+                                ),
+                              ),
+                            ),
                     ),
                   )
                 else if (filtered.isEmpty)
@@ -345,16 +371,42 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
   }
 }
 
+/// A display row for a download whose song row is gone: the id as the title,
+/// like the Downloads screen.
+SongsTableData _songlessDownload(CachedTracksTableData track) => SongsTableData(
+  id: track.songId,
+  title: track.songId,
+  artistName: '',
+  isProvisional: false,
+  isExternal: false,
+);
+
+String _sectionLabel(AppLocalizations l10n, LibrarySection section) =>
+    switch (section) {
+      LibrarySection.albums => l10n.libraryTabAlbums,
+      LibrarySection.liked => l10n.libraryTabLiked,
+      LibrarySection.artists => l10n.libraryTabArtists,
+      LibrarySection.genres => l10n.libraryTabGenres,
+      LibrarySection.playlists => l10n.navPlaylists,
+      LibrarySection.radio => l10n.navRadio,
+      LibrarySection.downloaded => l10n.downloadsTabDownloaded,
+    };
+
 /// "Downloading" above the songs: queue rows, or one line past three
 /// running transfers. Both open the Queue tab of Downloads.
 class _DownloadingSection extends ConsumerWidget {
-  const new({required this.summary, required this.compact});
+  const new({required this.compact});
 
-  final DownloadingSummary summary;
   final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Watched here so queue progress rebuilds only this section.
+    final summary = summarizeDownloading(
+      ref.watch(downloadQueueProvider).asData?.value ??
+          const <DownloadQueueTableData>[],
+    );
+    if (summary.isEmpty) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;
     void openQueue() =>
         NavService.openSettingsPage(context, ref, SettingsPage.downloads);

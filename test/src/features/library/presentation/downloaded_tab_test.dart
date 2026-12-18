@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/presentation/downloaded_tab.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -52,6 +57,19 @@ DownloadQueueTableData _queued(
   retryCount: 0,
 );
 
+/// A queue whose replacement always fails, like a playback error.
+class _FailingQueue extends QueueReplaceSpy {
+  @override
+  Future<void> replaceWithTableData(
+    List<SongsTableData> songs, {
+    int startIndex = 0,
+    bool autoPlay = true,
+    bool expandMatchFlows = true,
+    bool notifyMixSessionReset = true,
+    List<String>? originalOrder,
+  }) async => throw StateError('no playback');
+}
+
 void main() {
   late NavisDatabase database;
   setUp(() => database = createTestDatabase());
@@ -65,6 +83,10 @@ void main() {
     double scale = 1,
     Size size = const Size(390, 844),
     bool desktop = false,
+    Stream<Map<String, SongsTableData>>? songsStream,
+    List<LibrarySection>? visibleSections,
+    AppNoticeController? notices,
+    QueueReplaceSpy Function()? queueFactory,
   }) async {
     setAdaptiveTestViewport(tester, size);
     final cached = tracks ?? songs.map((s) => _track(s.id)).toList();
@@ -74,7 +96,7 @@ void main() {
           database,
           overrides: [
             albumQueueEnabledProvider.overrideWithValue(false),
-            queueProvider.overrideWith(QueueReplaceSpy.new),
+            queueProvider.overrideWith(queueFactory ?? QueueReplaceSpy.new),
             downloadQueueProvider.overrideWithValue(AsyncData(queue)),
             permanentCachedTracksProvider.overrideWithValue(AsyncData(cached)),
             permanentCacheStatsProvider.overrideWithValue(
@@ -86,8 +108,11 @@ void main() {
               ),
             ),
             downloadRelatedSongsProvider.overrideWith(
-              (ref) => Stream.value({for (final s in songs) s.id: s}),
+              (ref) =>
+                  songsStream ?? Stream.value({for (final s in songs) s.id: s}),
             ),
+            if (visibleSections != null)
+              visibleLibrarySectionsProvider.overrideWithValue(visibleSections),
             songByIdProvider.overrideWith(
               (ref, id) =>
                   Stream.value(songs.where((s) => s.id == id).firstOrNull),
@@ -109,13 +134,21 @@ void main() {
                 viewportSize: size,
                 safePadding: EdgeInsets.zero,
               ),
-              child: const Scaffold(body: DownloadedTabContent()),
+              child: AppNoticeScope(
+                notifier: notices ?? AppNoticeController(),
+                child: const Scaffold(body: DownloadedTabContent()),
+              ),
             ),
           ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // A still-loading page shimmers forever.
+    if (songsStream == null) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     return ProviderScope.containerOf(
       tester.element(find.byType(DownloadedTabContent)),
     ).read(queueProvider.notifier) as QueueReplaceSpy;
@@ -227,6 +260,75 @@ void main() {
     expect(find.text('Download Your First Track'), findsOneWidget);
     expect(find.text('Browse Albums'), findsOneWidget);
     expect(find.byTooltip('Play'), findsNothing);
+  });
+
+  testWidgets('no empty state while the songs are still loading', (
+    tester,
+  ) async {
+    final never = StreamController<Map<String, SongsTableData>>();
+    addTearDown(never.close);
+    await pump(
+      tester,
+      tracks: [_track('a')],
+      songsStream: never.stream,
+    );
+    expect(find.text('Download Your First Track'), findsNothing);
+    expect(find.byType(ShimmerListPage), findsOneWidget);
+  });
+
+  testWidgets('a download without a song row is still listed', (tester) async {
+    final queue = await pump(
+      tester,
+      songs: [_song('a', 'Nights')],
+      tracks: [_track('a'), _track('orphan')],
+    );
+    expect(find.text('Download Your First Track'), findsNothing);
+    expect(find.text('Nights'), findsOneWidget);
+    expect(find.text('orphan'), findsOneWidget);
+    await tester.tap(find.text('orphan'));
+    await tester.pumpAndSettle();
+    expect(queue.lastReplaceIds, <String>['orphan']);
+  });
+
+  testWidgets('Browse points at the first visible page, never a hidden one', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      visibleSections: const [
+        LibrarySection.artists,
+        LibrarySection.downloaded,
+      ],
+    );
+    expect(find.text('Browse Artists'), findsOneWidget);
+    expect(find.text('Browse Albums'), findsNothing);
+  });
+
+  testWidgets('Browse is hidden when no other page is visible', (tester) async {
+    await pump(tester, visibleSections: const [LibrarySection.downloaded]);
+    expect(find.text('Download Your First Track'), findsOneWidget);
+    expect(find.byKey(const ValueKey('downloadedBrowseAlbums')), findsNothing);
+    expect(find.textContaining('Browse'), findsNothing);
+  });
+
+  testWidgets('Play shows the playback notice when the queue fails', (
+    tester,
+  ) async {
+    final notices = AppNoticeController();
+    addTearDown(notices.dispose);
+    await pump(
+      tester,
+      songs: [_song('a', 'Nights')],
+      notices: notices,
+      queueFactory: _FailingQueue.new,
+    );
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pumpAndSettle();
+    expect(notices.notice?.level, AppNoticeLevel.error);
+    expect(
+      notices.notice?.message,
+      lookupAppLocalizations(const Locale('en')).playbackActionFailed,
+    );
   });
 
   testWidgets('a download that is not on the server shows and plays', (

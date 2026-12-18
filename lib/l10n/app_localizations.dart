@@ -6471,11 +6471,11 @@ abstract class AppLocalizations {
   /// **'Tap the download icon on any song or album. Downloaded music plays without a connection.'**
   String get libraryDownloadedEmptySubtitle;
 
-  /// No description provided for @libraryDownloadedBrowseAlbums.
+  /// No description provided for @libraryDownloadedBrowse.
   ///
   /// In en, this message translates to:
-  /// **'Browse Albums'**
-  String get libraryDownloadedBrowseAlbums;
+  /// **'Browse {section}'**
+  String libraryDownloadedBrowse(String section);
 
   /// No description provided for @downloadsSearchNoResults.
   ///

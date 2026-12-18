@@ -207,6 +207,25 @@ const List<ChangelogVersion> changelogs = [
         'Settings > Appearance > Page Visibility',
         type: ChangelogEntryType.newFeature,
       ),
+      ChangelogEntry(
+        'Search finds artists by their initials, such as "rhcp" for Red Hot '
+        'Chili Peppers. With Deezer search on, library artists that Deezer '
+        'names differently are found too',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'If your server offers sonic similarity (AudioMuse), Server Mix, '
+        'Same Vibes and Home recommendations use it to pick songs that sound '
+        'alike. Same Vibes still uses Deezer by default, and Navis falls back '
+        'quietly when the server cannot answer',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Changing the pitch no longer dulls the treble or adds harsh '
+        'distortion',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),

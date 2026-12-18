@@ -4130,7 +4130,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap the download icon on any song or album. Downloaded music plays without a connection.';
 
   @override
-  String get libraryDownloadedBrowseAlbums => 'Browse Albums';
+  String libraryDownloadedBrowse(String section) {
+    return 'Browse $section';
+  }
 
   @override
   String downloadsSearchNoResults(String query) {
