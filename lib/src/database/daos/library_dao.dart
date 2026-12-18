@@ -3873,6 +3873,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<List<ArtistsTableData>> searchArtistsLocal(
     String query, {
     int limit = 20,
+    bool includeInitials = false,
   }) async {
     final folded = foldSearchLetters(query.trim().toLowerCase());
     if (folded.isEmpty || limit < 1) return const <ArtistsTableData>[];
@@ -3887,6 +3888,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       limit,
       artistsTable,
     );
+    if (includeInitials) ids.addAll(await _artistIdsByInitials(query, ids));
     if (ids.isEmpty) return const <ArtistsTableData>[];
     final rows = {
       for (final row in await (select(
@@ -3895,6 +3897,31 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         row.id: row,
     };
     return [for (final id in ids) rows[id]!];
+  }
+
+  /// Up to [kMaxInitialsMatches] artists whose initials include [query] (see
+  /// [initialsQuery]), not in [found], by name. They go after the name
+  /// matches whatever [searchArtistsLocal]'s limit. Derived at query time, no
+  /// stored column, only for a short single-word query. The SQL does no
+  /// prefilter (any first-character test disagrees with [artistInitials] on
+  /// names like "(G)I-DLE"): one pass over every non-provisional artist name,
+  /// O(artists), measured in artist_initials_perf_test.
+  Future<List<String>> _artistIdsByInitials(
+    String query,
+    List<String> found,
+  ) async {
+    final wanted = initialsQuery(query);
+    if (wanted == null) return const <String>[];
+    final rows = await customSelect(
+      'SELECT id, name FROM artists WHERE is_provisional = 0 ORDER BY name',
+      readsFrom: {artistsTable},
+    ).get();
+    return [
+      for (final row in rows)
+        if (artistInitials(row.read<String>('name')).contains(wanted) &&
+            !found.contains(row.read<String>('id')))
+          row.read<String>('id'),
+    ].take(kMaxInitialsMatches).toList();
   }
 
   /// Search albums by name or artist name; same matching as

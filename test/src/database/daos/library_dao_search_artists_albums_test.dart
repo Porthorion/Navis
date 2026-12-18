@@ -103,4 +103,111 @@ void main() {
       expect(row.data['b'], isNull);
     },
   );
+
+  group('initials', () {
+    Future<List<String>> withInitials(String q, {int limit = 20}) async => [
+      for (final a in await database.libraryDao.searchArtistsLocal(
+        q,
+        limit: limit,
+        includeInitials: true,
+      ))
+        a.name,
+    ];
+
+    test('finds an artist by its initials, below name matches', () async {
+      await artists([
+        'Cigarettes After Sex',
+        'Cascada',
+        'Cas',
+        'Other Band Name',
+        'Red Hot Chili Peppers',
+        "Guns N' Roses",
+      ]);
+      expect(await withInitials('cas'), [
+        'Cas',
+        'Cascada',
+        'Cigarettes After Sex',
+      ]);
+      expect(await withInitials('RHCP'), ['Red Hot Chili Peppers']);
+      expect(await withInitials('gnr'), ["Guns N' Roses"]);
+    });
+
+    test('off by default and under three characters', () async {
+      await artists(['Cigarettes After Sex', 'Alice Cooper']);
+      expect(await artistNames('cas'), isEmpty);
+      expect(await withInitials('ac'), isEmpty);
+    });
+
+    test('initials survive a full name-match limit', () async {
+      await artists([
+        for (var i = 0; i < 30; i++) 'Cas $i',
+        'Cigarettes After Sex',
+      ]);
+      expect(
+        await withInitials('cas', limit: 5),
+        contains('Cigarettes After Sex'),
+      );
+    });
+
+    test('no duplicate when the name also matches', () async {
+      await artists(['Cas Ann Sam']);
+      expect(await withInitials('cas'), ['Cas Ann Sam']);
+    });
+
+    test('non-Latin names do not crash or match', () async {
+      await artists(['أم كلثوم', '東京 事変 好き', 'Plain']);
+      expect(await withInitials('abc'), isEmpty);
+      expect(await withInitials('東京事'), isEmpty);
+    });
+
+    test('a common short word gives no false top result', () async {
+      await artists([
+        'The Who',
+        'Tom Hanks Orchestra',
+        'Alice Lee Lane',
+        'Nine Elf Workers',
+        'Yellow Orange Umbrella',
+        'Ann Nora Dee',
+      ]);
+      expect((await withInitials('the')).first, 'The Who');
+      expect(await withInitials('and'), isEmpty);
+      for (final q in ['all', 'new', 'you', 'the']) {
+        // Only real name matches; no initials guess ("Tom Hanks Orchestra").
+        expect(await withInitials(q), isNot(contains('Tom Hanks Orchestra')));
+      }
+      expect(await withInitials('all'), isNot(contains('Alice Lee Lane')));
+      expect(await withInitials('new'), isNot(contains('Nine Elf Workers')));
+      expect(
+        await withInitials('you'),
+        isNot(contains('Yellow Orange Umbrella')),
+      );
+    });
+
+    test('fan abbreviations with the, and, apostrophes, digits', () async {
+      await artists([
+        'Rage Against the Machine',
+        'Of Monsters and Men',
+        "Sam's Town Band",
+        '5 Seconds of Summer',
+        'Twenty One Pilots',
+      ]);
+      expect(await withInitials('ratm'), ['Rage Against the Machine']);
+      expect(await withInitials('omam'), ['Of Monsters and Men']);
+      expect(await withInitials('omm'), ['Of Monsters and Men']);
+      expect(await withInitials('stb'), ["Sam's Town Band"]);
+      expect(await withInitials('5sos'), ['5 Seconds of Summer']);
+      expect(await withInitials('top'), ['Twenty One Pilots']);
+    });
+
+    test('names starting with punctuation or an article match', () async {
+      await artists([
+        '(G)I-DLE Group',
+        'The Red Hot Chili Peppers',
+        'Jay-Z Big',
+      ]);
+      expect(await withInitials('gidg'), ['(G)I-DLE Group']);
+      expect(await withInitials('rhcp'), ['The Red Hot Chili Peppers']);
+      expect(await withInitials('jzb'), ['Jay-Z Big']);
+    });
+  });
 }

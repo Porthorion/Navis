@@ -265,3 +265,66 @@ final Map<String, int> _voicedKana = {
   'ヺ': 0x30FA,
   'ヾ': 0x30FE,
 };
+
+/// The most artists a query that is an initials abbreviation adds.
+const int kMaxInitialsMatches = 5;
+
+/// Common English words that are never an abbreviation search: "all", "new"
+/// or "you" would otherwise list unrelated multi-word artists ("Alice In
+/// Chains"). Kept tiny on purpose; real fan terms ("top") stay allowed.
+const Set<String> _commonWords = {
+  'the', 'and', 'all', 'new', 'you', 'for', 'are', 'but', 'not', 'one', //
+  'who', 'her', 'his', 'she', 'him', 'was', 'can', 'out', 'day',
+};
+
+/// [query] as an initials abbreviation ("CAS", "rhcp"): one normalized word of
+/// 3 to 10 ASCII letters or digits that is not a common English word, else
+/// null. Under 3 characters nearly every two-word artist would match ("ac",
+/// "bb") and a half-typed word would flicker an unrelated artist in; 3 is the
+/// shortest fan abbreviation (CAS).
+String? initialsQuery(String query) {
+  final normalized = normalizeSearchText(query);
+  if (_commonWords.contains(normalized)) return null;
+  return RegExp(r'^[a-z0-9]{3,10}$').hasMatch(normalized) ? normalized : null;
+}
+
+final RegExp _innerApostrophe = RegExp(
+  "(?<=[\\p{L}\\p{N}])['\u2019](?=[\\p{L}\\p{N}])",
+  unicode: true,
+);
+
+/// The first letters of [name]'s words ("Cigarettes After Sex" is `cas`), as
+/// every spelling a fan might type. A leading "the" is skipped ("The Red Hot
+/// Chili Peppers" is `rhcp`); "and" and "&" count or not ("Rage Against the
+/// Machine" is `ratm`, "Of Monsters and Men" is `omam` and `omm`), so the
+/// result has one entry per choice. Apostrophes inside a word vanish ("Sam's"
+/// is one word), other punctuation separates ("Guns N' Roses" is `gnr`).
+/// Empty for a one-word name and for any name with a word that does not start
+/// with an ASCII letter or digit (Arabic, CJK): those have no abbreviation to
+/// type, and a partial one would be bogus.
+Set<String> artistInitials(String name) {
+  final words = normalizeSearchText(
+    name
+        .toLowerCase()
+        .replaceAll('&', ' and ')
+        .replaceAll(_innerApostrophe, ''),
+  ).split(' ').where((word) => word.isNotEmpty).toList();
+  if (words.length > 1 && words.first == 'the') words.removeAt(0);
+  // Each entry: the initials so far. "and" forks it (kept or dropped).
+  var variants = <String>{''};
+  for (final word in words) {
+    final first = word.codeUnitAt(0);
+    final isAscii =
+        (first >= 0x61 && first <= 0x7a) || (first >= 0x30 && first <= 0x39);
+    if (!isAscii) return const <String>{};
+    final letter = String.fromCharCode(first);
+    final kept = {for (final v in variants) '$v$letter'};
+    variants = word == 'and' && variants.length < 8
+        ? {...variants, ...kept}
+        : kept;
+  }
+  return {
+    for (final v in variants)
+      if (v.length > 1) v,
+  };
+}
