@@ -9,8 +9,12 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/models/server_capabilities.dart';
 
 void main() {
-  SubsonicApiClient createClient({required Dio dio}) {
+  SubsonicApiClient createClient({
+    required Dio dio,
+    bool Function()? readSupportsSonicSimilarity,
+  }) {
     return SubsonicApiClient(
+      readSupportsSonicSimilarity: readSupportsSonicSimilarity,
       baseUrl: 'https://example.com',
       authConfig: const SubsonicAuthConfig(
         username: 'alice',
@@ -31,6 +35,129 @@ void main() {
       },
     };
   }
+
+  group('sonicSimilarity', () {
+    const sonicJson =
+        '{"extensions":[{"name":"sonicSimilarity","versions":["1"]}]}';
+
+    test('capability parses with and without the extension', () {
+      expect(ServerCapabilities.supportsSonicSimilarityIn(sonicJson), isTrue);
+      expect(const ServerCapabilities().supportsSonicSimilarity, isFalse);
+      for (final other in <String?>[
+        null,
+        '',
+        'not json',
+        '{"extensions":[{"name":"transcodeOffset","versions":["1"]}]}',
+      ]) {
+        expect(ServerCapabilities.supportsSonicSimilarityIn(other), isFalse);
+      }
+    });
+
+    /// Records request paths; answers per path from [answers].
+    (SubsonicApiClient, List<String>) clientWith(
+      bool capable,
+      Map<String, Object> answers,
+    ) {
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'));
+      final paths = <String>[];
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            paths.add(options.path);
+            final answer = answers[options.path];
+            if (answer is int) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  response: Response<dynamic>(
+                    requestOptions: options,
+                    statusCode: answer,
+                  ),
+                  type: DioExceptionType.badResponse,
+                ),
+              );
+              return;
+            }
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: ok(answer as Map<String, dynamic>),
+              ),
+            );
+          },
+        ),
+      );
+      return (
+        createClient(dio: dio, readSupportsSonicSimilarity: () => capable),
+        paths,
+      );
+    }
+
+    Map<String, dynamic> sonic(List<String> ids) => <String, dynamic>{
+      'sonicMatch': [
+        for (final id in ids)
+          <String, dynamic>{
+            'entry': <String, dynamic>{'id': id, 'title': id},
+            'similarity': 0.9,
+          },
+      ],
+    };
+    final generic = <String, dynamic>{
+      'similarSongs2': <String, dynamic>{
+        'song': [
+          <String, dynamic>{'id': 'generic', 'title': 'g'},
+        ],
+      },
+    };
+
+    test('parses sonicMatch entries in server order', () async {
+      final (client, paths) = clientWith(true, {
+        '/rest/getSonicSimilarTracks.view': sonic(['b', 'a', 'c']),
+      });
+      final songs = await client.getSonicSimilarTracks('seed', count: 3);
+      expect(songs.map((s) => s.id), ['b', 'a', 'c']);
+      expect(paths, ['/rest/getSonicSimilarTracks.view']);
+    });
+
+    test('capable: getSimilarSongs2 returns sonic results', () async {
+      final (client, paths) = clientWith(true, {
+        '/rest/getSonicSimilarTracks.view': sonic(['s1']),
+        '/rest/getSimilarSongs2.view': generic,
+      });
+      final songs = await client.getSimilarSongs2('seed');
+      expect(songs.single.id, 's1');
+      expect(paths, ['/rest/getSonicSimilarTracks.view']);
+    });
+
+    for (final failing in <String, Object>{
+      '404': 404,
+      '500': 500,
+      'empty': sonic(const []),
+    }.entries) {
+      test('capable: sonic ${failing.key} falls back to getSimilarSongs2', () async {
+        final (client, paths) = clientWith(true, {
+          '/rest/getSonicSimilarTracks.view': failing.value,
+          '/rest/getSimilarSongs2.view': generic,
+        });
+        final songs = await client.getSimilarSongs('seed');
+        expect(songs.single.id, 'generic');
+        expect(paths, [
+          '/rest/getSonicSimilarTracks.view',
+          '/rest/getSimilarSongs2.view',
+        ]);
+      });
+    }
+
+    test('not capable: no sonic request is made', () async {
+      final (client, paths) = clientWith(false, {
+        '/rest/getSimilarSongs2.view': generic,
+      });
+      final songs = await client.getSimilarSongs('seed');
+      expect(songs.single.id, 'generic');
+      expect(paths, ['/rest/getSimilarSongs2.view']);
+    });
+  });
 
   test('connectionIdentity follows identityUrl, not the active base url', () {
     SubsonicApiClient at(String base, {String? identity}) => SubsonicApiClient(

@@ -925,6 +925,17 @@ final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
       networkUsageMeter,
       networkType: networkType,
     ),
+    // Looked up per request, never watched: a capability refresh must not
+    // rebuild the client.
+    readSupportsSonicSimilarity: () =>
+        ref.mounted &&
+        ServerCapabilities.supportsSonicSimilarityIn(
+          ref.container
+              .read(serverConfigProvider)
+              .asData
+              ?.value
+              ?.capabilitiesJson,
+        ),
   );
   // A network-quality rebuild must let responses already owned by this client
   // finish. Session teardown explicitly force-closes the active client before

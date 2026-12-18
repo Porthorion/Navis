@@ -5015,12 +5015,14 @@ Song-based **Server Mix** and **Same Vibes** (through Deezer or, with a user
 key, Last.fm) are the Instant Mix modes. The Settings › Integrations › Instant
 Mix picker chooses among them (`preferredMixModeProvider`); Server Mix is used
 when chosen or when neither source is allowed. Server Mix calls the standard Subsonic
-`getSimilarSongs2` endpoint, then the original `getSimilarSongs` when
+`getSimilarSongs2` endpoint (first `getSonicSimilarTracks`, AudioMuse, when
+the server advertises the OpenSubsonic `sonicSimilarity` extension; any error,
+404 or empty result falls back silently inside `SubsonicApiClient.getSimilarSongs2`,
+so Server Mix, the Same Vibes server top-up and Home discovery all use it), then the original `getSimilarSongs` when
 unsupported. The existing Navidrome `getInstantMix` endpoint is a final
 compatibility fallback only when both standard endpoints are unsupported.
-AudioMuse's installed Navidrome plugin answers the standard similarity calls
-through the server; the client neither calls AudioMuse directly nor attributes
-generic server results to it.
+Without the extension the client makes no sonic request and never attributes
+server results to AudioMuse.
 
 A mix starts from the song its caller chose, which need not be the one
 playing (Android Auto starts mixes from browsed songs): the first refill uses
