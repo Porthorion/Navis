@@ -175,12 +175,15 @@ class NavisDatabase extends _$NavisDatabase {
     String databasePath, {
     @visibleForTesting Future<DamageVerdict> Function(File)? checkFile,
     @visibleForTesting Duration damageCooldown = const Duration(minutes: 10),
+    @visibleForTesting
+    Future<void> Function(File source, String destination)? renameFile,
   }) : this(
          _ReopeningExecutor(
            () async => File(databasePath),
            defaultBusyLimit,
            checkFile: checkFile ?? checkDatabaseFile,
            cooldown: damageCooldown,
+           renameFile: renameFile,
          ),
        );
 
@@ -234,6 +237,22 @@ class NavisDatabase extends _$NavisDatabase {
   Future<DamageVerdict> confirmDamage([Object? error]) =>
       _reopening[executor]?.confirmDamage(error: error) ??
       Future.value(DamageVerdict.unknown);
+
+  /// Repair step 0: re-runs the file check unless a repair already started.
+  /// `clean` drops the marker, unblocks this database and destroys nothing.
+  Future<DamageVerdict> reverifyDamage() =>
+      _reopening[executor]?.reverify() ?? Future.value(DamageVerdict.unknown);
+
+  /// Repair steps 2-4: sets the damaged set aside (`.corrupt.N`, forward-only
+  /// and resumable), opens a fresh database on this same instance and, only
+  /// after `SELECT 1` succeeded on it, removes `.damage`. Throws when a step
+  /// fails; the marker keeps the claimed N, so the next call resumes.
+  Future<void> repairDamagedFile() async {
+    final reopening = _reopening[executor];
+    if (reopening == null) throw StateError('database has no file to repair');
+    await reopening.repair(() => customSelect('SELECT 1').get());
+    invalidateExternalChanges();
+  }
 
   static QueryExecutor _openConnection({
     Duration busyLimit = defaultBusyLimit,
@@ -2431,6 +2450,7 @@ class _ReopeningExecutor extends QueryExecutor {
     this._busyLimit, {
     this.checkFile = checkDatabaseFile,
     this.cooldown = const Duration(minutes: 10),
+    this.renameFile,
   }) {
     _delegate = LazyDatabase(_opener);
   }
@@ -2442,7 +2462,15 @@ class _ReopeningExecutor extends QueryExecutor {
 
   /// After a `clean` or `unknown` verdict no new check starts for this long.
   final Duration cooldown;
+
+  /// Test seam of the set-aside renames.
+  final Future<void> Function(File source, String destination)? renameFile;
   late QueryExecutor _delegate;
+  Future<void>? _repair;
+
+  /// True only while a repair probes its fresh database: the one-shot bypass
+  /// of the marker block.
+  bool _repairing = false;
   Future<bool>? _opening;
   bool _closed = false;
   bool _launchChecked = false;
@@ -2476,10 +2504,12 @@ class _ReopeningExecutor extends QueryExecutor {
 
   Future<bool> _open(QueryExecutorUser user) async {
     final file = await _resolve();
-    if (damage.value case final confirmed?) {
-      throw DatabaseDamagedException(confirmed);
+    if (!_repairing) {
+      if (damage.value case final confirmed?) {
+        throw DatabaseDamagedException(confirmed);
+      }
     }
-    final marker = readDamageMarker(file);
+    final marker = _repairing ? null : readDamageMarker(file);
     if (marker != null) {
       // A started repair never re-verifies: the next Repair tap resumes it.
       if (marker.setAside != null) {
@@ -2603,6 +2633,64 @@ class _ReopeningExecutor extends QueryExecutor {
     AppLogger.warning('Database damage confirmed: code ${record.code}');
     await _delegate.close().catchError((Object _) {});
     return verdict;
+  }
+
+  /// Step 0 of a repair (see [NavisDatabase.reverifyDamage]).
+  Future<DamageVerdict> reverify() async {
+    final file = await _resolve();
+    final marker = damage.value ?? readDamageMarker(file);
+    if (marker == null) return DamageVerdict.clean;
+    if (marker.setAside != null) return DamageVerdict.damaged;
+    final verdict = await checkFile(file);
+    if (verdict == DamageVerdict.clean) {
+      await _unblock(file);
+      AppLogger.info('Database damage marker dropped: file is clean');
+    }
+    return verdict;
+  }
+
+  /// Drops the marker and clears the block; [replaceDelegate] gives the executor
+  /// a new delegate (the old one was closed when the damage was confirmed).
+  Future<void> _unblock(File file, {bool replaceDelegate = true}) async {
+    if (replaceDelegate && damage.value != null) {
+      await _delegate.close().catchError((Object _) {});
+      _delegate = LazyDatabase(_opener);
+    }
+    await damageMarkerFile(file).delete();
+    damage.value = null;
+    _coolUntil = null;
+  }
+
+  Future<void> repair(Future<void> Function() probe) =>
+      _repair ??= _runRepair(probe).whenComplete(() => _repair = null);
+
+  Future<void> _runRepair(Future<void> Function() probe) async {
+    final file = await _resolve();
+    // The file wins: a failed earlier call recorded its claimed N there.
+    final marker = readDamageMarker(file) ?? damage.value;
+    if (marker == null) throw StateError('database is not marked damaged');
+    // Every pooled connection and its isolate, before any file moves.
+    await _delegate.close().catchError((Object _) {});
+    final number = await setAsideCorruptDatabase(
+      file,
+      marker,
+      renameFile: renameFile,
+    );
+    damage.value = marker.withSetAside(number);
+    _delegate = LazyDatabase(_opener);
+    _repairing = true;
+    try {
+      await probe();
+    } on Object {
+      await _delegate.close().catchError((Object _) {});
+      _delegate = LazyDatabase(_opener);
+      rethrow;
+    } finally {
+      _repairing = false;
+    }
+    // Only a fresh database that answered may lift the marker.
+    await _unblock(file, replaceDelegate: false);
+    AppLogger.info('Database repaired: set aside as .corrupt number $number');
   }
 
   @override

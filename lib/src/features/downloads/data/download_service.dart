@@ -21,6 +21,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart'
@@ -180,6 +181,7 @@ class DownloadService {
     this._reportNetworkUsage,
     Future<Directory> Function()? readApplicationSupportDirectory,
     Future<Directory> Function()? readApplicationDocumentsDirectory,
+    this._readDatabaseFile,
     PermanentArtworkStore? artworkStore,
     Future<void> Function(Directory)? validateCustomRoot,
     this.folderRecheckInterval = const Duration(seconds: 5),
@@ -588,6 +590,9 @@ class DownloadService {
   final Map<int, ({String title, int received, int total})> _transferProgress =
       <int, ({String title, int received, int total})>{};
 
+  /// Where the database file lives, to find `<db>.readopt`. Null: no gate.
+  final Future<File> Function()? _readDatabaseFile;
+
   Future<void>? _startInFlight;
   Future<void>? _recoveryInFlight;
   int _lifecycleGeneration = 0;
@@ -941,11 +946,34 @@ class DownloadService {
   /// The durable cover art of permanent downloads.
   PermanentArtworkStore get artworkStore => _artworkStore;
 
+  /// Whether a database repair is waiting to re-adopt downloads
+  /// (`<db>.readopt`). The fresh database does not know the files on disk, so
+  /// nothing may delete them or their artwork until re-adoption has run. An
+  /// unreadable location counts as pending: never delete on a doubt.
+  Future<bool> _readoptPending() async {
+    final read = _readDatabaseFile;
+    if (read == null) return false;
+    try {
+      return readoptMarkerExists(await read());
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Repair marker unreadable: ${error.runtimeType}',
+      );
+      return true;
+    }
+  }
+
+  /// The one place download artwork is pruned, behind the readopt gate.
+  Future<void> _pruneArtwork(Set<String> referenced) async {
+    if (await _readoptPending()) return;
+    await _artworkStore.prune(referenced);
+  }
+
   /// Deletes stored cover art no permanent download uses any more.
   Future<void> pruneDownloadArtwork() async {
     try {
       final referenced = await _downloadCoverArtIds();
-      if (referenced != null) await _artworkStore.prune(referenced);
+      if (referenced != null) await _pruneArtwork(referenced);
     } on Object catch (error) {
       AppLogger.warning('DownloadService: Artwork prune failed: $error');
     }
@@ -2926,6 +2954,10 @@ class DownloadService {
   /// behavior (where sync would delete the DB record but leave the file).
   Future<void> _cleanupOrphanedFiles(int generation) async {
     if (await _pathsUnverified()) return;
+    if (await _readoptPending()) {
+      AppLogger.info('DownloadService: Orphan sweep off until re-adoption.');
+      return;
+    }
     try {
       final permDir = await _permanentDirectory();
       // Keep metadata access asynchronous so storage latency cannot stall UI.
@@ -3082,7 +3114,7 @@ class DownloadService {
     try {
       if (!_backfillReady()) return false;
       final referenced = await _downloadCoverArtIds();
-      if (referenced != null) await _artworkStore.prune(referenced);
+      if (referenced != null) await _pruneArtwork(referenced);
       final api = _readApiClient()!;
       final permanentIds = await _cacheDao.getPermanentlyCachedSongIds();
       final covers = <String, SongsTableData>{};
@@ -3123,7 +3155,7 @@ class DownloadService {
         }
       }
       final remaining = await _downloadCoverArtIds();
-      if (remaining != null) await _artworkStore.prune(remaining);
+      if (remaining != null) await _pruneArtwork(remaining);
       return true;
     } on Object catch (error) {
       AppLogger.warning(

@@ -87,6 +87,16 @@ class DatabaseDamage {
   /// The `.corrupt.N` number a started repair claimed, if any.
   final int? setAside;
 
+  /// The same record with the `.corrupt.N` number a repair claimed.
+  DatabaseDamage withSetAside(int number) => DatabaseDamage(
+    code: code,
+    stage: stage,
+    statement: statement,
+    at: at,
+    appVersion: appVersion,
+    setAside: number,
+  );
+
   Map<String, Object?> toJson() => {
     'code': code,
     'stage': stage,
@@ -111,6 +121,14 @@ File damageMarkerFile(File database) => File('${database.path}.damage');
 
 bool damageMarkerExists(File database) =>
     damageMarkerFile(database).existsSync();
+
+/// `<db>.readopt`: written before a repair moves anything. While it exists the
+/// downloads orphan sweep and artwork prune stay off, so a fresh database can
+/// never get downloads (which it does not know yet) deleted.
+File readoptMarkerFile(File database) => File('${database.path}.readopt');
+
+bool readoptMarkerExists(File database) =>
+    readoptMarkerFile(database).existsSync();
 
 DatabaseDamage? readDamageMarker(File database) {
   final marker = damageMarkerFile(database);
