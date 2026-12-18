@@ -239,7 +239,9 @@ class _RailSidebar extends ConsumerWidget {
                         ? 56.0
                         : 64.0) +
                     navTextGrowth;
-                final subNavTileEstimatedHeight = 44.0 + subTextGrowth;
+                // A half pixel over: seven pages (Downloaded) overflowed by a pixel at
+                // 115 percent text when this was exactly 44.
+                final subNavTileEstimatedHeight = 44.5 + subTextGrowth;
                 const subNavTrailingGap = 6.0;
                 const railCutoffSlack = 4.0;
                 final librarySubSectionCount = visibleLibrarySections.length;
