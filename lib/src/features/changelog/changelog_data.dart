@@ -430,8 +430,9 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Phones: one queue sheet from peek to full. Swiping up from the '
-        'controls on Classic, Cover First and Just the Music, or tapping '
-        'Queue, raises it; History folds and the playing song stays pinned. '
+        'title, info row or controls on Classic and Cover First, or from the '
+        'controls on Just the Music, or tapping Queue, raises it; History '
+        'folds and the playing song stays pinned. '
         'Screen readers get a Show Up Next action.',
         type: ChangelogEntryType.improvement,
       ),
