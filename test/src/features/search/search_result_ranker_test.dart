@@ -65,6 +65,49 @@ void main() {
       expect([for (final s in result.songs) s.id], ['s1', 's2']);
     });
 
+    test('popularity beats an initials match: "bad" keeps Bad Bunny first', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'bad', name: 'B.A.D.'),
+            Artist(id: 'bd', name: 'Brooks & Dunn'),
+            Artist(id: 'bunny', name: 'Bad Bunny', isExternal: true),
+          ],
+        ),
+        'bad',
+        popularity: const SearchPopularity(artists: {'bunny': 0}),
+      );
+      expect(ids(result).first, 'bunny');
+    });
+
+    test('initials match leads plain prefix without popularity', () {
+      final result = rankSearchResult(
+        SearchResult3(
+          artists: [
+            for (var i = 0; i < 5; i++)
+              Artist(id: 'r$i', name: 'Ratmir $i', isExternal: true),
+            ratm,
+          ],
+        ),
+        'ratm',
+      );
+      expect(ids(result).first, 'ratm');
+    });
+
+    test('popularity ranking the abbreviated artist first keeps it first', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'r0', name: 'Ratmir', isExternal: true),
+            ratm,
+          ],
+        ),
+        'ratm',
+        popularity: const SearchPopularity(artists: {'ratm': 0, 'r0': 1}),
+      );
+      expect(ids(result), ['ratm', 'r0']);
+    });
+
     test('mergeAndRankSearchResults applies it', () {
       final result = mergeAndRankSearchResults(
         local: const SearchResult3(artists: [ratm]),

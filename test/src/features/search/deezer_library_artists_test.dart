@@ -132,6 +132,18 @@ void main() {
       );
     });
 
+    test('a remote artist alone shows the remote catalogue', () async {
+      final artists = await run(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'ext-deezer-artist-3', name: 'Other', isExternal: true),
+          ],
+        ),
+        'nin',
+      );
+      expect(artists.map((a) => a.id), contains('ext-deezer-artist-9'));
+    });
+
     test('library match is still added', () async {
       final artists = await run(
         withExt,

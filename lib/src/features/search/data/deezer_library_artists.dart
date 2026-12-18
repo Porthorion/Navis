@@ -52,7 +52,7 @@ Future<SearchResult3> addLibraryArtistsDeezerFound(
         }
       }
     }
-    final remoteId = 'ext-deezer-artist-${hit.id}';
+    final remoteId = remoteDeezerArtistId(hit.id);
     if (!inLibrary &&
         wanted != null &&
         hasRemoteCatalogue &&

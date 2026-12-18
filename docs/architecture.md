@@ -8021,8 +8021,9 @@ collaborators does not read locale settings or open the database for localizatio
    orders artists, albums, and songs by relevance tier, source preference, and
    stable input order. Source preference only breaks relevance ties: exact
    remote results stay above weaker on-server matches. An artist whose name an
-   abbreviation query spells ("ratm") ranks in an `initials` tier right after
-   exact; for such a query Deezer's artist hit with no library row is added as
+   abbreviation query spells ("ratm") shares the prefix tier, behind Deezer
+   popularity and ahead of plain prefix matches (diagnostics label it
+   `initials`); for such a query Deezer's artist hit with no library row is added as
    a remote `ext-deezer-artist-<id>` when the result already has remote items. This ordering is not
    applied globally to `search3`, synchronization, discovery, or identity
    matching.
