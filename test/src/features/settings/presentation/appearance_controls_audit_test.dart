@@ -9,6 +9,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
@@ -1071,6 +1072,63 @@ void main() {
       },
       effect: (c) =>
           expect(c.read(libraryPageOrderProvider).first.name, isNot('albums')),
+    ),
+    // Downloaded has no column of its own: its switch is the `!downloaded`
+    // marker in the stored page order, and a reorder must keep it.
+    _Control(
+      'Pages: hide Downloaded',
+      page: _Page.interface,
+      writers: {'updateLibraryPageOrder'},
+      columns: {'libraryPageOrder'},
+      act: (t) async {
+        await tap(
+          t,
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('library-page-downloaded')),
+            matching: find.byType(Switch),
+          ),
+        );
+      },
+      effect: (c) {
+        expect(
+          c.read(visibleLibrarySectionsProvider),
+          isNot(contains(LibrarySection.downloaded)),
+        );
+        expect(
+          c.read(appSettingsProvider).requireValue.libraryPageOrder,
+          contains(hiddenDownloadedPageMarker),
+        );
+      },
+    ),
+    _Control(
+      'Pages: reorder keeps Downloaded hidden',
+      page: _Page.interface,
+      writers: {'updateLibraryPageOrder'},
+      columns: {'libraryPageOrder'},
+      seed: (db) => db.appSettingsDao.updateLibraryPageOrder(
+        encodeLibraryPageOrder(defaultLibraryPageOrder, downloadedHidden: true),
+      ),
+      act: (t) async {
+        await t.drag(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('library-page-albums')),
+            matching: find.byIcon(Icons.drag_handle),
+          ),
+          const Offset(0, 120),
+        );
+        await settle(t);
+      },
+      effect: (c) {
+        expect(c.read(libraryPageOrderProvider).first.name, isNot('albums'));
+        expect(
+          c.read(appSettingsProvider).requireValue.libraryPageOrder,
+          contains(hiddenDownloadedPageMarker),
+        );
+        expect(
+          c.read(visibleLibrarySectionsProvider),
+          isNot(contains(LibrarySection.downloaded)),
+        );
+      },
     ),
     for (final (name, label, value) in <(String, String, String)>[
       ('Large', l10n.desktopNavbarStyleLarge, 'comfortable'),

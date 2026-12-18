@@ -4163,6 +4163,55 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get libraryDownloadedFilterHint => 'Filter downloaded music...';
+
+  @override
+  String get libraryDownloadedSongsTitle => 'Songs';
+
+  @override
+  String libraryDownloadedStorageToggle(int count, String size) {
+    return '$count · $size';
+  }
+
+  @override
+  String libraryDownloadedStorageUsed(String size) {
+    return '$size Used';
+  }
+
+  @override
+  String libraryDownloadedStorageFormat(String format, String size, int count) {
+    return '$format $size · $count';
+  }
+
+  @override
+  String get libraryDownloadedStorageSettings => 'Download Settings';
+
+  @override
+  String get libraryDownloadedDownloadingTitle => 'Downloading';
+
+  @override
+  String libraryDownloadedMoreWaiting(int count) {
+    return '+ $count More Waiting';
+  }
+
+  @override
+  String libraryDownloadedDownloadingSummary(int count, int percent) {
+    return 'Downloading $count · $percent%';
+  }
+
+  @override
+  String get libraryDownloadedEmptyTitle => 'Download Your First Track';
+
+  @override
+  String get libraryDownloadedEmptySubtitle =>
+      'Tap the download icon on any song or album. Downloaded music plays without a connection.';
+
+  @override
+  String libraryDownloadedBrowse(String section) {
+    return 'Browse $section';
+  }
+
+  @override
   String downloadsSearchNoResults(String query) {
     return 'No results for \"$query\"';
   }
@@ -5175,6 +5224,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceShowRadioPageSubtitle =>
       'Show the Radio tab in the Library screen.';
+
+  @override
+  String get appearanceShowDownloadedPageSubtitle =>
+      'Show the Downloaded tab in the Library screen.';
 
   @override
   String get appearanceShowPlaylistsPageSubtitle =>

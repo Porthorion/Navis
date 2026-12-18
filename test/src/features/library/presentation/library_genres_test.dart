@@ -576,7 +576,10 @@ void main() {
   testWidgets('a hidden Genres page leaves the Library tabs', (tester) async {
     setAdaptiveTestViewport(tester, const Size(390, 844));
     await tester.pumpWidget(
-      _app(_commonOverrides(genres: const [_rock], genresPage: false)),
+      _app([
+        ..._commonOverrides(genres: const [_rock], genresPage: false),
+        showDownloadedPageProvider.overrideWithValue(false),
+      ]),
     );
     await tester.pumpAndSettle();
     // Every page is hidden, so the Library offers the recovery state.

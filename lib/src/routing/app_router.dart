@@ -478,7 +478,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const DownloadsScreen(),
+                      child: DownloadsScreen(
+                        initialTab:
+                            state.uri.queryParameters['tab'] == 'settings'
+                            ? 2
+                            : 0,
+                      ),
                     ),
                   ),
                   for (final retired

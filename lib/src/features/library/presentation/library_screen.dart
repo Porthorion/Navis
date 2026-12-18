@@ -57,6 +57,7 @@ import 'package:navis/src/common_widgets/responsive_content_grid.dart';
 import 'package:navis/src/common_widgets/content_shelf.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
+import 'package:navis/src/features/library/presentation/downloaded_tab.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:navis/src/features/library/presentation/liked_playback_provider.dart';
@@ -116,6 +117,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   bool _artistsLikedOnly = false;
   final ScrollController _albumsScrollController = ScrollController();
   final ScrollController _likedScrollController = ScrollController();
+  final ScrollController _downloadedScrollController = ScrollController();
   final TextEditingController _likedFilter = TextEditingController();
   final TextEditingController _albumsFilter = TextEditingController();
   final TextEditingController _artistsFilter = TextEditingController();
@@ -270,6 +272,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       ..removeListener(_onAlbumsScroll)
       ..dispose();
     _likedScrollController.dispose();
+    _downloadedScrollController.dispose();
     _likedFilter.dispose();
     _albumsFilter.dispose();
     _artistsFilter.dispose();
@@ -489,6 +492,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       case LibrarySection.radio:
         _animateScrollControllerToTop(_radioScrollController);
         return;
+      case LibrarySection.downloaded:
+        _animateScrollControllerToTop(_downloadedScrollController);
+        return;
     }
   }
 
@@ -549,6 +555,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         typeFilterQuery: typeFilterQuery,
         onClearTypeFilter: clearTypeFilter,
       ),
+      LibrarySection.downloaded => DownloadedTabContent(
+        scrollController: _downloadedScrollController,
+        typeFilterQuery: typeFilterQuery,
+        onClearTypeFilter: clearTypeFilter,
+      ),
     };
   }
 
@@ -560,6 +571,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       LibrarySection.genres => l10n.libraryTabGenres,
       LibrarySection.playlists => l10n.navPlaylists,
       LibrarySection.radio => l10n.navRadio,
+      LibrarySection.downloaded => l10n.downloadsTabDownloaded,
     };
   }
 

@@ -285,6 +285,10 @@ abstract final class NavService {
     _drillIn(context, ref, page.location);
   }
 
+  /// Open Downloads on its Settings tab.
+  static void openDownloadSettings(BuildContext context, WidgetRef ref) =>
+      _drillIn(context, ref, '${SettingsPage.downloads.location}?tab=settings');
+
   /// Open Playback settings scrolled to the ReplayGain section.
   static void openPlaybackReplayGainSettings(
     BuildContext context,

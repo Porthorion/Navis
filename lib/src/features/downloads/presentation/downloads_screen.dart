@@ -52,7 +52,10 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 
 class DownloadsScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({super.key, this.initialTab = 0});
+
+  /// 0 Queue, 1 Downloaded, 2 Settings.
+  final int initialTab;
 
   @override
   ConsumerState<DownloadsScreen> createState() => _DownloadsScreenState();
@@ -67,8 +70,11 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this)
-      ..addListener(() => setState(() {}));
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 2),
+    )..addListener(() => setState(() {}));
   }
 
   @override
@@ -576,7 +582,7 @@ class _QueueTab extends ConsumerWidget {
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
                     final item = filtered[index];
-                    return _QueueItemTile(item: item);
+                    return DownloadQueueItemTile(item: item);
                   },
                 ),
               ),
@@ -590,7 +596,9 @@ class _QueueTab extends ConsumerWidget {
   }
 }
 
-class _QueueItemTile extends ConsumerWidget {
+/// One queue row (cover, progress, cancel or retry); shared with the Library
+/// Downloaded page.
+class DownloadQueueItemTile extends ConsumerWidget {
   const new({required this.item});
 
   final DownloadQueueTableData item;

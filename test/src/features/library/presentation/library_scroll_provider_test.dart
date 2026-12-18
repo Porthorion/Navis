@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 
@@ -25,6 +27,7 @@ void main() {
         LibrarySection.genres,
         LibrarySection.playlists,
         LibrarySection.radio,
+        LibrarySection.downloaded,
       ]);
     });
 
@@ -43,6 +46,7 @@ void main() {
         LibrarySection.albums,
         LibrarySection.playlists,
         LibrarySection.liked,
+        LibrarySection.downloaded,
       ]);
     });
 
@@ -60,6 +64,7 @@ void main() {
         LibrarySection.liked,
         LibrarySection.playlists,
         LibrarySection.radio,
+        LibrarySection.downloaded,
       ]);
     });
 
@@ -74,7 +79,7 @@ void main() {
       ];
       expect(
         sanitizeLibraryPageOrder(saved).map((section) => section.name),
-        saved,
+        <String>[...saved, 'downloaded'],
       );
     });
 
@@ -83,6 +88,82 @@ void main() {
         _visible(sanitizeLibraryPageOrder(null), showGenres: false),
         isNot(contains(LibrarySection.genres)),
       );
+    });
+  });
+
+  group('Downloaded library page', () {
+    test('is listed last and enabled by default', () {
+      final order = sanitizeLibraryPageOrder(null);
+      expect(order.last, LibrarySection.downloaded);
+      expect(_visible(order).last, LibrarySection.downloaded);
+      expect(isDownloadedPageHidden(null), isFalse);
+    });
+
+    test('an old saved order gets it appended last, still enabled', () {
+      final saved = <String>[
+        'radio',
+        'artists',
+        'genres',
+        'albums',
+        'playlists',
+        'liked',
+      ];
+      final order = sanitizeLibraryPageOrder(saved);
+      expect(order.last, LibrarySection.downloaded);
+      expect(order.sublist(0, 6), <LibrarySection>[
+        LibrarySection.radio,
+        LibrarySection.artists,
+        LibrarySection.genres,
+        LibrarySection.albums,
+        LibrarySection.playlists,
+        LibrarySection.liked,
+      ]);
+      expect(isDownloadedPageHidden(saved), isFalse);
+    });
+
+    test('a saved order without genres still puts genres after artists', () {
+      final order = sanitizeLibraryPageOrder(<String>[
+        'artists',
+        'albums',
+        'liked',
+        'playlists',
+        'radio',
+      ]);
+      expect(order.last, LibrarySection.downloaded);
+      expect(
+        order.indexOf(LibrarySection.genres),
+        order.indexOf(LibrarySection.artists) + 1,
+      );
+    });
+
+    test('the hidden marker survives encoding and keeps the order', () {
+      final order = <LibrarySection>[
+        LibrarySection.downloaded,
+        ...defaultLibraryPageOrder.where((s) => s != LibrarySection.downloaded),
+      ];
+      final stored = (jsonDecode(
+        encodeLibraryPageOrder(order, downloadedHidden: true),
+      ) as List<dynamic>).cast<String>();
+      expect(isDownloadedPageHidden(stored), isTrue);
+      expect(sanitizeLibraryPageOrder(stored), order);
+      final shown = (jsonDecode(
+        encodeLibraryPageOrder(order, downloadedHidden: false),
+      ) as List<dynamic>).cast<String>();
+      expect(isDownloadedPageHidden(shown), isFalse);
+    });
+
+    test('showDownloaded false drops it from the visible pages', () {
+      final visible = visibleLibrarySections(
+        orderedSections: sanitizeLibraryPageOrder(null),
+        showAlbums: true,
+        showLiked: true,
+        showArtists: true,
+        showGenres: true,
+        showPlaylists: true,
+        showRadio: true,
+        showDownloaded: false,
+      );
+      expect(visible, isNot(contains(LibrarySection.downloaded)));
     });
   });
 }
