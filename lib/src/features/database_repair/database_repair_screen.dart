@@ -192,20 +192,6 @@ class _DatabaseRepairScreenState extends ConsumerState<DatabaseRepairScreen> {
                                     style: body,
                                   ),
                                 ],
-                                if (status == DatabaseRepairStatus.failed) ...[
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    l10n.databaseRepairFailed,
-                                    key: const ValueKey<String>(
-                                      'databaseRepairFailure',
-                                    ),
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: theme.colorScheme.error,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
                           ),
@@ -217,6 +203,30 @@ class _DatabaseRepairScreenState extends ConsumerState<DatabaseRepairScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
+                          // Outside the scroll body: the last line of a body
+                          // that overflows a short window is never seen.
+                          if (status == DatabaseRepairStatus.failed) ...[
+                            Semantics(
+                              liveRegion: true,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 560,
+                                ),
+                                child: Text(
+                                  l10n.databaseRepairFailed,
+                                  key: const ValueKey<String>(
+                                    'databaseRepairFailure',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: theme.colorScheme.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           if (wide)
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,

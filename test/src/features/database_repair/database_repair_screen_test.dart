@@ -10,6 +10,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/login_screen.dart';
@@ -156,8 +157,8 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a failed repair shows the retry text under the body and keeps '
-      'the block', (tester) async {
+  testWidgets('a failed repair shows the retry text above the buttons and '
+      'keeps the block', (tester) async {
     final database = DamagedDatabaseFake()
       ..repairFailures.add(const FileSystemException('locked'));
     await tester.pumpWidget(_host(database, themes['dark']!));
@@ -165,10 +166,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text(
-        "Navis couldn't finish the repair. Close any other Navis windows and "
-        'try again.',
-      ),
+      find
+          .text(
+            "Navis couldn't finish the repair. Close any other Navis windows "
+            'and try again.',
+          )
+          .hitTestable(),
       findsOneWidget,
     );
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -181,6 +184,47 @@ void main() {
     expect(database.repairCalls, 2);
     expect(find.textContaining("couldn't finish"), findsNothing);
   });
+
+  // The failure text used to be the last child of the scroll body, below the
+  // fold on a 1184x721 window or a short phone (#964, Windows runtime pass).
+  for (final size in const [Size(1184, 721), Size(390, 640)]) {
+    for (final unknown in const [true, false]) {
+      testWidgets('the failure text and both buttons stay on screen at '
+          '${size.width.toInt()}x${size.height.toInt()} after '
+          '${unknown ? 'an unverifiable file check' : 'a failed repair'}', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final database = DamagedDatabaseFake(
+          verdict: unknown ? DamageVerdict.unknown : DamageVerdict.damaged,
+        );
+        if (!unknown) {
+          database.repairFailures.add(const FileSystemException('locked'));
+        }
+        await tester.pumpWidget(
+          _host(database, themes['light']!, desktop: size.width > 800),
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Repair'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('databaseRepairFailure')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(FilledButton, 'Repair').hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(TextButton, 'Get Help').hitTestable(),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 
   testWidgets('Get help copies the details and, on desktop, opens the data '
       'folder', (tester) async {

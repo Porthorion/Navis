@@ -68,6 +68,7 @@ class DatabaseRepairController extends Notifier<DatabaseRepairStatus> {
           return;
         case DamageVerdict.unknown:
           // The check could not run (busy, unreadable): never destroy on doubt.
+          AppLogger.warning('Database repair stopped: the file check failed.');
           state = DatabaseRepairStatus.failed;
           return;
         case DamageVerdict.damaged:
