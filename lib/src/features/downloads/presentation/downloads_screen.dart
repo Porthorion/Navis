@@ -856,6 +856,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
     final songAsync = ref.watch(songByIdProvider(track.songId));
     final song = songAsync.asData?.value;
 
+    final notOnServer = song?.serverDeletedAt != null;
     final title = song?.title ?? track.songId;
     final artist = song?.artistName ?? '';
     final playbackState = ref.watch(
@@ -902,6 +903,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         ),
       ),
       badge: Text(
+        '${notOnServer ? '${l10n.downloadsNotOnServerBadge} · ' : ''}'
         '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -951,6 +953,15 @@ class _DownloadedTrackTile extends ConsumerWidget {
     AppLocalizations l10n, {
     Offset? anchor,
   }) async {
+    // Change quality deletes the file and then cannot re-download a song the
+    // server no longer has, so it is not offered for those.
+    final canChangeQuality =
+        ref
+            .read(songByIdProvider(track.songId))
+            .asData
+            ?.value
+            ?.serverDeletedAt ==
+        null;
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       final action = await showDesktopContextMenu<_DownloadedTrackAction>(
         context: context,
@@ -960,10 +971,11 @@ class _DownloadedTrackTile extends ConsumerWidget {
             value: _DownloadedTrackAction.playNow,
             child: Text(l10n.librarySongMenuPlayNow),
           ),
-          PopupMenuItem<_DownloadedTrackAction>(
-            value: _DownloadedTrackAction.changeQuality,
-            child: Text(l10n.downloadsChangeQuality),
-          ),
+          if (canChangeQuality)
+            PopupMenuItem<_DownloadedTrackAction>(
+              value: _DownloadedTrackAction.changeQuality,
+              child: Text(l10n.downloadsChangeQuality),
+            ),
           PopupMenuItem<_DownloadedTrackAction>(
             value: _DownloadedTrackAction.addQueue,
             child: Text(l10n.librarySongMenuAddToQueue),
@@ -1031,34 +1043,35 @@ class _DownloadedTrackTile extends ConsumerWidget {
                     );
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.swap_vert),
-                  title: Text(l10n.downloadsChangeQuality),
-                  subtitle: Text(
-                    l10n.downloadsChangeQualityCurrent(
-                      downloadQualityLabel(
-                        l10n,
-                        downloadedQualityChoice(
-                          track,
-                          ref
-                              .read(songByIdProvider(track.songId))
-                              .asData
-                              ?.value,
+                if (canChangeQuality)
+                  ListTile(
+                    leading: const Icon(Icons.swap_vert),
+                    title: Text(l10n.downloadsChangeQuality),
+                    subtitle: Text(
+                      l10n.downloadsChangeQualityCurrent(
+                        downloadQualityLabel(
+                          l10n,
+                          downloadedQualityChoice(
+                            track,
+                            ref
+                                .read(songByIdProvider(track.songId))
+                                .asData
+                                ?.value,
+                          ),
                         ),
                       ),
                     ),
+                    onTap: () async {
+                      Navigator.of(sheetContext).pop();
+                      await _handleTrackMenuAction(
+                        context,
+                        ref,
+                        track,
+                        l10n,
+                        _DownloadedTrackAction.changeQuality,
+                      );
+                    },
                   ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    await _handleTrackMenuAction(
-                      context,
-                      ref,
-                      track,
-                      l10n,
-                      _DownloadedTrackAction.changeQuality,
-                    );
-                  },
-                ),
                 ListTile(
                   leading: const Icon(Icons.queue_music),
                   title: Text(l10n.librarySongMenuAddToQueue),

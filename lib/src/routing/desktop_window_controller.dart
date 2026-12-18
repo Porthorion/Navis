@@ -419,10 +419,20 @@ class DesktopWindowController extends ChangeNotifier
     adapter.addListener(this);
     _screenAdapter?.addListener(this);
     _stateRecord = await _readStateRecord();
-    final legacyFocusEnabled =
-        (await _settingsRepository?.getSettings())
-            ?.desktopFocusPlayerModeEnabled ??
-        false;
+    var legacyFocusEnabled = false;
+    try {
+      legacyFocusEnabled =
+          (await _settingsRepository?.getSettings())
+              ?.desktopFocusPlayerModeEnabled ??
+          false;
+    } on Object catch (error) {
+      // A damaged database (the repair page opens over it) or a raw SQLite
+      // error: the window must still get its controller, so the setting is
+      // only a log hint here.
+      AppLogger.debug(
+        '[DESKTOP_WINDOW] settings unreadable: ${error.runtimeType}',
+      );
+    }
     if (legacyFocusEnabled ||
         _stateRecord.activeMode == DesktopWindowMode.miniPlayer) {
       AppLogger.info(

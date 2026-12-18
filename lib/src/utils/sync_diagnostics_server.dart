@@ -35,6 +35,7 @@ import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -5521,6 +5522,9 @@ class SyncDiagnosticsServer {
       );
       phaseSamples.add(elapsed);
       _trimSamples(phaseSamples);
+    } on DatabaseDamagedException {
+      // The repair page is showing; there is nothing to sample.
+      return;
     } finally {
       eventLoopTimer.cancel();
       _canaryRunning = false;

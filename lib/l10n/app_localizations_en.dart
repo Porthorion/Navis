@@ -3862,6 +3862,83 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsRemoveAction => 'Remove Download';
 
   @override
+  String get databaseRepairTitle => 'Navis Needs to Repair Itself';
+
+  @override
+  String get databaseRepairIntro =>
+      'Something went wrong with the information Navis keeps on this device, and it can\'t be fixed in place. Navis can rebuild it for you.';
+
+  @override
+  String get databaseRepairListHeading => 'Repairing Will:';
+
+  @override
+  String get databaseRepairStepLibrary =>
+      'Reload your library from your server';
+
+  @override
+  String get databaseRepairStepSettings =>
+      'Reset your settings, including the equaliser, to the defaults';
+
+  @override
+  String get databaseRepairStepHistory =>
+      'Clear your play queue, recent history and searches on this device';
+
+  @override
+  String get databaseRepairStepSignIn =>
+      'Ask you to sign in again, and to reconnect ListenBrainz or Last.fm if you use them';
+
+  @override
+  String get databaseRepairStepLocal =>
+      'Remove playlists and radio stations you kept only on this device';
+
+  @override
+  String get databaseRepairServerSafe =>
+      'Your music, server playlists, favourites and play counts are safe on your server. Plays and favourites from offline listening that hadn\'t reached it yet may be lost.';
+
+  @override
+  String get databaseRepairDownloads =>
+      'Your downloads stay on this device. After your library reloads, Navis matches them to your library again. Any it can\'t match stay in Downloads marked \"Not on your server\", with the details Navis can read from the file, and they still play. You can remove them there.';
+
+  @override
+  String get databaseRepairCustomFolder =>
+      'If you chose your own downloads folder, choose it again in Settings › Downloads.';
+
+  @override
+  String get databaseRepairBackupDesktop =>
+      'The damaged copy is kept as a backup in the data folder.';
+
+  @override
+  String get databaseRepairBackupMobile =>
+      'The damaged copy is kept as a backup.';
+
+  @override
+  String get databaseRepairAction => 'Repair';
+
+  @override
+  String get databaseRepairRepairing => 'Repairing…';
+
+  @override
+  String get databaseRepairGetHelp => 'Get Help';
+
+  @override
+  String get databaseRepairGetHelpCaptionDesktop =>
+      'Get help: copies the error details and opens the data folder';
+
+  @override
+  String get databaseRepairGetHelpCaptionMobile =>
+      'Get help: copies the error details';
+
+  @override
+  String get databaseRepairDetailsCopied => 'Details copied';
+
+  @override
+  String get databaseRepairFailed =>
+      'Navis couldn\'t finish the repair. Close any other Navis windows and try again.';
+
+  @override
+  String get downloadsNotOnServerBadge => 'Not on your server';
+
+  @override
   String get downloadsOpenFolderAction => 'Open Downloaded Folder';
 
   @override

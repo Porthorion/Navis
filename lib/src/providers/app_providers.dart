@@ -3038,6 +3038,7 @@ DownloadService buildDownloadService(
       return config == null ? null : '${config.url}|${config.username}';
     },
     readApplicationSupportDirectory: _downloadSupportDirectoryOverride,
+    readDatabaseFile: () => db.databaseFile ?? Future<File?>.value(),
     artworkStore: ref.read(permanentArtworkStoreProvider),
     readLocalizations: () =>
         resolveNotificationLocalizations(ref.read(appLocaleProvider)),

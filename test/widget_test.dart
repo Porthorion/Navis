@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
@@ -32,6 +34,7 @@ List<Override> _noDbOverrides({
 }) {
   return [
     // Prevent the database from being accessed at all.
+    databaseDamageProvider.overrideWith(_NoDamage.new),
     appSettingsProvider.overrideWith((_) => Stream.value(settings)),
     onboardingVersionProvider.overrideWithValue(
       const AsyncData(currentOnboardingVersion),
@@ -39,6 +42,11 @@ List<Override> _noDbOverrides({
     retainedServerProvider.overrideWith((_) async => null),
     ...extras,
   ];
+}
+
+class _NoDamage extends DatabaseDamageNotifier {
+  @override
+  DatabaseDamage? build() => null;
 }
 
 class _StaticAudioBootstrapController extends AudioBootstrapController {

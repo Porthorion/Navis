@@ -87,6 +87,19 @@ void main() {
     expect(await oldFile('').readAsString(), 'legacy');
   });
   test(
+    'a damage marker beside the target never pulls the legacy set in',
+    () async {
+      await support.create();
+      await oldFile('').writeAsString('legacy');
+      await oldFile('-wal').writeAsString('legacy-wal');
+      await File('${newFile('').path}.damage').writeAsString('{}');
+      expect((await resolve()).path, newFile('').path);
+      expect(newFile('').existsSync(), isFalse);
+      expect(await oldFile('').readAsString(), 'legacy');
+      expect(await oldFile('-wal').readAsString(), 'legacy-wal');
+    },
+  );
+  test(
     'a copy-fallback move deletes the legacy sidecars before the main file',
     () async {
       for (final suffix in ['', '-wal', '-shm', '-journal']) {

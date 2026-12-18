@@ -221,6 +221,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'If the library database on your device is damaged, Navis now shows '
+        'a repair page instead of failing to start. Repair keeps the damaged '
+        'file aside, asks you to sign in again and picks your downloads back up',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Changing the pitch no longer dulls the treble or adds harsh '
         'distortion',
         type: ChangelogEntryType.fix,

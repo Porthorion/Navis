@@ -54,6 +54,8 @@ class PermanentDownloadImportItem {
     this.matchOrigin,
     this.sourceTitle,
     this.sourceArtist,
+    this.identityHint,
+    this.tags = const <String, String>{},
   });
 
   final String relativePath;
@@ -68,6 +70,16 @@ class PermanentDownloadImportItem {
   final PermanentDownloadMatchOrigin? matchOrigin;
   final String? sourceTitle;
   final String? sourceArtist;
+
+  /// The song id the file carried before it was matched (its manifest record,
+  /// else its `NAVIS_SONG_ID` tag), whether or not the catalog has it. Only
+  /// set for files that no identity matched; re-adoption keeps it as the id of
+  /// an unmatched download so a later catalog with that id heals the row.
+  final String? identityHint;
+
+  /// The FLAC comments read from the file (empty for other formats and for
+  /// files a manifest record matched).
+  final Map<String, String> tags;
 }
 
 class PermanentDownloadImportPreview {
@@ -146,7 +158,14 @@ class PermanentDownloadImportService {
   final PermanentDownloadMediaIdentity _mediaIdentity;
   final AndroidSafStorage _safStorage = const AndroidSafStorage();
 
-  Future<PermanentDownloadImportPreview> preview(Directory root) async {
+  /// [trustOwnFolder] is for re-adopting Navis's own default folder after a
+  /// database repair: a manifest record or tag written under another spelling
+  /// of the same server (http vs https, another address) is not rejected as
+  /// another profile. The song must still exist in the catalog.
+  Future<PermanentDownloadImportPreview> preview(
+    Directory root, {
+    bool trustOwnFolder = false,
+  }) async {
     if (_isSafTreeUri(root.path)) {
       return await _previewSaf(root.path);
     }
@@ -231,7 +250,8 @@ class PermanentDownloadImportService {
 
         final manifestRecord = manifestRecords[lookupKey];
         if (manifestRecord != null) {
-          if (manifestRecord.profileFingerprint != profileFingerprint) {
+          if (!trustOwnFolder &&
+              manifestRecord.profileFingerprint != profileFingerprint) {
             items.add(
               PermanentDownloadImportItem(
                 relativePath: relativePath,
@@ -279,7 +299,9 @@ class PermanentDownloadImportService {
         final taggedProfile =
             tags[PermanentDownloadMediaIdentity.profileFingerprintKey];
         if (taggedSongId != null && taggedSongId.isNotEmpty) {
-          if (taggedProfile != null && taggedProfile != profileFingerprint) {
+          if (!trustOwnFolder &&
+              taggedProfile != null &&
+              taggedProfile != profileFingerprint) {
             items.add(
               PermanentDownloadImportItem(
                 relativePath: relativePath,
@@ -336,6 +358,8 @@ class PermanentDownloadImportService {
                 : PermanentDownloadMatchOrigin.ambiguous,
             sourceTitle: match.title,
             sourceArtist: match.artist,
+            identityHint: manifestRecord?.songId ?? taggedSongId,
+            tags: tags,
           ),
         );
       }
