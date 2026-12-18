@@ -1683,7 +1683,6 @@
   "searchPlaylistsSection": "Playlists",
   "searchRadioSection": "Radio",
   "searchShowAll": "Show All",
-  "searchShowLess": "Show Less",
   "searchAlbumCount": "{count, plural, =1{1 album} other{{count} albums}}",
   "@searchAlbumCount": {
     "placeholders": {

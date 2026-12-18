@@ -5913,12 +5913,6 @@ abstract class AppLocalizations {
   /// **'Show All'**
   String get searchShowAll;
 
-  /// No description provided for @searchShowLess.
-  ///
-  /// In en, this message translates to:
-  /// **'Show Less'**
-  String get searchShowLess;
-
   /// No description provided for @searchAlbumCount.
   ///
   /// In en, this message translates to:

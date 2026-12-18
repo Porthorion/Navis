@@ -3741,9 +3741,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchShowAll => 'Show All';
 
   @override
-  String get searchShowLess => 'Show Less';
-
-  @override
   String searchAlbumCount(int count) {
     final intl.NumberFormat countNumberFormat =
         intl.NumberFormat.decimalPattern(localeName);

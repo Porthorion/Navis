@@ -12,6 +12,7 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
+import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -224,6 +225,7 @@ void main() {
       WidgetTester tester,
       List<SearchTopResult> topResults, {
       Size? size,
+      SearchResultType? filter,
     }) async {
       if (size != null) {
         tester.view.physicalSize = size;
@@ -238,10 +240,15 @@ void main() {
           debouncedSearchProvider.overrideWith(
             (ref) => Stream<SearchResultsState?>.value(
               SearchResultsState(
-                result: const SearchResult3(
-                  artists: <Artist>[Artist(id: 'ar', name: 'Adele')],
-                  albums: <Album>[Album(id: 'al', name: '25', artist: 'Adele')],
-                  songs: songs,
+                // A type filter leaves only that type, as the real search does.
+                result: SearchResult3(
+                  artists: const <Artist>[Artist(id: 'ar', name: 'Adele')],
+                  albums: filter != null
+                      ? const <Album>[]
+                      : const <Album>[
+                          Album(id: 'al', name: '25', artist: 'Adele'),
+                        ],
+                  songs: filter != null ? const <Song>[] : songs,
                 ),
                 isWaitingForApi: false,
                 isLocalOnly: false,
@@ -256,10 +263,53 @@ void main() {
         container.dispose();
         await database.close();
       });
+      if (filter != null) {
+        container.read(searchFilterProvider.notifier).select(filter);
+      }
       await _pumpSearchScreen(tester, container);
       await _enterSearchQuery(tester, 'adele');
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Finder heading(String title) =>
+        find.widgetWithText(NavisSectionHeader, title);
+
+    for (final (name, size) in <(String, Size)>[
+      ('phone', const Size(390, 2400)),
+      ('desktop', const Size(1400, 1200)),
+    ]) {
+      testWidgets('a type filter drops its section heading on $name', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pumpWith(
+          tester,
+          <SearchTopResult>[
+            const TopArtistResult(Artist(id: 'ar', name: 'Adele')),
+          ],
+          size: size,
+          filter: SearchResultType.artists,
+        );
+
+        expect(heading('Top Results'), findsOneWidget);
+        expect(heading('Artists'), findsNothing);
+        expect(find.text('Adele'), findsWidgets);
+      });
+
+      testWidgets('All keeps the type section headings on $name', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pumpWith(tester, <SearchTopResult>[
+          const TopArtistResult(Artist(id: 'ar', name: 'Adele')),
+        ], size: size);
+
+        expect(heading('Top Results'), findsOneWidget);
+        expect(heading('Artists'), findsOneWidget);
+        expect(heading('Albums'), findsOneWidget);
+        expect(heading('Songs'), findsOneWidget);
+      });
     }
 
     testWidgets('are hidden when nothing matched', (tester) async {
