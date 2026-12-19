@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../../helpers/adaptive_test_harness.dart';
 import '../../../helpers/test_database.dart';
+import '../../../helpers/offline_glyph_harness.dart';
 
 ProviderContainer _createContainerWithDatabase({
   List<Override> overrides = const <Override>[],
@@ -37,6 +39,7 @@ Future<void> _pumpSearchScreen(
       child: MaterialApp(
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (_, child) => OfflineGlyphScopeHost(child: child!),
         home: DesktopNavigationPresentationScope(
           iconsOnly: desktopIconsOnly,
           child: const SearchScreen(),
@@ -48,6 +51,27 @@ Future<void> _pumpSearchScreen(
 }
 
 void main() {
+  for (final (name, size, title) in <(String, Size, Finder?)>[
+    ('phone', const Size(390, 844), find.text('Search')),
+    ('tablet', const Size(700, 1000), null),
+    ('compact wide', const Size(900, 420), null),
+  ])
+    testWidgets('offline glyph never moves the Search header ($name)', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      setAdaptiveTestViewport(tester, size);
+      await _pumpSearchScreen(
+        tester,
+        _createContainerWithDatabase(overrides: offlineGlyphOverrides),
+      );
+      await expectOfflineGlyphMovesNothing(
+        tester,
+        title: title ?? find.byType(TextField),
+        action: title == null ? null : find.byType(TextField),
+      );
+    });
+
   testWidgets(
     'search screen follows shared adaptive context width matrix on desktop runtime',
     (tester) async {

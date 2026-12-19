@@ -871,12 +871,8 @@ void main() {
       // No banner, and no destination or page moved by a pixel.
       expect(find.text('Offline. Retrying…'), findsNothing);
       expect(rects(), online);
-      // The glyph lives in the desktop sidebar; touch headers come in
-      // phase 2.
-      expect(
-        find.byKey(OfflineGlyph.glyphKey),
-        desktopRuntime ? findsOneWidget : findsNothing,
-      );
+      // Offline shows exactly one glyph: in the sidebar or the page header.
+      expect(find.byKey(OfflineGlyph.glyphKey), findsOneWidget);
 
       reachability.set(
         const ServerReachabilityState(status: ServerReachabilityStatus.online),

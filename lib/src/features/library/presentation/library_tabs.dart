@@ -768,7 +768,10 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.libraryLikedAlbumsAllTitle),
-        actions: const <Widget>[LibrarySyncRing(hideOnDesktopShell: true)],
+        actions: const <Widget>[
+          const OfflineGlyph(),
+          LibrarySyncRing(hideOnDesktopShell: true),
+        ],
       ),
       body: typeFilterFrame(
         Column(
@@ -948,7 +951,10 @@ class _LikedArtistsAllScreenState extends ConsumerState<LikedArtistsAllScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.libraryLikedArtistsSectionTitle),
-        actions: const <Widget>[LibrarySyncRing(hideOnDesktopShell: true)],
+        actions: const <Widget>[
+          const OfflineGlyph(),
+          LibrarySyncRing(hideOnDesktopShell: true),
+        ],
       ),
       body: typeFilterFrame(
         Column(

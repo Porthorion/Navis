@@ -74,7 +74,10 @@ void main() {
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(disableAnimations: disableAnimations),
-            child: Directionality(textDirection: direction, child: child!),
+            child: Directionality(
+              textDirection: direction,
+              child: OfflineGlyphScopeHost(child: child!),
+            ),
           ),
           home: Scaffold(
             body: ValueListenableBuilder<bool>(

@@ -1142,13 +1142,37 @@ void main() {
     expect(find.text('Offline. Retrying…'), findsNothing);
     final glyph = find.byKey(OfflineGlyph.glyphKey);
     expect(glyph, findsOneWidget);
-    // The glyph sits in the sidebar, inside its 40 dp reserve.
-    expect(
-      tester
-          .getRect(find.byKey(const ValueKey<String>('desktopSidebarRegion')))
-          .contains(tester.getCenter(glyph)),
-      isTrue,
+    // The glyph sits on the Settings tile's trailing end, beside it, and
+    // appearing moves no tile.
+    final settingsTile = find.byKey(
+      ValueKey<String>('railNavTile-${ShellBranch.settings.index}'),
     );
+    final settingsRect = tester.getRect(settingsTile);
+    final center = tester.getCenter(glyph);
+    expect(settingsRect.contains(center), isTrue);
+    expect(center.dx, greaterThan(settingsRect.center.dx));
+    final tileRects = <Rect>[
+      for (var i = 0; i < 4; i++)
+        tester.getRect(find.byKey(ValueKey<String>('railNavTile-$i'))),
+    ];
+    await tester.pump(const Duration(seconds: 3));
+
+    // The same shell online: every tile sits where it did with the glyph.
+    await tester.pumpWidget(const SizedBox());
+    final online = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: online, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    expect(glyph, findsNothing);
+    for (var i = 0; i < tileRects.length; i++) {
+      expect(
+        tester.getRect(find.byKey(ValueKey<String>('railNavTile-$i'))),
+        tileRects[i],
+      );
+    }
     await tester.pump(const Duration(seconds: 3));
   });
 

@@ -20,6 +20,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -84,6 +85,8 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/routing/app_routes.dart';
+
+import '../../../../helpers/offline_glyph_harness.dart';
 
 /// An empty artwork cache. The real manager opens a sqflite repository on
 /// macOS that cannot be closed before its open completes, and fake-time
@@ -602,6 +605,7 @@ Future<void> _pumpHomeWithSyncState(
   LibrarySyncState syncState,
   NavisDatabase database, {
   ThemeData? theme,
+  List<Override> extraOverrides = const <Override>[],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -613,9 +617,11 @@ Future<void> _pumpHomeWithSyncState(
           ),
           ..._emptyShelfOverrides(),
           connectivityProvider.overrideWith((ref) => const Stream.empty()),
-          serverConfigStateProvider.overrideWithValue(
-            const AsyncData<ServerConfigModel?>(null),
-          ),
+          // extraOverrides may sign in (a provider is overridden once).
+          if (extraOverrides.isEmpty)
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData<ServerConfigModel?>(null),
+            ),
           subsonicApiProvider.overrideWithValue(null),
           librarySyncControllerProvider.overrideWith(
             () => _FixedLibrarySyncController(syncState),
@@ -644,6 +650,7 @@ Future<void> _pumpHomeWithSyncState(
           likedAlbumsRecentProvider.overrideWithValue(
             const AsyncData(<AlbumsTableData>[]),
           ),
+          ...extraOverrides,
         ],
       ),
       child: MaterialApp(
@@ -652,7 +659,7 @@ Future<void> _pumpHomeWithSyncState(
         theme: testTheme(theme),
         builder: (ctx, child) => MediaQuery(
           data: MediaQuery.of(ctx).copyWith(disableAnimations: true),
-          child: child!,
+          child: OfflineGlyphScopeHost(child: child!),
         ),
         home: const HomeScreen(),
       ),
@@ -1090,6 +1097,38 @@ void main() {
   tearDownAll(() async {
     await database.close();
   });
+
+  for (final (name, size, headerKey, rowKey)
+      in <(String, Size, String, String)>[
+        (
+          'phone',
+          const Size(390, 844),
+          'homePhoneHeaderRow',
+          'homeMobileActionRow',
+        ),
+        (
+          'compact wide',
+          const Size(844, 390),
+          'homeCompactWideHeaderRow',
+          'homeCompactWideActionRow',
+        ),
+      ])
+    testWidgets('offline glyph never moves the Home header ($name)', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, size);
+      await _pumpHomeWithSyncState(
+        tester,
+        const LibrarySyncState.idle(),
+        database,
+        extraOverrides: offlineGlyphOverrides,
+      );
+      await expectOfflineGlyphMovesNothing(
+        tester,
+        title: find.byKey(ValueKey<String>(headerKey)),
+        action: find.byKey(ValueKey<String>(rowKey)),
+      );
+    });
 
   for (final size in dockProbeSizes)
     testWidgets('Home pads for the floating dock @${size.width.toInt()}', (

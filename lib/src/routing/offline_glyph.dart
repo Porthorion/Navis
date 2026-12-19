@@ -38,6 +38,55 @@ class OfflineArrival extends Notifier<bool> {
   void consume() => state = false;
 }
 
+/// What every [OfflineGlyph] shows, published once by [OfflineGlyphScopeHost]
+/// above the navigator so headers on any route (pushed pages, Now Playing)
+/// read it without each watching the reachability controller. No scope means
+/// no glyph, so screens in isolation need no reachability setup.
+class OfflineGlyphScope extends InheritedWidget {
+  const new({
+    super.key,
+    required this.offline,
+    this.arriving = false,
+    required super.child,
+  });
+
+  /// Signed in and confirmed offline.
+  final bool offline;
+
+  /// The "Offline" label is still due for this outage.
+  final bool arriving;
+
+  static OfflineGlyphScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<OfflineGlyphScope>();
+
+  @override
+  bool updateShouldNotify(OfflineGlyphScope old) =>
+      offline != old.offline || arriving != old.arriving;
+}
+
+/// The single place that watches reachability for the glyphs.
+class OfflineGlyphScopeHost extends ConsumerWidget {
+  const new({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offline =
+        ref.watch(serverConfigStateProvider).asData?.value != null &&
+        ref.watch(
+          serverReachabilityControllerProvider.select(
+            (s) => s.status == ServerReachabilityStatus.offline,
+          ),
+        );
+    return OfflineGlyphScope(
+      offline: offline,
+      arriving: offline && ref.watch(offlineArrivalProvider),
+      child: child,
+    );
+  }
+}
+
 /// The "Offline" pill beside the glyph; ends the arrival after
 /// [OfflineArrival.window].
 class _ArrivalLabel extends ConsumerStatefulWidget {
@@ -148,13 +197,7 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
 
   @override
   Widget build(BuildContext context) {
-    final visible =
-        ref.watch(serverConfigStateProvider).asData?.value != null &&
-        ref.watch(
-          serverReachabilityControllerProvider.select(
-            (s) => s.status == ServerReachabilityStatus.offline,
-          ),
-        );
+    final visible = OfflineGlyphScope.maybeOf(context)?.offline ?? false;
     final l10n = AppLocalizations.of(context)!;
     final motion = MotionPolicy.of(context);
     return SizedBox.square(
@@ -182,7 +225,7 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
   Widget _glyph(BuildContext context, AppLocalizations l10n) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final arriving = ref.watch(offlineArrivalProvider);
+    final arriving = OfflineGlyphScope.maybeOf(context)?.arriving ?? false;
     final button = CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.f10, shift: true): _showCard,
@@ -250,6 +293,40 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
       ),
     );
   }
+}
+
+/// A page title with the glyph's 40 dp reserve at its end. The glyph overlays
+/// the reserve, so a title shorter than 40 dp keeps its own row height and
+/// nothing below it moves.
+class OfflineGlyphTitle extends StatelessWidget {
+  const new({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    alignment: AlignmentDirectional.centerEnd,
+    children: <Widget>[
+      Padding(
+        padding: const EdgeInsetsDirectional.only(end: OfflineGlyph.reserve),
+        child: Align(alignment: AlignmentDirectional.centerStart, child: child),
+      ),
+      const PositionedDirectional(
+        end: 0,
+        top: 0,
+        bottom: 0,
+        child: SizedBox(
+          width: OfflineGlyph.reserve,
+          child: OverflowBox(
+            minHeight: 0,
+            maxHeight: OfflineGlyph.reserve,
+            child: OfflineGlyph(),
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _OfflineCard extends ConsumerStatefulWidget {

@@ -52,6 +52,7 @@ import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.d
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/routing/library_section_navigation_scope.dart';
@@ -912,6 +913,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       builder: (context, slot) => tabBarFor(slot.maxWidth),
                     ),
                   ),
+                  const OfflineGlyph(),
                   const LibrarySyncRing(),
                 ],
               ),

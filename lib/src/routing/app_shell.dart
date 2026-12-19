@@ -1170,7 +1170,6 @@ class _AppShellState extends ConsumerState<AppShell>
         ref.watch(serverConfigStateProvider).asData?.value != null;
     // Going offline is announced for screen readers; coming back is a quiet
     // notice. The glyphs themselves live in the headers and the sidebar.
-    ref.listen(offlineArrivalProvider, (_, _) {});
     ref.listen(serverReachabilityControllerProvider.select((s) => s.status), (
       previous,
       next,

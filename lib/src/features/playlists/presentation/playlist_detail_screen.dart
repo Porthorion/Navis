@@ -45,6 +45,7 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class PlaylistDetailScreen extends ConsumerStatefulWidget {
   const new({required this.playlistId, super.key});
@@ -250,6 +251,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         title: Text(l10n.playlistDetailTitle),
         // Hidden once the playlist is known to be missing or failed to load.
         actions: <Widget>[
+          const OfflineGlyph(),
           if (playlistAsync.isLoading || playlistAsync.asData?.value != null)
             LikedDownloadedFilterButton(
               buttonKey: const ValueKey<String>('playlist-filter-button'),

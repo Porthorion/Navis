@@ -34,6 +34,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Songs per page of the Songs tab; the tab loads the next page on scroll.
 const int _songPageSize = 100;
@@ -183,7 +184,10 @@ class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen>
       },
     );
     return Scaffold(
-      appBar: AppBar(title: Text(genre?.name ?? '')),
+      appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
+        title: Text(genre?.name ?? ''),
+      ),
       // A sync republish re-reads the summary; keep the page (tab, search,
       // scroll) on screen meanwhile.
       body: resolveAdaptiveContextFor(context).useDesktopShell

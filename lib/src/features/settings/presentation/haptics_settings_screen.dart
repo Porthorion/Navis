@@ -21,6 +21,7 @@ import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Settings › Haptics (phones and tablets): one master switch and one switch
 /// per [HapticCategory].
@@ -40,6 +41,7 @@ class HapticsSettingsScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !settingsInPane(context),
         title: Text(l10n.hapticsTitle),
       ),

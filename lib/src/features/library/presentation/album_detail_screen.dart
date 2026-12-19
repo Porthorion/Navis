@@ -63,6 +63,7 @@ import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// An album's page. An album the library does not hold yet, or a remote
 /// (`ext-…`) album without tracks, is fetched from the server first: the page
@@ -416,6 +417,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
               actions: toolbarOwnsActions
                   ? const <Widget>[]
                   : <Widget>[
+                      const OfflineGlyph(),
                       if (showsAlbum && showSearch && !_searching)
                         IconButton(
                           tooltip: searchTooltip,

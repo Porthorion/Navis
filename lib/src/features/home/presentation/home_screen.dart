@@ -87,6 +87,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 export 'package:navis/src/features/home/domain/home_section_ids.dart';
 
@@ -1365,6 +1366,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                   ] else
                     const SizedBox(width: 12),
+                  // The 40 dp offline glyph reserve: laid out online too, so
+                  // the title and the actions never move.
+                  const OfflineGlyph(),
                   if (wideHeader)
                     const _HomeActionRow(
                       variant: _HomeActionRowVariant.compactWide,

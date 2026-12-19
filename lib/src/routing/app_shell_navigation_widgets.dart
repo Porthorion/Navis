@@ -256,6 +256,18 @@ class _RailSidebar extends ConsumerWidget {
   /// auto-hide overlay can close.
   final VoidCallback? onPlaylistOpened;
 
+  /// The glyph overlaid on the Settings tile's trailing end (the tile is 40 dp
+  /// tall, the glyph 40): beside Settings, and no tile ever moves.
+  Widget _withSettingsGlyph({required bool enabled, required Widget tile}) =>
+      enabled
+      ? Stack(
+          children: <Widget>[
+            tile,
+            const PositionedDirectional(end: 0, top: 0, child: OfflineGlyph()),
+          ],
+        )
+      : tile;
+
   Widget _autohideButton(BuildContext context) {
     return SizedBox(
       width: 40,
@@ -436,15 +448,19 @@ class _RailSidebar extends ConsumerWidget {
                             padding: EdgeInsets.only(
                               bottom: desktopForm ? 2 : 12,
                             ),
-                            child: _RailNavTile(
-                              key: ValueKey('railNavTile-$i'),
-                              destination: destinations[i],
-                              selected: i == selectedIndex,
-                              onTap: () => onDestinationSelected(i),
-                              iconsOnly: iconsOnly,
-                              compact: compact,
-                              peekStrip: peekStrip,
-                              showBadge: false,
+                            child: _withSettingsGlyph(
+                              enabled:
+                                  compact && i == ShellBranch.settings.index,
+                              tile: _RailNavTile(
+                                key: ValueKey('railNavTile-$i'),
+                                destination: destinations[i],
+                                selected: i == selectedIndex,
+                                onTap: () => onDestinationSelected(i),
+                                iconsOnly: iconsOnly,
+                                compact: compact,
+                                peekStrip: peekStrip,
+                                showBadge: false,
+                              ),
                             ),
                           ),
                           if (showLibrarySectionsInline && i == 1) ...<Widget>[
@@ -512,8 +528,8 @@ class _RailSidebar extends ConsumerWidget {
                             )
                           : useScrollableRail
                           ? SingleChildScrollView(
-                              padding: const EdgeInsets.only(
-                                bottom: OfflineGlyph.reserve,
+                              padding: EdgeInsets.only(
+                                bottom: iconsOnly ? OfflineGlyph.reserve : 0,
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -529,10 +545,11 @@ class _RailSidebar extends ConsumerWidget {
                     },
                   ),
                 ),
-                // Overlaid in the nav region's bottom corner, so the glyph
-                // appearing never moves a destination; centred under the nav
-                // icons (x 24). The scrolling lists keep the corner clear.
-                if (desktopForm)
+                // The 72 px rail has no room beside Settings: the glyph is
+                // overlaid in the nav region's bottom corner, centred under
+                // the icons (x 24); the lists keep it clear. The 240 sidebar
+                // overlays it on the Settings tile's trailing end instead.
+                if (iconsOnly)
                   const PositionedDirectional(
                     start: 4,
                     bottom: 0,
@@ -762,8 +779,8 @@ class _SidebarPlaylists extends ConsumerWidget {
                 : FocusTraversalGroup(
                     child: ListView.builder(
                       key: const ValueKey<String>('desktopSidebarPlaylists'),
-                      padding: const EdgeInsets.only(
-                        bottom: OfflineGlyph.reserve,
+                      padding: EdgeInsets.only(
+                        bottom: iconsOnly ? OfflineGlyph.reserve : 0,
                       ),
                       itemCount: rows.length,
                       itemBuilder: (context, index) {

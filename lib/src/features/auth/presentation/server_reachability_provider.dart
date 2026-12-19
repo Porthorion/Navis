@@ -59,10 +59,6 @@ final reachabilityQuickRetryIntervalProvider = Provider<Duration>((ref) {
   return const Duration(seconds: 3);
 });
 
-final reachabilityVisibleRetryLimitProvider = Provider<int>((ref) {
-  return 3;
-});
-
 final pingServerProvider = Provider<PingServer?>((ref) {
   final api = ref.watch(subsonicApiProvider);
   if (api == null) {
@@ -245,7 +241,6 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     state = state.copyWith(
       status: ServerReachabilityStatus.checking,
       consecutiveFailureCount: 0,
-      showRetryBanner: true,
       clearErrorMessage: true,
     );
     // The transport config and the active address are derived providers that
@@ -392,9 +387,6 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
         lastCheckedAt: now,
         lastErrorMessage: _toUserSafeError(error),
         consecutiveFailureCount: state.consecutiveFailureCount + 1,
-        showRetryBanner: _shouldShowRetryBanner(
-          state.consecutiveFailureCount + 1,
-        ),
       );
       _scheduleRetryTimer();
     } finally {
@@ -421,7 +413,6 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       lastCheckedAt: now,
       lastOnlineAt: now,
       consecutiveFailureCount: 0,
-      showRetryBanner: true,
       clearErrorMessage: true,
     );
     _cancelRetryTimer();
@@ -694,11 +685,6 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _homeTimer = null;
     _homeFollowUp?.cancel();
     _homeFollowUp = null;
-  }
-
-  bool _shouldShowRetryBanner(int consecutiveFailureCount) {
-    final visibleLimit = ref.read(reachabilityVisibleRetryLimitProvider);
-    return consecutiveFailureCount <= visibleLimit;
   }
 
   String _toUserSafeError(Object error) {
