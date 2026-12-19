@@ -148,6 +148,7 @@ class _BottomNavReveal extends StatelessWidget {
     required this.progress,
     required this.enabled,
     required this.child,
+    this.scrollHide,
   });
 
   /// Player sheet progress, 0 collapsed to 1 expanded.
@@ -157,17 +158,29 @@ class _BottomNavReveal extends StatelessWidget {
   final bool enabled;
   final Widget child;
 
+  /// Hide on Scroll, 0 shown to 1 hidden: slides and fades the bar like the
+  /// sheet does. Null where the bar never hides on scroll.
+  final Animation<double>? scrollHide;
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: progress,
+    // The keyboard covers the bar: it is out of reach and out of sight at once.
+    final keyboard = _KeyboardUp.of(context);
+    final scroll = scrollHide;
+    return AnimatedBuilder(
+      animation: scroll == null
+          ? progress
+          : Listenable.merge(<Listenable>[progress, scroll]),
       // The bar keeps its own layer, so its pixels are reused every frame.
       child: RepaintBoundary(child: child),
-      builder: (context, value, bar) {
-        final covered = enabled && value > 0;
-        final hidden = enabled
-            ? (value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0)
+      builder: (context, bar) {
+        final sheet = enabled
+            ? (progress.value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0)
             : 0.0;
+        final scrolled = scroll?.value ?? 0.0;
+        final hidden = keyboard ? 1.0 : math.max(sheet, scrolled);
+        final covered =
+            keyboard || (enabled && progress.value > 0) || scrolled > 0;
         return IgnorePointer(
           ignoring: covered,
           child: ExcludeSemantics(

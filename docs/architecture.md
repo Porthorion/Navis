@@ -2906,6 +2906,20 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   Nav Bar Style (`navBarStyle`: Icon Only, Slim Bar, Floating Capsule) and Hide on
   Scroll (`navHideOnScroll`). Both exist only on the phone bottom-nav shell
   (`showsNavBarStyleRow`, search availability `phoneNav`); they are not in Looks.
+  `common_widgets/nav_bar_style.dart` holds the pure geometry (`navBarGeometry`: Icon
+  Only bar 48 dp, Slim Bar and Floating Capsule 64 dp, the capsule 12 dp from the
+  sides and 8 dp above the gesture inset) and `routing/shell_nav_bar.dart` builds the
+  bar from it. The phone page runs under the bar (`_ScrollUnderInset` takes the bar
+  height plus the dock slot); Floating Shape sets the capsule's corners. The
+  shell hides the bar paint-only, never relaying out the page or changing
+  `_BottomNavInset`: the keyboard (`_KeyboardUp`) hides it at once and a
+  `UserScrollNotification` listener (vertical axis only, Hide on Scroll on, not
+  with `accessibleNavigation`) drives one local `AnimationController`
+  (`_navHide`, 200 ms, instant under `MotionPolicy.reduceMotion`) that
+  `_BottomNavReveal` merges with the player sheet progress and
+  `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
+  player to the gesture floor. A location change (tab, push, pop), expanding the
+  player, the setting going off and reaching the page top show the bar again.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure

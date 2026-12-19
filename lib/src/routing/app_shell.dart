@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
@@ -141,12 +142,24 @@ class AppShell extends ConsumerStatefulWidget {
 /// narrower ones always get the 72 icon rail.
 const double _kDesktopFullSidebarFrom = 1100;
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell>
+    with SingleTickerProviderStateMixin {
   static const int _kQueueCoverArtPrefetchAheadCount = 6;
   bool _playbackRecoverySheetOpen = false;
   static const int _kQueueCoverArtPrefetchSizePx = kCoverArtStandardSize;
   static const int _kQueueCoverArtPrefetchDedupeCap = 320;
   final ValueNotifier<double> _playerSheetProgress = ValueNotifier<double>(0);
+
+  /// Hide on Scroll: 0 bar shown, 1 hidden. Local UI state, not a provider;
+  /// only paint follows it.
+  late final AnimationController _navHide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  );
+
+  /// Whether a vertical scroll may hide the bar (phone bar, setting on, no
+  /// screen reader). Set by build, read by the scroll listener.
+  bool _hideNavOnScroll = false;
   final ValueNotifier<String?> _nowPlayingArtworkFailedKey =
       ValueNotifier<String?>(null);
 
@@ -256,6 +269,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     _desktopQueueToggleFocusNode.dispose();
     _appNoticeController.dispose();
     _playerSheetProgress.dispose();
+    _navHide.dispose();
     _nowPlayingArtworkFailedKey.dispose();
     _navExpandRequestNotifier.dispose();
     _librarySectionsFitSidebar.dispose();
@@ -332,10 +346,43 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (router == null || !mounted) {
       return;
     }
+    // A new tab, page or pop shows the bar again.
+    _setNavHidden(false);
     final section = NavService.librarySectionForLocation(router.state.uri);
     if (section != null && ref.read(librarySectionProvider) != section) {
       ref.read(librarySectionProvider.notifier).setSection(section);
     }
+  }
+
+  /// Slides the bar away or back; at once under reduced motion.
+  void _setNavHidden(bool hidden) {
+    final target = hidden ? 1.0 : 0.0;
+    if (_navHide.value == target && !_navHide.isAnimating) return;
+    if (MotionPolicy.of(context).reduceMotion) {
+      _navHide.value = target;
+    } else {
+      _navHide.animateTo(target, curve: Curves.easeOutCubic);
+    }
+  }
+
+  /// Vertical scrolling anywhere in the page hides the bar going down and
+  /// shows it going up or at the top; shelves and other horizontal lists do
+  /// nothing. Never consumes the notification.
+  bool _onUserScroll(UserScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    // The first reverse notice comes before the page has moved, so the top
+    // test belongs to the idle notice only; any other idle leaves the bar.
+    switch (n.direction) {
+      case ScrollDirection.reverse:
+        _setNavHidden(_hideNavOnScroll);
+      case ScrollDirection.forward:
+        _setNavHidden(false);
+      case ScrollDirection.idle:
+        if (!_hideNavOnScroll || n.metrics.extentBefore <= 0) {
+          _setNavHidden(false);
+        }
+    }
+    return false;
   }
 
   /// Desktop commands that act on pages or shell panels.
@@ -1471,6 +1518,27 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           )
         : null;
+    // Hide on Scroll rides the phone bar only, and never with a screen reader.
+    final hideOnScroll = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.navHideOnScroll ?? false,
+      ),
+    );
+    _hideNavOnScroll =
+        navStyle != null &&
+        hideOnScroll &&
+        !MediaQuery.accessibleNavigationOf(context);
+    ref.listen<bool>(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.navHideOnScroll ?? false,
+      ),
+      (previous, on) {
+        if (!on) _setNavHidden(false);
+      },
+    );
+    ref.listen<bool>(playerSheetExpandedProvider, (previous, expanded) {
+      if (expanded) _setNavHidden(false);
+    });
     final dockProgress = touchDock
         ? MiniProgressStyle.fromKey(
             ref.watch(
@@ -2710,52 +2778,58 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           return Stack(
                                             fit: StackFit.expand,
                                             children: <Widget>[
-                                              _ScrollUnderInset(
-                                                slot: underNav
-                                                    ? navInset +
-                                                          (scrollUnder
-                                                              ? dockGeometry
-                                                                    .slotHeight
-                                                              : 0)
-                                                    : scrollUnder
-                                                    ? dockGeometry.slotHeight
-                                                    : null,
-                                                navInset: navInset,
-                                                frame: dockGeometry,
-                                                radius: dockCardRadius,
-                                                merged: mergedDock,
-                                                docked: dockStyle.isDocked,
-                                                // Pages clear a right system strip
-                                                // or a notch here, once; the player
-                                                // sheet below keeps the real
-                                                // padding and runs edge to edge.
-                                                child: SafeArea(
-                                                  top: false,
-                                                  bottom: false,
-                                                  child: ShellOfflineBannerFrame(
-                                                    child:
-                                                        NotificationListener<
-                                                          NavigationNotification
-                                                        >(
-                                                          // Absorb branch-level NavigationNotification so
-                                                          // canHandlePop:false from the branch navigator
-                                                          // never reaches the Router and sets
-                                                          // setFrameworkHandlesBack(false) on Android 14+.
-                                                          onNotification: (_) =>
-                                                              true,
-                                                          child:
-                                                              NavigatorPopHandler<
-                                                                Object?
-                                                              >(
-                                                                enabled: true,
-                                                                onPopWithResult:
-                                                                    (result) {
-                                                                      _handleShellBack();
-                                                                    },
-                                                                child:
-                                                                    navigationShell,
-                                                              ),
-                                                        ),
+                                              NotificationListener<
+                                                UserScrollNotification
+                                              >(
+                                                onNotification: _onUserScroll,
+                                                child: _ScrollUnderInset(
+                                                  slot: underNav
+                                                      ? navInset +
+                                                            (scrollUnder
+                                                                ? dockGeometry
+                                                                      .slotHeight
+                                                                : 0)
+                                                      : scrollUnder
+                                                      ? dockGeometry.slotHeight
+                                                      : null,
+                                                  navInset: navInset,
+                                                  frame: dockGeometry,
+                                                  radius: dockCardRadius,
+                                                  merged: mergedDock,
+                                                  docked: dockStyle.isDocked,
+                                                  // Pages clear a right system strip
+                                                  // or a notch here, once; the player
+                                                  // sheet below keeps the real
+                                                  // padding and runs edge to edge.
+                                                  child: SafeArea(
+                                                    top: false,
+                                                    bottom: false,
+                                                    child: ShellOfflineBannerFrame(
+                                                      child:
+                                                          NotificationListener<
+                                                            NavigationNotification
+                                                          >(
+                                                            // Absorb branch-level NavigationNotification so
+                                                            // canHandlePop:false from the branch navigator
+                                                            // never reaches the Router and sets
+                                                            // setFrameworkHandlesBack(false) on Android 14+.
+                                                            onNotification: (
+                                                              _,
+                                                            ) => true,
+                                                            child:
+                                                                NavigatorPopHandler<
+                                                                  Object?
+                                                                >(
+                                                                  enabled: true,
+                                                                  onPopWithResult:
+                                                                      (result) {
+                                                                        _handleShellBack();
+                                                                      },
+                                                                  child:
+                                                                      navigationShell,
+                                                                ),
+                                                          ),
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -2825,6 +2899,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     bottomInset: _BottomNavInset.of(
                                       sheetContext,
                                     ),
+                                    bottomInsetGiven: navStyle == null
+                                        ? null
+                                        : _navHide,
                                     collapsedInsets: dockStyle.isDocked
                                         ? EdgeInsets.zero
                                         : EdgeInsets.fromLTRB(
@@ -3199,6 +3276,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       : _BottomNavReveal(
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
+                          scrollHide: navStyle == null ? null : _navHide,
                           child: ShellNavBar(
                             style: navStyle,
                             shape: ref.watch(miniPlayerArtShapeProvider),

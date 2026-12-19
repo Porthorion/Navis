@@ -118,6 +118,7 @@ List<Override> _overrides(
   bool desktopRuntime = false,
   String miniPlayerStyle = 'floating',
   String navBarStyle = 'capsule',
+  bool navHideOnScroll = false,
   Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
@@ -178,6 +179,7 @@ List<Override> _overrides(
       const AppSettingsModel.defaults().copyWith(
         miniPlayerStyle: miniPlayerStyle,
         navBarStyle: navBarStyle,
+        navHideOnScroll: navHideOnScroll,
       ),
     ),
   ),
@@ -201,6 +203,8 @@ Future<ProviderContainer> _pump(
   String navStyle = 'capsule',
   bool desktopRuntime = false,
   bool reduceMotion = false,
+  bool accessibleNavigation = false,
+  bool hideOnScroll = false,
   Stream<PlaybackSnapshot>? playbackStream,
 }) async {
   tester.view.devicePixelRatio = _ratio;
@@ -209,9 +213,12 @@ Future<ProviderContainer> _pump(
   tester.view.systemGestureInsets = FakeViewPadding(
     bottom: gestureBottom * _ratio,
   );
-  if (reduceMotion) {
+  if (reduceMotion || accessibleNavigation) {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
+        FakeAccessibilityFeatures(
+          disableAnimations: reduceMotion,
+          accessibleNavigation: accessibleNavigation,
+        );
   }
   addTearDown(() {
     tester.view.reset();
@@ -228,6 +235,7 @@ Future<ProviderContainer> _pump(
         desktopRuntime: desktopRuntime,
         miniPlayerStyle: style,
         navBarStyle: navStyle,
+        navHideOnScroll: hideOnScroll,
         playbackStream: playbackStream,
       ),
     ],
@@ -709,6 +717,264 @@ void main() {
         tester.getRect(find.byType(HomeScreen).first).bottom,
         tester.getTopLeft(find.byType(NavigationBar)).dy,
       );
+    });
+  });
+
+  group('keyboard and Hide on Scroll hide the nav bar (#1325)', () {
+    const screen = 844.0;
+    double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
+    bool hidden(WidgetTester t) => navTop(t) >= screen - 0.5;
+    bool shown(WidgetTester t) =>
+        navTop(t) <=
+        screen - navBarGeometry(NavBarStyle.iconOnly).slotHeight + 0.5;
+    // The nearest IgnorePointer / ExcludeSemantics above the bar is the
+    // reveal's.
+    bool ignored(WidgetTester t) => t
+        .widget<IgnorePointer>(
+          find
+              .ancestor(
+                of: find.byType(ShellNavBar),
+                matching: find.byType(IgnorePointer),
+              )
+              .first,
+        )
+        .ignoring;
+    bool excluded(WidgetTester t) => t
+        .widget<ExcludeSemantics>(
+          find
+              .ancestor(
+                of: find.byType(ShellNavBar),
+                matching: find.byType(ExcludeSemantics),
+              )
+              .first,
+        )
+        .excluding;
+
+    Future<Finder> probe(WidgetTester tester) async {
+      await _pushProbe(tester);
+      return find.byType(ListView).last;
+    }
+
+    // Finger up: the page scrolls down, content goes up.
+    Future<void> scrollDown(WidgetTester t, Finder list) async {
+      await t.drag(list, const Offset(0, -300));
+      await _settle(t, 6);
+    }
+
+    Future<void> scrollUp(WidgetTester t, Finder list) async {
+      await t.drag(list, const Offset(0, 120));
+      await _settle(t, 6);
+    }
+
+    for (final style in NavBarStyle.values) {
+      _testApp('${style.name}: keyboard up hides the bar and the pill, the '
+          'Search field stays put', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        GoRouter.of(_page(tester)).go(AppRoutes.search);
+        await _settle(tester, 12);
+        expect(shown(tester), isTrue);
+        expect(ignored(tester), isFalse);
+        _setInsets(tester, homeBar, 300);
+        await tester.pump();
+        await _settle(tester, 8);
+        final field = tester.getRect(find.byType(TextField).first);
+        expect(hidden(tester), isTrue);
+        expect(ignored(tester), isTrue);
+        expect(excluded(tester), isTrue);
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.byKey(const ValueKey('miniKeyboardFold')),
+              )
+              .opacity,
+          0,
+        );
+        await _settle(tester, 8);
+        expect(tester.getRect(find.byType(TextField).first), field);
+        _setInsets(tester, homeBar, 0);
+        await tester.pump();
+        await _settle(tester, 8);
+        expect(shown(tester), isTrue);
+        expect(ignored(tester), isFalse);
+      });
+
+      _testApp('${style.name}: Hide on Scroll off never hides', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        final list = await probe(tester);
+        await scrollDown(tester, list);
+        expect(shown(tester), isTrue);
+      });
+
+      _testApp('${style.name}: Hide on Scroll on: scroll down hides, up '
+          'restores, layout untouched', (tester) async {
+        await _pump(
+          tester,
+          phone,
+          padding: homeBar,
+          navStyle: style.name,
+          hideOnScroll: true,
+        );
+        final inset = _padBottom(tester);
+        final list = await probe(tester);
+        final size = tester.getSize(find.byType(ShellNavBar));
+        await scrollDown(tester, list);
+        expect(hidden(tester), isTrue);
+        expect(ignored(tester), isTrue);
+        expect(excluded(tester), isTrue);
+        // Paint only: nothing is laid out again.
+        await _settle(tester, 2);
+        expect(
+          MediaQuery.paddingOf(tester.element(find.byType(ListView).last))
+              .bottom,
+          inset,
+        );
+        expect(tester.getSize(find.byType(ShellNavBar)), size);
+        await scrollUp(tester, list);
+        expect(shown(tester), isTrue);
+        expect(ignored(tester), isFalse);
+      });
+    }
+
+    _testApp('the pill drops to the gesture floor and stays tappable', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      final before = tester.getRect(_card());
+      final slot = tester.getSize(find.byType(ShellNavBar)).height;
+      await scrollDown(tester, list);
+      final after = tester.getRect(_card());
+      expect(after.bottom - before.bottom, closeTo(slot, 0.5));
+      expect(after.bottom, closeTo(screen - 8, 0.5));
+      await tester.tapAt(after.centerLeft + const Offset(120, 0));
+      await _settle(tester, 8);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+    });
+
+    _testApp('a horizontal shelf drag does nothing', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      Navigator.of(_page(tester)).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: Column(
+              children: <Widget>[
+                SizedBox(
+                  height: 100,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: <Widget>[
+                      for (var i = 0; i < 20; i++)
+                        SizedBox(width: 120, child: Text('shelf $i')),
+                    ],
+                  ),
+                ),
+                Expanded(child: ListView(children: const <Widget>[])),
+              ],
+            ),
+          ),
+        ),
+      );
+      await _settle(tester, 8);
+      await tester.drag(find.text('shelf 1'), const Offset(-300, 0));
+      await _settle(tester, 6);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('a tab switch restores the bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final router = GoRouter.of(_page(tester));
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      router.go(AppRoutes.search);
+      await _settle(tester, 12);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('a route push and pop restore the bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final router = GoRouter.of(_page(tester));
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      unawaited(router.push(AppRoutes.settings));
+      await _settle(tester, 12);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('expanding the player restores the bar', (tester) async {
+      final container = await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await _settle(tester, 8);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await _settle(tester, 8);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('reaching the top of the page restores the bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      await tester.drag(list, const Offset(0, 3000));
+      await _settle(tester, 6);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('reduced motion hides at once, otherwise it eases', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+        reduceMotion: true,
+      );
+      final list = await probe(tester);
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      expect(hidden(tester), isTrue);
+    });
+
+    _testApp('motion on: the first frame of the hide is not hidden yet', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final list = await probe(tester);
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      expect(hidden(tester), isFalse);
+      await _settle(tester, 4);
+      expect(hidden(tester), isTrue);
+    });
+
+    _testApp('with screen-reader navigation the bar never hides', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+        accessibleNavigation: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(shown(tester), isTrue);
     });
   });
 
