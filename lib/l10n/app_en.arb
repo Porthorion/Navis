@@ -3809,6 +3809,17 @@
   "@notificationDownloadsChannelDescription": {
     "description": "System notification: description of the downloads channel in system settings."
   },
+  "downloadsNoticeComplete": "{count, plural, =1{1 Song Downloaded} other{{count} Songs Downloaded}}",
+  "@downloadsNoticeComplete": {
+    "description": "In-app notice when a batch of downloads has finished.",
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "downloadsNoticeViewAction": "View",
+  "@downloadsNoticeViewAction": {
+    "description": "In-app download failed notice: opens the Downloads page."
+  },
   "notificationDownloadFailedTitle": "Download Failed",
   "@notificationDownloadFailedTitle": {
     "description": "System notification: title when a download fails; must not include song IDs or backend detail."

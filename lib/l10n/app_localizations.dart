@@ -12781,6 +12781,18 @@ abstract class AppLocalizations {
   /// **'Download queue and progress updates'**
   String get notificationDownloadsChannelDescription;
 
+  /// In-app notice when a batch of downloads has finished.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 Song Downloaded} other{{count} Songs Downloaded}}'**
+  String downloadsNoticeComplete(int count);
+
+  /// In-app download failed notice: opens the Downloads page.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get downloadsNoticeViewAction;
+
   /// System notification: title when a download fails; must not include song IDs or backend detail.
   ///
   /// In en, this message translates to:

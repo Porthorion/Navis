@@ -598,6 +598,50 @@ void main() {
     }, skip: !sqliteAvailable || Platform.isWindows);
   }
 
+  test(
+    'emits one complete notice per drained batch, none while items remain',
+    () async {
+      server.releaseAll();
+      final service = buildService();
+      final events = <DownloadNotice>[];
+      final subscription = service.downloadNotices.listen(events.add);
+      addTearDown(subscription.cancel);
+      await service.start();
+      await addSongs(4);
+      await service.enqueueSong('song-0');
+      await service.enqueueSong('song-1');
+      await service.enqueueSong('song-2');
+      await service.processQueuedDownloads();
+      await waitUntil(() => events.isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await queue(), isEmpty);
+      expect(events.map((e) => e.completed), [3]);
+      expect(events.single.failure, isNull);
+      // A second batch emits its own event.
+      await service.enqueueSong('song-3');
+      await service.processQueuedDownloads();
+      await waitUntil(() => events.length == 2);
+      expect(events.map((e) => e.completed), [3, 1]);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('a final background failure emits a failed notice', () async {
+    server.failStatus = 404;
+    server.releaseAll();
+    final service = buildService();
+    final events = <DownloadNotice>[];
+    final subscription = service.downloadNotices.listen(events.add);
+    addTearDown(subscription.cancel);
+    await service.start();
+    await addSongs(1);
+    await service.enqueueSong('song-0');
+    await service.processQueuedDownloads();
+    await waitUntil(() => events.isNotEmpty);
+    expect(events.single.failure, DownloadFailureReason.notFound);
+    expect(events.single.completed, 0);
+  }, skip: !sqliteAvailable);
+
   for (final code in [404, 410, 500, 503, 403]) {
     test(
       'HTTP $code persists its reason with the correct retry policy',

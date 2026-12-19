@@ -65,6 +65,8 @@ import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
@@ -197,6 +199,9 @@ class _IdleDownloadService extends Fake implements DownloadService {
 
   @override
   Stream<DownloadFolderProblem> get folderNotices => const Stream.empty();
+
+  @override
+  Stream<DownloadNotice> get downloadNotices => const Stream.empty();
 }
 
 class _RecordingLikePlaybackHandler implements NavisPlaybackHandler {
@@ -675,6 +680,64 @@ void main() {
       find.byKey(const ValueKey<String>('downloadsFolderHoldBanner')),
       findsOneWidget,
     );
+  });
+
+  for (final muted in [true, false]) {
+    testWidgets(
+      'download complete notice ${muted ? 'is dropped when muted' : 'shows when unmuted'}',
+      (tester) async {
+        final notices = StreamController<DownloadNotice>.broadcast();
+        addTearDown(notices.close);
+        final container = _createContainerWithDatabase(
+          overrides: [
+            ..._authenticatedShellOverrides(),
+            downloadNoticeProvider.overrideWith((ref) => notices.stream),
+            appSettingsProvider.overrideWith(
+              (ref) => Stream.value(
+                const AppSettingsModel.defaults().copyWith(
+                  mutedNotices: muted
+                      ? {AppNoticeCategory.downloadComplete}
+                      : <AppNoticeCategory>{},
+                ),
+              ),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        notices.add(const DownloadNotice.complete(3));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('3 Songs Downloaded'),
+          muted ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('download failed notice shows with a View action to Downloads', (
+    tester,
+  ) async {
+    final notices = StreamController<DownloadNotice>.broadcast();
+    addTearDown(notices.close);
+    final container = _createContainerWithDatabase(
+      overrides: [
+        ..._authenticatedShellOverrides(),
+        downloadNoticeProvider.overrideWith((ref) => notices.stream),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    notices.add(const DownloadNotice.failed(DownloadFailureReason.notFound));
+    await tester.pumpAndSettle();
+    expect(find.text('View'), findsOneWidget);
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DownloadsScreen), findsOneWidget);
   });
 
   group('Same Vibes and Instant Mix notices', () {

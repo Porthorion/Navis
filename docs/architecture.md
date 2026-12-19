@@ -4394,6 +4394,16 @@ Look & Feel row, searchable per toggle) has one switch per category, grouped
 Connection, Playback, Library And Downloads, App; each switch writes the whole
 muted set through `setMutedNotices`.
 
+In-app download notices come from `DownloadService.downloadNotices`
+(`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like
+`folderNotices`). A "N Songs Downloaded" notice (`downloadComplete`, muted by
+default) is emitted once per drained batch: when the last worker finishes, no
+item is still queued and at least one download finished since the last event.
+A final background failure (retries exhausted) emits a `downloadFailed` notice
+with the plain-language reason and a View action to the Downloads page; folder
+holds keep their own uncategorised folder notice. Android system notifications
+are unchanged and ignore the mute switches.
+
 ### AdaptiveContext
 
 `AdaptiveContext` is a value object (with value equality, so its scope only
@@ -5941,9 +5951,7 @@ The countdown pauses, keeping its remaining time, while the pointer hovers
 the toast, keyboard focus is on it, or a screen reader has focus on it; it
 resumes when the last of those lets go. The toast rises 12 dp while fading;
 under Reduce Motion it only fades (120 ms, no travel). A swipe dismisses it:
-sideways, down from the bottom, up from the top. The offline banner and its
-compact strip use `NavisTokens.quietWarningContainer` /
-`onQuietWarningContainer`; the sync-failed card, the full offline banner, the
+sideways, down from the bottom, up from the top. The sync-failed card, the
 Downloads paused card (Resume) and the download-folder hold card (Choose
 folder, Use App Storage) are `StatusCard`s (`common_widgets/status_card.dart`)
 on the mini-player surface (`miniDockFill`), with the warning accent only on

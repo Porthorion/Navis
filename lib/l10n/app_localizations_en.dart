@@ -8045,6 +8045,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Download queue and progress updates';
 
   @override
+  String downloadsNoticeComplete(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Songs Downloaded',
+      one: '1 Song Downloaded',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get downloadsNoticeViewAction => 'View';
+
+  @override
   String get notificationDownloadFailedTitle => 'Download Failed';
 
   @override

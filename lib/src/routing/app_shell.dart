@@ -25,6 +25,7 @@ import 'package:navis/src/common_widgets/star_button.dart'
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
+import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/home_activity_scope.dart';
 import 'package:navis/src/routing/library_section_navigation_scope.dart';
@@ -967,6 +968,32 @@ class _AppShellState extends ConsumerState<AppShell>
             onAction: () {
               if (!mounted) return;
               NavService.openSettingsPage(context, ref, SettingsPage.downloads);
+            },
+          );
+        }
+      });
+    });
+    ref.listen(downloadNoticeProvider, (_, next) {
+      final event = next.asData?.value;
+      if (event == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final l10n = AppLocalizations.of(context)!;
+        final failure = event.failure;
+        if (event.completed > 0) {
+          _appNoticeController.show(
+            message: l10n.downloadsNoticeComplete(event.completed),
+            level: AppNoticeLevel.success,
+            category: AppNoticeCategory.downloadComplete,
+          );
+        } else {
+          _appNoticeController.show(
+            message: downloadFailureMessage(l10n, failure),
+            level: AppNoticeLevel.error,
+            category: AppNoticeCategory.downloadFailed,
+            actionLabel: l10n.downloadsNoticeViewAction,
+            onAction: () {
+              if (mounted) NavService.openDownloadsManager(context, ref);
             },
           );
         }
@@ -3262,8 +3289,6 @@ class _AppShellState extends ConsumerState<AppShell>
                               request: desktopWindowTransition,
                             ),
                           ),
-                        // Notices follow the offline banner's animation, so
-                        // they never sit over it while it opens or collapses.
                         // Built under the bottom-nav inset scope, which the notice reads.
                         Builder(
                           builder: (context) => AppNoticeHost(
