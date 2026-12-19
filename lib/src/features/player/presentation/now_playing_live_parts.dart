@@ -29,9 +29,13 @@ class _SeekBar extends ConsumerStatefulWidget {
     required this.vm,
     this.inlineTimes = false,
     this.remaining = false,
+    this.scrub,
   });
 
   final NowPlayingViewModel vm;
+
+  /// Published while the slider is dragged (the art's scrub overlay).
+  final ValueNotifier<NowPlayingScrub?>? scrub;
 
   /// The times flank the slider (the desktop lyrics strip).
   final bool inlineTimes;
@@ -90,6 +94,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     vm: widget.vm,
     inlineTimes: widget.inlineTimes,
     showRemaining: widget.remaining,
+    scrub: widget.scrub,
     unavailableReason: !widget.vm.canSeek && !widget.vm.isRadio
         ? AppLocalizations.of(context)!.castSeekUnsupported
         : null,

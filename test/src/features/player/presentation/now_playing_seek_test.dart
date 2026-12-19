@@ -114,6 +114,7 @@ Future<_Rig> _pump(
   FakeCastController? cast,
   bool castingEnabled = false,
   bool desktop = false,
+  String layout = 'classic',
 }) async {
   setAdaptiveTestViewport(tester, size);
   final handler = _Handler();
@@ -149,7 +150,7 @@ Future<_Rig> _pump(
       appSettingsProvider.overrideWithValue(
         AsyncData(
           AppSettingsModel.defaults().copyWith(
-            nowPlayingLayout: 'classic',
+            nowPlayingLayout: layout,
             nowPlayingBackground: NowPlayingBackground.tinted,
           ),
         ),
@@ -205,7 +206,7 @@ void main() {
     expect(dragged, isNot(42000));
     expect(
       find.text(formatDuration(Duration(milliseconds: dragged.round()))),
-      findsOneWidget,
+      findsWidgets, // the elapsed label and the scrub overlay's time
       reason: 'the elapsed label follows the drag',
     );
     expect(find.text('0:42'), findsNothing);
@@ -357,4 +358,91 @@ void main() {
     expect(rig.handler.skipNextCalls, 1);
     expect(await spy.take(tester), ['firm']);
   }, skip: !sqliteAvailable);
+
+  group('scrub overlay (#1323)', () {
+    final veil = find.byKey(const ValueKey<String>('nowPlayingScrubVeil'));
+    final time = find.byKey(const ValueKey<String>('nowPlayingScrubTime'));
+    final delta = find.byKey(const ValueKey<String>('nowPlayingScrubDelta'));
+
+    for (final layout in const <String>['classic', 'coverFirst']) {
+      testWidgets('$layout: dragging shows the target time and the delta, '
+          'release fades them out', (tester) async {
+        await _pump(tester, layout: layout);
+        expect(veil, findsNothing);
+
+        final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        final target = Duration(milliseconds: _slider(tester).value.round());
+        expect(target, greaterThan(const Duration(seconds: 42)));
+        expect(veil, findsOneWidget);
+        expect(tester.widget<Text>(time).data, formatDuration(target));
+        final secs = target.inSeconds - 42;
+        expect(
+          tester.widget<Text>(delta).data,
+          '+${formatDuration(Duration(seconds: secs))}',
+        );
+
+        await drag.moveBy(const Offset(-200, 0));
+        await tester.pump();
+        expect(tester.widget<Text>(delta).data, startsWith('\u2212'));
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(veil, findsNothing);
+        expect(time, findsNothing);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('the slider thickens while dragging', (tester) async {
+      await _pump(tester);
+      double track() => SliderTheme.of(tester.element(_sliderKey)).trackHeight!;
+      expect(track(), 4);
+      final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+      await drag.moveBy(const Offset(60, 0));
+      await tester.pump();
+      expect(track(), 8);
+      await drag.up();
+      await tester.pump();
+      expect(track(), 4);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a boundary tick fires once per arrival at 0:00 and the end', (
+      tester,
+    ) async {
+      await _pump(tester);
+      final spy = HapticsSpy.install(tester);
+      // No real-async wait (HapticsSpy.take): it lets the connectivity stream
+      // subscribe and fail in this harness.
+      Future<List<String>> takeKinds() async {
+        await tester.pump();
+        final taken = List<String>.of(spy.kinds);
+        spy.kinds.clear();
+        return taken;
+      }
+
+      final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      expect(await takeKinds(), isEmpty, reason: 'mid-track: no tick');
+
+      await drag.moveBy(const Offset(-600, 0));
+      await tester.pump();
+      expect(_slider(tester).value, 0);
+      expect(await takeKinds(), ['tick']);
+
+      await drag.moveBy(const Offset(-20, 0));
+      await tester.pump();
+      expect(await takeKinds(), isEmpty, reason: 'still at 0:00');
+
+      await drag.moveBy(const Offset(1200, 0));
+      await tester.pump();
+      expect(_slider(tester).value, _slider(tester).max);
+      expect(await takeKinds(), ['tick']);
+
+      await drag.up();
+      await tester.pump();
+    }, skip: !sqliteAvailable);
+  });
 }

@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Dragging the seek bar in the player dims the cover and shows the time you are moving to over it, with how far that is from where you started. The bar and its thumb grow while you drag, and you feel a tick at 0:00 and at the end.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Radio in the Modern player keeps the station title right above the controls, lets a long title wrap to two lines and shows the station name once when a stream sends no track info.',
         type: ChangelogEntryType.improvement,
       ),
