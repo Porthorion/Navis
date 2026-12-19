@@ -17,6 +17,10 @@ import 'package:navis/src/utils/format_utils.dart';
 /// rebuilds the seek bar only.
 typedef NowPlayingProgress = ({Duration position, PlaybackBufferState buffer});
 
+/// A seek drag in progress, published for the art's scrub overlay (#1323):
+/// where the drag is now and where it began.
+typedef NowPlayingScrub = ({Duration target, Duration start});
+
 const _kSeekSemanticsStepMs = 10000;
 
 /// The Now Playing seek slider with its elapsed and total labels. Provider-free:
@@ -31,7 +35,12 @@ class NowPlayingSeekBar extends StatefulWidget {
     this.inlineTimes = false,
     this.showRemaining = false,
     this.unavailableReason,
+    this.scrub,
   });
+
+  /// Receives the drag while it lasts (null otherwise), for the overlay a
+  /// layout shows over its art.
+  final ValueNotifier<NowPlayingScrub?>? scrub;
 
   /// One line between the times saying why the slider cannot be used (a cast
   /// receiver that cannot seek); null for a usable or a hidden bar.
@@ -55,12 +64,29 @@ class NowPlayingSeekBar extends StatefulWidget {
 
 class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
   double? _draggingValue;
+  Duration? _dragStart;
+
+  /// The end the drag sits on: -1 at 0:00, 1 at the end, 0 between.
+  int _edge = 0;
   late final _seekDrag = SeekDragPreview(() => widget.readHandler());
 
   @override
   void dispose() {
     _seekDrag.cancel();
+    _clearScrub();
     super.dispose();
+  }
+
+  /// Ends the published drag. Deferred a frame: this runs from dispose and
+  /// didUpdateWidget, where notifying the overlay would mark it dirty mid-build.
+  void _clearScrub() {
+    final scrub = widget.scrub;
+    _dragStart = null;
+    _edge = 0;
+    if (scrub == null || scrub.value == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scrub.value = null;
+    });
   }
 
   @override
@@ -70,6 +96,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
         widget.vm.queueIndex != oldWidget.vm.queueIndex) {
       _seekDrag.cancel();
       _draggingValue = null;
+      _clearScrub();
     }
   }
 
@@ -110,7 +137,8 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
 
     final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
-        trackHeight: 4,
+        // Thicker while dragging, so the thumb under the finger reads.
+        trackHeight: _draggingValue != null ? 8 : 4,
         trackShape: resolveAheadTrackShape(
           context,
           currentSongId: vm.songId,
@@ -118,7 +146,9 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
           duration: duration,
           max: sliderMax,
         ),
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        thumbShape: RoundSliderThumbShape(
+          enabledThumbRadius: _draggingValue != null ? 9 : 6,
+        ),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
       ),
       child: Semantics(
@@ -177,10 +207,30 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
                 ? null
                 : (value) {
                     _seekDrag.changed(value);
+                    final start = _dragStart ??= Duration(
+                      milliseconds: sliderValue.round(),
+                    );
+                    widget.scrub?.value = (
+                      target: Duration(milliseconds: value.round()),
+                      start: start,
+                    );
+                    // One tick per arrival at either end, not one per frame.
+                    final edge = value <= 0
+                        ? -1
+                        : value >= sliderMax
+                        ? 1
+                        : 0;
+                    if (edge != 0 && edge != _edge) {
+                      NavisHaptics.tick(HapticCategory.slidersAndRulers);
+                    }
+                    _edge = edge;
                     setState(() => _draggingValue = value);
                   },
             onChangeEnd: (value) {
               _seekDrag.finish();
+              _dragStart = null;
+              _edge = 0;
+              widget.scrub?.value = null;
               setState(() => _draggingValue = null);
               final handler = widget.readHandler();
               if (handler == null) {
