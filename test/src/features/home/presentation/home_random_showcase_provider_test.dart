@@ -2894,6 +2894,85 @@ void main() {
     },
   );
 
+  for (final serverRandom in [false, true]) {
+    test('You Might Like drops remote catalogue albums from '
+        '${serverRandom ? 'server random' : 'liked discovery'}', () async {
+      final database = createTestDatabase();
+      for (var i = 0; i < 6; i++) {
+        await _insertAlbum(database, id: 'lib-$i', name: 'Library $i');
+      }
+      final similar = <Song>[
+        for (var i = 0; i < 8; i++)
+          Song(
+            id: 'ext-deezer-$i',
+            title: 'Ext $i',
+            albumId: 'ext-album-$i',
+            album: 'Ext $i',
+            isExternal: true,
+          ),
+        for (var i = 0; i < 6; i++)
+          Song(
+            id: 'sim-$i',
+            title: 'Sim $i',
+            albumId: 'lib-$i',
+            album: 'Library $i',
+          ),
+      ];
+      final container = ProviderContainer(
+        overrides: withHomeShowcaseTestOverrides(
+          database,
+          overrides: <Override>[
+            networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
+            _noListenBrainzTokenOverride(),
+            subsonicApiProvider.overrideWithValue(
+              _FakeDiscoveryApiClient({
+                for (var i = 1; i <= 5; i++) 'seed-$i': similar,
+              }),
+            ),
+            homeRandomAlbumsProvider.overrideWith(
+              (ref) async => const <Album>[
+                Album(id: 'ext-srv', name: 'Remote', isExternal: true),
+                Album(id: 'lib-0', name: 'Library 0'),
+              ],
+            ),
+            likedSongsProvider.overrideWithValue(
+              AsyncData(<SongsTableData>[
+                // Too few liked songs skips discovery, so the server
+                // random fallback is what runs.
+                for (var i = 1; i <= (serverRandom ? 4 : 5); i++)
+                  SongsTableData(
+                    isProvisional: false,
+                    isExternal: false,
+                    id: 'seed-$i',
+                    title: 'Seed $i',
+                    albumId: 'liked-$i',
+                  ),
+              ]),
+            ),
+          ],
+        ),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await pumpEventQueue();
+        await database.close();
+      });
+
+      final result = await readHomeRandomShowcase(container, (
+        downloadedOnly: false,
+        likedOnly: false,
+      ));
+
+      expect(result.any((item) => item.album.isExternal), isFalse);
+      expect(
+        result.map((item) => item.album.id),
+        serverRandom
+            ? <String>['lib-0']
+            : containsAll(<String>[for (var i = 0; i < 6; i++) 'lib-$i']),
+      );
+    });
+  }
+
   test('ListenBrainz updates do not rerun liked-song discovery', () async {
     final database = createTestDatabase();
     for (var i = 0; i < 12; i++) {

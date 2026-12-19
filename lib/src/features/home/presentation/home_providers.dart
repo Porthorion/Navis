@@ -2347,9 +2347,15 @@ final homeRandomAlbumShowcaseProvider =
           }
 
           try {
-            final serverRandom = await ref.watch(
-              homeRandomAlbumsProvider.future,
-            );
+            final serverRandom =
+                (await ref.watch(homeRandomAlbumsProvider.future))
+                    .where(
+                      (album) => !isExternalCatalogSource(
+                        id: album.id,
+                        apiIsExternal: album.isExternal,
+                      ),
+                    )
+                    .toList(growable: false);
             if (serverRandom.isNotEmpty) {
               return _selectHomeRandomShowcaseAlbums(
                 serverRandom.map(
@@ -2883,6 +2889,10 @@ Future<List<HomeRandomShowcaseAlbum>> _buildLikedDiscoveryAlbums({
     }
 
     for (final song in similarSongs) {
+      // You Might Like is library-only: remote catalogue songs never count.
+      if (isRemoteSong(id: song.id, isExternal: song.isExternal)) {
+        continue;
+      }
       final albumId = song.albumId?.trim();
       if (albumId == null || albumId.isEmpty) {
         continue;
