@@ -10945,7 +10945,7 @@ A choice that changes the view in place (Library and genre sorts, the equalizer
 quick-panel preset, the Playback preset, an EQ band's filter type) opens an
 app-style menu from `NavisMenuPicker` (`common_widgets/navis_menu_picker.dart`):
 a tonal "Sort: Name ▾" pill (or, `NavisMenuPickerStyle.field`, a 56 dp filled
-field), a `MenuAnchor` panel that scrolls past 320 dp and checks the current
+field), a `MenuAnchor` panel (rows span the trigger width when `expand`ed) that scrolls past 320 dp and checks the current
 option, half-strength when disabled, read out as one button "Label: Value". A
 choice that changes a *setting* opens the choice sheet instead
 (`showSettingsChoiceSheet`). Material `DropdownButton`/`DropdownMenu` are not

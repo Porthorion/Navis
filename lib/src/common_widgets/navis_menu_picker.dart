@@ -121,7 +121,7 @@ class NavisMenuPicker<T> extends StatelessWidget {
               ),
             ),
             menuChildren: <Widget>[
-              for (final option in options) _item(context, option),
+              for (final option in options) _item(context, option, anchorWidth),
             ],
             builder: (context, controller, _) {
               void toggle() =>
@@ -150,7 +150,11 @@ class NavisMenuPicker<T> extends StatelessWidget {
     );
   }
 
-  Widget _item(BuildContext context, NavisMenuOption<T> option) {
+  Widget _item(
+    BuildContext context,
+    NavisMenuOption<T> option,
+    double? minWidth,
+  ) {
     final colors = Theme.of(context).colorScheme;
     final selected = option.value == value;
     return MenuItemButton(
@@ -164,12 +168,18 @@ class NavisMenuPicker<T> extends StatelessWidget {
               message: option.disabledReason ?? '',
               child: const Icon(Icons.block, size: 18),
             ),
-      style: selected
-          ? ButtonStyle(
-              foregroundColor: WidgetStatePropertyAll<Color>(colors.primary),
-              iconColor: WidgetStatePropertyAll<Color>(colors.primary),
-            )
-          : null,
+      // Rows span the menu, so the whole width is a tap target.
+      style: ButtonStyle(
+        minimumSize: minWidth == null
+            ? null
+            : WidgetStatePropertyAll<Size>(Size(minWidth, 48)),
+        foregroundColor: selected
+            ? WidgetStatePropertyAll<Color>(colors.primary)
+            : null,
+        iconColor: selected
+            ? WidgetStatePropertyAll<Color>(colors.primary)
+            : null,
+      ),
       onPressed: option.enabled ? () => onSelected(option.value) : null,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 280),

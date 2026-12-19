@@ -226,6 +226,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'The Speed & Pitch preset menu opens as wide as the picker, so every preset is a wide tap target.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Settings search understands typos, plurals and related words, ignores filler words and matches several words across a setting\'s name, helper text and synonyms.',
         type: ChangelogEntryType.improvement,
       ),
