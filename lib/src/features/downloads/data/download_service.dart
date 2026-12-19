@@ -197,6 +197,7 @@ class DownloadService {
     Future<void> Function(Directory)? validateCustomRoot,
     this.folderRecheckInterval = const Duration(seconds: 5),
     this.playbackHoldLimit = const Duration(seconds: 15),
+    this.unconfirmedDamageRetry = const Duration(seconds: 30),
     Dio? dio,
     bool? isAndroid,
     bool? isIOS,
@@ -295,6 +296,11 @@ class DownloadService {
   final Duration folderRecheckInterval;
   Timer? _folderRecheckTimer;
   final Duration playbackHoldLimit;
+
+  /// How long a stand-down on an unconfirmed damage error waits before the
+  /// pump runs again: with no damage record there is no repair to wait for.
+  @visibleForTesting
+  final Duration unconfirmedDamageRetry;
   Timer? _playbackHoldTimer;
   String? _playbackHoldSongId;
 
@@ -619,18 +625,32 @@ class DownloadService {
     if (damage == null || !databaseStandsDown(damage, 'downloads', error)) {
       return false;
     }
-    if (_repairWatch == null && _wasStarted && !_stopped && !_disposed) {
-      void resume() {
-        if (damage.value != null) return;
-        _unwatchRepair();
-        if (_stopped || _disposed) return;
-        _trackBackgroundTask(
-          _queueSubscription == null ? start() : _resumeAfterRepair(),
-        );
+    if (!_wasStarted || _stopped || _disposed) return true;
+    void resume() {
+      _retryTimer?.cancel();
+      if (_stopped || _disposed) return;
+      // Damage proven after an unconfirmed error: the watch covers it.
+      if (damage.value != null) {
+        _standDown();
+        return;
       }
+      _unwatchRepair();
+      _trackBackgroundTask(
+        _queueSubscription == null ? start() : _resumeAfterRepair(),
+      );
+    }
 
-      _repairWatch = resume;
-      damage.addListener(resume);
+    if (damage.value == null) {
+      // Corruption the file check has not (yet) confirmed: nothing will clear,
+      // so the pump re-arms once later; a repeat error re-arms it again.
+      if (!(_retryTimer?.isActive ?? false)) {
+        _retryTimer = Timer(unconfirmedDamageRetry, resume);
+      }
+    } else if (_repairWatch == null) {
+      _repairWatch = () {
+        if (damage.value == null) resume();
+      };
+      damage.addListener(_repairWatch!);
     }
     return true;
   }
@@ -642,12 +662,14 @@ class DownloadService {
     await _processNext();
   }
 
-  Future<int> _requeueStuckDownloads() async =>
-      _downloadQueueDao.requeueStuckDownloads(
-        keepJournaled: await _cacheDao.attachedDatabase
-            .hasUnverifiedContainerPaths(),
-        except: _workers.keys,
-      );
+  Future<int> _requeueStuckDownloads() async {
+    final keepJournaled = await _cacheDao.attachedDatabase
+        .hasUnverifiedContainerPaths();
+    return await _downloadQueueDao.requeueStuckDownloads(
+      keepJournaled: keepJournaled,
+      except: _workers.keys,
+    );
+  }
 
   void _unwatchRepair() {
     final watch = _repairWatch;

@@ -144,6 +144,7 @@ bool isDatabaseDamageError(
     isDatabaseCorruption(error) ||
     (damage.value != null && error is StateError);
 
+final _announcedUnconfirmed = <String>{};
 final _announced = Expando<Set<String>>('database damage stand-down');
 
 /// Whether a background path must stand down: [error] is a damage error, or,
@@ -158,7 +159,12 @@ bool databaseStandsDown(
   if (error == null ? record == null : !isDatabaseDamageError(error, damage)) {
     return false;
   }
-  if (record != null && (_announced[record] ??= <String>{}).add(what)) {
+  if (record == null) {
+    // Unconfirmed corruption has no record to key on: once per [what].
+    if (_announcedUnconfirmed.add(what)) {
+      AppLogger.info('Database corruption error: $what stands down for now.');
+    }
+  } else if ((_announced[record] ??= <String>{}).add(what)) {
     AppLogger.info('Database damaged: $what stands down until it is repaired.');
   }
   return true;

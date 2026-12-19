@@ -782,6 +782,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// ends a Sync Library Now. A held lease and a busy lock retry instead.
   bool _finishesCatchUp(LibrarySyncState r) =>
       r.planReason != 'leaseHeld' &&
+      // The repair page ends the damage; the catch-up then still has to run.
+      r.planReason != databaseDamageDeferral.planReason &&
       (r.status == LibrarySyncStatus.succeeded ||
           r.status == LibrarySyncStatus.partial ||
           r.status == LibrarySyncStatus.skipped ||
@@ -1825,6 +1827,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         failureCategory: failed ? 'sync' : null,
         errorMessage: failed ? librarySyncFailureMessage : null,
         planReason: damaged ? databaseDamageDeferral.planReason : null,
+        clearPlanKind: damaged,
       );
       unawaited(ref.read(librarySyncNotifierProvider).dismissProgress());
     }
@@ -1991,6 +1994,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         status: LibrarySyncStatus.deferred,
         stage: LibrarySyncStage.completed,
         planReason: result.planReason,
+        clearPlanKind: true,
         clearErrorMessage: true,
       );
       unawaited(notifier.dismissProgress());

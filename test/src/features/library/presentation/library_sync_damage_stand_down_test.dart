@@ -12,6 +12,7 @@ import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -191,8 +192,9 @@ class _ScriptedLibraryDao extends LibraryDao {
 
 ProviderContainer _containerFor(
   NavisDatabase database,
-  StubLibrarySyncEngine engine,
-) {
+  StubLibrarySyncEngine engine, {
+  bool modelUpToDate = false,
+}) {
   final container = ProviderContainer(
     overrides: [
       navisDatabaseProvider.overrideWithValue(database),
@@ -209,6 +211,8 @@ ProviderContainer _containerFor(
         ),
       ),
       librarySyncEngineProvider.overrideWithValue(engine),
+      if (modelUpToDate)
+        requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
     ],
   );
   addTearDown(container.dispose);
@@ -286,6 +290,7 @@ void backlogTests() {
       expect(damaging.requests, hasLength(1));
       expect(state.status, LibrarySyncStatus.deferred);
       expect(state.planReason, 'databaseDamaged');
+      expect(state.planKind, isNull, reason: 'no "updates waiting" row');
       expect(state.errorMessage, isNull);
 
       database.librarySyncDao.failure = null;
@@ -309,6 +314,7 @@ void backlogTests() {
       () async => const LibrarySyncState(
         status: LibrarySyncStatus.deferred,
         stage: LibrarySyncStage.completed,
+        planKind: LibrarySyncPlanKind.fullRepair,
         planReason: 'databaseDamaged',
       ),
     ),
@@ -320,6 +326,41 @@ void backlogTests() {
       () async =>
           throw DatabaseDamagedException(DamagedDatabaseFake.testDamage()),
     ),
+  );
+
+  test(
+    'a sign-in catch-up that met damage still runs after the repair',
+    () async {
+      final database = _Backlog(real, damaged: false);
+      final damaging = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (database.damageValue != null) {
+          return engine.requests.isEmpty
+              ? databaseDamageDeferral
+              : const LibrarySyncState(
+                  status: LibrarySyncStatus.succeeded,
+                  stage: LibrarySyncStage.completed,
+                );
+        }
+        database.damageValue = DamagedDatabaseFake.testDamage();
+        return databaseDamageDeferral;
+      });
+      final errors = await collectUncaught(() async {
+        final container = _containerFor(
+          database,
+          damaging,
+          modelUpToDate: true,
+        );
+        container
+            .read(librarySyncControllerProvider.notifier)
+            .catchUpAfterSignIn();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(damaging.explicitCatalogRequests, hasLength(1));
+        database.damageValue = null;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(damaging.explicitCatalogRequests, hasLength(2));
+      });
+      expect(errors, isEmpty);
+    },
   );
 
   test('the startup pass resumes once per repair', () async {

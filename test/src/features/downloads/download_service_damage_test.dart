@@ -8,6 +8,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
@@ -135,6 +136,7 @@ void main() {
       readLocalizations: () => throw StateError('unexpected locale read'),
       readApplicationSupportDirectory: () async => root,
       damage: damage,
+      unconfirmedDamageRetry: const Duration(milliseconds: 100),
     );
   });
 
@@ -255,6 +257,29 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(queueDao.requeued, [1]);
   });
+
+  test(
+    'an unconfirmed corruption error re-arms the pump without a repair',
+    () async {
+      damage.value = null;
+      await service.start();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      var pumps = 0;
+      queueDao.beforeQueuedItems = () => pumps++;
+      // Corruption arrives with no damage record behind it (file check clean).
+      queueDao.changes.addError(
+        SqliteException(
+          extendedResultCode: 11,
+          message: 'database disk image is malformed',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(damage.listeners, 0, reason: 'no record, so no repair watch');
+      expect(pumps, 0);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(pumps, greaterThan(0), reason: 'the pump ran again by itself');
+    },
+  );
 
   test('a stopped service registers no repair watch', () async {
     await service.start();
