@@ -508,11 +508,20 @@ class AppSettingsTable extends Table {
   TextColumn get nowPlayingLayout =>
       text().withDefault(const Constant('coverFirst'))();
 
-  /// Mini player style: 'floating', 'docked', 'compact' (Floating plus
-  /// Compact) or 'dockedCompact' (Docked plus Compact). Default
+  /// Mini player style: 'floating' or 'compact'. Docked and Docked Compact
+  /// left the choice in 1.6: `from129To130` rewrote them to 'floating' and
+  /// 'compact', and a stored legacy key still reads that way. Default
   /// 'floating', for upgraders too.
   TextColumn get miniPlayerStyle =>
       text().withDefault(const Constant('floating'))();
+
+  /// Phone nav bar style: 'capsule' (Floating Capsule), 'slim' (Slim Bar) or
+  /// 'iconOnly' (Icon Only). Default 'capsule' for everyone, upgraders too.
+  TextColumn get navBarStyle => text().withDefault(const Constant('capsule'))();
+
+  /// Hide the phone nav bar while scrolling down. Default off.
+  BoolColumn get navHideOnScroll =>
+      boolean().withDefault(const Constant(false))();
 
   /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
   /// 'coverRing' or 'off'. Default 'ring'.

@@ -14,7 +14,6 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         debugDefaultTargetPlatformOverride,
         debugPrint,
-        defaultTargetPlatform,
         describeIdentity;
 import 'package:flutter/rendering.dart'
     show RenderBox, RenderParagraph, debugPrintLayouts;
@@ -632,6 +631,10 @@ void expectSidePanelLabelsUnclipped(WidgetTester tester) {
   }
 }
 
+/// The default phone Floating Capsule's slot with no system inset: 64 dp bar
+/// + 8 dp clear. Pages read it as bottom padding on top of the dock slot.
+const _capsuleSlot = 72.0;
+
 void main() {
   testWidgets('download folder requests use the existing app notice', (
     tester,
@@ -1083,12 +1086,12 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior,
-      NavigationDestinationLabelBehavior.onlyShowSelected,
+      NavigationDestinationLabelBehavior.alwaysShow,
     );
   });
 
   testWidgets(
-    'phone bottom navigation is 64 tall on iOS and the default elsewhere',
+    'phone bottom navigation is the capsule: 64 tall on every platform',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(599, 1000);
@@ -1106,10 +1109,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getSize(find.byType(NavigationBar)).height,
-        defaultTargetPlatform == TargetPlatform.iOS ? 64.0 : 80.0,
-      );
+      expect(tester.getSize(find.byType(NavigationBar)).height, 64.0);
     },
     variant: const TargetPlatformVariant(<TargetPlatform>{
       TargetPlatform.iOS,
@@ -4411,15 +4411,20 @@ void main() {
       PlaybackSnapshot playback = _activePlayback,
     }) async {
       setAdaptiveTestViewport(tester, size);
+      // Docked is no longer a stored choice (1.6); the strip is pinned
+      // in memory. The Floating card has its own group below (S2c phase 2).
       final container = _createContainerWithDatabase(
-        overrides: _authenticatedShellOverrides(playback: playback),
+        overrides: [
+          ..._authenticatedShellOverrides(playback: playback),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: 'docked',
+              ),
+            ),
+          ),
+        ],
       );
-      // These tests describe the Docked strip; the Floating card has its own
-      // group below (S2c phase 2).
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateMiniPlayerStyle('docked');
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
@@ -4647,12 +4652,17 @@ void main() {
     }) async {
       setAdaptiveTestViewport(tester, size);
       final container = _createContainerWithDatabase(
-        overrides: _authenticatedShellOverrides(playback: playback),
+        overrides: [
+          ..._authenticatedShellOverrides(playback: playback),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: style,
+              ),
+            ),
+          ),
+        ],
       );
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateMiniPlayerStyle(style);
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
@@ -6054,7 +6064,6 @@ void main() {
       'floating': (12, 366, 64, 8, 0, 76),
       'docked': (0, 390, 64, 0, 64, 0),
       'compact': (12, 366, 56, 8, 0, 68),
-      'dockedCompact': (0, 390, 52, 0, 52, 0),
     };
     for (final MapEntry(key: style, value: t) in table.entries) {
       testWidgets('$style: card rect, bar gap and page reserve', (
@@ -6070,7 +6079,10 @@ void main() {
           t.$4,
         );
         expect(tester.getSize(reserve()).height, t.$5);
-        expect(_pageInset(tester), t.$6);
+        expect(
+          _pageInset(tester),
+          t.$6 + (style == 'docked' ? 0 : _capsuleSlot),
+        );
       });
 
       testWidgets(
@@ -6150,7 +6162,9 @@ void main() {
         tester,
       ) async {
         await pumpDock(tester, shape: shape);
-        final card = tester.widget<MiniDockCard>(find.byType(MiniDockCard));
+        final card = tester.widget<MiniDockCard>(
+          find.byType(MiniDockCard).first,
+        );
         expect(card.radius, radius);
       });
     }
@@ -6164,7 +6178,10 @@ void main() {
       );
       expect(container.read(nowPlayingArtShapeProvider), 'circle');
       expect(container.read(miniPlayerArtShapeProvider), 'square');
-      expect(tester.widget<MiniDockCard>(find.byType(MiniDockCard)).radius, 8);
+      expect(
+        tester.widget<MiniDockCard>(find.byType(MiniDockCard).first).radius,
+        8,
+      );
     });
 
     testWidgets('the player sheet collapsedRadius follows Mini Player Art '
@@ -6186,12 +6203,16 @@ void main() {
       tester,
     ) async {
       await pumpDock(tester, style: 'compact', shape: 'circle');
-      expect(tester.widget<MiniDockCard>(find.byType(MiniDockCard)).radius, 28);
+      expect(
+        tester.widget<MiniDockCard>(find.byType(MiniDockCard).first).radius,
+        28,
+      );
     });
 
     testWidgets('docked has no card', (tester) async {
       await pumpDock(tester, style: 'docked');
-      expect(find.byType(MiniDockCard), findsNothing);
+      // Only the capsule nav bar is a card.
+      expect(find.byType(MiniDockCard), findsOneWidget);
     });
 
     for (final style in ['floating', 'docked', 'compact']) {
@@ -6396,9 +6417,6 @@ void main() {
         ('floating', const Size(390, 844), 64.0),
         ('docked', const Size(390, 844), 64.0),
         ('compact', const Size(390, 844), 56.0),
-        ('dockedCompact', const Size(390, 844), 52.0),
-        ('dockedCompact', const Size(834, 1194), 52.0),
-        ('dockedCompact', const Size(320, 568), 52.0),
         ('floating', const Size(834, 1194), 72.0),
       ]) {
         for (final scale in [1.0, 1.3, 2.0]) {
@@ -6425,41 +6443,7 @@ void main() {
       }
     });
 
-    testWidgets('dockedCompact strip: no heart, play stays reachable', (
-      tester,
-    ) async {
-      await pumpDock(tester, style: 'dockedCompact');
-      expect(
-        find.descendant(
-          of: radioStrip(),
-          matching: find.byIcon(Icons.favorite_border),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: radioStrip(), matching: find.byTooltip('Pause')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('rail Docked treats dockedCompact as Docked (64 px)', (
-      tester,
-    ) async {
-      await pumpDock(
-        tester,
-        style: 'dockedCompact',
-        size: const Size(1194, 834),
-      );
-      expect(tester.takeException(), isNull);
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey<String>('railBottomMiniPlayer')))
-            .height,
-        64,
-      );
-    });
-
-    for (final style in ['docked', 'compact', 'dockedCompact']) {
+    for (final style in ['docked', 'compact']) {
       testWidgets('phone $style dock golden', (tester) async {
         await pumpDock(tester, style: style);
         await expectLater(
@@ -6585,11 +6569,11 @@ void main() {
           if (style != 'docked') {
             expect(
               tester
-                      .getRect(find.byType(MiniDockCard))
+                      .getRect(find.byType(MiniDockCard).first)
                       .inflate(0)
                       .contains(box.topLeft) &&
                   tester
-                      .getRect(find.byType(MiniDockCard))
+                      .getRect(find.byType(MiniDockCard).first)
                       .contains(box.bottomRight),
               isTrue,
             );
@@ -6812,7 +6796,7 @@ void main() {
       final (container, _) = await pumpDock(tester);
       expect(tester.getRect(radioStrip()).left, 12);
       expect(tester.getSize(reserve()).height, 0);
-      expect(_pageInset(tester), 76);
+      expect(_pageInset(tester), 76 + _capsuleSlot);
       expect(
         tester.widget<AnimatedContainer>(reserve()).duration,
         Duration.zero,
@@ -9108,15 +9092,19 @@ void main() {
       container,
     ) async {
       final bar = find.byType(NavigationBar);
-      const shownTop = 844.0 - 80;
-      expect(tester.getTopLeft(bar).dy, shownTop + 80, reason: 'slid away');
+      const shownTop = 844.0 - _capsuleSlot;
+      expect(
+        tester.getTopLeft(bar).dy,
+        shownTop + _capsuleSlot,
+        reason: 'slid away',
+      );
 
       container.read(playerOverlayStackProvider.notifier).collapse();
       final midSlide = <double>[];
       for (var i = 0; i < 60; i++) {
         await tester.pump(const Duration(milliseconds: 16));
         final top = tester.getTopLeft(bar).dy;
-        if (top < shownTop + 80 && top > shownTop) {
+        if (top < shownTop + _capsuleSlot && top > shownTop) {
           midSlide.add(_navBarOpacity(tester));
         }
       }
@@ -15265,7 +15253,7 @@ void main() {
         final reserve = find.byKey(const ValueKey('bottomNavPlayerReserve'));
         final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
         expect(tester.getSize(reserve).height, 0);
-        expect(_pageInset(tester), 0);
+        expect(_pageInset(tester), _capsuleSlot);
         expect(host, findsNothing);
 
         await startPlayback(tester, playing);
@@ -15313,7 +15301,7 @@ void main() {
         expect(host, findsNothing);
         await tester.pumpAndSettle();
         expect(tester.getSize(reserve).height, 0);
-        expect(_pageInset(tester), 0);
+        expect(_pageInset(tester), _capsuleSlot);
       });
 
       testWidgets(

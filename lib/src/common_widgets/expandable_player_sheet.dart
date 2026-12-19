@@ -79,6 +79,7 @@ class ExpandablePlayerSheet extends StatefulWidget {
     this.innerDrag,
     this.dragEnabled = true,
     this.bottomInset = 0,
+    this.bottomInsetGiven,
     this.collapsedInsets = EdgeInsets.zero,
     this.collapsedRadius = 0,
     super.key,
@@ -106,6 +107,11 @@ class ExpandablePlayerSheet extends StatefulWidget {
   /// Space kept free below the mini player, such as a bottom navigation bar
   /// the sheet is allowed to cover when expanded.
   final double bottomInset;
+
+  /// 0..1: the share of [bottomInset] the collapsed player gives up (Hide on
+  /// Scroll drops it to the gesture floor where the bar was). Only repositions
+  /// the player: the sheet's own size and the page never change.
+  final Animation<double>? bottomInsetGiven;
 
   /// Where the collapsed card floats: the panel is painted through a window
   /// of this left/top/right inset and [collapsedRadius] corners, so it grows
@@ -479,6 +485,7 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
         delegate: _SheetLayout(
           progress: _controller,
           bottomInset: widget.bottomInset,
+          bottomInsetGiven: widget.bottomInsetGiven,
           geometry: _geometry,
         ),
         children: <Widget>[
@@ -603,11 +610,17 @@ class _SheetLayout extends MultiChildLayoutDelegate {
   new({
     required this.progress,
     required this.bottomInset,
+    required this.bottomInsetGiven,
     required this.geometry,
-  }) : super(relayout: progress);
+  }) : super(
+         relayout: bottomInsetGiven == null
+             ? progress
+             : Listenable.merge(<Listenable>[progress, bottomInsetGiven]),
+       );
 
   final Animation<double> progress;
   final double bottomInset;
+  final Animation<double>? bottomInsetGiven;
   final _SheetGeometry geometry;
 
   @override
@@ -622,7 +635,9 @@ class _SheetLayout extends MultiChildLayoutDelegate {
     );
     final miniTop = math.max<double>(
       0,
-      size.height - bottomInset - mini.height,
+      size.height -
+          bottomInset * (1 - (bottomInsetGiven?.value ?? 0)) -
+          mini.height,
     );
 
     layoutChild(_SheetSlot.panel, BoxConstraints.tight(size));
@@ -635,5 +650,6 @@ class _SheetLayout extends MultiChildLayoutDelegate {
   @override
   bool shouldRelayout(_SheetLayout oldDelegate) =>
       oldDelegate.progress != progress ||
-      oldDelegate.bottomInset != bottomInset;
+      oldDelegate.bottomInset != bottomInset ||
+      oldDelegate.bottomInsetGiven != bottomInsetGiven;
 }

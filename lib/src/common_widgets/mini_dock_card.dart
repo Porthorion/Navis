@@ -8,7 +8,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 const double kMiniDockInset = 8;
 
 /// How the phone mini player sits above the navigation bar. The stored key is
-/// one of `AppSettingsModel.miniPlayerStyles`.
+/// one of `AppSettingsModel.miniPlayerStyles` (floating or compact).
 enum MiniDockStyle {
   /// A rounded card that floats above the navigation bar.
   floating,
@@ -17,22 +17,14 @@ enum MiniDockStyle {
   docked,
 
   /// A slimmer floating card: cover, title and play.
-  compact,
+  compact;
 
-  /// A slimmer full-width strip (52 px): cover, title and play.
-  dockedCompact;
+  /// Sits full width on the navigation bar. No longer a user choice (1.6):
+  /// desktop, rail and compact-wide strips still use it internally.
+  bool get isDocked => this == docked;
 
-  /// Sits full width on the navigation bar ([docked] or [dockedCompact]).
-  bool get isDocked => this == docked || this == dockedCompact;
-
-  /// The slimmer variant ([compact] or [dockedCompact]).
-  bool get isCompact => this == compact || this == dockedCompact;
-
-  /// The style for a placement and a Compact switch.
-  static MiniDockStyle of({required bool docked, required bool compact}) =>
-      docked
-      ? (compact ? dockedCompact : MiniDockStyle.docked)
-      : (compact ? MiniDockStyle.compact : floating);
+  /// The slimmer floating card.
+  bool get isCompact => this == compact;
 
   /// The style stored under [key]; an unknown key reads as [floating].
   static MiniDockStyle fromKey(String key) =>
@@ -65,14 +57,13 @@ MiniDockGeometry miniDockGeometry(
 }) {
   final compact = style.isCompact;
   if (style.isDocked) {
-    final height = compact ? 52.0 : 64.0;
     return (
-      cardHeight: height,
-      coverExtent: compact ? 40 : 48,
+      cardHeight: 64,
+      coverExtent: 48,
       side: 0,
       top: 0,
       bottom: 0,
-      slotHeight: height,
+      slotHeight: 64,
     );
   }
   final wide = paneWidth != null;

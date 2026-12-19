@@ -4577,6 +4577,79 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('129 to 130 nav bar style and docked styles', () {
+    Future<File> fixture129(String miniStyle, {bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v130_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN nav_bar_style');
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN nav_hide_on_scroll',
+          );
+        }
+        raw.execute("UPDATE app_settings SET mini_player_style = '$miniStyle'");
+        raw.execute('PRAGMA user_version = 129');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get the capsule, hide on scroll off', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'capsule');
+      expect(settings.navHideOnScroll, isFalse);
+    });
+
+    for (final (old, expected) in [
+      ('docked', 'floating'),
+      ('dockedCompact', 'compact'),
+      ('floating', 'floating'),
+      ('compact', 'compact'),
+      ('somethingNew', 'somethingNew'),
+    ]) {
+      test(
+        'upgrading $old stores $expected, capsule nav, keeps values',
+        () async {
+          final db = createTestDatabase(file: await fixture129(old));
+          addTearDown(db.close);
+          final settings = (await db.appSettingsDao.getSettings())!;
+          expect(settings.miniPlayerStyle, expected);
+          expect(settings.navBarStyle, 'capsule');
+          expect(settings.navHideOnScroll, isFalse);
+          expect(settings.hapticsEnabled, isFalse);
+          expect(
+            (await db.customSelect('PRAGMA user_version').getSingle())
+                .read<int>('user_version'),
+            NavisDatabase.currentSchemaVersion,
+          );
+        },
+      );
+    }
+
+    test('re-running keeps a later choice and existing columns', () async {
+      final db = createTestDatabase(
+        file: await fixture129('dockedCompact', dropColumns: false),
+      );
+      addTearDown(db.close);
+      await db.appSettingsDao.updateNavBarStyle('slim');
+      await db.appSettingsDao.updateNavHideOnScroll(true);
+      await db.from129To130(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'slim');
+      expect(settings.navHideOnScroll, isTrue);
+      expect(settings.miniPlayerStyle, 'compact');
+    });
+  }, skip: !sqliteAvailable);
+
   group('128 to 129 mini player art shape', () {
     Future<File> fixture128({bool dropColumn = true, String? miniShape}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v129_');

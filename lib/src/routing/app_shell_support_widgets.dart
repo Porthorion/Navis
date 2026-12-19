@@ -148,6 +148,7 @@ class _BottomNavReveal extends StatelessWidget {
     required this.progress,
     required this.enabled,
     required this.child,
+    this.scrollHide,
   });
 
   /// Player sheet progress, 0 collapsed to 1 expanded.
@@ -157,17 +158,29 @@ class _BottomNavReveal extends StatelessWidget {
   final bool enabled;
   final Widget child;
 
+  /// Hide on Scroll, 0 shown to 1 hidden: slides and fades the bar like the
+  /// sheet does. Null where the bar never hides on scroll.
+  final Animation<double>? scrollHide;
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: progress,
+    // The keyboard covers the bar: it is out of reach and out of sight at once.
+    final keyboard = _KeyboardUp.of(context);
+    final scroll = scrollHide;
+    return AnimatedBuilder(
+      animation: scroll == null
+          ? progress
+          : Listenable.merge(<Listenable>[progress, scroll]),
       // The bar keeps its own layer, so its pixels are reused every frame.
       child: RepaintBoundary(child: child),
-      builder: (context, value, bar) {
-        final covered = enabled && value > 0;
-        final hidden = enabled
-            ? (value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0)
+      builder: (context, bar) {
+        final sheet = enabled
+            ? (progress.value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0)
             : 0.0;
+        final scrolled = scroll?.value ?? 0.0;
+        final hidden = keyboard ? 1.0 : math.max(sheet, scrolled);
+        final covered =
+            keyboard || (enabled && progress.value > 0) || scrolled > 0;
         return IgnorePointer(
           ignoring: covered,
           child: ExcludeSemantics(
@@ -230,12 +243,16 @@ class _BottomNavInset extends InheritedWidget {
 
 /// Keeps [child] clear of the bottom navigation bar the body extends behind.
 class _BottomNavInsetPadding extends StatelessWidget {
-  const new({required this.child});
+  const new({required this.child, this.enabled = true});
 
   final Widget child;
 
+  /// False where the page runs behind the bar and reads it as padding instead.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
+    if (!enabled) return child;
     return Padding(
       padding: EdgeInsets.only(bottom: _BottomNavInset.of(context)),
       child: child,
@@ -352,9 +369,14 @@ class _ScrollUnderInset extends StatelessWidget {
     this.radius = 0,
     this.merged = false,
     this.docked = false,
+    this.navInset = 0,
   });
 
   final double? slot;
+
+  /// The bottom bar the page runs behind (included in [slot]): the card sits
+  /// above it, so the frame's bottom gap starts there.
+  final double navInset;
   final Widget child;
   final MiniDockGeometry? frame;
 
@@ -376,7 +398,7 @@ class _ScrollUnderInset extends StatelessWidget {
     if (frame case final g?) {
       page = DockFrame(
         side: g.side,
-        bottom: g.bottom,
+        bottom: g.bottom + navInset,
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
         docked: docked,
@@ -410,6 +432,7 @@ class _DockVeil extends StatelessWidget {
     required this.gestureFloor,
     required this.wide,
     required this.radius,
+    this.bottomOffset = 0,
     this.progress,
     this.merged,
     super.key,
@@ -417,6 +440,10 @@ class _DockVeil extends StatelessWidget {
 
   /// The slot: the geometry's `slotHeight`.
   final double height;
+
+  /// Where the slot starts above the window bottom: the bottom bar the page
+  /// runs behind, 0 where the page ends above the bar.
+  final double bottomOffset;
 
   final MiniDockStyle style;
   final double gestureFloor;
@@ -478,7 +505,7 @@ class _DockVeil extends StatelessWidget {
     return Positioned(
       left: 0,
       right: 0,
-      bottom: 0,
+      bottom: bottomOffset,
       height: height,
       child: ExcludeSemantics(
         // A hidden veil must not eat taps (the keyboard-up field sits here).

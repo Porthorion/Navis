@@ -1047,34 +1047,51 @@ void main() {
       ),
     ),
 
-    // Docked is a segment; Compact is a switch (from Floating it writes
-    // `compact`).
-    for (final (name, control) in <(String, Finder Function())>[
-      (
-        'docked',
-        () => inSelector(
+    // Compact is a segment (from Floating it writes `compact`).
+    _Control(
+      search: SettingsSearchItem.miniPlayerStyle,
+      'Mini Player Style: compact',
+      page: _Page.layout,
+      writers: {'updateMiniPlayerStyle'},
+      columns: {'miniPlayerStyle'},
+      fields: {'miniPlayerStyle'},
+      act: (t) => tap(
+        t,
+        inSelector(
           'miniPlayerStyleSelector',
-          l10n.appearanceMiniPlayerStyleDocked,
+          l10n.appearanceMiniPlayerStyleCompact,
         ),
       ),
-      (
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
         'compact',
-        () => find.byKey(const ValueKey<String>('miniPlayerCompactSwitch')),
       ),
-    ])
-      _Control(
-        search: SettingsSearchItem.miniPlayerStyle,
-        'Mini Player Style: $name',
-        page: _Page.layout,
-        writers: {'updateMiniPlayerStyle'},
-        columns: {'miniPlayerStyle'},
-        fields: {'miniPlayerStyle'},
-        act: (t) => tap(t, control()),
-        effect: (c) => expect(
-          c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
-          name,
-        ),
+    ),
+
+    // Navigation is not in the Look snapshot: no Look field changes.
+    _Control(
+      search: SettingsSearchItem.navBarStyle,
+      'Nav Bar Style: slim',
+      page: _Page.layout,
+      writers: {'updateNavBarStyle'},
+      columns: {'navBarStyle'},
+      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Slim Bar')),
+      effect: (c) =>
+          expect(c.read(appSettingsProvider).asData?.value.navBarStyle, 'slim'),
+    ),
+    _Control(
+      search: SettingsSearchItem.navHideOnScroll,
+      'Hide on Scroll',
+      page: _Page.layout,
+      writers: {'updateNavHideOnScroll'},
+      columns: {'navHideOnScroll'},
+      act: (t) =>
+          tap(t, find.byKey(const ValueKey<String>('navHideOnScrollSwitch'))),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.navHideOnScroll,
+        isTrue,
       ),
+    ),
 
     for (final v in const ['edgeLine', 'fill', 'coverRing', 'off'])
       _Control(

@@ -123,7 +123,7 @@ void main() {
       selectedLookId: 'plain',
       looksJson: jsonEncode([plainLook(snapshot).toJson()]),
     );
-    await dao.updateMiniPlayerStyle('docked');
+    await dao.updateMiniPlayerStyle('compact');
     await dao.updateNowPlayingLayout('coverFirst');
     await dao.updateMiniPlayerProgress('fill');
     await dao.updateDesktopSidePanel(open: true, tab: 'info');
@@ -210,7 +210,7 @@ void main() {
     nowPlayingKeys.forEach(captured.remove);
     final after = await applyLook(database, captured);
     expect(after.themeMode, 'light');
-    expect(after.miniPlayerStyle, 'docked');
+    expect(after.miniPlayerStyle, 'compact');
     expect(after.miniPlayerProgress, 'fill');
     expect(after.nowPlayingLayout, 'coverFirst');
     expect(after.lyricsModeStyle, 'immersive');

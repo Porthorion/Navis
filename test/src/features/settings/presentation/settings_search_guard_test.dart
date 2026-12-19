@@ -234,6 +234,7 @@ final _unindexed = <String, Map<String, String>>{
     'List': 'unmigrated control, becomes an entry in SS1 P5b',
     'Medium': 'unmigrated control, becomes an entry in SS1 P5b',
     'Mini Player': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Navigation': 'section label of the Nav Bar Style rows, which are entries',
     'Now Playing': 'unmigrated control, becomes an entry in SS1 P5b',
     'Plain': 'unmigrated control, becomes an entry in SS1 P5b',
     'Small': 'unmigrated control, becomes an entry in SS1 P5b',
@@ -643,6 +644,7 @@ void main() {
           i.location == page.location &&
           i.availability.isAvailable(
             touchDock: !page.desktop,
+            phoneNav: !page.desktop,
             desktop: page.desktop,
           ),
     );

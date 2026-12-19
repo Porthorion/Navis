@@ -2277,7 +2277,7 @@ target-selection rules.
     `artworkBorderRadius`: rounded is 4 below 40 px, 8 below 96 px and 12
     otherwise, so row thumbnails and cards share one look. `ArtworkShapeRole`
     names the setting a surface follows (Artwork Shape for album, song and
-    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Mini Player Art Shape
+    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Floating Shape (the Mini Player Art Shape column)
     (`miniPlayerArtShape`, the mini player's cover and card in every style and
     the desktop Mini Player window), Artist Card Shape), and
     `artworkShapeProvider(role)` reads it. `CoverArtImage(shape: role)`
@@ -2902,22 +2902,40 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `DragStartBehavior.down`, so the edge stays under the finger. The panel is an
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
+- **Nav Bar Style rows (#1325).** Settings > Appearance > Layout > Navigation holds
+  Nav Bar Style (`navBarStyle`: Icon Only, Slim Bar, Floating Capsule) and Hide on
+  Scroll (`navHideOnScroll`). Both exist only on the phone bottom-nav shell
+  (`showsNavBarStyleRow`, search availability `phoneNav`); they are not in Looks.
+  `common_widgets/nav_bar_style.dart` holds the pure geometry (`navBarGeometry`: Icon
+  Only bar 48 dp, Slim Bar and Floating Capsule 64 dp, the capsule 12 dp from the
+  sides and 8 dp above the gesture inset) and `routing/shell_nav_bar.dart` builds the
+  bar from it. The phone page runs under the bar (`_ScrollUnderInset` takes the bar
+  height plus the dock slot); Floating Shape sets the capsule's corners. The
+  shell hides the bar paint-only, never relaying out the page or changing
+  `_BottomNavInset`: the keyboard (`_KeyboardUp`) hides it at once and a
+  `UserScrollNotification` listener (vertical axis only, Hide on Scroll on, not
+  with `accessibleNavigation`) drives one local `AnimationController`
+  (`_navHide`, 200 ms, instant under `MotionPolicy.reduceMotion`) that
+  `_BottomNavReveal` merges with the player sheet progress and
+  `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
+  player to the gesture floor. A location change (tab, push, pop), expanding the
+  player, the setting going off and reaching the page top show the bar again.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
-  no heart, 48 px hit targets), Docked today's full-width 64 px strip. Compact
-  is a switch on either placement (Settings shows Floating | Docked plus a
-  Compact switch); the stored key encodes the pair in the one text column:
-  `floating`, `compact` (Floating + Compact), `docked`, `dockedCompact`
-  (Docked + Compact, a 52 px strip with a 40 px cover; the rail's Docked strip
-  ignores Compact and stays 64). `MiniDockStyle.isDocked`, `isCompact` and
-  `MiniDockStyle.of(docked:, compact:)` read and build the pair; never compare
-  against a single value. An older build reads `dockedCompact` as Floating. The card
+  no heart, 48 px hit targets). Settings shows Floating | Compact; the stored
+  key is `floating` or `compact`. Docked and Docked Compact left the choice in
+  1.6 (schema 130, `from129To130`, rewrote them to `floating` and `compact`;
+  `AppSettingsModel.miniPlayerStyleFromStored` and the Look decoder map a
+  stored legacy key the same way). `MiniDockStyle.docked` stays for the
+  desktop, rail and compact-wide strips, which are always flat. Schema 130
+  also adds `nav_bar_style` (`capsule` default, `slim`, `iconOnly`) and
+  `nav_hide_on_scroll` (off); the diagnostics API reads and writes both. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Mini
   Player Art Shape and stays concentric. Floating cards have a slot (76 / 68 px with
-  Compact) instead of Docked's reserve (64 px, 52 with Compact); with no navigation bar below (Android
+  Compact) instead of Docked's reserve (64 px); with no navigation bar below (Android
   side-strip layouts) the card also clears the system gesture area
   (`gestureFloor`, at least 24 px, less the view padding so the keyboard never
   changes the slot).
@@ -2934,7 +2952,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     veil absorbs taps in the slot only (the card's gaps), so rows in the halo
     stay tappable. Settings and Search draw the same halo around their page
     card (`DockFieldCard`), and a list ending above it pads its end by
-    `kDockHaloReach`. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
+    `kDockHaloReach`. Docked (64 px reserve) and desktop keep padding 0,
     byte-identical.
   - **Docked = one flat block (SM2 P3).** On Settings and Search the Docked and
     Docked + Compact strip merges with the page field the same way (`mergedDock`
@@ -4539,7 +4557,7 @@ under them, and a radio, with no action row, keeps the volume on its own row.
 The tight window (`_DesktopMiniPlayerTightPlayback`) puts
 Play on the controls column axis with Previous (an empty slot for a radio),
 Next or Stop and More in equal slots, start-aligned metadata and 24 px gutters;
-its volume slider ends on the seek track's end. Both draw the cover in Mini Player Art Shape (`ArtworkShapeRole.miniPlayer`). Pin and
+its volume slider ends on the seek track's end. Both draw the cover in Floating Shape (`ArtworkShapeRole.miniPlayer`). Pin and
 Return are 32 px translucent discs in 40 px hit targets. A window-manager
 size below 560×360 is blocked and automatically restored to 720×405. A 400 ms
 settled resize across the Desktop boundary blocks the invalid surface and
@@ -6915,7 +6933,7 @@ the run that adds the column, copies `now_playing_art_shape` into it, so the
 mini player keeps the look it had. A re-run never overwrites a later choice.
 It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
 leaves the current value alone), written by `updateMiniPlayerArtShape`; the
-Appearance › Layout Mini Player Art Shape row and the diagnostics
+Appearance › Layout Floating Shape row and the diagnostics
 `miniPlayerArtShape` key are its writers.
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds

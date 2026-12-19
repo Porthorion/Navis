@@ -164,10 +164,11 @@ class AppearanceSnapshot {
         'artwork',
         'plain',
       ]),
-      miniPlayerStyle: _choice(
-        raw['miniPlayerStyle'],
-        AppSettingsModel.miniPlayerStyles,
-      ),
+      miniPlayerStyle: switch (raw['miniPlayerStyle']) {
+        'docked' => 'floating',
+        'dockedCompact' => 'compact',
+        final Object? key => _choice(key, AppSettingsModel.miniPlayerStyles),
+      },
       miniPlayerProgress: _choice(
         raw['miniPlayerProgress'],
         AppSettingsModel.miniPlayerProgressStyles,

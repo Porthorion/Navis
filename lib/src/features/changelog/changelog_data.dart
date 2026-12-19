@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Nav Bar Style in Settings > Appearance > Layout gives the phone bottom bar three looks: Icon Only, Slim Bar and the new Floating Capsule, which is the default and floats over the page. Hide on Scroll slides the bar away as you scroll down and back as you scroll up, and the mini player drops to the bottom edge with it. The bar and mini player also step aside while the keyboard is up. Mini Player Art Shape is now Floating Shape and shapes the capsule too. Docked and Docked Compact mini players are retired and become Floating and Compact.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Downloaded page matches the other Library pages: Play, Shuffle and search sit in the toolbar, the count line (songs and size) opens the storage breakdown with the free space, rows use the same layout as Albums, and desktop shows a table with Format, Size and Time, with a More button on hover.',
         type: ChangelogEntryType.improvement,
       ),

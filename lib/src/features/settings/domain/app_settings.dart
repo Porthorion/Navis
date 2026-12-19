@@ -142,6 +142,8 @@ class AppSettingsModel {
     this.desktopNavbarAutohide = false,
     this.nowPlayingLayout = 'coverFirst',
     this.miniPlayerStyle = 'floating',
+    this.navBarStyle = 'capsule',
+    this.navHideOnScroll = false,
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
     this.desktopSidePanelTab = 'queue',
@@ -261,6 +263,8 @@ class AppSettingsModel {
       desktopNavbarAutohide = false,
       nowPlayingLayout = 'coverFirst',
       miniPlayerStyle = 'floating',
+      navBarStyle = 'capsule',
+      navHideOnScroll = false,
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
       desktopSidePanelTab = 'queue',
@@ -447,13 +451,22 @@ class AppSettingsModel {
   /// (`justTheMusic`) is not listed, so a stored one reads as the default.
   static const nowPlayingLayouts = ['coverFirst', 'classic', 'upNext'];
 
-  /// Mini player styles, default first.
-  static const miniPlayerStyles = [
-    'floating',
-    'docked',
-    'compact',
-    'dockedCompact',
-  ];
+  /// Mini player styles, default first. Docked and Docked Compact left the
+  /// choice in 1.6; [miniPlayerStyleFromStored] maps them.
+  static const miniPlayerStyles = ['floating', 'compact'];
+
+  /// A stored or Look mini player style: the retired `docked` reads as
+  /// `floating`, `dockedCompact` as `compact`, an unknown key as `floating`.
+  static String miniPlayerStyleFromStored(Object? key) => switch (key) {
+    'docked' => 'floating',
+    'dockedCompact' => 'compact',
+    final String s when miniPlayerStyles.contains(s) => s,
+    _ => miniPlayerStyles.first,
+  };
+
+  /// Phone nav bar styles, default first: Floating Capsule, Slim Bar, Icon
+  /// Only.
+  static const navBarStyles = ['capsule', 'slim', 'iconOnly'];
 
   /// Mini player progress displays, default first: Ring around Play, Edge
   /// Line, Fill, Cover Ring, Off.
@@ -486,6 +499,12 @@ class AppSettingsModel {
 
   /// One of [miniPlayerStyles].
   final String miniPlayerStyle;
+
+  /// One of [navBarStyles].
+  final String navBarStyle;
+
+  /// Hide the phone nav bar while scrolling down.
+  final bool navHideOnScroll;
 
   /// One of [miniPlayerProgressStyles].
   final String miniPlayerProgress;
@@ -664,6 +683,8 @@ class AppSettingsModel {
     bool? desktopNavbarAutohide,
     String? nowPlayingLayout,
     String? miniPlayerStyle,
+    String? navBarStyle,
+    bool? navHideOnScroll,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
@@ -841,6 +862,8 @@ class AppSettingsModel {
           desktopNavbarAutohide ?? this.desktopNavbarAutohide,
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+      navBarStyle: navBarStyle ?? this.navBarStyle,
+      navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,

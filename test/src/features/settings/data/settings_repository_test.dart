@@ -69,22 +69,41 @@ void main() {
         expect(AppSettingsModel.desktopSidePanelTabs.first, 'queue');
         final dao = database.appSettingsDao;
         await dao.updateNowPlayingLayout('classic');
-        await dao.updateMiniPlayerStyle('docked');
+        await dao.updateMiniPlayerStyle('compact');
         await dao.updateMiniPlayerProgress('coverRing');
         await dao.updateMiniPlayerArtShape('circle');
         await dao.updateDesktopSidePanel(open: true, tab: 'info');
         final stored = await repository.getSettings();
         expect(stored.nowPlayingLayout, 'classic');
-        expect(stored.miniPlayerStyle, 'docked');
+        expect(stored.miniPlayerStyle, 'compact');
         expect(stored.miniPlayerProgress, 'coverRing');
         expect(stored.miniPlayerArtShape, 'circle');
         expect(stored.desktopSidePanelOpen, isTrue);
         expect(stored.desktopSidePanelTab, 'info');
-        // Compact is a switch on either placement: both keys read back.
-        for (final key in ['dockedCompact', 'compact']) {
+        // Retired Docked keys read as Floating and Compact; unknown keys as
+        // the default.
+        for (final (key, read) in [
+          ('docked', 'floating'),
+          ('dockedCompact', 'compact'),
+          ('compact', 'compact'),
+          ('floating', 'floating'),
+          ('somethingNew', 'floating'),
+        ]) {
+          expect(AppSettingsModel.miniPlayerStyleFromStored(key), read);
           await dao.updateMiniPlayerStyle(key);
-          expect((await repository.getSettings()).miniPlayerStyle, key);
+          expect((await repository.getSettings()).miniPlayerStyle, read);
         }
+        // Nav bar style: stored, read back, unknown reads as the capsule.
+        expect(initial.navBarStyle, 'capsule');
+        expect(initial.navHideOnScroll, isFalse);
+        expect(AppSettingsModel.navBarStyles.first, 'capsule');
+        await dao.updateNavBarStyle('iconOnly');
+        await dao.updateNavHideOnScroll(true);
+        final nav = await repository.getSettings();
+        expect(nav.navBarStyle, 'iconOnly');
+        expect(nav.navHideOnScroll, isTrue);
+        await dao.updateNavBarStyle('hexagon');
+        expect((await repository.getSettings()).navBarStyle, 'capsule');
         // Values only a newer build writes read as the defaults.
         await database.customStatement(
           "UPDATE app_settings SET now_playing_layout = 'sideways', "
@@ -152,7 +171,8 @@ void main() {
       final dao = database.appSettingsDao;
       final initial = await repository.getSettings();
       await dao.updateNowPlayingLayout('classic');
-      await dao.updateMiniPlayerStyle('docked');
+      await dao.updateMiniPlayerStyle('compact');
+      await dao.updateNavBarStyle('slim');
       await dao.updateMiniPlayerProgress('coverRing');
       await dao.updateDesktopSidePanel(open: true, tab: 'info');
       await dao.updateDesktopSidePanelStyle('floating');
@@ -164,7 +184,8 @@ void main() {
       final stored = await repository.getSettings();
       expect(stored.fastSeekingEnabled, isFalse);
       expect(stored.nowPlayingLayout, 'classic');
-      expect(stored.miniPlayerStyle, 'docked');
+      expect(stored.miniPlayerStyle, 'compact');
+      expect(stored.navBarStyle, 'slim');
       expect(stored.miniPlayerProgress, 'coverRing');
       expect(stored.desktopSidePanelOpen, isTrue);
       expect(stored.desktopSidePanelTab, 'info');

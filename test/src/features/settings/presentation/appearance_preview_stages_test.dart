@@ -464,7 +464,7 @@ void main() {
       expect(tester.getCenter(painter<MiniProgressRingPainter>()), cover);
     });
 
-    testWidgets('floating, docked and compact differ in shape', (tester) async {
+    testWidgets('floating and compact differ in shape', (tester) async {
       double ratio() {
         final card = tester.getSize(find.byType(MiniDockCard));
         return card.height / card.width;
@@ -474,9 +474,6 @@ void main() {
       expect(ratio(), closeTo(64 / 200, 0.001));
       await pumpMini(tester, style: 'compact', progress: 'off');
       expect(ratio(), closeTo(56 / 200, 0.001));
-      await pumpMini(tester, style: 'docked', progress: 'off');
-      expect(find.byType(MiniDockCard), findsNothing);
-      expect(find.text('Docked'), findsOneWidget);
     });
 
     testWidgets('a change fades unless Reduce Motion is on', (tester) async {

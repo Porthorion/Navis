@@ -40,8 +40,11 @@ import '../../helpers/test_theme.dart';
 
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 
 class _StaticLibrarySync extends LibrarySyncController {
@@ -114,6 +117,8 @@ List<Override> _overrides(
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
   String miniPlayerStyle = 'floating',
+  String navBarStyle = 'capsule',
+  bool navHideOnScroll = false,
   Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
@@ -173,6 +178,8 @@ List<Override> _overrides(
     AsyncData(
       const AppSettingsModel.defaults().copyWith(
         miniPlayerStyle: miniPlayerStyle,
+        navBarStyle: navBarStyle,
+        navHideOnScroll: navHideOnScroll,
       ),
     ),
   ),
@@ -193,8 +200,11 @@ Future<ProviderContainer> _pump(
   double keyboard = 0,
   PlaybackSnapshot? playback = _playing,
   String style = 'floating',
+  String navStyle = 'capsule',
   bool desktopRuntime = false,
   bool reduceMotion = false,
+  bool accessibleNavigation = false,
+  bool hideOnScroll = false,
   Stream<PlaybackSnapshot>? playbackStream,
 }) async {
   tester.view.devicePixelRatio = _ratio;
@@ -203,9 +213,12 @@ Future<ProviderContainer> _pump(
   tester.view.systemGestureInsets = FakeViewPadding(
     bottom: gestureBottom * _ratio,
   );
-  if (reduceMotion) {
+  if (reduceMotion || accessibleNavigation) {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
+        FakeAccessibilityFeatures(
+          disableAnimations: reduceMotion,
+          accessibleNavigation: accessibleNavigation,
+        );
   }
   addTearDown(() {
     tester.view.reset();
@@ -221,6 +234,8 @@ Future<ProviderContainer> _pump(
         playback,
         desktopRuntime: desktopRuntime,
         miniPlayerStyle: style,
+        navBarStyle: navStyle,
+        navHideOnScroll: hideOnScroll,
         playbackStream: playbackStream,
       ),
     ],
@@ -276,6 +291,11 @@ BuildContext _page(WidgetTester tester) =>
 
 double _padBottom(WidgetTester tester) =>
     MediaQuery.paddingOf(_page(tester)).bottom;
+
+/// The phone capsule's slot over a [gesture] inset: the bar the page runs
+/// behind, on top of the dock slot.
+double _capsule(double gesture) =>
+    navBarGeometry(NavBarStyle.capsule, gestureInset: gesture).slotHeight;
 
 double _slot(String style, {double floor = 0, double? paneWidth}) =>
     miniDockGeometry(
@@ -367,7 +387,7 @@ void main() {
             'floating',
             false,
             true,
-            _slot('floating'),
+            _capsule(34) + _slot('floating'),
           ),
           (
             'compact 390x844',
@@ -377,7 +397,7 @@ void main() {
             'compact',
             false,
             true,
-            _slot('compact'),
+            _capsule(34) + _slot('compact'),
           ),
           // 14 = max(48, 24) - viewPadding.bottom 34
           (
@@ -398,7 +418,7 @@ void main() {
             'floating',
             false,
             true,
-            _slot('floating'),
+            _capsule(0) + _slot('floating'),
           ),
           ('docked 390x844', phone, homeBar, 0, 'docked', false, true, 0),
           (
@@ -539,7 +559,7 @@ void main() {
             'floating',
             false,
             false,
-            0,
+            _capsule(34),
           ),
         ];
     for (final c in cases) {
@@ -593,10 +613,10 @@ void main() {
 
   group('layout (b)', () {
     for (final style in ['floating', 'compact']) {
-      _testApp('$style: page ends at the navigation bar', (tester) async {
+      _testApp('$style: page runs behind the navigation bar', (tester) async {
         await _pump(tester, phone, padding: homeBar, style: style);
         final page = tester.getRect(find.byType(HomeScreen).first);
-        expect(page.bottom, tester.getTopLeft(find.byType(NavigationBar)).dy);
+        expect(page.bottom, 844);
         expect(
           tester
               .getSize(find.byKey(const ValueKey('bottomNavPlayerReserve')))
@@ -614,6 +634,385 @@ void main() {
       );
       expect(reserve.height, 64);
       expect(page.bottom, reserve.top);
+    });
+  });
+
+  group('nav bar styles: pages run under the bar (#1325)', () {
+    const gesture = 34.0;
+    double navSlot(WidgetTester t) =>
+        t.getSize(find.byType(ShellNavBar)).height;
+    final dockSlot = _slot('floating');
+
+    for (final style in NavBarStyle.values) {
+      _testApp('${style.name}: one bar of the geometry height, page reads '
+          'bar + dock as its bottom padding', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(
+          navSlot(tester),
+          navBarGeometry(style, gestureInset: gesture).slotHeight,
+        );
+        expect(_padBottom(tester), navSlot(tester) + dockSlot);
+        // The page runs behind the bar to the screen edge.
+        expect(tester.getRect(find.byType(HomeScreen).first).bottom, 844);
+      });
+
+      _testApp('${style.name}: the last list row scrolls fully clear of the '
+          'bar and the dock', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        await _pushProbe(tester);
+        final list = find.byType(ListView).last;
+        await tester.drag(list, const Offset(0, -6000));
+        await _settle(tester, 6);
+        final last = tester.getRect(find.text('row 29'));
+        expect(
+          last.bottom,
+          lessThanOrEqualTo(
+            tester.getTopLeft(find.byType(ShellNavBar)).dy - dockSlot,
+          ),
+        );
+      });
+    }
+
+    _testApp('capsule: content is hit-testable beside the capsule', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar);
+      final capsule = tester.getRect(find.byType(NavigationBar));
+      final probe = Offset(4, capsule.center.dy);
+      final hits = tester.hitTestOnBinding(probe).path.map((e) => e.target);
+      expect(capsule.left, 12);
+      // A scrollable of the page is under the pointer, not the bar's ink.
+      expect(
+        hits.any((r) => r.runtimeType.toString() == '_RenderScrollSemantics'),
+        isTrue,
+      );
+    });
+
+    for (final style in NavBarStyle.values) {
+      _testApp('${style.name}: Search bottom card sits above the bar', (
+        tester,
+      ) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        GoRouter.of(_page(tester)).go(AppRoutes.search);
+        await _settle(tester, 12);
+        final frame = DockFrame.maybeOf(
+          tester.element(find.byType(SearchScreen).first),
+        )!;
+        final g = miniDockGeometry(MiniDockStyle.floating);
+        expect(frame.bottom, g.bottom + navSlot(tester));
+      });
+    }
+
+    _testApp('tablet portrait keeps the bottom bar: page ends above it', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(700, 1000), navStyle: 'slim');
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(
+        bar.labelBehavior,
+        NavigationDestinationLabelBehavior.onlyShowSelected,
+      );
+      expect(
+        tester.getRect(find.byType(HomeScreen).first).bottom,
+        tester.getTopLeft(find.byType(NavigationBar)).dy,
+      );
+    });
+  });
+
+  group('keyboard and Hide on Scroll hide the nav bar (#1325)', () {
+    const screen = 844.0;
+    double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
+    bool hidden(WidgetTester t) => navTop(t) >= screen - 0.5;
+    bool shown(WidgetTester t) =>
+        navTop(t) <=
+        screen - navBarGeometry(NavBarStyle.iconOnly).slotHeight + 0.5;
+    // The nearest IgnorePointer / ExcludeSemantics above the bar is the
+    // reveal's.
+    bool ignored(WidgetTester t) => t
+        .widget<IgnorePointer>(
+          find
+              .ancestor(
+                of: find.byType(ShellNavBar),
+                matching: find.byType(IgnorePointer),
+              )
+              .first,
+        )
+        .ignoring;
+    bool excluded(WidgetTester t) => t
+        .widget<ExcludeSemantics>(
+          find
+              .ancestor(
+                of: find.byType(ShellNavBar),
+                matching: find.byType(ExcludeSemantics),
+              )
+              .first,
+        )
+        .excluding;
+
+    Future<Finder> probe(WidgetTester tester) async {
+      await _pushProbe(tester);
+      return find.byType(ListView).last;
+    }
+
+    // Finger up: the page scrolls down, content goes up.
+    Future<void> scrollDown(WidgetTester t, Finder list) async {
+      await t.drag(list, const Offset(0, -300));
+      await _settle(t, 6);
+    }
+
+    Future<void> scrollUp(WidgetTester t, Finder list) async {
+      await t.drag(list, const Offset(0, 120));
+      await _settle(t, 6);
+    }
+
+    for (final style in NavBarStyle.values) {
+      _testApp('${style.name}: keyboard up hides the bar and the pill, the '
+          'Search field stays put', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        GoRouter.of(_page(tester)).go(AppRoutes.search);
+        await _settle(tester, 12);
+        expect(shown(tester), isTrue);
+        expect(ignored(tester), isFalse);
+        _setInsets(tester, homeBar, 300);
+        await tester.pump();
+        await _settle(tester, 8);
+        final field = tester.getRect(find.byType(TextField).first);
+        expect(hidden(tester), isTrue);
+        expect(ignored(tester), isTrue);
+        expect(excluded(tester), isTrue);
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.byKey(const ValueKey('miniKeyboardFold')),
+              )
+              .opacity,
+          0,
+        );
+        await _settle(tester, 8);
+        expect(tester.getRect(find.byType(TextField).first), field);
+        _setInsets(tester, homeBar, 0);
+        await tester.pump();
+        await _settle(tester, 8);
+        expect(shown(tester), isTrue);
+        expect(ignored(tester), isFalse);
+      });
+
+      _testApp('${style.name}: Hide on Scroll off never hides', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        final list = await probe(tester);
+        await scrollDown(tester, list);
+        expect(shown(tester), isTrue);
+      });
+
+      _testApp('${style.name}: Hide on Scroll on: scroll down hides, up '
+          'restores, layout untouched', (tester) async {
+        await _pump(
+          tester,
+          phone,
+          padding: homeBar,
+          navStyle: style.name,
+          hideOnScroll: true,
+        );
+        final inset = _padBottom(tester);
+        final list = await probe(tester);
+        final size = tester.getSize(find.byType(ShellNavBar));
+        await scrollDown(tester, list);
+        expect(hidden(tester), isTrue);
+        expect(ignored(tester), isTrue);
+        expect(excluded(tester), isTrue);
+        // Paint only: nothing is laid out again.
+        await _settle(tester, 2);
+        expect(
+          MediaQuery.paddingOf(tester.element(find.byType(ListView).last))
+              .bottom,
+          inset,
+        );
+        expect(tester.getSize(find.byType(ShellNavBar)), size);
+        await scrollUp(tester, list);
+        expect(shown(tester), isTrue);
+        expect(ignored(tester), isFalse);
+      });
+    }
+
+    _testApp('the pill drops to the gesture floor and stays tappable', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      final before = tester.getRect(_card());
+      final slot = tester.getSize(find.byType(ShellNavBar)).height;
+      await scrollDown(tester, list);
+      final after = tester.getRect(_card());
+      expect(after.bottom - before.bottom, closeTo(slot, 0.5));
+      expect(after.bottom, closeTo(screen - 8, 0.5));
+      await tester.tapAt(after.centerLeft + const Offset(120, 0));
+      await _settle(tester, 8);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+    });
+
+    _testApp('a horizontal shelf drag does nothing', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      Navigator.of(_page(tester)).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: Column(
+              children: <Widget>[
+                SizedBox(
+                  height: 100,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: <Widget>[
+                      for (var i = 0; i < 20; i++)
+                        SizedBox(width: 120, child: Text('shelf $i')),
+                    ],
+                  ),
+                ),
+                Expanded(child: ListView(children: const <Widget>[])),
+              ],
+            ),
+          ),
+        ),
+      );
+      await _settle(tester, 8);
+      await tester.drag(find.text('shelf 1'), const Offset(-300, 0));
+      await _settle(tester, 6);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('a tab switch restores the bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final router = GoRouter.of(_page(tester));
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      router.go(AppRoutes.search);
+      await _settle(tester, 12);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('a route push and pop restore the bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final router = GoRouter.of(_page(tester));
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      unawaited(router.push(AppRoutes.settings));
+      await _settle(tester, 12);
+      expect(shown(tester), isTrue);
+      // Hidden again on the pushed page, then the pop shows the bar.
+      final pushed = find.byType(ListView).last;
+      await scrollDown(tester, pushed);
+      router.pop();
+      await _settle(tester, 12);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('expanding the player restores the bar', (tester) async {
+      final container = await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await _settle(tester, 8);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await _settle(tester, 8);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('reaching the top of the page restores the bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(hidden(tester), isTrue);
+      await tester.drag(list, const Offset(0, 3000));
+      await _settle(tester, 6);
+      expect(shown(tester), isTrue);
+    });
+
+    _testApp('reduced motion hides at once, otherwise it eases', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+        reduceMotion: true,
+      );
+      final list = await probe(tester);
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      expect(hidden(tester), isTrue);
+    });
+
+    _testApp('motion on: the first frame of the hide is not hidden yet', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      final list = await probe(tester);
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      expect(hidden(tester), isFalse);
+      await _settle(tester, 4);
+      expect(hidden(tester), isTrue);
+    });
+
+    _testApp('with screen-reader navigation the bar never hides', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+        accessibleNavigation: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(shown(tester), isTrue);
+    });
+  });
+
+  group('a hidden bar comes back when Hide on Scroll stops applying', () {
+    const screen = 844.0;
+    double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
+
+    _testApp('TalkBack turning on shows a hidden bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pushProbe(tester);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await _settle(tester, 6);
+      expect(navTop(tester), greaterThanOrEqualTo(screen - 0.5));
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      await _settle(tester, 8);
+      expect(navTop(tester), lessThan(screen - 20));
+    });
+
+    _testApp('the tablet gate dropping the style shows the bar again', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pushProbe(tester);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await _settle(tester, 6);
+      expect(navTop(tester), greaterThanOrEqualTo(screen - 0.5));
+      tester.view.physicalSize = const Size(700, 1000) * _ratio;
+      await _settle(tester, 8);
+      tester.view.physicalSize = phone * _ratio;
+      await _settle(tester, 8);
+      expect(navTop(tester), lessThan(screen - 20));
     });
   });
 
@@ -674,7 +1073,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 60));
           expect(reserve(tester), 0);
         }
-        expect(_padBottom(tester), _slot(style));
+        expect(
+          _padBottom(tester),
+          tester.getSize(find.byType(ShellNavBar)).height + _slot(style),
+        );
       });
     }
   });
@@ -735,7 +1137,7 @@ void main() {
       _testApp('$style: the halo hugs the card, the gap under it is solid, '
           'no gradient', (tester) async {
         await _pump(tester, phone, padding: homeBar, style: style);
-        final card = tester.getRect(find.byType(MiniDockCard));
+        final card = tester.getRect(find.byType(MiniDockCard).first);
         final box = tester.widget<DecoratedBox>(find.byKey(halo));
         expect(tester.getRect(find.byKey(halo)), _near(card));
         final decoration = box.decoration as BoxDecoration;
@@ -774,7 +1176,7 @@ void main() {
       await _pump(tester, phone, padding: homeBar);
       final taps = <int>[];
       await _pushProbe(tester, taps: taps);
-      final card = tester.getRect(find.byType(MiniDockCard));
+      final card = tester.getRect(find.byType(MiniDockCard).first);
       // A row just above the card, inside the halo's reach, stays tappable.
       await tester.tapAt(Offset(195, card.top - 24));
       await tester.tapAt(Offset(195, card.top - 8));
@@ -791,7 +1193,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, const Size(834, 1194));
-      final card = tester.getRect(find.byType(MiniDockCard));
+      final card = tester.getRect(find.byType(MiniDockCard).first);
       expect(card.height, 72);
       expect(tester.getRect(find.byKey(halo)), _near(card));
     });
