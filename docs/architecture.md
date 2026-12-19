@@ -10968,7 +10968,7 @@ quick-panel preset, the Playback preset, an EQ band's filter type) opens an
 app-style menu from `NavisMenuPicker` (`common_widgets/navis_menu_picker.dart`):
 a tonal "Sort: Name ▾" pill (or, `NavisMenuPickerStyle.field`, a 56 dp filled
 field), a `MenuAnchor` panel that scrolls past 320 dp and checks the current
-option, half-strength when disabled, read out as one button "Label: Value". A
+option (rows span the trigger width for `expand` and `field` pickers), half-strength when disabled, read out as one button "Label: Value". A
 choice that changes a *setting* opens the choice sheet instead
 (`showSettingsChoiceSheet`). Material `DropdownButton`/`DropdownMenu` are not
 used in `lib/` (`test/src/common_widgets/no_dropdown_pickers_test.dart`).

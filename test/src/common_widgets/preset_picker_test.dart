@@ -224,6 +224,22 @@ void main() {
   });
 
   group('menu pill', () {
+    for (final width in <double>[360, 800]) {
+      testWidgets('the menu and its rows span the pill at $width px', (
+        tester,
+      ) async {
+        await pump(tester, selectedId: 'a', width: width);
+        await tester.tap(_key('Dropdown'));
+        await tester.pumpAndSettle();
+        final pill = tester.getRect(_key('Dropdown'));
+        final row = tester.getRect(
+          find.widgetWithText(MenuItemButton, 'Alpha'),
+        );
+        expect(row.width, closeTo(pill.width, 1));
+        expect(row.left, closeTo(pill.left, 1));
+      });
+    }
+
     testWidgets('lists Custom only while nothing is selected', (tester) async {
       await pump(tester);
       expect(shown(tester), 'Custom');
