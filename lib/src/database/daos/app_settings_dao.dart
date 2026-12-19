@@ -1151,6 +1151,17 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Mutes or unmutes one category atomically, so simultaneous switches
+  /// never overwrite each other.
+  Future<void> setNoticeMuted(String category, {required bool muted}) =>
+      transaction(() async {
+        final names = <String>{
+          ...?(await getSettings())?.mutedNotices.split(','),
+        }..remove('');
+        if (muted ? !names.add(category) : !names.remove(category)) return;
+        await updateMutedNotices(names.join(','));
+      });
+
   /// Targeted update for the mini player progress display.
   Future<void> updateMiniPlayerProgress(String progress) {
     return _writeSettings(

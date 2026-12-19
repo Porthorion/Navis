@@ -337,7 +337,17 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                                 Positioned.fill(
                                   child: DesktopNavigationPresentationScope(
                                     iconsOnly: pagesIconsOnly,
-                                    child: widget.navigationShell,
+                                    // The sidebar glyph is the only one on
+                                    // screen: page headers keep their empty
+                                    // reserve. Auto-hide's 72 px strip clips
+                                    // the Settings-tile glyph, so there the
+                                    // headers keep theirs.
+                                    child: peekStrip
+                                        ? widget.navigationShell
+                                        : OfflineGlyphScope(
+                                            offline: false,
+                                            child: widget.navigationShell,
+                                          ),
                                   ),
                                 ),
                                 Positioned.fill(

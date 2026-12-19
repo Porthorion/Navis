@@ -9,21 +9,10 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
-enum AppNoticeLevel { info, success, error }
+import 'package:navis/src/features/settings/domain/app_notice_category.dart';
+export 'package:navis/src/features/settings/domain/app_notice_category.dart';
 
-/// Routine confirmations a person can mute in Settings > Notifications. Errors
-/// and notices that need an action carry no category and always show.
-enum AppNoticeCategory {
-  backOnline,
-  addedToQueue,
-  castingTips,
-  downloadQueued,
-  downloadComplete,
-  downloadFailed,
-  playlistCreated,
-  lookApplied,
-  updateAvailable,
-}
+enum AppNoticeLevel { info, success, error }
 
 /// Clone-diagnostics command for exercising the mounted global notice host.
 /// Ordinary product flows call [showAppNotice] directly and never write this

@@ -579,8 +579,7 @@ The first current-client failure at startup or after being online keeps the
 state `checking`, without an offline notice, and schedules one retry after
 three seconds (`reachabilityQuickRetryIntervalProvider`). A second consecutive
 failure confirms `offline`; only then does `consecutiveFailureCount` start at
-one and the existing 30-second periodic retry begin. `showRetryBanner` remains
-true through counts one to three and becomes false at four. Connectivity
+one and the existing 30-second periodic retry begin. Connectivity
 notifications and manual retries preserve a confirmed outage and its retry
 count until a successful ping resets them. Pending results from a retired
 session or disposed controller are ignored.
@@ -4386,13 +4385,13 @@ Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
 (`app_notice.dart`); errors and action-needed notices stay uncategorised and
 always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
 category names, default `downloadComplete`, unknown names ignored on read;
-`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setMutedNotices`).
+`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setNoticeMuted`).
 The shell copies the set into `AppNoticeController.muted`, the one place a
 muted notice is dropped.
 Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
 Look & Feel row, searchable per toggle) has one switch per category, grouped
-Connection, Playback, Library And Downloads, App; each switch writes the whole
-muted set through `setMutedNotices`.
+Connection, Playback, Library And Downloads, App; each switch writes only its
+one category through `setNoticeMuted` (atomic, so quick toggles never overwrite).
 
 In-app download notices come from `DownloadService.downloadNotices`
 (`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like

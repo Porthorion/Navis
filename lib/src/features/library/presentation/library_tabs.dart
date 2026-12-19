@@ -769,7 +769,7 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
       appBar: AppBar(
         title: Text(l10n.libraryLikedAlbumsAllTitle),
         actions: const <Widget>[
-          const OfflineGlyph(),
+          OfflineGlyph(),
           LibrarySyncRing(hideOnDesktopShell: true),
         ],
       ),
@@ -952,7 +952,7 @@ class _LikedArtistsAllScreenState extends ConsumerState<LikedArtistsAllScreen>
       appBar: AppBar(
         title: Text(l10n.libraryLikedArtistsSectionTitle),
         actions: const <Widget>[
-          const OfflineGlyph(),
+          OfflineGlyph(),
           LibrarySyncRing(hideOnDesktopShell: true),
         ],
       ),

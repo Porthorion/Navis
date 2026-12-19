@@ -10,32 +10,35 @@ import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/providers/app_providers.dart' show nowProvider;
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
-/// True from the moment the server turns unreachable until the arrival label
-/// has shown once ([consume]), so "Offline" shows once per outage, not on every
-/// page that mounts a glyph. The label's own timer lives in the widget, so no
-/// timer outlives the tree.
-final offlineArrivalProvider = NotifierProvider<OfflineArrival, bool>(
+/// When the server was confirmed unreachable, or null while it is not. Every
+/// glyph shows its arrival label only for what is left of
+/// [OfflineArrival.window] since then, so a page entered a moment after the
+/// outage began does not replay it.
+final offlineArrivalProvider = NotifierProvider<OfflineArrival, DateTime?>(
   OfflineArrival.new,
 );
 
-class OfflineArrival extends Notifier<bool> {
+class OfflineArrival extends Notifier<DateTime?> {
   static const window = Duration(milliseconds: 2600);
 
   @override
-  bool build() {
+  DateTime? build() {
     ref.listen(
       serverReachabilityControllerProvider.select((s) => s.status),
-      (_, next) => state = next == ServerReachabilityStatus.offline,
+      (_, next) => state = next == ServerReachabilityStatus.offline
+          ? ref.read(nowProvider)()
+          : null,
     );
     return ref.read(serverReachabilityControllerProvider).status ==
-        ServerReachabilityStatus.offline;
+            ServerReachabilityStatus.offline
+        ? ref.read(nowProvider)()
+        : null;
   }
-
-  void consume() => state = false;
 }
 
 /// What every [OfflineGlyph] shows, published once by [OfflineGlyphScopeHost]
@@ -46,22 +49,22 @@ class OfflineGlyphScope extends InheritedWidget {
   const new({
     super.key,
     required this.offline,
-    this.arriving = false,
+    this.arrivedAt,
     required super.child,
   });
 
   /// Signed in and confirmed offline.
   final bool offline;
 
-  /// The "Offline" label is still due for this outage.
-  final bool arriving;
+  /// When this outage began; the "Offline" label shows for its first 2.6 s.
+  final DateTime? arrivedAt;
 
   static OfflineGlyphScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<OfflineGlyphScope>();
 
   @override
   bool updateShouldNotify(OfflineGlyphScope old) =>
-      offline != old.offline || arriving != old.arriving;
+      offline != old.offline || arrivedAt != old.arrivedAt;
 }
 
 /// The single place that watches reachability for the glyphs.
@@ -81,31 +84,31 @@ class OfflineGlyphScopeHost extends ConsumerWidget {
         );
     return OfflineGlyphScope(
       offline: offline,
-      arriving: offline && ref.watch(offlineArrivalProvider),
+      arrivedAt: offline ? ref.watch(offlineArrivalProvider) : null,
       child: child,
     );
   }
 }
 
-/// The "Offline" pill beside the glyph; ends the arrival after
-/// [OfflineArrival.window].
-class _ArrivalLabel extends ConsumerStatefulWidget {
-  const new();
+/// The "Offline" pill beside the glyph; leaves when its [remaining] arrival
+/// time is up.
+class _ArrivalLabel extends StatefulWidget {
+  const new({required this.remaining});
+
+  final Duration remaining;
 
   @override
-  ConsumerState<_ArrivalLabel> createState() => _ArrivalLabelState();
+  State<_ArrivalLabel> createState() => _ArrivalLabelState();
 }
 
-class _ArrivalLabelState extends ConsumerState<_ArrivalLabel> {
+class _ArrivalLabelState extends State<_ArrivalLabel> {
   late final Timer _timer;
+  bool _done = false;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer(
-      OfflineArrival.window,
-      ref.read(offlineArrivalProvider.notifier).consume,
-    );
+    _timer = Timer(widget.remaining, () => setState(() => _done = true));
   }
 
   @override
@@ -118,6 +121,7 @@ class _ArrivalLabelState extends ConsumerState<_ArrivalLabel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    if (_done) return const SizedBox.shrink();
     return ExcludeSemantics(
       child: DecoratedBox(
         decoration: ShapeDecoration(
@@ -166,6 +170,7 @@ class OfflineGlyph extends ConsumerStatefulWidget {
 
 class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
   bool _retrying = false;
+  bool _cardOpen = false;
 
   Future<void> _retry() async {
     if (_retrying) return;
@@ -183,10 +188,14 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
   }
 
   void _showCard() {
-    showDesktopAnchoredPopover<void>(
-      anchorContext: context,
-      width: 320,
-      builder: (_) => _OfflineCard(onViewDownloads: _viewDownloads),
+    if (_cardOpen) return;
+    _cardOpen = true;
+    unawaited(
+      showDesktopAnchoredPopover<void>(
+        anchorContext: context,
+        width: 320,
+        builder: (_) => _OfflineCard(onViewDownloads: _viewDownloads),
+      ).whenComplete(() => _cardOpen = false),
     );
   }
 
@@ -225,7 +234,10 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
   Widget _glyph(BuildContext context, AppLocalizations l10n) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final arriving = OfflineGlyphScope.maybeOf(context)?.arriving ?? false;
+    final arrivedAt = OfflineGlyphScope.maybeOf(context)?.arrivedAt;
+    final remaining = arrivedAt == null
+        ? Duration.zero
+        : OfflineArrival.window - ref.read(nowProvider)().difference(arrivedAt);
     final button = CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.f10, shift: true): _showCard,
@@ -265,7 +277,9 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
         ),
       ),
     );
-    final label = arriving ? const _ArrivalLabel() : null;
+    final label = remaining > Duration.zero
+        ? _ArrivalLabel(remaining: remaining)
+        : null;
     return Semantics(
       button: true,
       label: l10n.offlineGlyphRetry,

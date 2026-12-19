@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/features/settings/domain/app_notice_category.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';

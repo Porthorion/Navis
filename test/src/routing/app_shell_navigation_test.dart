@@ -1239,6 +1239,42 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
+  testWidgets('desktop offline shows exactly one glyph on every route', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(
+        reachability: ServerReachabilityStatus.offline,
+        desktopRuntime: true,
+      ),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    final router = container.read(appRouterProvider);
+    for (final route in <String>[
+      '/',
+      '/library',
+      '/search',
+      '/settings',
+      '/settings/appearance',
+      '/settings/notifications',
+      '/settings/downloads',
+    ]) {
+      router.go(route);
+      await tester.pumpAndSettle();
+      expect(find.byKey(OfflineGlyph.glyphKey), findsOneWidget, reason: route);
+    }
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('medium tablet layout keeps bottom navigation', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(700, 1000);

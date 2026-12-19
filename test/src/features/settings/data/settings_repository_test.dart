@@ -34,16 +34,36 @@ void main() {
     test('muted notices default to Download Complete and round-trip', () async {
       final initial = await repository.getSettings();
       expect(initial.mutedNotices, {AppNoticeCategory.downloadComplete});
-      await repository.setMutedNotices({
+      await repository.setNoticeMuted(
         AppNoticeCategory.backOnline,
+        muted: true,
+      );
+      await repository.setNoticeMuted(
         AppNoticeCategory.lookApplied,
-      });
+        muted: true,
+      );
+      await repository.setNoticeMuted(
+        AppNoticeCategory.downloadComplete,
+        muted: false,
+      );
       expect((await repository.getSettings()).mutedNotices, {
         AppNoticeCategory.backOnline,
         AppNoticeCategory.lookApplied,
       });
-      await repository.setMutedNotices(const <AppNoticeCategory>{});
+      await Future.wait([
+        repository.setNoticeMuted(AppNoticeCategory.backOnline, muted: false),
+        repository.setNoticeMuted(AppNoticeCategory.lookApplied, muted: false),
+      ]);
       expect((await repository.getSettings()).mutedNotices, isEmpty);
+      // Concurrent switches from the same starting state both survive.
+      await Future.wait([
+        repository.setNoticeMuted(AppNoticeCategory.backOnline, muted: true),
+        repository.setNoticeMuted(AppNoticeCategory.castingTips, muted: true),
+      ]);
+      expect((await repository.getSettings()).mutedNotices, {
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.castingTips,
+      });
       // Names only a newer or older build knows are ignored.
       await database.appSettingsDao.updateMutedNotices(
         'backOnline,fromTheFuture,,castingTips',

@@ -8,6 +8,7 @@ import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/providers/app_providers.dart' show nowProvider;
 import 'package:navis/src/routing/offline_glyph.dart';
 
 class _Reachability extends ServerReachabilityController {
@@ -50,6 +51,12 @@ const _actionKey = ValueKey<String>('action');
 
 void main() {
   final show = ValueNotifier<bool>(true);
+  // The arrival label measures wall time, which the test clock does not move.
+  var clockMs = 0;
+  Future<void> elapse(WidgetTester tester, int ms) async {
+    clockMs += ms;
+    await tester.pump(Duration(milliseconds: ms));
+  }
 
   Future<_Reachability> pump(
     WidgetTester tester, {
@@ -60,6 +67,7 @@ void main() {
   }) async {
     await tester.pumpWidget(const SizedBox());
     show.value = true;
+    clockMs = 0;
     final reachability = _Reachability(state);
     await tester.pumpWidget(
       ProviderScope(
@@ -67,6 +75,9 @@ void main() {
           serverReachabilityControllerProvider.overrideWith(() => reachability),
           serverConfigStateProvider.overrideWithValue(
             AsyncData(authenticated ? _server : null),
+          ),
+          nowProvider.overrideWithValue(
+            () => DateTime.utc(2026).add(Duration(milliseconds: clockMs)),
           ),
         ],
         child: MaterialApp(
@@ -123,7 +134,7 @@ void main() {
     await pump(tester);
     expect(glyph, findsOneWidget);
     expect(find.text('Offline'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 2700));
+    await elapse(tester, 2700);
     await tester.pumpAndSettle();
     expect(find.text('Offline'), findsNothing);
     expect(glyph, findsOneWidget);
@@ -132,6 +143,23 @@ void main() {
     await tester.pump();
     show.value = true;
     await tester.pump();
+    expect(find.text('Offline'), findsNothing);
+    expect(glyph, findsOneWidget);
+  });
+
+  testWidgets('a page entered mid-arrival shows only the remaining label', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.text('Offline'), findsOneWidget);
+    await elapse(tester, 2000);
+    show.value = false;
+    await tester.pump();
+    show.value = true;
+    await tester.pump();
+    expect(find.text('Offline'), findsOneWidget);
+    // Not a fresh 2.6 s: 0.6 s is left of the window, not 2.6 s.
+    await elapse(tester, 700);
     expect(find.text('Offline'), findsNothing);
     expect(glyph, findsOneWidget);
   });
@@ -184,6 +212,20 @@ void main() {
     expect(find.byKey(OfflineGlyph.spinnerKey), findsNothing);
     expect(card, findsOneWidget);
     expect(find.text('Last online', findRichText: true), findsNothing);
+  });
+
+  testWidgets('a retry that fails does not open a second card over one '
+      'already open', (tester) async {
+    final reachability = await pump(tester);
+    reachability.gate = Completer<void>();
+    await tester.tap(glyph);
+    await tester.pump();
+    await tester.longPress(glyph);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(card, findsOneWidget);
+    reachability.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
   });
 
   testWidgets('a successful retry opens no card and the glyph leaves', (

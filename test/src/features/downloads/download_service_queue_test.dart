@@ -626,6 +626,54 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  test(
+    'no complete notice while a sibling worker is still downloading',
+    () async {
+      final service = buildService();
+      final events = <DownloadNotice>[];
+      final subscription = service.downloadNotices.listen(events.add);
+      addTearDown(subscription.cancel);
+      await service.start();
+      await addSongs(2);
+      await service.enqueueSong('song-0');
+      await service.enqueueSong('song-1');
+      await waitUntil(() => server.active == 2);
+      server.release('song-0');
+      await waitUntil(() => service.activeQueueIds.length == 1);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(events, isEmpty);
+      server.release('song-1');
+      await waitUntil(() => events.isNotEmpty);
+      expect(events.map((e) => e.completed), [2]);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test(
+    'no complete notice while a retry-backoff item is still queued',
+    () async {
+      final service = buildService();
+      final events = <DownloadNotice>[];
+      final subscription = service.downloadNotices.listen(events.add);
+      addTearDown(subscription.cancel);
+      await service.start();
+      await addSongs(2);
+      server
+        ..failStatus = 503
+        ..releaseAll();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      expect((await queue()).single.status, DownloadStatus.queued);
+      server.failStatus = null;
+      await service.enqueueSong('song-1');
+      await service.processQueuedDownloads();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect((await queue()).single.songId, 'song-0');
+      expect(events, isEmpty);
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('a final background failure emits a failed notice', () async {
     server.failStatus = 404;
     server.releaseAll();

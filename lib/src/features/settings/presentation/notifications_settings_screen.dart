@@ -105,13 +105,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
           key: ValueKey<String>('notifications-${category.name}'),
           contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
           value: !muted.contains(category),
-          onChanged: (on) => unawaited(
-            _write(
-              context,
-              ref,
-              on ? ({...muted}..remove(category)) : {...muted, category},
-            ),
-          ),
+          onChanged: (on) => unawaited(_write(context, ref, category, on: on)),
           title: Text(title),
           subtitle: Text(subtitle),
         ),
@@ -158,10 +152,13 @@ class NotificationsSettingsScreen extends ConsumerWidget {
   Future<void> _write(
     BuildContext context,
     WidgetRef ref,
-    Set<AppNoticeCategory> muted,
-  ) async {
+    AppNoticeCategory category, {
+    required bool on,
+  }) async {
     try {
-      await ref.read(settingsRepositoryProvider).setMutedNotices(muted);
+      await ref
+          .read(settingsRepositoryProvider)
+          .setNoticeMuted(category, muted: !on);
     } on Object catch (error, stackTrace) {
       AppLogger.error(
         'Notification switch could not be saved',

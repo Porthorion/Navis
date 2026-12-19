@@ -339,9 +339,11 @@ class SettingsRepository {
   Future<void> setHapticsEnabled({required bool enabled}) =>
       _dao.setHapticsEnabled(enabled: enabled);
 
-  /// Writes the muted notice categories.
-  Future<void> setMutedNotices(Set<AppNoticeCategory> muted) =>
-      _dao.updateMutedNotices(AppSettingsModel.mutedNoticesToStored(muted));
+  /// Mutes or unmutes one notice category without touching the others.
+  Future<void> setNoticeMuted(
+    AppNoticeCategory category, {
+    required bool muted,
+  }) => _dao.setNoticeMuted(category.name, muted: muted);
 
   /// Switches one haptic category on or off.
   Future<void> setHapticCategoryEnabled(

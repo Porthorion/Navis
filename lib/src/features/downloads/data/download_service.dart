@@ -146,6 +146,16 @@ int expectedDownloadBytes(SongsTableData song, String? quality) {
       125;
 }
 
+/// One in-app download event: a drained batch ([completed] > 0) or a final
+/// background [failure].
+class DownloadNotice {
+  const new complete(this.completed) : failure = null;
+  const new failed(DownloadFailureReason this.failure) : completed = 0;
+
+  final int completed;
+  final DownloadFailureReason? failure;
+}
+
 /// Orchestrates permanent downloads of tracks from a Subsonic server.
 ///
 /// Up to [kMaxConcurrentDownloads] transfers run at once (the user's setting,
@@ -155,17 +165,6 @@ int expectedDownloadBytes(SongsTableData song, String? quality) {
 /// runs one download at a time, so two finishes never race on the same
 /// folder index or file name.
 ///
-/// One in-app download event: a drained batch ([completed] > 0) or a final
-/// background [failure].
-class DownloadNotice {
-  const DownloadNotice.complete(this.completed) : failure = null;
-  const DownloadNotice.failed(DownloadFailureReason this.failure)
-    : completed = 0;
-
-  final int completed;
-  final DownloadFailureReason? failure;
-}
-
 /// Key design decisions:
 /// * Downloads survive library sync — the `cached_tracks` table has no FK to
 ///   `songs`, so deleting + re-inserting songs during sync does not destroy

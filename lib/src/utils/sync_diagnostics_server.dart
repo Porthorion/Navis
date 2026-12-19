@@ -881,6 +881,7 @@ class SyncDiagnosticsServer {
           final miniPlayerProgress = body['miniPlayerProgress'];
           final navBarStyle = body['navBarStyle'];
           final navHideOnScroll = body['navHideOnScroll'];
+          final mutedNotices = body['mutedNotices'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
           final sidePanelTab = body['desktopSidePanelTab'];
           final sidePanelStyle = body['desktopSidePanelStyle'];
@@ -925,6 +926,13 @@ class SyncDiagnosticsServer {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
             }
+          }
+          if (body.containsKey('mutedNotices') &&
+              (mutedNotices is! List ||
+                  mutedNotices.any(
+                    (n) => !AppNoticeCategory.values.any((c) => c.name == n),
+                  ))) {
+            throw const FormatException();
           }
           for (final key in [
             'colorVividness',
@@ -1035,6 +1043,7 @@ class SyncDiagnosticsServer {
                   'miniPlayerProgress',
                   'navBarStyle',
                   'navHideOnScroll',
+                  'mutedNotices',
                   'desktopSidePanelOpen',
                   'desktopSidePanelTab',
                   'desktopSidePanelStyle',
@@ -1160,6 +1169,9 @@ class SyncDiagnosticsServer {
           if (navHideOnScroll is bool) {
             await dao.updateNavHideOnScroll(navHideOnScroll);
           }
+          if (mutedNotices is List) {
+            await dao.updateMutedNotices(mutedNotices.join(','));
+          }
           if (miniPlayerProgress is String) {
             await dao.updateMiniPlayerProgress(miniPlayerProgress);
           }
@@ -1273,6 +1285,7 @@ class SyncDiagnosticsServer {
           'miniPlayerProgress': model.miniPlayerProgress,
           'navBarStyle': model.navBarStyle,
           'navHideOnScroll': model.navHideOnScroll,
+          'mutedNotices': [for (final c in model.mutedNotices) c.name],
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,
           'desktopSidePanelStyle': model.desktopSidePanelStyle,

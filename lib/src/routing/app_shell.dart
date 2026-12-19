@@ -1205,19 +1205,23 @@ class _AppShellState extends ConsumerState<AppShell>
       if (!isAuthenticated || !mounted) return;
       final l10n = AppLocalizations.of(context)!;
       if (next == ServerReachabilityStatus.offline) {
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          l10n.serverOfflineChip,
-          Directionality.of(context),
+        unawaited(
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            l10n.serverOfflineChip,
+            Directionality.of(context),
+          ),
         );
       } else if (next == ServerReachabilityStatus.online &&
           previous == ServerReachabilityStatus.offline) {
         // A muted pill is announced for screen readers instead.
         if (_appNoticeController.muted.contains(AppNoticeCategory.backOnline)) {
-          SemanticsService.sendAnnouncement(
-            View.of(context),
-            l10n.serverBackOnline,
-            Directionality.of(context),
+          unawaited(
+            SemanticsService.sendAnnouncement(
+              View.of(context),
+              l10n.serverBackOnline,
+              Directionality.of(context),
+            ),
           );
         } else {
           _appNoticeController.show(
