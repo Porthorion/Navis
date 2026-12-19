@@ -1128,6 +1128,13 @@ void main() {
         title: find.byKey(ValueKey<String>(headerKey)),
         action: find.byKey(ValueKey<String>(rowKey)),
       );
+      expectOfflineGlyphBesideAction(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey<String>(rowKey)),
+          matching: find.byType(IconButton),
+        ),
+      );
     });
 
   for (final size in dockProbeSizes)

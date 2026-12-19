@@ -81,3 +81,13 @@ Future<void> expectOfflineGlyphMovesNothing(
   expect(tester.getRect(title.first), titleRect);
   if (action != null) expect(tester.getRect(action.first), actionRect);
 }
+
+/// The glyph's 40 dp slot sits immediately before the first trailing [action]
+/// (its end edge within 8 dp of the action's start, on the same row).
+void expectOfflineGlyphBesideAction(WidgetTester tester, Finder action) {
+  expect(find.byType(OfflineGlyph), findsOneWidget);
+  final slot = tester.getRect(find.byType(OfflineGlyph));
+  final actionRect = tester.getRect(action.first);
+  expect(actionRect.left - slot.right, inInclusiveRange(0, 8));
+  expect((slot.center.dy - actionRect.center.dy).abs(), lessThan(8));
+}

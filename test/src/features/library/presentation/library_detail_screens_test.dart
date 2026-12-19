@@ -45,6 +45,7 @@ import 'package:navis/src/common_widgets/track_list_tile.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/theme/navis_theme.dart';
@@ -55,6 +56,7 @@ import '../../../../helpers/haptics_spy.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/offline_glyph_harness.dart';
 import '../../../../helpers/test_theme.dart';
 
 class _DelayedReplaceHandler implements NavisPlaybackHandler {
@@ -308,11 +310,13 @@ Widget _buildApp({
   ThemeData? theme,
   AppNoticeController? notices,
   TextDirection? textDirection,
+  bool signedOut = true,
 }) {
   return ProviderScope(
     overrides: [
       navisDatabaseProvider.overrideWithValue(database),
-      serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+      if (signedOut)
+        serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
       subsonicApiProvider.overrideWith((_) => null),
       connectivityProvider.overrideWith(
         (_) =>
@@ -331,7 +335,7 @@ Widget _buildApp({
       localizationsDelegates: navisLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) {
-        var app = child!;
+        Widget app = OfflineGlyphScopeHost(child: child!);
         if (textDirection != null) {
           app = Directionality(textDirection: textDirection, child: app);
         }
@@ -2812,6 +2816,56 @@ void main() {
         await _disposeApp(tester);
       }
     });
+
+    for (final scrolled in <bool>[false, true])
+      testWidgets(
+        'mobile album bar (${scrolled ? 'collapsed' : 'hero'}): the offline '
+        'glyph sits before the trailing action and moves nothing',
+        (tester) async {
+          setAdaptiveTestViewport(tester, const Size(390, 844));
+          await tester.pumpWidget(
+            _buildApp(
+              signedOut: false,
+              child: const AlbumDetailScreen(albumId: 'album-1'),
+              database: database,
+              adaptiveContext: _mobileContext,
+              overrides: [
+                albumProvider('album-1').overrideWithValue(
+                  AsyncData(_albumWithSongs(const <SongsTableData>[])),
+                ),
+                ...offlineGlyphOverrides,
+              ],
+            ),
+          );
+          await tester.pump();
+
+          if (scrolled) {
+            await tester.drag(
+              find.byType(CustomScrollView),
+              const Offset(0, -600),
+            );
+            await tester.pump(const Duration(seconds: 1));
+            await tester.pump(const Duration(seconds: 5));
+          }
+          final bar = find.byKey(
+            const ValueKey<String>('albumDetailMobileExpandedArtAppBar'),
+          );
+          final refresh = find.descendant(
+            of: bar,
+            matching: find.ancestor(
+              of: find.byIcon(Icons.refresh),
+              matching: find.byType(IconButton),
+            ),
+          );
+          expectOfflineGlyphBesideAction(tester, refresh);
+          await expectOfflineGlyphMovesNothing(
+            tester,
+            title: find.descendant(of: bar, matching: find.text('Album 1')),
+            action: refresh,
+          );
+          await _disposeApp(tester);
+        },
+      );
 
     group('mobile album header under Flat text over artwork', () {
       const appBarKey = ValueKey<String>('albumDetailMobileExpandedArtAppBar');

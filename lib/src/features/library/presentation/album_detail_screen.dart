@@ -1496,6 +1496,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     ),
                                   ),
                             actions: <Widget>[
+                              const OfflineGlyph(),
                               if (showSearch && !_searching)
                                 _buildAnimatedNavButton(
                                   icon: Icons.search,

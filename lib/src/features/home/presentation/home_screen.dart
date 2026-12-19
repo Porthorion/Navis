@@ -1368,13 +1368,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ] else
                     const SizedBox(width: 12),
                   // The 40 dp offline glyph reserve: laid out online too, so
-                  // the title and the actions never move.
-                  const OfflineGlyph(),
-                  if (wideHeader)
+                  // the title and the actions never move. On phones it leads
+                  // the (end-aligned) action row itself.
+                  if (wideHeader) ...<Widget>[
+                    const OfflineGlyph(),
                     const _HomeActionRow(
                       variant: _HomeActionRowVariant.compactWide,
-                    )
-                  else
+                    ),
+                  ] else
                     const Expanded(
                       child: _HomeActionRow(
                         variant: _HomeActionRowVariant.mobile,
@@ -4904,6 +4905,7 @@ class _HomeActionRow extends ConsumerWidget {
       key: const ValueKey<String>('homeMobileActionRow'),
       mainAxisAlignment: MainAxisAlignment.end,
       children: <Widget>[
+        const OfflineGlyph(),
         radioButton(iconConstraints),
         likedButton(iconConstraints),
         downloadedButton(iconConstraints),
