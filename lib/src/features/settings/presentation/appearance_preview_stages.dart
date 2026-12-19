@@ -307,17 +307,7 @@ class NowPlayingArtPreviewStage extends ConsumerWidget {
             shape: ref.watch(miniPlayerArtShapeProvider),
             child: _MiniPlayerSample(
               shape: ref.watch(miniPlayerArtShapeProvider),
-              style:
-                  MiniDockStyle.fromKey(
-                    ref.watch(
-                          appSettingsProvider.select(
-                            (s) => s.asData?.value.miniPlayerStyle,
-                          ),
-                        ) ??
-                        'floating',
-                  ).isDocked
-                  ? MiniDockStyle.docked
-                  : MiniDockStyle.floating,
+              style: MiniDockStyle.floating,
             ),
           ),
         ),
@@ -378,7 +368,6 @@ class _MiniPlayerSample extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final docked = style.isDocked;
     final compact = style.isCompact;
     final slot = miniDockGeometry(style).coverExtent;
     final track = scheme.onSurfaceVariant.withValues(alpha: 0.3);
@@ -485,15 +474,7 @@ class _MiniPlayerSample extends StatelessWidget {
     );
     return SizedBox(
       width: 200,
-      child: docked
-          ? DecoratedBox(
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHigh,
-                border: Border(top: BorderSide(color: scheme.outlineVariant)),
-              ),
-              child: body,
-            )
-          : MiniDockCard(radius: miniDockCardRadius(shape, slot), child: body),
+      child: MiniDockCard(radius: miniDockCardRadius(shape, slot), child: body),
     );
   }
 }

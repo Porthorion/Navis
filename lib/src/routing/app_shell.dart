@@ -41,6 +41,7 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/initial_server_sync_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -104,6 +105,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/shell_offline_banner.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/utils/artist_utils.dart';
@@ -1454,6 +1456,21 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           )
         : MiniDockStyle.docked;
+    // The phone bottom-nav shell takes a Nav Bar Style; the bottom-nav tablet
+    // keeps its own bar (null), and rails, strips and desktop have none.
+    final navStyle =
+        isPhoneFormFactor &&
+            !useDesktopShell &&
+            !useRailNavigation &&
+            !useSideStripNav
+        ? NavBarStyle.fromKey(
+            ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.navBarStyle ?? 'capsule',
+              ),
+            ),
+          )
+        : null;
     final dockProgress = touchDock
         ? MiniProgressStyle.fromKey(
             ref.watch(
@@ -1485,6 +1502,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
     final scrollUnder = touchDock && !dockStyle.isDocked && showPlayer;
+    // The styled phone page runs behind the bar too (the capsule's side and
+    // bottom gaps and a hidden bar must not show a blank band), so the bar is
+    // part of the page's bottom padding instead of space beside the page.
+    final underNav = navStyle != null && !dockStyle.isDocked;
     // Settings, Search and the Downloads manager draw one card with the mini
     // player under their bottom field (S-M1, DL1); the shell then makes its
     // own card transparent. Only the compact phone layout draws it (wider
@@ -2677,68 +2698,86 @@ class _AppShellState extends ConsumerState<AppShell> {
                               inset: mediaPadding.right,
                               leftInset: mediaPadding.left,
                               child: _BottomNavInsetPadding(
+                                enabled: !underNav,
                                 child: Column(
                                   children: <Widget>[
                                     Expanded(
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: <Widget>[
-                                          _ScrollUnderInset(
-                                            slot: scrollUnder
-                                                ? dockGeometry.slotHeight
-                                                : null,
-                                            frame: dockGeometry,
-                                            radius: dockCardRadius,
-                                            merged: mergedDock,
-                                            docked: dockStyle.isDocked,
-                                            // Pages clear a right system strip
-                                            // or a notch here, once; the player
-                                            // sheet below keeps the real
-                                            // padding and runs edge to edge.
-                                            child: SafeArea(
-                                              top: false,
-                                              bottom: false,
-                                              child: ShellOfflineBannerFrame(
-                                                child:
-                                                    NotificationListener<
-                                                      NavigationNotification
-                                                    >(
-                                                      // Absorb branch-level NavigationNotification so
-                                                      // canHandlePop:false from the branch navigator
-                                                      // never reaches the Router and sets
-                                                      // setFrameworkHandlesBack(false) on Android 14+.
-                                                      onNotification: (_) =>
-                                                          true,
-                                                      child:
-                                                          NavigatorPopHandler<
-                                                            Object?
-                                                          >(
-                                                            enabled: true,
-                                                            onPopWithResult:
-                                                                (result) {
-                                                                  _handleShellBack();
-                                                                },
-                                                            child:
-                                                                navigationShell,
-                                                          ),
-                                                    ),
+                                      child: Builder(
+                                        builder: (context) {
+                                          final navInset = underNav
+                                              ? _BottomNavInset.of(context)
+                                              : 0.0;
+                                          return Stack(
+                                            fit: StackFit.expand,
+                                            children: <Widget>[
+                                              _ScrollUnderInset(
+                                                slot: underNav
+                                                    ? navInset +
+                                                          (scrollUnder
+                                                              ? dockGeometry
+                                                                    .slotHeight
+                                                              : 0)
+                                                    : scrollUnder
+                                                    ? dockGeometry.slotHeight
+                                                    : null,
+                                                navInset: navInset,
+                                                frame: dockGeometry,
+                                                radius: dockCardRadius,
+                                                merged: mergedDock,
+                                                docked: dockStyle.isDocked,
+                                                // Pages clear a right system strip
+                                                // or a notch here, once; the player
+                                                // sheet below keeps the real
+                                                // padding and runs edge to edge.
+                                                child: SafeArea(
+                                                  top: false,
+                                                  bottom: false,
+                                                  child: ShellOfflineBannerFrame(
+                                                    child:
+                                                        NotificationListener<
+                                                          NavigationNotification
+                                                        >(
+                                                          // Absorb branch-level NavigationNotification so
+                                                          // canHandlePop:false from the branch navigator
+                                                          // never reaches the Router and sets
+                                                          // setFrameworkHandlesBack(false) on Android 14+.
+                                                          onNotification: (_) =>
+                                                              true,
+                                                          child:
+                                                              NavigatorPopHandler<
+                                                                Object?
+                                                              >(
+                                                                enabled: true,
+                                                                onPopWithResult:
+                                                                    (result) {
+                                                                      _handleShellBack();
+                                                                    },
+                                                                child:
+                                                                    navigationShell,
+                                                              ),
+                                                        ),
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                          ),
-                                          if (scrollUnder)
-                                            _DockVeil(
-                                              key: const ValueKey<String>(
-                                                'dockScrollUnderVeil',
-                                              ),
-                                              height: dockGeometry.slotHeight,
-                                              style: dockStyle,
-                                              gestureFloor: dockFloor,
-                                              wide: wideDock,
-                                              radius: dockCardRadius,
-                                              progress: _playerSheetProgress,
-                                              merged: mergedDock,
-                                            ),
-                                        ],
+                                              if (scrollUnder)
+                                                _DockVeil(
+                                                  key: const ValueKey<String>(
+                                                    'dockScrollUnderVeil',
+                                                  ),
+                                                  height:
+                                                      dockGeometry.slotHeight,
+                                                  bottomOffset: navInset,
+                                                  style: dockStyle,
+                                                  gestureFloor: dockFloor,
+                                                  wide: wideDock,
+                                                  radius: dockCardRadius,
+                                                  progress:
+                                                      _playerSheetProgress,
+                                                  merged: mergedDock,
+                                                ),
+                                            ],
+                                          );
+                                        },
                                       ),
                                     ),
                                     // The docked strip folds with the keyboard.
@@ -3160,52 +3199,20 @@ class _AppShellState extends ConsumerState<AppShell> {
                       : _BottomNavReveal(
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
-                          child: NavigationBar(
-                            // null keeps Flutter's default indicator motion.
-                            animationDuration:
-                                MotionPolicy.of(context).reduceMotion
-                                ? Duration.zero
-                                : null,
-                            // A native iPhone tab bar is 49 pt; the Material
-                            // 80 pt default looks oversized there. The widget
-                            // still adds the home-indicator inset itself.
-                            height:
-                                Theme.of(context).platform == TargetPlatform.iOS
-                                ? 64
-                                : null,
+                          child: ShellNavBar(
+                            style: navStyle,
+                            shape: ref.watch(miniPlayerArtShapeProvider),
                             selectedIndex: selectedIndex,
-                            labelBehavior: NavigationDestinationLabelBehavior
-                                .onlyShowSelected,
-                            onDestinationSelected: onDestinationSelected,
+                            onSelected: onDestinationSelected,
                             destinations: <NavigationDestination>[
-                              NavigationDestination(
-                                icon: Icon(railDestinations[0].icon),
-                                selectedIcon: Icon(
-                                  railDestinations[0].selectedIcon,
+                              for (var i = 0; i < 4; i++)
+                                NavigationDestination(
+                                  icon: Icon(railDestinations[i].icon),
+                                  selectedIcon: Icon(
+                                    railDestinations[i].selectedIcon,
+                                  ),
+                                  label: railDestinations[i].label,
                                 ),
-                                label: railDestinations[0].label,
-                              ),
-                              NavigationDestination(
-                                icon: Icon(railDestinations[1].icon),
-                                selectedIcon: Icon(
-                                  railDestinations[1].selectedIcon,
-                                ),
-                                label: railDestinations[1].label,
-                              ),
-                              NavigationDestination(
-                                icon: Icon(railDestinations[2].icon),
-                                selectedIcon: Icon(
-                                  railDestinations[2].selectedIcon,
-                                ),
-                                label: railDestinations[2].label,
-                              ),
-                              NavigationDestination(
-                                icon: Icon(railDestinations[3].icon),
-                                selectedIcon: Icon(
-                                  railDestinations[3].selectedIcon,
-                                ),
-                                label: railDestinations[3].label,
-                              ),
                             ],
                           ),
                         ),

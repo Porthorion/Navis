@@ -230,12 +230,16 @@ class _BottomNavInset extends InheritedWidget {
 
 /// Keeps [child] clear of the bottom navigation bar the body extends behind.
 class _BottomNavInsetPadding extends StatelessWidget {
-  const new({required this.child});
+  const new({required this.child, this.enabled = true});
 
   final Widget child;
 
+  /// False where the page runs behind the bar and reads it as padding instead.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
+    if (!enabled) return child;
     return Padding(
       padding: EdgeInsets.only(bottom: _BottomNavInset.of(context)),
       child: child,
@@ -352,9 +356,14 @@ class _ScrollUnderInset extends StatelessWidget {
     this.radius = 0,
     this.merged = false,
     this.docked = false,
+    this.navInset = 0,
   });
 
   final double? slot;
+
+  /// The bottom bar the page runs behind (included in [slot]): the card sits
+  /// above it, so the frame's bottom gap starts there.
+  final double navInset;
   final Widget child;
   final MiniDockGeometry? frame;
 
@@ -376,7 +385,7 @@ class _ScrollUnderInset extends StatelessWidget {
     if (frame case final g?) {
       page = DockFrame(
         side: g.side,
-        bottom: g.bottom,
+        bottom: g.bottom + navInset,
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
         docked: docked,
@@ -410,6 +419,7 @@ class _DockVeil extends StatelessWidget {
     required this.gestureFloor,
     required this.wide,
     required this.radius,
+    this.bottomOffset = 0,
     this.progress,
     this.merged,
     super.key,
@@ -417,6 +427,10 @@ class _DockVeil extends StatelessWidget {
 
   /// The slot: the geometry's `slotHeight`.
   final double height;
+
+  /// Where the slot starts above the window bottom: the bottom bar the page
+  /// runs behind, 0 where the page ends above the bar.
+  final double bottomOffset;
 
   final MiniDockStyle style;
   final double gestureFloor;
@@ -478,7 +492,7 @@ class _DockVeil extends StatelessWidget {
     return Positioned(
       left: 0,
       right: 0,
-      bottom: 0,
+      bottom: bottomOffset,
       height: height,
       child: ExcludeSemantics(
         // A hidden veil must not eat taps (the keyboard-up field sits here).

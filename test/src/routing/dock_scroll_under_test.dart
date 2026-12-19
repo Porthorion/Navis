@@ -40,8 +40,11 @@ import '../../helpers/test_theme.dart';
 
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 
 class _StaticLibrarySync extends LibrarySyncController {
@@ -114,6 +117,7 @@ List<Override> _overrides(
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
   String miniPlayerStyle = 'floating',
+  String navBarStyle = 'capsule',
   Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
@@ -173,6 +177,7 @@ List<Override> _overrides(
     AsyncData(
       const AppSettingsModel.defaults().copyWith(
         miniPlayerStyle: miniPlayerStyle,
+        navBarStyle: navBarStyle,
       ),
     ),
   ),
@@ -193,6 +198,7 @@ Future<ProviderContainer> _pump(
   double keyboard = 0,
   PlaybackSnapshot? playback = _playing,
   String style = 'floating',
+  String navStyle = 'capsule',
   bool desktopRuntime = false,
   bool reduceMotion = false,
   Stream<PlaybackSnapshot>? playbackStream,
@@ -221,6 +227,7 @@ Future<ProviderContainer> _pump(
         playback,
         desktopRuntime: desktopRuntime,
         miniPlayerStyle: style,
+        navBarStyle: navStyle,
         playbackStream: playbackStream,
       ),
     ],
@@ -276,6 +283,11 @@ BuildContext _page(WidgetTester tester) =>
 
 double _padBottom(WidgetTester tester) =>
     MediaQuery.paddingOf(_page(tester)).bottom;
+
+/// The phone capsule's slot over a [gesture] inset: the bar the page runs
+/// behind, on top of the dock slot.
+double _capsule(double gesture) =>
+    navBarGeometry(NavBarStyle.capsule, gestureInset: gesture).slotHeight;
 
 double _slot(String style, {double floor = 0, double? paneWidth}) =>
     miniDockGeometry(
@@ -367,7 +379,7 @@ void main() {
             'floating',
             false,
             true,
-            _slot('floating'),
+            _capsule(34) + _slot('floating'),
           ),
           (
             'compact 390x844',
@@ -377,7 +389,7 @@ void main() {
             'compact',
             false,
             true,
-            _slot('compact'),
+            _capsule(34) + _slot('compact'),
           ),
           // 14 = max(48, 24) - viewPadding.bottom 34
           (
@@ -398,7 +410,7 @@ void main() {
             'floating',
             false,
             true,
-            _slot('floating'),
+            _capsule(0) + _slot('floating'),
           ),
           ('docked 390x844', phone, homeBar, 0, 'docked', false, true, 0),
           (
@@ -539,7 +551,7 @@ void main() {
             'floating',
             false,
             false,
-            0,
+            _capsule(34),
           ),
         ];
     for (final c in cases) {
@@ -593,10 +605,10 @@ void main() {
 
   group('layout (b)', () {
     for (final style in ['floating', 'compact']) {
-      _testApp('$style: page ends at the navigation bar', (tester) async {
+      _testApp('$style: page runs behind the navigation bar', (tester) async {
         await _pump(tester, phone, padding: homeBar, style: style);
         final page = tester.getRect(find.byType(HomeScreen).first);
-        expect(page.bottom, tester.getTopLeft(find.byType(NavigationBar)).dy);
+        expect(page.bottom, 844);
         expect(
           tester
               .getSize(find.byKey(const ValueKey('bottomNavPlayerReserve')))
@@ -614,6 +626,89 @@ void main() {
       );
       expect(reserve.height, 64);
       expect(page.bottom, reserve.top);
+    });
+  });
+
+  group('nav bar styles: pages run under the bar (#1325)', () {
+    const gesture = 34.0;
+    double navSlot(WidgetTester t) =>
+        t.getSize(find.byType(ShellNavBar)).height;
+    final dockSlot = _slot('floating');
+
+    for (final style in NavBarStyle.values) {
+      _testApp('${style.name}: one bar of the geometry height, page reads '
+          'bar + dock as its bottom padding', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(
+          navSlot(tester),
+          navBarGeometry(style, gestureInset: gesture).slotHeight,
+        );
+        expect(_padBottom(tester), navSlot(tester) + dockSlot);
+        // The page runs behind the bar to the screen edge.
+        expect(tester.getRect(find.byType(HomeScreen).first).bottom, 844);
+      });
+
+      _testApp('${style.name}: the last list row scrolls fully clear of the '
+          'bar and the dock', (tester) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        await _pushProbe(tester);
+        final list = find.byType(ListView).last;
+        await tester.drag(list, const Offset(0, -6000));
+        await _settle(tester, 6);
+        final last = tester.getRect(find.text('row 29'));
+        expect(
+          last.bottom,
+          lessThanOrEqualTo(
+            tester.getTopLeft(find.byType(ShellNavBar)).dy - dockSlot,
+          ),
+        );
+      });
+    }
+
+    _testApp('capsule: content is hit-testable beside the capsule', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar);
+      final capsule = tester.getRect(find.byType(NavigationBar));
+      final probe = Offset(4, capsule.center.dy);
+      final hits = tester.hitTestOnBinding(probe).path.map((e) => e.target);
+      expect(capsule.left, 12);
+      // A scrollable of the page is under the pointer, not the bar's ink.
+      expect(
+        hits.any((r) => r.runtimeType.toString() == '_RenderScrollSemantics'),
+        isTrue,
+      );
+    });
+
+    for (final style in NavBarStyle.values) {
+      _testApp('${style.name}: Search bottom card sits above the bar', (
+        tester,
+      ) async {
+        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        GoRouter.of(_page(tester)).go(AppRoutes.search);
+        await _settle(tester, 12);
+        final frame = DockFrame.maybeOf(
+          tester.element(find.byType(SearchScreen).first),
+        )!;
+        final g = miniDockGeometry(MiniDockStyle.floating);
+        expect(frame.bottom, g.bottom + navSlot(tester));
+      });
+    }
+
+    _testApp('tablet portrait keeps the bottom bar: page ends above it', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(700, 1000), navStyle: 'slim');
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(
+        bar.labelBehavior,
+        NavigationDestinationLabelBehavior.onlyShowSelected,
+      );
+      expect(
+        tester.getRect(find.byType(HomeScreen).first).bottom,
+        tester.getTopLeft(find.byType(NavigationBar)).dy,
+      );
     });
   });
 
@@ -674,7 +769,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 60));
           expect(reserve(tester), 0);
         }
-        expect(_padBottom(tester), _slot(style));
+        expect(
+          _padBottom(tester),
+          tester.getSize(find.byType(ShellNavBar)).height + _slot(style),
+        );
       });
     }
   });
@@ -735,7 +833,7 @@ void main() {
       _testApp('$style: the halo hugs the card, the gap under it is solid, '
           'no gradient', (tester) async {
         await _pump(tester, phone, padding: homeBar, style: style);
-        final card = tester.getRect(find.byType(MiniDockCard));
+        final card = tester.getRect(find.byType(MiniDockCard).first);
         final box = tester.widget<DecoratedBox>(find.byKey(halo));
         expect(tester.getRect(find.byKey(halo)), _near(card));
         final decoration = box.decoration as BoxDecoration;
@@ -774,7 +872,7 @@ void main() {
       await _pump(tester, phone, padding: homeBar);
       final taps = <int>[];
       await _pushProbe(tester, taps: taps);
-      final card = tester.getRect(find.byType(MiniDockCard));
+      final card = tester.getRect(find.byType(MiniDockCard).first);
       // A row just above the card, inside the halo's reach, stays tappable.
       await tester.tapAt(Offset(195, card.top - 24));
       await tester.tapAt(Offset(195, card.top - 8));
@@ -791,7 +889,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, const Size(834, 1194));
-      final card = tester.getRect(find.byType(MiniDockCard));
+      final card = tester.getRect(find.byType(MiniDockCard).first);
       expect(card.height, 72);
       expect(tester.getRect(find.byKey(halo)), _near(card));
     });
