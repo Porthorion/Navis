@@ -153,11 +153,15 @@ class _ArrivalLabelState extends State<_ArrivalLabel> {
 /// opens the details card; long press, secondary click, Shift+F10 and the
 /// context-menu key open the card directly.
 class OfflineGlyph extends ConsumerStatefulWidget {
-  const new({super.key, this.labelTrailing = false});
+  const new({super.key, this.labelTrailing = false, this.iconColor});
 
   /// The arrival label grows towards the end side instead of the start side;
   /// for a glyph that sits at the start edge (the sidebar).
   final bool labelTrailing;
+
+  /// Icon and spinner colour; defaults to `onSurfaceVariant`. Set on a bar
+  /// drawn over art so the glyph matches its neighbouring buttons.
+  final Color? iconColor;
 
   static const double reserve = 40;
   static const Key glyphKey = ValueKey<String>('offlineGlyph');
@@ -264,13 +268,13 @@ class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
                       child: CircularProgressIndicator(
                         key: OfflineGlyph.spinnerKey,
                         strokeWidth: 2,
-                        color: scheme.onSurfaceVariant,
+                        color: widget.iconColor ?? scheme.onSurfaceVariant,
                       ),
                     )
                   : Icon(
                       Icons.cloud_off_rounded,
                       size: 20,
-                      color: scheme.onSurfaceVariant,
+                      color: widget.iconColor ?? scheme.onSurfaceVariant,
                     ),
             ),
           ),

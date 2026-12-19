@@ -2899,6 +2899,20 @@ void main() {
             scrolled ? 0.0 : greaterThan(0.0),
             reason: 'hero glyph wears the nav-button disc; collapsed does not',
           );
+          if (!scrolled) {
+            expect(
+              tester
+                  .widget<Icon>(
+                    find.descendant(
+                      of: find.byType(OfflineGlyph),
+                      matching: find.byIcon(Icons.cloud_off_rounded),
+                    ),
+                  )
+                  .color,
+              Colors.white,
+              reason: 'hero glyph is white like its neighbouring buttons',
+            );
+          }
           reachability.setStatus(ServerReachabilityStatus.online);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
