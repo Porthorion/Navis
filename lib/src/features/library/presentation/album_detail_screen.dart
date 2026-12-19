@@ -2054,6 +2054,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     // Optimistic success feedback — the action is non-blocking now.
     showAppNotice(
       context,
+      category: AppNoticeCategory.addedToQueue,
       message: l10n.librarySongPlayNextQueued(song.title),
       level: AppNoticeLevel.success,
     );
@@ -2112,6 +2113,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                       // Optimistic success feedback.
                       showAppNotice(
                         this.context,
+                        category: AppNoticeCategory.addedToQueue,
                         message: l10n.librarySongAddedToQueue(song.title),
                         level: AppNoticeLevel.success,
                       );
@@ -2352,6 +2354,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
             );
         showAppNotice(
           context,
+          category: AppNoticeCategory.addedToQueue,
           message: l10n.librarySongAddedToQueue(song.title),
           level: AppNoticeLevel.success,
         );

@@ -1144,6 +1144,13 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the muted notice categories (comma-separated names).
+  Future<void> updateMutedNotices(String names) {
+    return _writeSettings(
+      AppSettingsTableCompanion(mutedNotices: Value(names)),
+    );
+  }
+
   /// Targeted update for the mini player progress display.
   Future<void> updateMiniPlayerProgress(String progress) {
     return _writeSettings(

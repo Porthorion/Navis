@@ -955,6 +955,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     // Optimistic success feedback.
                     showAppNotice(
                       context,
+                      category: AppNoticeCategory.addedToQueue,
                       message: l10n.librarySongAddedToQueue(song.title),
                       level: AppNoticeLevel.success,
                     );
@@ -976,6 +977,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     // Optimistic success feedback.
                     showAppNotice(
                       context,
+                      category: AppNoticeCategory.addedToQueue,
                       message: l10n.librarySongPlayNextQueued(song.title),
                       level: AppNoticeLevel.success,
                     );
@@ -1156,6 +1158,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             );
         showAppNotice(
           context,
+          category: AppNoticeCategory.addedToQueue,
           message: l10n.librarySongAddedToQueue(song.title),
           level: AppNoticeLevel.success,
         );
@@ -1169,6 +1172,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             );
         showAppNotice(
           context,
+          category: AppNoticeCategory.addedToQueue,
           message: l10n.librarySongPlayNextQueued(song.title),
           level: AppNoticeLevel.success,
         );
@@ -1245,6 +1249,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final l10n = AppLocalizations.of(context)!;
     showAppNotice(
       context,
+      category: AppNoticeCategory.downloadQueued,
       message: downloadQueuedNotice(
         l10n,
         l10n.downloadPlaylistQueued(count),

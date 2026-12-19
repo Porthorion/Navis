@@ -523,6 +523,13 @@ class AppSettingsTable extends Table {
   BoolColumn get navHideOnScroll =>
       boolean().withDefault(const Constant(false))();
 
+  /// Notice categories that stay silent: comma-separated
+  /// `AppNoticeCategory` names, unknown names ignored. Default only
+  /// `downloadComplete` (the system notification already says it), for
+  /// upgraders too.
+  TextColumn get mutedNotices =>
+      text().withDefault(const Constant('downloadComplete'))();
+
   /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
   /// 'coverRing' or 'off'. Default 'ring'.
   TextColumn get miniPlayerProgress =>

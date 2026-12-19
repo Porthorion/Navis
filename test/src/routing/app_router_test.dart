@@ -890,6 +890,76 @@ void main() {
     });
   }
 
+  testWidgets('a muted Back Online shows no pill but is announced', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 2
+      ..physicalSize = const Size(400, 800) * 2;
+    addTearDown(tester.view.reset);
+    final reachability = _StaticReachabilityController(
+      const ServerReachabilityState(status: ServerReachabilityStatus.online),
+    );
+    final container = await _createContainerWithDatabase(
+      overrides: [
+        desktopPresentationRuntimeProvider.overrideWithValue(false),
+        serverConfigStateProvider.overrideWithValue(
+          const AsyncData(
+            ServerConfigModel(
+              url: 'https://example.com',
+              username: 'alice',
+              password: 'secret',
+              apiVersion: '1.16.1',
+            ),
+          ),
+        ),
+        appSettingsProvider.overrideWith(
+          (ref) => Stream.value(
+            const AppSettingsModel.defaults().copyWith(
+              mutedNotices: {AppNoticeCategory.backOnline},
+            ),
+          ),
+        ),
+        serverReachabilityControllerProvider.overrideWith(() => reachability),
+        librarySyncControllerProvider.overrideWith(
+          _StaticLibrarySyncController.new,
+        ),
+        homeRecentlyPlayedProvider.overrideWithValue(
+          const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
+        homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
+        homeFrequentAlbumsProvider.overrideWithValue(
+          const AsyncData(<Album>[]),
+        ),
+        homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+        artistInfoProvider.overrideWith((ref, artistId) async => null),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: _testApp),
+    );
+    await tester.pumpAndSettle();
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.offline),
+    );
+    await tester.pumpAndSettle();
+    tester.takeAnnouncements();
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.online),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Back Online'), findsNothing);
+    expect(
+      tester.takeAnnouncements(),
+      contains(isAccessibilityAnnouncement('Back Online')),
+    );
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('app notices rest above the bottom nav', (tester) async {
     tester.view
       ..devicePixelRatio = 2

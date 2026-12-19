@@ -119,6 +119,18 @@
       "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
       "name": "CastReceiverSession.sendMedia",
       "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/common_widgets/app_notice.dart",
+      "name": "AppNoticeCategory.downloadFailed",
+      "reason": "#1337 phase 4 emits it from the in-app Download Failed notice; remove this entry then"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/settings/data/settings_repository.dart",
+      "name": "SettingsRepository.setMutedNotices",
+      "reason": "#1337 phase 3b Notifications screen calls it; remove this entry then"
     }
   ],
   "dependencyUses": [

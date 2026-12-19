@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsService;
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
@@ -1184,13 +1185,34 @@ class _AppShellState extends ConsumerState<AppShell>
         );
       } else if (next == ServerReachabilityStatus.online &&
           previous == ServerReachabilityStatus.offline) {
-        _appNoticeController.show(
-          message: l10n.serverBackOnline,
-          level: AppNoticeLevel.success,
-          duration: const Duration(seconds: 3),
-        );
+        // A muted pill is announced for screen readers instead.
+        if (_appNoticeController.muted.contains(AppNoticeCategory.backOnline)) {
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            l10n.serverBackOnline,
+            Directionality.of(context),
+          );
+        } else {
+          _appNoticeController.show(
+            message: l10n.serverBackOnline,
+            level: AppNoticeLevel.success,
+            duration: const Duration(seconds: 3),
+            category: AppNoticeCategory.backOnline,
+          );
+        }
       }
     });
+    // The one choke point for muted categories; a plain field, not a provider.
+    _appNoticeController.muted = AppSettingsModel.mutedNoticesFromStored(
+      ref.watch(
+        appSettingsProvider.select(
+          (s) => AppSettingsModel.mutedNoticesToStored(
+            s.asData?.value.mutedNotices ??
+                const AppSettingsModel.defaults().mutedNotices,
+          ),
+        ),
+      ),
+    );
     // Queue-only changes (songs merged or released while an artist loads)
     // must not rebuild the whole shell; nothing here renders the queue.
     final playback = ref

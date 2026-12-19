@@ -1641,6 +1641,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         if (context.mounted) {
           showAppNotice(
             context,
+            category: AppNoticeCategory.downloadQueued,
             message: l10n.downloadsRedownloadQueued,
             level: AppNoticeLevel.success,
           );
@@ -1652,6 +1653,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         if (context.mounted) {
           showAppNotice(
             context,
+            category: AppNoticeCategory.addedToQueue,
             message: l10n.librarySongAddedToQueue(song?.title ?? track.songId),
             level: AppNoticeLevel.success,
           );

@@ -11,6 +11,20 @@ import 'package:navis/src/theme/motion_policy.dart';
 
 enum AppNoticeLevel { info, success, error }
 
+/// Routine confirmations a person can mute in Settings > Notifications. Errors
+/// and notices that need an action carry no category and always show.
+enum AppNoticeCategory {
+  backOnline,
+  addedToQueue,
+  castingTips,
+  downloadQueued,
+  downloadComplete,
+  downloadFailed,
+  playlistCreated,
+  lookApplied,
+  updateAvailable,
+}
+
 /// Clone-diagnostics command for exercising the mounted global notice host.
 /// Ordinary product flows call [showAppNotice] directly and never write this
 /// provider.
@@ -67,6 +81,9 @@ class AppNoticeController extends ChangeNotifier {
   bool _paused = false;
   bool _disposed = false;
 
+  /// Categories whose notices are dropped; the shell sets it from settings.
+  Set<AppNoticeCategory> muted = const {};
+
   // The remaining time is spent in short steps so a pause keeps it without a
   // wall clock (which the widget tests cannot fake); it loses at most a step.
   static const _step = Duration(milliseconds: 100);
@@ -79,8 +96,11 @@ class AppNoticeController extends ChangeNotifier {
     bool replaceCurrent = true,
     String? actionLabel,
     VoidCallback? onAction,
+    AppNoticeCategory? category,
   }) {
-    if (_disposed || message.trim().isEmpty) {
+    if (_disposed ||
+        message.trim().isEmpty ||
+        (category != null && muted.contains(category))) {
       return;
     }
     final activeNotice = _notice;
@@ -180,6 +200,7 @@ void showAppNotice(
   bool replaceCurrent = true,
   String? actionLabel,
   VoidCallback? onAction,
+  AppNoticeCategory? category,
 }) {
   final controller = AppNoticeScope.maybeOf(context);
   if (controller == null) {
@@ -192,6 +213,7 @@ void showAppNotice(
     replaceCurrent: replaceCurrent,
     actionLabel: actionLabel,
     onAction: onAction,
+    category: category,
   );
 }
 

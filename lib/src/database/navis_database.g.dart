@@ -2516,6 +2516,18 @@ class $AppSettingsTableTable extends AppSettingsTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _mutedNoticesMeta = const VerificationMeta(
+    'mutedNotices',
+  );
+  @override
+  late final GeneratedColumn<String> mutedNotices = GeneratedColumn<String>(
+    'muted_notices',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('downloadComplete'),
+  );
   static const VerificationMeta _miniPlayerProgressMeta =
       const VerificationMeta('miniPlayerProgress');
   @override
@@ -2740,6 +2752,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     miniPlayerStyle,
     navBarStyle,
     navHideOnScroll,
+    mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
@@ -3966,6 +3979,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('muted_notices')) {
+      context.handle(
+        _mutedNoticesMeta,
+        mutedNotices.isAcceptableOrUnknown(
+          data['muted_notices']!,
+          _mutedNoticesMeta,
+        ),
+      );
+    }
     if (data.containsKey('mini_player_progress')) {
       context.handle(
         _miniPlayerProgressMeta,
@@ -4585,6 +4607,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}nav_hide_on_scroll'],
       )!,
+      mutedNotices: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}muted_notices'],
+      )!,
       miniPlayerProgress: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}mini_player_progress'],
@@ -5033,6 +5059,12 @@ class AppSettingsTableData extends DataClass
   /// Hide the phone nav bar while scrolling down. Default off.
   final bool navHideOnScroll;
 
+  /// Notice categories that stay silent: comma-separated
+  /// `AppNoticeCategory` names, unknown names ignored. Default only
+  /// `downloadComplete` (the system notification already says it), for
+  /// upgraders too.
+  final String mutedNotices;
+
   /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
   /// 'coverRing' or 'off'. Default 'ring'.
   final String miniPlayerProgress;
@@ -5193,6 +5225,7 @@ class AppSettingsTableData extends DataClass
     required this.miniPlayerStyle,
     required this.navBarStyle,
     required this.navHideOnScroll,
+    required this.mutedNotices,
     required this.miniPlayerProgress,
     required this.desktopSidePanelOpen,
     required this.desktopSidePanelTab,
@@ -5437,6 +5470,7 @@ class AppSettingsTableData extends DataClass
     map['mini_player_style'] = Variable<String>(miniPlayerStyle);
     map['nav_bar_style'] = Variable<String>(navBarStyle);
     map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll);
+    map['muted_notices'] = Variable<String>(mutedNotices);
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
     map['desktop_side_panel_tab'] = Variable<String>(desktopSidePanelTab);
@@ -5644,6 +5678,7 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: Value(miniPlayerStyle),
       navBarStyle: Value(navBarStyle),
       navHideOnScroll: Value(navHideOnScroll),
+      mutedNotices: Value(mutedNotices),
       miniPlayerProgress: Value(miniPlayerProgress),
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
       desktopSidePanelTab: Value(desktopSidePanelTab),
@@ -5919,6 +5954,7 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
       navBarStyle: serializer.fromJson<String>(json['navBarStyle']),
       navHideOnScroll: serializer.fromJson<bool>(json['navHideOnScroll']),
+      mutedNotices: serializer.fromJson<String>(json['mutedNotices']),
       miniPlayerProgress: serializer.fromJson<String>(
         json['miniPlayerProgress'],
       ),
@@ -6137,6 +6173,7 @@ class AppSettingsTableData extends DataClass
       'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
       'navBarStyle': serializer.toJson<String>(navBarStyle),
       'navHideOnScroll': serializer.toJson<bool>(navHideOnScroll),
+      'mutedNotices': serializer.toJson<String>(mutedNotices),
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
       'desktopSidePanelTab': serializer.toJson<String>(desktopSidePanelTab),
@@ -6285,6 +6322,7 @@ class AppSettingsTableData extends DataClass
     String? miniPlayerStyle,
     String? navBarStyle,
     bool? navHideOnScroll,
+    String? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
@@ -6507,6 +6545,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
     navBarStyle: navBarStyle ?? this.navBarStyle,
     navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+    mutedNotices: mutedNotices ?? this.mutedNotices,
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
     desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
@@ -6921,6 +6960,9 @@ class AppSettingsTableData extends DataClass
       navHideOnScroll: data.navHideOnScroll.present
           ? data.navHideOnScroll.value
           : this.navHideOnScroll,
+      mutedNotices: data.mutedNotices.present
+          ? data.mutedNotices.value
+          : this.mutedNotices,
       miniPlayerProgress: data.miniPlayerProgress.present
           ? data.miniPlayerProgress.value
           : this.miniPlayerProgress,
@@ -7093,6 +7135,7 @@ class AppSettingsTableData extends DataClass
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('navBarStyle: $navBarStyle, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
+          ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
@@ -7243,6 +7286,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerStyle,
     navBarStyle,
     navHideOnScroll,
+    mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
@@ -7401,6 +7445,7 @@ class AppSettingsTableData extends DataClass
           other.miniPlayerStyle == this.miniPlayerStyle &&
           other.navBarStyle == this.navBarStyle &&
           other.navHideOnScroll == this.navHideOnScroll &&
+          other.mutedNotices == this.mutedNotices &&
           other.miniPlayerProgress == this.miniPlayerProgress &&
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
           other.desktopSidePanelTab == this.desktopSidePanelTab &&
@@ -7548,6 +7593,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String> miniPlayerStyle;
   final Value<String> navBarStyle;
   final Value<bool> navHideOnScroll;
+  final Value<String> mutedNotices;
   final Value<String> miniPlayerProgress;
   final Value<bool> desktopSidePanelOpen;
   final Value<String> desktopSidePanelTab;
@@ -7693,6 +7739,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerStyle = const Value.absent(),
     this.navBarStyle = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
+    this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
@@ -7839,6 +7886,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerStyle = const Value.absent(),
     this.navBarStyle = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
+    this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
@@ -7985,6 +8033,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? miniPlayerStyle,
     Expression<String>? navBarStyle,
     Expression<bool>? navHideOnScroll,
+    Expression<String>? mutedNotices,
     Expression<String>? miniPlayerProgress,
     Expression<bool>? desktopSidePanelOpen,
     Expression<String>? desktopSidePanelTab,
@@ -8200,6 +8249,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
       if (navBarStyle != null) 'nav_bar_style': navBarStyle,
       if (navHideOnScroll != null) 'nav_hide_on_scroll': navHideOnScroll,
+      if (mutedNotices != null) 'muted_notices': mutedNotices,
       if (miniPlayerProgress != null)
         'mini_player_progress': miniPlayerProgress,
       if (desktopSidePanelOpen != null)
@@ -8353,6 +8403,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String>? miniPlayerStyle,
     Value<String>? navBarStyle,
     Value<bool>? navHideOnScroll,
+    Value<String>? mutedNotices,
     Value<String>? miniPlayerProgress,
     Value<bool>? desktopSidePanelOpen,
     Value<String>? desktopSidePanelTab,
@@ -8536,6 +8587,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+      mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
@@ -9059,6 +9111,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (navHideOnScroll.present) {
       map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll.value);
     }
+    if (mutedNotices.present) {
+      map['muted_notices'] = Variable<String>(mutedNotices.value);
+    }
     if (miniPlayerProgress.present) {
       map['mini_player_progress'] = Variable<String>(miniPlayerProgress.value);
     }
@@ -9241,6 +9296,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('navBarStyle: $navBarStyle, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
+          ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
@@ -39204,6 +39260,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String> miniPlayerStyle,
       Value<String> navBarStyle,
       Value<bool> navHideOnScroll,
+      Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
@@ -39351,6 +39408,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String> miniPlayerStyle,
       Value<String> navBarStyle,
       Value<bool> navHideOnScroll,
+      Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
@@ -40053,6 +40111,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get navHideOnScroll => $composableBuilder(
     column: $table.navHideOnScroll,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mutedNotices => $composableBuilder(
+    column: $table.mutedNotices,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40789,6 +40852,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get mutedNotices => $composableBuilder(
+    column: $table.mutedNotices,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => ColumnOrderings(column),
@@ -41512,6 +41580,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get mutedNotices => $composableBuilder(
+    column: $table.mutedNotices,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => column,
@@ -41726,6 +41799,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> navBarStyle = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
+                Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
@@ -41873,6 +41947,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerStyle: miniPlayerStyle,
                 navBarStyle: navBarStyle,
                 navHideOnScroll: navHideOnScroll,
+                mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
@@ -42026,6 +42101,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> navBarStyle = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
+                Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
@@ -42173,6 +42249,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerStyle: miniPlayerStyle,
                 navBarStyle: navBarStyle,
                 navHideOnScroll: navHideOnScroll,
+                mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,

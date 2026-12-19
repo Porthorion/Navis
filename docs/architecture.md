@@ -4377,7 +4377,18 @@ headers adopt it page by page).
 - `offlineArrivalProvider` is true for 2.6 s after each outage starts, so the
   "Offline" label shows once per outage, not on every page that mounts a glyph.
 - The shell announces "Offline" to screen readers on `-> offline` and raises the
-  "Back Online" notice only on `offline -> online`.
+  "Back Online" notice only on `offline -> online`; when that category is muted
+  it announces "Back Online" instead.
+
+### Notice categories and muting
+
+Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
+(`app_notice.dart`); errors and action-needed notices stay uncategorised and
+always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
+category names, default `downloadComplete`, unknown names ignored on read;
+`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setMutedNotices`).
+The shell copies the set into `AppNoticeController.muted`, the one place a
+muted notice is dropped.
 
 ### AdaptiveContext
 

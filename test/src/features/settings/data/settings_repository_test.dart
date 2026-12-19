@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -28,6 +29,29 @@ void main() {
 
     tearDown(() async {
       await database.close();
+    });
+
+    test('muted notices default to Download Complete and round-trip', () async {
+      final initial = await repository.getSettings();
+      expect(initial.mutedNotices, {AppNoticeCategory.downloadComplete});
+      await repository.setMutedNotices({
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.lookApplied,
+      });
+      expect((await repository.getSettings()).mutedNotices, {
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.lookApplied,
+      });
+      await repository.setMutedNotices(const <AppNoticeCategory>{});
+      expect((await repository.getSettings()).mutedNotices, isEmpty);
+      // Names only a newer or older build knows are ignored.
+      await database.appSettingsDao.updateMutedNotices(
+        'backOnline,fromTheFuture,,castingTips',
+      );
+      expect((await repository.getSettings()).mutedNotices, {
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.castingTips,
+      });
     });
 
     test(
