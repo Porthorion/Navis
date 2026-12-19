@@ -1,5 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/daos/library_sync_dao.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -9,15 +16,18 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/damaged_database_fakes.dart';
+import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/reachability_fakes.dart';
 import '../../../../helpers/stub_library_sync_engine.dart';
+import '../../../../helpers/test_database.dart';
 
-const _server = ServerConfigModel(
+final _server = ServerConfigModel(
   id: 1,
   url: 'https://example.com',
   username: 'alice',
   password: 'secret',
   apiVersion: '1.16.1',
+  lastSynced: DateTime.utc(2026, 12, 1),
 );
 
 /// A damaged database keeps the automatic library sync from touching it or the
@@ -46,7 +56,7 @@ void main() {
           const Duration(hours: 1),
         ),
         serverConfigStateProvider.overrideWithValue(
-          const AsyncData<ServerConfigModel?>(_server),
+          AsyncData<ServerConfigModel?>(_server),
         ),
         serverReachabilityControllerProvider.overrideWith(
           () => StaticReachabilityController(
@@ -56,6 +66,7 @@ void main() {
           ),
         ),
         librarySyncEngineProvider.overrideWithValue(engine),
+        librarySyncControllerProvider.overrideWith(_Controller.new),
       ],
     );
     addTearDown(container.dispose);
@@ -82,5 +93,153 @@ void main() {
       database.damageValue = null;
       await expectLater(controller.syncIfStale(), throwsStateError);
     });
+  });
+
+  group('catch paths', backlogTests);
+
+  test(
+    'a damage deferral is not left showing once the damage clears',
+    () async {
+      final controller =
+          container.read(librarySyncControllerProvider.notifier) as _Controller;
+      controller.deferForDamage();
+      expect(
+        container.read(librarySyncControllerProvider).status,
+        LibrarySyncStatus.deferred,
+      );
+      // The repaired reload hits the fake and fails; only the status matters.
+      await collectUncaught(() async => database.damageValue = null);
+      final state = container.read(librarySyncControllerProvider);
+      expect(state.status, isNot(LibrarySyncStatus.deferred));
+      expect(state.planReason, isNull);
+    },
+  );
+}
+
+class _Controller extends LibrarySyncController {
+  void deferForDamage() => state = const LibrarySyncState(
+    status: LibrarySyncStatus.deferred,
+    stage: LibrarySyncStage.completed,
+    planReason: 'databaseDamaged',
+  );
+}
+
+/// A healthy database whose backlog counters are scripted, wearing the damage
+/// record of [DamagedDatabaseFake]: every other query is rejected.
+class _Backlog extends DamagedDatabaseFake {
+  _Backlog(NavisDatabase real, {super.damaged})
+    : appSettingsDao = real.appSettingsDao,
+      libraryDao = _ScriptedLibraryDao(real),
+      librarySyncDao = _ScriptedSyncDao(real);
+
+  @override
+  final AppSettingsDao appSettingsDao;
+  @override
+  final _ScriptedLibraryDao libraryDao;
+  @override
+  final _ScriptedSyncDao librarySyncDao;
+}
+
+class _ScriptedSyncDao extends LibrarySyncDao {
+  _ScriptedSyncDao(super.attachedDatabase);
+  final pendingWork = StreamController<int>.broadcast();
+
+  @override
+  Stream<int> watchPendingWork(int serverId) => pendingWork.stream;
+}
+
+class _ScriptedLibraryDao extends LibraryDao {
+  _ScriptedLibraryDao(super.attachedDatabase);
+  final hydration = StreamController<int>.broadcast();
+
+  @override
+  Stream<int> watchPendingHydrationAlbums() => hydration.stream;
+}
+
+ProviderContainer _containerFor(
+  NavisDatabase database,
+  StubLibrarySyncEngine engine,
+) {
+  final container = ProviderContainer(
+    overrides: [
+      navisDatabaseProvider.overrideWithValue(database),
+      syncIntervalMinutesProvider.overrideWithValue(60),
+      syncIntervalDurationProvider.overrideWithValue(const Duration(hours: 1)),
+      serverConfigStateProvider.overrideWithValue(
+        AsyncData<ServerConfigModel?>(_server),
+      ),
+      serverReachabilityControllerProvider.overrideWith(
+        () => StaticReachabilityController(
+          const ServerReachabilityState(
+            status: ServerReachabilityStatus.online,
+          ),
+        ),
+      ),
+      librarySyncEngineProvider.overrideWithValue(engine),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.listen(librarySyncControllerProvider, (_, _) {});
+  return container;
+}
+
+void backlogTests() {
+  late NavisDatabase real;
+  late StubLibrarySyncEngine engine;
+
+  setUp(() async {
+    real = createTestDatabase();
+    addTearDown(real.close);
+    await ServerConfigRepository(
+      real,
+      credentials: FakeSyncCredentialStore(),
+    ).save(_server);
+    engine = StubLibrarySyncEngine.returning(
+      LibrarySyncState(
+        status: LibrarySyncStatus.succeeded,
+        stage: LibrarySyncStage.completed,
+        completedAt: DateTime.utc(2026, 12, 19),
+      ),
+    );
+  });
+
+  test('backlog watcher errors from damage are not unhandled', () async {
+    final database = _Backlog(real, damaged: false);
+    final errors = await collectUncaught(() async {
+      _containerFor(database, engine);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(database.librarySyncDao.pendingWork.hasListener, isTrue);
+      database.damageValue = DamagedDatabaseFake.testDamage();
+      database.librarySyncDao.pendingWork.addError(StateError('closed'));
+      database.libraryDao.hydration.addError(StateError('closed'));
+    });
+    expect(errors, isEmpty);
+  });
+
+  test('a backlog watcher error while healthy still surfaces', () async {
+    final database = _Backlog(real, damaged: false);
+    final errors = await collectUncaught(() async {
+      _containerFor(database, engine);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      database.librarySyncDao.pendingWork.addError(StateError('closed'));
+    });
+    expect(errors, hasLength(1));
+  });
+
+  test('the startup pass resumes once per repair', () async {
+    final database = _Backlog(real);
+    final errors = await collectUncaught(() async {
+      _containerFor(database, engine);
+      expect(engine.requests, isEmpty);
+      for (var cycle = 0; cycle < 2; cycle++) {
+        database.damageValue = null;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        // Each repair resumes the paused startup pass once, never twice.
+        expect(engine.requests, hasLength(cycle + 1), reason: 'cycle $cycle');
+        database.damageValue = DamagedDatabaseFake.testDamage();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
+    expect(errors, isEmpty);
   });
 }

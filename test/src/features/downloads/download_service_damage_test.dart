@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -6,8 +7,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rxdart/rxdart.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
@@ -16,6 +20,67 @@ import '../../../helpers/damaged_database_fakes.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
+/// A damage record that counts its live listeners, to prove the repair watch
+/// is registered once and released.
+class _CountingDamage extends ValueNotifier<DatabaseDamage?> {
+  _CountingDamage(super.value);
+  int listeners = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    listeners++;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    listeners--;
+    super.removeListener(listener);
+  }
+}
+
+class _ScriptedQueueDao extends DownloadQueueDao {
+  _ScriptedQueueDao(super.attachedDatabase);
+  final changes = StreamController<List<DownloadQueueTableData>>.broadcast();
+  void Function()? beforeQueuedItems;
+
+  @override
+  Stream<List<DownloadQueueTableData>> watchQueue() {
+    return Rx.merge([super.watchQueue(), changes.stream]);
+  }
+
+  @override
+  Future<List<DownloadQueueTableData>> getQueuedItems() {
+    beforeQueuedItems?.call();
+    return super.getQueuedItems();
+  }
+}
+
+class _ScriptedSettingsDao extends AppSettingsDao {
+  _ScriptedSettingsDao(super.attachedDatabase);
+  int starts = 0;
+  Object? readFailure;
+
+  @override
+  Future<bool> getDownloadsPaused() async {
+    if (readFailure case final failure?) throw failure;
+    return super.getDownloadsPaused();
+  }
+
+  final paused = StreamController<bool>.broadcast();
+  final concurrent = StreamController<int>.broadcast();
+
+  @override
+  Stream<bool> watchDownloadsPaused() {
+    starts++;
+    return Rx.merge([super.watchDownloadsPaused(), paused.stream]);
+  }
+
+  @override
+  Stream<int> watchMaxConcurrentDownloads() =>
+      Rx.merge([super.watchMaxConcurrentDownloads(), concurrent.stream]);
+}
+
 /// While the database is damaged the download service starts no database
 /// work and raises no error; once the damage clears it starts and processes.
 void main() {
@@ -23,18 +88,22 @@ void main() {
   late StatementCounter counter;
   late NavisDatabase database;
   late Directory root;
-  late ValueNotifier<DatabaseDamage?> damage;
+  late _CountingDamage damage;
   late DownloadService service;
+  late _ScriptedQueueDao queueDao;
+  late _ScriptedSettingsDao settingsDao;
 
   setUp(() async {
     counter = StatementCounter();
     database = NavisDatabase(NativeDatabase.memory().interceptWith(counter));
     root = await Directory.systemTemp.createTemp('navis-dl-damage-');
-    damage = ValueNotifier(DamagedDatabaseFake.testDamage());
+    damage = _CountingDamage(DamagedDatabaseFake.testDamage());
+    queueDao = _ScriptedQueueDao(database);
+    settingsDao = _ScriptedSettingsDao(database);
     service = DownloadService(
-      appSettingsDao: database.appSettingsDao,
+      appSettingsDao: settingsDao,
       cacheDao: database.cacheDao,
-      downloadQueueDao: database.downloadQueueDao,
+      downloadQueueDao: queueDao,
       libraryDao: database.libraryDao,
       readApiClient: () => null,
       readWifiOnly: () => false,
@@ -89,4 +158,78 @@ void main() {
     expect(errors, isEmpty);
     expect(counter.count, before);
   });
+
+  final damaged = StateError('connection closed');
+
+  test('stream errors from a damaged database are not unhandled', () async {
+    damage.value = null;
+    final errors = await collectUncaught(() async {
+      await service.start();
+      damage.value = DamagedDatabaseFake.testDamage();
+      queueDao.changes.addError(damaged);
+      settingsDao.paused.addError(damaged);
+      settingsDao.concurrent.addError(damaged);
+    });
+    expect(errors, isEmpty);
+  });
+
+  test('a stream error while healthy still surfaces', () async {
+    damage.value = null;
+    final errors = await collectUncaught(() async {
+      await service.start();
+      queueDao.changes.addError(damaged);
+    });
+    expect(errors, [damaged]);
+  });
+
+  test('the pump stands down when damage hits its query', () async {
+    damage.value = null;
+    await service.start();
+    queueDao.beforeQueuedItems = () {
+      damage.value = DamagedDatabaseFake.testDamage();
+      throw damaged;
+    };
+    final errors = await collectUncaught(service.processQueuedDownloads);
+    expect(errors, isEmpty);
+  });
+
+  test('resume runs start once, however often damage comes and goes', () async {
+    await service.start();
+    expect(settingsDao.starts, 0);
+
+    damage.value = null;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(settingsDao.starts, 1);
+    expect(damage.listeners, 0);
+
+    for (var cycle = 0; cycle < 2; cycle++) {
+      damage.value = DamagedDatabaseFake.testDamage();
+      await service.processQueuedDownloads();
+      await service.processQueuedDownloads();
+      expect(damage.listeners, 1, reason: 'one repair watch, however many');
+      damage.value = null;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(damage.listeners, 0);
+    }
+    expect(settingsDao.starts, 1, reason: 'a running service is not restarted');
+  });
+
+  test('a stopped service registers no repair watch', () async {
+    await service.start();
+    await service.stopAndWait();
+    await service.processQueuedDownloads();
+    expect(damage.listeners, 0);
+  });
+
+  test(
+    'a start that fails after the repair is logged, not unhandled',
+    () async {
+      await service.start();
+      settingsDao.readFailure = ArgumentError('unrelated failure');
+      final errors = await collectUncaught(() async {
+        damage.value = null;
+      });
+      expect(errors, isEmpty);
+    },
+  );
 }

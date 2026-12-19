@@ -6,6 +6,8 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/navis_database.dart' show SongsTableData;
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 
 import '../../../../helpers/damaged_database_fakes.dart';
 import 'navis_audio_handler_navigation_harness.dart';
@@ -53,4 +55,61 @@ void main() {
     });
     expect(errors, isEmpty);
   });
+
+  test(
+    'a two-phase restore hit by damage mid-flight settles quietly',
+    () async {
+      final damage = ValueNotifier<DatabaseDamage?>(null);
+      final directory = await Directory.systemTemp.createTemp('navis-damage-');
+      final errors = await collectUncaught(() async {
+        final (handler, _, database) = await createHandler(
+          directory,
+          70,
+          savedQueueIndex: 0,
+          damage: damage,
+          wrapResolver: (resolver) => _DamagingResolver(
+            resolver,
+            damage,
+            DamagedDatabaseFake.testDamage(),
+          ),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        // Startup restores lazily; the first Play prepares the 70-song queue
+        // in two phases, and the damage lands while its start song resolves.
+        await handler.play().then<void>((_) {}, onError: (Object _) {});
+        final diagnostics = handler.collectPlaybackDiagnostics();
+        expect(diagnostics['queueRestoreOutcome'], 'deferred_damage');
+        expect(
+          diagnostics['queueSettled'],
+          isTrue,
+          reason: 'the pending logical queue must not outlive the stand-down',
+        );
+        expect((await database.playQueueDao.getQueueItems()).length, 70);
+      });
+      expect(errors, isEmpty);
+    },
+  );
+}
+
+/// Sets the damage and fails like a connection closed under the restore.
+class _DamagingResolver extends GatedSourceResolver {
+  _DamagingResolver(super.delegate, this.damage, this.record);
+  final ValueNotifier<DatabaseDamage?> damage;
+  final DatabaseDamage record;
+
+  @override
+  Future<ResolvedPlaybackSource> resolveForSong(
+    SongsTableData song, {
+    bool preferLockCaching = true,
+    bool allowStreaming = true,
+    Duration? transcodeOffset,
+    bool fastSeekBridge = false,
+  }) async {
+    damage.value = record;
+    throw StateError('Bad state: connection closed');
+  }
 }

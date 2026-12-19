@@ -619,12 +619,14 @@ class DownloadService {
     if (damage == null || !databaseStandsDown(damage, 'downloads', error)) {
       return false;
     }
-    if (_repairWatch == null && _wasStarted) {
+    if (_repairWatch == null && _wasStarted && !_stopped && !_disposed) {
       void resume() {
         if (damage.value != null) return;
         _unwatchRepair();
         if (_stopped || _disposed) return;
-        unawaited(_queueSubscription == null ? start() : _processNext());
+        _trackBackgroundTask(
+          _queueSubscription == null ? start() : _processNext(),
+        );
       }
 
       _repairWatch = resume;

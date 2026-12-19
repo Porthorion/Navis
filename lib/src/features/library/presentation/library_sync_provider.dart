@@ -547,6 +547,14 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // run; until then every automatic path stands down quietly.
     ref.listen<DatabaseDamage?>(databaseDamageProvider, (previous, next) {
       if (previous == null || next != null) return;
+      // The damage deferral said "later"; the repair is that later.
+      if (state.status == LibrarySyncStatus.deferred &&
+          state.planReason == 'databaseDamaged') {
+        state = LibrarySyncState.idle(
+          lastSyncedAt: state.lastSyncedAt,
+          freshness: state.freshness,
+        );
+      }
       final config = ref.read(serverConfigStateProvider).asData?.value;
       if (config != null) _trackSyncStateTask(_loadPersistedSyncState(config));
       _scheduleStartupSync();

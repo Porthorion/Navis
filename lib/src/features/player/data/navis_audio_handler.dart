@@ -1768,7 +1768,14 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on Object catch (error, stackTrace) {
       token?.checkCancelled();
-      if (_standDownForDamage(error)) return;
+      if (_standDownForDamage(error)) {
+        // Phase 1 stopped half-way: settle the load like a failed one.
+        _clearPendingLogicalQueue();
+        if (fillGeneration != null) {
+          _completeQueueLoad(fillGeneration, failed: true);
+        }
+        return;
+      }
       _queueRestoreOutcome = 'failed';
       AppLogger.warning(
         'Queue restore failed with an unrecoverable source/setup error. '
