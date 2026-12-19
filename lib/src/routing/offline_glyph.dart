@@ -1,0 +1,352 @@
+import 'dart:async';
+
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/desktop/desktop_anchored_popover.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
+
+/// True from the moment the server turns unreachable until the arrival label
+/// has shown once ([consume]), so "Offline" shows once per outage, not on every
+/// page that mounts a glyph. The label's own timer lives in the widget, so no
+/// timer outlives the tree.
+final offlineArrivalProvider = NotifierProvider<OfflineArrival, bool>(
+  OfflineArrival.new,
+);
+
+class OfflineArrival extends Notifier<bool> {
+  static const window = Duration(milliseconds: 2600);
+
+  @override
+  bool build() {
+    ref.listen(
+      serverReachabilityControllerProvider.select((s) => s.status),
+      (_, next) => state = next == ServerReachabilityStatus.offline,
+    );
+    return ref.read(serverReachabilityControllerProvider).status ==
+        ServerReachabilityStatus.offline;
+  }
+
+  void consume() => state = false;
+}
+
+/// The "Offline" pill beside the glyph; ends the arrival after
+/// [OfflineArrival.window].
+class _ArrivalLabel extends ConsumerStatefulWidget {
+  const new();
+
+  @override
+  ConsumerState<_ArrivalLabel> createState() => _ArrivalLabelState();
+}
+
+class _ArrivalLabelState extends ConsumerState<_ArrivalLabel> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(
+      OfflineArrival.window,
+      ref.read(offlineArrivalProvider.notifier).consume,
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: NavisShapeData.of(context).controlShape,
+          color: scheme.surfaceContainerHigh,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Text(
+            AppLocalizations.of(context)!.serverOfflineChip,
+            maxLines: 1,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The offline glyph: a fixed 40 dp box that is always laid out (invisible
+/// when online), so the glyph fading in or out never moves a title, icon or
+/// destination around it. Headers place it with the 40 dp reserve at the
+/// title's trailing end; the desktop sidebar overlays it in its own strip.
+///
+/// Shows only when signed in and confirmed offline. Tap retries now (a
+/// spinner replaces the icon) and, if the server is still unreachable,
+/// opens the details card; long press, secondary click, Shift+F10 and the
+/// context-menu key open the card directly.
+class OfflineGlyph extends ConsumerStatefulWidget {
+  const new({super.key, this.labelTrailing = false});
+
+  /// The arrival label grows towards the end side instead of the start side;
+  /// for a glyph that sits at the start edge (the sidebar).
+  final bool labelTrailing;
+
+  static const double reserve = 40;
+  static const Key glyphKey = ValueKey<String>('offlineGlyph');
+  static const Key cardKey = ValueKey<String>('offlineGlyphCard');
+  static const Key spinnerKey = ValueKey<String>('offlineGlyphSpinner');
+
+  @override
+  ConsumerState<OfflineGlyph> createState() => _OfflineGlyphState();
+}
+
+class _OfflineGlyphState extends ConsumerState<OfflineGlyph> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await ref.read(serverReachabilityControllerProvider.notifier).retryNow();
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+    if (!mounted) return;
+    if (ref.read(serverReachabilityControllerProvider).status ==
+        ServerReachabilityStatus.offline) {
+      _showCard();
+    }
+  }
+
+  void _showCard() {
+    showDesktopAnchoredPopover<void>(
+      anchorContext: context,
+      width: 320,
+      builder: (_) => _OfflineCard(onViewDownloads: _viewDownloads),
+    );
+  }
+
+  void _viewDownloads() {
+    if (!mounted) return;
+    NavService.openLibrarySection(context, ref, LibrarySection.downloaded);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible =
+        ref.watch(serverConfigStateProvider).asData?.value != null &&
+        ref.watch(
+          serverReachabilityControllerProvider.select(
+            (s) => s.status == ServerReachabilityStatus.offline,
+          ),
+        );
+    final l10n = AppLocalizations.of(context)!;
+    final motion = MotionPolicy.of(context);
+    return SizedBox.square(
+      dimension: OfflineGlyph.reserve,
+      child: AnimatedSwitcher(
+        duration: motion.surface,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.8, end: 1).animate(animation),
+            child: child,
+          ),
+        ),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.center,
+          children: <Widget>[...previous, ?current],
+        ),
+        child: visible
+            ? _glyph(context, l10n)
+            : const SizedBox.shrink(key: ValueKey<String>('offlineGlyphNone')),
+      ),
+    );
+  }
+
+  Widget _glyph(BuildContext context, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final arriving = ref.watch(offlineArrivalProvider);
+    final button = CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.f10, shift: true): _showCard,
+        const SingleActivator(LogicalKeyboardKey.contextMenu): _showCard,
+      },
+      child: Tooltip(
+        message: l10n.serverOfflineChip,
+        excludeFromSemantics: true,
+        // Hover only: a long press opens the card.
+        triggerMode: TooltipTriggerMode.manual,
+        child: InkResponse(
+          key: OfflineGlyph.glyphKey,
+          onTap: _retry,
+          onLongPress: _showCard,
+          onSecondaryTap: _showCard,
+          enableFeedback: false,
+          radius: OfflineGlyph.reserve / 2,
+          child: SizedBox.square(
+            dimension: OfflineGlyph.reserve,
+            child: Center(
+              child: _retrying
+                  ? SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        key: OfflineGlyph.spinnerKey,
+                        strokeWidth: 2,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    )
+                  : Icon(
+                      Icons.cloud_off_rounded,
+                      size: 20,
+                      color: scheme.onSurfaceVariant,
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final label = arriving ? const _ArrivalLabel() : null;
+    return Semantics(
+      button: true,
+      label: l10n.offlineGlyphRetry,
+      onTap: _retry,
+      customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+        CustomSemanticsAction(label: l10n.offlineGlyphShowDetails): _showCard,
+      },
+      excludeSemantics: true,
+      // The label overflows the 40 dp reserve towards free space, drawn over
+      // it, so it never takes layout room from its neighbours.
+      child: OverflowBox(
+        minWidth: 0,
+        maxWidth: double.infinity,
+        alignment: widget.labelTrailing
+            ? AlignmentDirectional.centerStart
+            : AlignmentDirectional.centerEnd,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (!widget.labelTrailing) ?label,
+            button,
+            if (widget.labelTrailing) ?label,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OfflineCard extends ConsumerStatefulWidget {
+  const new({required this.onViewDownloads});
+
+  final VoidCallback onViewDownloads;
+
+  @override
+  ConsumerState<_OfflineCard> createState() => _OfflineCardState();
+}
+
+class _OfflineCardState extends ConsumerState<_OfflineCard> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await ref.read(serverReachabilityControllerProvider.notifier).retryNow();
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  String? _lastOnline(BuildContext context, DateTime? at) {
+    if (at == null) return null;
+    final material = MaterialLocalizations.of(context);
+    final time = material.formatTimeOfDay(TimeOfDay.fromDateTime(at));
+    final now = DateTime.now();
+    final today =
+        at.year == now.year && at.month == now.month && at.day == now.day;
+    return AppLocalizations.of(context)!.offlineCardLastOnline(
+      today ? time : '${material.formatShortDate(at)}, $time',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(serverReachabilityControllerProvider.select((s) => s.status), (
+      _,
+      next,
+    ) {
+      if (next == ServerReachabilityStatus.online) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+    });
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final lastOnline = _lastOnline(
+      context,
+      ref.watch(
+        serverReachabilityControllerProvider.select((s) => s.lastOnlineAt),
+      ),
+    );
+    return Padding(
+      key: OfflineGlyph.cardKey,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(l10n.serverOfflineChip, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(l10n.offlineCardBody, style: theme.textTheme.bodyMedium),
+          if (lastOnline != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              lastOnline,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              FilledButton.tonal(
+                onPressed: _retrying ? null : _retry,
+                child: _retrying
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(l10n.offlineCardRetry),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  widget.onViewDownloads();
+                },
+                child: Text(l10n.offlineCardViewDownloads),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

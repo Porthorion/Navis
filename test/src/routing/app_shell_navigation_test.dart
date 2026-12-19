@@ -127,6 +127,7 @@ import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
@@ -1117,7 +1118,7 @@ void main() {
     }),
   );
 
-  testWidgets('offline status uses a neutral retrying surface on desktop', (
+  testWidgets('offline shows the glyph in the desktop sidebar, no banner', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -1138,15 +1139,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final offlineMessage = find.text('Offline. Retrying…');
-    expect(offlineMessage, findsOneWidget);
-    final banner = find
-        .ancestor(of: offlineMessage, matching: find.byType(Material))
-        .first;
+    expect(find.text('Offline. Retrying…'), findsNothing);
+    final glyph = find.byKey(OfflineGlyph.glyphKey);
+    expect(glyph, findsOneWidget);
+    // The glyph sits in the sidebar, inside its 40 dp reserve.
     expect(
-      tester.widget<Material>(banner).color,
-      Theme.of(tester.element(banner)).colorScheme.surfaceContainerHigh,
+      tester
+          .getRect(find.byKey(const ValueKey<String>('desktopSidebarRegion')))
+          .contains(tester.getCenter(glyph)),
+      isTrue,
     );
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('medium tablet layout keeps bottom navigation', (tester) async {

@@ -604,17 +604,53 @@ abstract class AppLocalizations {
   /// **'Your library is ready. A few items are still syncing in the background.'**
   String get initialSyncCompletedWithWarnings;
 
-  /// No description provided for @serverOfflineBanner.
-  ///
-  /// In en, this message translates to:
-  /// **'Offline. Retrying…'**
-  String get serverOfflineBanner;
-
   /// No description provided for @serverOfflineChip.
   ///
   /// In en, this message translates to:
   /// **'Offline'**
   String get serverOfflineChip;
+
+  /// No description provided for @serverBackOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Back Online'**
+  String get serverBackOnline;
+
+  /// No description provided for @offlineGlyphRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry Connection'**
+  String get offlineGlyphRetry;
+
+  /// No description provided for @offlineGlyphShowDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Offline Details'**
+  String get offlineGlyphShowDetails;
+
+  /// No description provided for @offlineCardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing downloads and saved music. Navis keeps retrying.'**
+  String get offlineCardBody;
+
+  /// No description provided for @offlineCardLastOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Last online {time}'**
+  String offlineCardLastOnline(String time);
+
+  /// No description provided for @offlineCardRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get offlineCardRetry;
+
+  /// No description provided for @offlineCardViewDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'View Downloads'**
+  String get offlineCardViewDownloads;
 
   /// No description provided for @batteryOptimizationPromptTitle.
   ///

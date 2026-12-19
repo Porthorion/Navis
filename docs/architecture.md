@@ -569,8 +569,7 @@ list (header, drag handle) move the sheet even when the list is not at the top.
 
 **server_reachability_provider.dart**:
 - `serverReachabilityControllerProvider` - Server reachability state;
-  `retryNow()` backs the shell offline banner's Retry (see "Offline banner
-  and the top inset")
+  `retryNow()` backs the offline glyph's retry (see "Offline glyph")
 
 Reachability ignores failures from a replaced API client and immediately probes
 with the current client once. If that client is also replaced during the
@@ -4358,26 +4357,27 @@ profile shows the "No Playlists Yet" row. The block only takes the room the
 destinations and inline Library sections leave over; it never counts toward
 `librarySectionsFit`, and a scrolling rail or too little room omits it.
 
-### Offline banner and the top inset
+### Offline glyph
 
-While the session's server is unreachable, every shell mode shows
-`ShellOfflineBanner` (`lib/src/routing/shell_offline_banner.dart`) above the
-tab pages. `ShellOfflineBannerFrame` owns the top inset while the banner is
-visible:
-- On Android, which runs edge to edge, the banner pads its content below the status bar. The banner itself is a transparent strip holding a `StatusCard` (a quiet-warning cloud-off glyph, the message, a Retry text action that shows a spinner (labelled "Retry" for screen readers) while the check runs, and a close button), and the 72 px `contentHeight` is the card's 56 px row plus its 8 px inset above and below.
-- The frame strips the top padding from the `MediaQuery` it hands to the pages.
+There is no offline banner and no top inset to manage. While a signed-in
+session's server is confirmed `offline` (never `checking`), `OfflineGlyph`
+(`lib/src/routing/offline_glyph.dart`) shows a cloud-off glyph. It is a fixed
+40 dp box (`OfflineGlyph.reserve`) that is always laid out and empty when
+online, so the glyph fading in or out never moves a title, icon or destination
+around it; headers reserve that 40 dp at the title's trailing end. The desktop
+sidebar holds it in its own 40 dp strip under the destination list (touch
+headers adopt it page by page).
 
-Pages keep using `SafeArea` and primary `AppBar`s as usual, and do not add the status bar height a second time. Only the content part of the banner animates. The status bar strip comes and goes together with the padding it replaces, so pages never jump by the status bar height. The `MediaQuery` wrapper is always present, so toggling the banner never rebuilds the pages.
-
-The banner's Retry action calls `ServerReachabilityController.retryNow()`. That method:
-- checks the server at once, or joins a check that is already running;
-- leaves the status at `offline` until the check finishes, so the banner stays up while the check runs.
-
-The banner's message is one line (`StatusCard.titleMaxLines: 1` ellipsizes it; the full text stays in the semantics label, and cards without the cap, such as the paused and folder-hold cards, wrap their title fully), the banner's text scale is capped at 2x (`ShellOfflineBanner.maxTextScale`) so its extent stays the constant 72 px the shell lays notices out by, and its close button tucks it away: `shellOfflineBannerDismissedProvider` (`ShellOfflineBannerDismissed`) holds a dismissed flag that shrinks the banner into a compact strip. The strip is the same `ShellOfflineBanner` at `compactHeight` (24 px, below the status bar): a full-width quiet-warning bar with a cloud-off icon and "Offline". It stays in layout, so content and notices sit below it and nothing floats on phone, rail or desktop. Tapping anywhere on it (a labelled button) clears the flag and grows the full banner back. The strip stays for the whole outage and goes away quietly when the server is confirmed online. The flag also turns on by itself when `showRetryBanner` becomes false after repeated failures (the former "Offline mode" strip is gone), and is reset only when the server is confirmed `online`, so `checking` cannot undo a dismissal and the next outage starts undismissed.
-
-`ShellOfflineBannerScope` wraps the shell's `Scaffold` body and owns two animations: reveal and hide (`visible`), and the 72 px to 24 px size change (`compact`, the dismissed flag). Both jump under reduced motion. The banner cross-fades the full row and the strip while its height follows the size animation. The shell places `AppNoticeHost` through `ShellOfflineBannerExtentBuilder`, whose extent is the current height times the reveal, so a top-anchored notice stays 12 px below the banner or strip on every frame. On a phone with the bottom bar the notice instead rests 8 dp above the mini player card (the Docked strip, or the navigation bar when nothing plays) and keeps there while the keyboard is up; the expanded player anchors it at the top. While the keyboard is up the toast stays above it (the login screens, which do not resize, add the inset to the offset) and moves to the top only when the focused field overlaps its band, the toast height plus 16 dp above its resting edge. On desktop it rests 12 dp above the player bar. Horizontally it is always centred on the whole app window on every form factor, never on the page beside the sidebar, rail or docked side panel. Interrupted toggles and reduced motion are included, and a notice never moves over a banner that is still collapsing. The extent is the banner's one-line `contentHeight` (or the strip's `compactHeight`); the card's text scale is capped at 2x, so the banner never grows past it.
-
-The frame decides whether the banner is present from the animation's value, not from a `dismissed` status. A zero-length (reduced motion) animation updates its value before its status. A controller created already showing the banner never reports a jump straight to `dismissed`.
+- Tap calls `ServerReachabilityController.retryNow()` (joins a running check;
+  the status stays `offline` until it finishes) with a spinner in place of the
+  icon, and opens the details card (`showDesktopAnchoredPopover`, 320 dp) if the
+  server is still unreachable. Taps during a retry are ignored. Long press,
+  secondary click, Shift+F10 and the context-menu key open the card directly;
+  semantics expose "Retry Connection" plus a "Show Offline Details" action.
+- `offlineArrivalProvider` is true for 2.6 s after each outage starts, so the
+  "Offline" label shows once per outage, not on every page that mounts a glyph.
+- The shell announces "Offline" to screen readers on `-> offline` and raises the
+  "Back Online" notice only on `offline -> online`.
 
 ### AdaptiveContext
 

@@ -258,11 +258,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     }
   }
 
-  /// Checks the server now, for example from the offline banner's Retry.
+  /// Checks the server now, for example from the offline glyph's retry.
   ///
   /// Joins a check that is already running instead of starting another
   /// ping. The status stays as it is until the check finishes, so the
-  /// offline banner stays up while it runs.
+  /// offline glyph stays up while it runs.
   Future<void> retryNow() {
     if (_hasAlternate) _homeRecheckDue = true;
     return _inFlightCheck ?? _checkReachability();

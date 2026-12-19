@@ -293,10 +293,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your library is ready. A few items are still syncing in the background.';
 
   @override
-  String get serverOfflineBanner => 'Offline. Retrying…';
+  String get serverOfflineChip => 'Offline';
 
   @override
-  String get serverOfflineChip => 'Offline';
+  String get serverBackOnline => 'Back Online';
+
+  @override
+  String get offlineGlyphRetry => 'Retry Connection';
+
+  @override
+  String get offlineGlyphShowDetails => 'Show Offline Details';
+
+  @override
+  String get offlineCardBody =>
+      'Showing downloads and saved music. Navis keeps retrying.';
+
+  @override
+  String offlineCardLastOnline(String time) {
+    return 'Last online $time';
+  }
+
+  @override
+  String get offlineCardRetry => 'Retry';
+
+  @override
+  String get offlineCardViewDownloads => 'View Downloads';
 
   @override
   String get batteryOptimizationPromptTitle => 'Keep Background Sync Alive';
