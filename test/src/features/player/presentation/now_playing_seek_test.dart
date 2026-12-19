@@ -231,11 +231,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(rig.handler.previews, hasLength(1));
     expect(rig.handler.cancels, 0);
+    final veilFinder = find.byKey(
+      const ValueKey<String>('nowPlayingScrubVeil'),
+    );
+    expect(veilFinder, findsOneWidget);
 
     rig.emit(_playback.copyWith(currentSongId: 'song-2', currentIndex: 1));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(rig.handler.cancels, 1);
+    expect(veilFinder, findsNothing, reason: 'the veil clears on track change');
     expect(_slider(tester).value, 42000);
     expect(find.text('0:42'), findsOneWidget);
     await drag.cancel();

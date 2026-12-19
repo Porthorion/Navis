@@ -3292,7 +3292,8 @@ layouts keep their own geometry. With cast available the phone top bar is
   (instant under reduced motion) and hidden from semantics. The slider's
   track and thumb grow while dragging, and reaching 0:00 or the end plays one
   `slidersAndRulers` tick per arrival. Radio and the 48 dp thumbnail have no
-  veil.
+  veil, and it does not show while inline lyrics replace the art (no art to
+  dim).
 - **Small screens.** The artwork may shrink below its preferred 62% of the
   width (capped at 320 dp) down to 45% (120-200 dp). On short phones only, the
   info pager is dropped when the artwork would otherwise fall below the

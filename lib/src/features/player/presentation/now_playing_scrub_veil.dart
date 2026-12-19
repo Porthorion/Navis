@@ -6,6 +6,7 @@ import 'package:navis/src/providers/app_providers.dart'
     show nowPlayingArtShapeProvider;
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
@@ -76,6 +77,8 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
     if (scrub == null) return const SizedBox.shrink();
     final active = widget.scrub.value != null;
     final theme = Theme.of(context);
+    const onScrim = Colors.white;
+    final scrimColor = NavisColorStyleData.of(context).artworkScrim;
     final delta = scrub.target - scrub.start;
     final seconds = (delta.inMilliseconds.abs() / 1000).round();
     final sign = delta.isNegative && seconds > 0 ? '\u2212' : '+';
@@ -98,7 +101,7 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                   }
                 },
                 child: ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.55),
+                  color: scrimColor.withValues(alpha: 0.55),
                   child: Padding(
                     padding: EdgeInsets.only(bottom: widget.bottomInset),
                     child: Center(
@@ -110,22 +113,22 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                             key: const ValueKey<String>('nowPlayingScrubTime'),
                             textDirection: TextDirection.ltr,
                             style: theme.textTheme.displayMedium?.copyWith(
-                              color: Colors.white,
+                              color: onScrim,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: NavisSpace.xs),
                           DecoratedBox(
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
+                              color: onScrim.withValues(alpha: 0.2),
                               borderRadius: NavisRadius.pillAll,
                             ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 4,
+                                horizontal: NavisSpace.sm,
+                                vertical: NavisSpace.xxs,
                               ),
                               child: Text(
                                 '$sign${formatDuration(Duration(seconds: seconds))}',
@@ -134,7 +137,7 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                                 ),
                                 textDirection: TextDirection.ltr,
                                 style: theme.textTheme.labelLarge?.copyWith(
-                                  color: Colors.white,
+                                  color: onScrim,
                                 ),
                               ),
                             ),
