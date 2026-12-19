@@ -2548,6 +2548,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       bool scriptAligned = false,
       bool phoneTitle = false,
       bool showAlbum = true,
+      bool radioFlow = false,
       bool upNext = false,
     }) {
       Widget info(VoidCallback? showUpNext) => _TrackInfo(
@@ -2562,6 +2563,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         scriptAligned: scriptAligned,
         plainTitle: phoneTitle,
         showAlbum: showAlbum,
+        radioFlow: radioFlow,
         isExternalSource: !isRadio && (song?.isExternal ?? false),
         onTitleTap: isRadio
             ? (radioMeta?.nowPlayingTitle != null &&
@@ -3384,6 +3386,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               startAligned: phoneLayout != null && titleStart,
               scriptAligned: true,
               holdForInfo: hidesInfoChip,
+              radioFlow: isRadio && coverFirst != null && phoneLayout != null,
               upNext: hostsQueueSheet && !classicWide,
             ),
           ),
@@ -3873,21 +3876,32 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                   ?nowPlayingLabel,
                                   ?entrance(
                                     NowPlayingEntranceGroup.meta,
-                                    SizedBox(
-                                      width: double.infinity,
-                                      height: p.titleBlock,
-                                      child: ClipRect(
-                                        child: OverflowBox(
-                                          alignment: Alignment.topCenter,
-                                          minHeight: 0,
-                                          maxHeight: double.infinity,
-                                          child: KeyedSubtree(
-                                            key: _titleKey,
-                                            child: trackInfoSwitcher,
+                                    isRadio
+                                        // Radio: the title may take two
+                                        // lines, so the block is as tall as
+                                        // its text and the band follows.
+                                        ? SizedBox(
+                                            width: double.infinity,
+                                            child: KeyedSubtree(
+                                              key: _titleKey,
+                                              child: trackInfoSwitcher,
+                                            ),
+                                          )
+                                        : SizedBox(
+                                            width: double.infinity,
+                                            height: p.titleBlock,
+                                            child: ClipRect(
+                                              child: OverflowBox(
+                                                alignment: Alignment.topCenter,
+                                                minHeight: 0,
+                                                maxHeight: double.infinity,
+                                                child: KeyedSubtree(
+                                                  key: _titleKey,
+                                                  child: trackInfoSwitcher,
+                                                ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ),
                                   ),
                                   SizedBox(height: p.afterTitle),
                                   if (p.showInfo)

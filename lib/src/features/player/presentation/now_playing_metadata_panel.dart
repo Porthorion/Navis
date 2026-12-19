@@ -21,6 +21,7 @@ class _TrackInfo extends NowPlayingTitleBlock {
     super.scriptAligned,
     super.plainTitle,
     super.showAlbum,
+    super.radioFlow,
   });
 }
 

@@ -2029,6 +2029,86 @@ void main() {
       );
     }
 
+  group('Modern radio title block (#1320)', () {
+    const station =
+        'Coastline Community Radio 101.3 FM - Eclectic Mix, '
+        'Commercial-Free from the Pacific Northwest';
+    Future<void> pumpRadio(
+      WidgetTester tester,
+      RadioStationMetadata meta,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final container = _createContainer();
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback.copyWith(radioStation: meta);
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateNowPlayingLayout('coverFirst');
+      await _pumpNowPlaying(
+        tester,
+        container,
+        platform: TargetPlatform.android,
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    Finder byType(String name) =>
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == name);
+
+    testWidgets('a long station title wraps to two lines, 20 dp above the '
+        'transport', (tester) async {
+      await pumpRadio(
+        tester,
+        const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: station,
+          streamUrl: 'https://example.com/radio',
+        ),
+      );
+      final title = tester.getRect(find.text(station));
+      // Two strut lines of 20 sp * 28/22; a one-line title would be half.
+      expect(title.height, closeTo(2 * 20 * 28 / 22, 1.5));
+      final block = tester.getRect(byType('_TrackInfo'));
+      final transport = tester.getRect(byType('_TransportControls'));
+      expect(transport.top - block.bottom, 20);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('no ICY metadata: the station name shows once, then LIVE', (
+      tester,
+    ) async {
+      await pumpRadio(
+        tester,
+        const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Fixture FM',
+          streamUrl: 'https://example.com/radio',
+        ),
+      );
+      expect(find.text('Fixture FM'), findsOneWidget);
+      expect(find.text('LIVE'), findsOneWidget);
+      final block = tester.getRect(byType('_TrackInfo'));
+      final transport = tester.getRect(byType('_TransportControls'));
+      expect(transport.top - block.bottom, 20);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('ICY title without artist keeps the station as the artist', (
+      tester,
+    ) async {
+      await pumpRadio(
+        tester,
+        const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Fixture FM',
+          streamUrl: 'https://example.com/radio',
+          nowPlayingTitle: 'Some Show',
+        ),
+      );
+      expect(find.text('Some Show'), findsOneWidget);
+      expect(find.text('Fixture FM'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+  });
+
   group('mobile settings sheet Sound section', () {
     Future<ProviderContainer> openSheet(
       WidgetTester tester, {
