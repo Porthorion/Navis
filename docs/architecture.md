@@ -772,15 +772,27 @@ stored `library_page_order` JSON, read by `showDownloadedPageProvider`. Every
 writer of the order goes through `encodeLibraryPageOrder`, so a reorder keeps
 the switch. `DownloadedTabContent` (`downloaded_tab.dart`) lists
 `permanentCachedTracksProvider` joined with `downloadRelatedSongsProvider`
-through `TrackListTile` and the song menu (Delete Download lives there); a
-download whose song is retained after leaving the server (`serverDeletedAt`)
-shows and plays like any other. Above the songs, "Downloading" reuses
-`DownloadQueueItemTile` (at most two rows plus "+ N More Waiting"; more than
-three running transfers collapse to one line, see `summarizeDownloading`); See
-All and that line open the Queue tab of Downloads. The storage breakdown (format
-bar and legend from the page's own tracks, link to Download Settings, opened
-with `?tab=settings`) is closed on every visit. An empty page shows the
-standard empty state with a Browse Albums action.
+and the song menu (Delete Download lives there); a download whose song is
+retained after leaving the server (`serverDeletedAt`) shows and plays like any
+other. 1.6 chrome: the page builds its own toolbar, like `RadioTabContent`:
+`LibraryToolbar` on touch (rows on the fixed 16 inset) and `LibraryDesktopPage`
+(list capped at 1200 px) on desktop, with the search field, Play and Shuffle
+(`EntityActionBar`, icon circles on touch) as its actions. The always-on filter
+field is gone. The count line "214 songs · 6.2 GB" is the storage toggle
+(`onCountTap` / `countExpanded` of the toolbar, `LibraryCountLine`); the
+breakdown (format bar and legend from the page's own tracks, "X GB Free" from
+`downloadFreeBytesProvider` via `DownloadService.freeBytes`, link to Download
+Settings, opened with `?tab=settings`) is closed on every visit. An empty page
+hides the toolbar. Rows are `_DownloadedSongRow`: touch is the 64 px
+`AlbumListRow` layout (40 px cover, "Artist · FORMAT · size", `LibraryMoreButton`)
+with the playback marker; desktop is a `LibraryTableRow` table (Title, Artist,
+Album, Format, Size, Time; the more button on hover). Above the songs,
+"Downloading" reuses `DownloadQueueItemTile` (at most two rows plus "+ N More
+Waiting"; more than three running transfers collapse to one line, see
+`summarizeDownloading`); See All and that line open the Queue tab of Downloads.
+A "Songs" header separates the two lists only while both show. With nothing
+downloaded but a queue running, the Downloading section sits above the standard
+empty state with a Browse Albums action.
 
 ### Import Guidelines
 
@@ -5729,7 +5741,7 @@ works like the weekly playlists. `homeTrendingProvider`
   queue's "Save as playlist" still creates a server playlist only.
 - Library › Playlists shows each section under a `NavisSectionHeader` only when
   more than one section has rows (the retired `listenBrainzPlaylistDivider`).
-  Touch layouts put a `ListFilterField` (shared with Downloads) above the list;
+  Touch layouts put a `ListFilterField` above the list;
   desktop layouts use the Library type-to-filter query. Both match the
   displayed title case-insensitively, including the localized Trending Now
   title, and a filtered-empty list offers the clear action. Desktop versus touch

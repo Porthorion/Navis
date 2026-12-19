@@ -2118,7 +2118,7 @@
   },
   "libraryDownloadedFilterHint": "Filter downloaded music...",
   "libraryDownloadedSongsTitle": "Songs",
-  "libraryDownloadedStorageToggle": "{count} · {size}",
+  "libraryDownloadedStorageToggle": "{count, plural, =1{1 song} other{{count} songs}} · {size}",
   "@libraryDownloadedStorageToggle": {
     "placeholders": {
       "count": { "type": "int" },
@@ -2127,6 +2127,12 @@
   },
   "libraryDownloadedStorageUsed": "{size} Used",
   "@libraryDownloadedStorageUsed": {
+    "placeholders": {
+      "size": { "type": "String" }
+    }
+  },
+  "libraryDownloadedStorageFree": "{size} Free",
+  "@libraryDownloadedStorageFree": {
     "placeholders": {
       "size": { "type": "String" }
     }

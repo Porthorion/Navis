@@ -3097,6 +3097,18 @@ DownloadService buildDownloadService(
   return service;
 }
 
+/// Free space where downloads are stored, read fresh each time it is watched
+/// (the Downloaded page's storage panel); null when it cannot be read.
+final downloadFreeBytesProvider = FutureProvider.autoDispose<int?>((ref) async {
+  // Re-read after downloads are added or deleted while the panel is open.
+  ref.watch(permanentCacheStatsProvider);
+  try {
+    return await ref.read(downloadServiceProvider).freeBytes();
+  } on Object {
+    return null;
+  }
+});
+
 final downloadServiceProvider = Provider<DownloadService>((ref) {
   final service = buildDownloadService(
     ref,

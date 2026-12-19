@@ -8,7 +8,12 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/library/presentation/library_list_rows.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
+import 'package:navis/src/features/settings/domain/navis_density.dart';
+import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/features/library/presentation/downloaded_tab.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
@@ -87,6 +92,7 @@ void main() {
     List<LibrarySection>? visibleSections,
     AppNoticeController? notices,
     QueueReplaceSpy Function()? queueFactory,
+    NavisDensity density = NavisDensity.comfortable,
   }) async {
     setAdaptiveTestViewport(tester, size);
     final cached = tracks ?? songs.map((s) => _track(s.id)).toList();
@@ -96,6 +102,7 @@ void main() {
           database,
           overrides: [
             albumQueueEnabledProvider.overrideWithValue(false),
+            downloadFreeBytesProvider.overrideWith((ref) async => 41000000000),
             queueProvider.overrideWith(queueFactory ?? QueueReplaceSpy.new),
             downloadQueueProvider.overrideWithValue(AsyncData(queue)),
             permanentCachedTracksProvider.overrideWithValue(AsyncData(cached)),
@@ -136,7 +143,10 @@ void main() {
               ),
               child: AppNoticeScope(
                 notifier: notices ?? AppNoticeController(),
-                child: const Scaffold(body: DownloadedTabContent()),
+                child: NavisDensityScope(
+                  density: density,
+                  child: const Scaffold(body: DownloadedTabContent()),
+                ),
               ),
             ),
           ),
@@ -193,31 +203,73 @@ void main() {
     });
   });
 
-  testWidgets('lists downloads with format and size, storage collapsed', (
+  testWidgets(
+    'toolbar carries the count line, Play and Shuffle; no filter field',
+    (tester) async {
+      await pump(tester, songs: [_song('a', 'Nights'), _song('b', 'Redbone')]);
+      expect(find.byType(LibraryToolbar), findsOneWidget);
+      expect(find.text('2 songs · 3.8 MB'), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byTooltip('Shuffle'), findsOneWidget);
+      expect(find.byTooltip('Search'), findsOneWidget);
+      expect(find.byType(ListFilterField), findsNothing);
+      expect(
+        find.byKey(const ValueKey('downloadedStoragePanel')),
+        findsNothing,
+      );
+      // No Songs header while no download runs.
+      expect(find.text('Songs'), findsNothing);
+    },
+  );
+
+  testWidgets('rows are 64 px with a 40 px cover and a more button', (
     tester,
   ) async {
-    await pump(tester, songs: [_song('a', 'Nights'), _song('b', 'Redbone')]);
+    await pump(tester, songs: [_song('a', 'Nights')]);
     expect(find.text('Nights'), findsOneWidget);
-    expect(find.text('FLAC · 1.9 MB'), findsNWidgets(2));
-    expect(find.byKey(const ValueKey('downloadedStoragePanel')), findsNothing);
-    expect(find.text('2 · 3.8 MB'), findsOneWidget);
-    expect(find.byTooltip('Play'), findsOneWidget);
+    expect(find.text('Artist a · FLAC · 1.9 MB'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('downloaded-a'))).height,
+      64,
+    );
+    expect(find.byType(LibraryMoreButton), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert), findsNothing);
   });
 
-  testWidgets('storage toggle opens and closes the breakdown', (tester) async {
-    await pump(tester, songs: [_song('a', 'Nights')]);
-    final toggle = find.byKey(const ValueKey('downloadedStorageToggle'));
-    await tester.tap(toggle);
+  testWidgets('the search icon filters the rows', (tester) async {
+    await pump(tester, songs: [_song('a', 'Nights'), _song('b', 'Redbone')]);
+    await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('downloadedStoragePanel')),
-      findsOneWidget,
+    await tester.enterText(find.byType(TextField), 'redb');
+    await tester.pumpAndSettle();
+    expect(find.text('Nights'), findsNothing);
+    expect(find.text('Redbone'), findsOneWidget);
+  });
+
+  testWidgets('compact density keeps the rows and toolbar working', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      songs: [_song('a', 'Nights')],
+      density: NavisDensity.compact,
     );
-    expect(find.text('FLAC 1.9 MB · 1'), findsOneWidget);
-    expect(find.text('Download Settings'), findsOneWidget);
-    await tester.tap(toggle);
+    expect(find.text('Nights'), findsOneWidget);
+    expect(find.byTooltip('Play'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('toolbar fits a narrow phone at text scale 1.3', (tester) async {
+    await pump(
+      tester,
+      songs: [_song('a', 'Nights')],
+      scale: 1.3,
+      size: const Size(320, 640),
+    );
+    await tester.tap(find.byKey(const ValueKey('downloadedStorageToggle')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('downloadedStoragePanel')), findsNothing);
+    expect(find.byTooltip('Shuffle'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Downloading section shows two rows and the waiting count', (
@@ -234,6 +286,8 @@ void main() {
       ],
     );
     expect(find.text('Downloading'), findsOneWidget);
+    // Both lists show, so the second gets a header.
+    expect(find.text('Songs'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
     expect(find.text('+ 2 More Waiting'), findsOneWidget);
   });
@@ -260,6 +314,21 @@ void main() {
     expect(find.text('Download Your First Track'), findsOneWidget);
     expect(find.text('Browse Albums'), findsOneWidget);
     expect(find.byTooltip('Play'), findsNothing);
+    expect(find.byType(LibraryToolbar), findsNothing);
+  });
+
+  testWidgets('nothing downloaded but a queue running keeps both, no toolbar', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      queue: [_queued(1, DownloadStatus.downloading, progress: 0.3)],
+    );
+    expect(find.text('Downloading'), findsOneWidget);
+    expect(find.text('Download Your First Track'), findsOneWidget);
+    expect(find.byType(LibraryToolbar), findsNothing);
+    expect(find.text('Songs'), findsNothing);
+    expect(find.byTooltip('Search'), findsNothing);
   });
 
   testWidgets('no empty state while the songs are still loading', (
@@ -364,7 +433,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('wide desktop view lists rows with the column header', (
+  testWidgets('wide desktop view is a table with Format, Size and Time', (
     tester,
   ) async {
     await pump(
@@ -373,8 +442,28 @@ void main() {
       size: const Size(1280, 800),
       desktop: true,
     );
+    expect(find.byKey(const ValueKey('libraryDesktopPage')), findsOneWidget);
+    expect(find.byType(LibraryTableHeader), findsOneWidget);
+    for (final label in <String>[
+      'Title',
+      'Artist',
+      'Album',
+      'Format',
+      'Size',
+      'Time',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byType(LibraryTableHeader),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+        reason: label,
+      );
+    }
     expect(find.text('Nights'), findsOneWidget);
     expect(find.text('Redbone'), findsOneWidget);
+    expect(find.text('2 songs · 3.8 MB'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('downloadedStorageToggle')),
       findsOneWidget,

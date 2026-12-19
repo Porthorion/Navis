@@ -490,6 +490,9 @@ class DownloadService {
     }
   }
 
+  /// Free bytes where downloads are stored; null when the platform cannot say.
+  Future<int?> freeBytes() async => _readFreeBytes(await _capacityDirectory());
+
   Future<String> _capacityDirectory() async =>
       (_isSafRoot(_readCustomDownloadFolderPath())
               ? await _permanentPathResolver.resolveDefaultRoot()
