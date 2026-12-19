@@ -1496,7 +1496,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     ),
                                   ),
                             actions: <Widget>[
-                              const OfflineGlyph(),
+                              _heroDisc(const OfflineGlyph()),
                               if (showSearch && !_searching)
                                 _buildAnimatedNavButton(
                                   icon: Icons.search,
@@ -2757,6 +2757,20 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   /// A circular nav button used in the mobile SliverAppBar leading/actions slots.
   /// Colors animate with scroll: white over art (expanded) → onSurface over
   /// surface (collapsed), controlled by [_headerProgress].
+  /// The nav buttons' scrim disc (same alpha), fitted inside [child]'s own
+  /// box so the layout does not change. Only drawn while the glyph shows.
+  Widget _heroDisc(Widget child) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(
+        alpha: (OfflineGlyphScope.maybeOf(context)?.offline ?? false)
+            ? 0.35 * (1.0 - _headerProgress)
+            : 0,
+      ),
+      shape: BoxShape.circle,
+    ),
+    child: child,
+  );
+
   Widget _buildAnimatedNavButton({
     required IconData icon,
     required String tooltip,

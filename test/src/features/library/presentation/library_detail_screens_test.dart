@@ -47,6 +47,8 @@ import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -56,6 +58,7 @@ import '../../../../helpers/haptics_spy.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
+
 import '../../../../helpers/offline_glyph_harness.dart';
 import '../../../../helpers/test_theme.dart';
 
@@ -2831,7 +2834,18 @@ void main() {
               adaptiveContext: _mobileContext,
               overrides: [
                 albumProvider('album-1').overrideWithValue(
-                  AsyncData(_albumWithSongs(const <SongsTableData>[])),
+                  AsyncData(
+                    _albumWithSongs(<SongsTableData>[
+                      for (var i = 1; i <= 30; i++)
+                        SongsTableData(
+                          isProvisional: false,
+                          isExternal: false,
+                          id: 'bar-$i',
+                          title: 'Bar Track $i',
+                          track: i,
+                        ),
+                    ]),
+                  ),
                 ),
                 ...offlineGlyphOverrides,
               ],
@@ -2850,18 +2864,49 @@ void main() {
           final bar = find.byKey(
             const ValueKey<String>('albumDetailMobileExpandedArtAppBar'),
           );
-          final refresh = find.descendant(
+          final firstAction = find.descendant(
             of: bar,
             matching: find.ancestor(
-              of: find.byIcon(Icons.refresh),
+              of: find.byIcon(Icons.search),
               matching: find.byType(IconButton),
             ),
           );
-          expectOfflineGlyphBesideAction(tester, refresh);
+          double scrim() =>
+              (tester
+                          .widget<DecoratedBox>(
+                            find
+                                .ancestor(
+                                  of: find.byType(OfflineGlyph),
+                                  matching: find.byType(DecoratedBox),
+                                )
+                                .first,
+                          )
+                          .decoration
+                      as BoxDecoration)
+                  .color!
+                  .a;
+          expect(scrim(), 0.0, reason: 'online: no disc');
+          final reachability =
+              ProviderScope.containerOf(
+                    tester.element(find.byType(OfflineGlyph)),
+                  ).read(serverReachabilityControllerProvider.notifier)
+                  as OfflineGlyphReachability;
+          reachability.setStatus(ServerReachabilityStatus.offline);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(
+            scrim(),
+            scrolled ? 0.0 : greaterThan(0.0),
+            reason: 'hero glyph wears the nav-button disc; collapsed does not',
+          );
+          reachability.setStatus(ServerReachabilityStatus.online);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expectOfflineGlyphBesideAction(tester, firstAction);
           await expectOfflineGlyphMovesNothing(
             tester,
             title: find.descendant(of: bar, matching: find.text('Album 1')),
-            action: refresh,
+            action: firstAction,
           );
           await _disposeApp(tester);
         },
