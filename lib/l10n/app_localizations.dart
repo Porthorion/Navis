@@ -9348,7 +9348,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNavBarStyleIconOnlySub.
   ///
   /// In en, this message translates to:
-  /// **'Always visible, never hides. Icons only; a dot marks the page.'**
+  /// **'Icons only; a dot marks the page.'**
   String get appearanceNavBarStyleIconOnlySub;
 
   /// No description provided for @appearanceNavBarStyleSlim.

@@ -370,17 +370,15 @@ class _AppShellState extends ConsumerState<AppShell>
   /// nothing. Never consumes the notification.
   bool _onUserScroll(UserScrollNotification n) {
     if (n.metrics.axis != Axis.vertical) return false;
-    // The first reverse notice comes before the page has moved, so the top
-    // test belongs to the idle notice only; any other idle leaves the bar.
+    // Reaching the top always passes a forward notice first, which shows the
+    // bar; an idle notice leaves it as it is unless Hide on Scroll is off.
     switch (n.direction) {
       case ScrollDirection.reverse:
         _setNavHidden(_hideNavOnScroll);
       case ScrollDirection.forward:
         _setNavHidden(false);
       case ScrollDirection.idle:
-        if (!_hideNavOnScroll || n.metrics.extentBefore <= 0) {
-          _setNavHidden(false);
-        }
+        if (!_hideNavOnScroll) _setNavHidden(false);
     }
     return false;
   }
@@ -1528,14 +1526,14 @@ class _AppShellState extends ConsumerState<AppShell>
         navStyle != null &&
         hideOnScroll &&
         !MediaQuery.accessibleNavigationOf(context);
-    ref.listen<bool>(
-      appSettingsProvider.select(
-        (s) => s.asData?.value.navHideOnScroll ?? false,
-      ),
-      (previous, on) {
-        if (!on) _setNavHidden(false);
-      },
-    );
+    // Whatever turns Hide on Scroll off (the setting, TalkBack, a layout
+    // without the phone bar) must not leave the bar hidden. Never drive the
+    // controller from build itself.
+    if (!_hideNavOnScroll && _navHide.value > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_hideNavOnScroll) _setNavHidden(false);
+      });
+    }
     ref.listen<bool>(playerSheetExpandedProvider, (previous, expanded) {
       if (expanded) _setNavHidden(false);
     });

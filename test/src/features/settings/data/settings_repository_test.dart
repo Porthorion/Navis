@@ -89,6 +89,7 @@ void main() {
           ('floating', 'floating'),
           ('somethingNew', 'floating'),
         ]) {
+          expect(AppSettingsModel.miniPlayerStyleFromStored(key), read);
           await dao.updateMiniPlayerStyle(key);
           expect((await repository.getSettings()).miniPlayerStyle, read);
         }

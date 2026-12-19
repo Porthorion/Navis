@@ -458,6 +458,7 @@ class AppSettingsModel {
   /// A stored or Look mini player style: the retired `docked` reads as
   /// `floating`, `dockedCompact` as `compact`, an unknown key as `floating`.
   static String miniPlayerStyleFromStored(Object? key) => switch (key) {
+    'docked' => 'floating',
     'dockedCompact' => 'compact',
     final String s when miniPlayerStyles.contains(s) => s,
     _ => miniPlayerStyles.first,

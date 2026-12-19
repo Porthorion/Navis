@@ -5938,7 +5938,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNavBarStyleIconOnlySub =>
-      'Always visible, never hides. Icons only; a dot marks the page.';
+      'Icons only; a dot marks the page.';
 
   @override
   String get appearanceNavBarStyleSlim => 'Slim Bar';

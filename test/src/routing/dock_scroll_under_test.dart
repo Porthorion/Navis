@@ -905,6 +905,12 @@ void main() {
       unawaited(router.push(AppRoutes.settings));
       await _settle(tester, 12);
       expect(shown(tester), isTrue);
+      // Hidden again on the pushed page, then the pop shows the bar.
+      final pushed = find.byType(ListView).last;
+      await scrollDown(tester, pushed);
+      router.pop();
+      await _settle(tester, 12);
+      expect(shown(tester), isTrue);
     });
 
     _testApp('expanding the player restores the bar', (tester) async {
@@ -975,6 +981,38 @@ void main() {
       final list = await probe(tester);
       await scrollDown(tester, list);
       expect(shown(tester), isTrue);
+    });
+  });
+
+  group('a hidden bar comes back when Hide on Scroll stops applying', () {
+    const screen = 844.0;
+    double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
+
+    _testApp('TalkBack turning on shows a hidden bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pushProbe(tester);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await _settle(tester, 6);
+      expect(navTop(tester), greaterThanOrEqualTo(screen - 0.5));
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      await _settle(tester, 8);
+      expect(navTop(tester), lessThan(screen - 20));
+    });
+
+    _testApp('the tablet gate dropping the style shows the bar again', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pushProbe(tester);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await _settle(tester, 6);
+      expect(navTop(tester), greaterThanOrEqualTo(screen - 0.5));
+      tester.view.physicalSize = const Size(700, 1000) * _ratio;
+      await _settle(tester, 8);
+      tester.view.physicalSize = phone * _ratio;
+      await _settle(tester, 8);
+      expect(navTop(tester), lessThan(screen - 20));
     });
   });
 

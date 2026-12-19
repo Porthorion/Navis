@@ -2830,7 +2830,7 @@
   "appearanceNavBarStyleLabel": "Nav Bar Style",
   "appearanceNavBarStyleSub": "How you move between Home, Library, Search and Settings.",
   "appearanceNavBarStyleIconOnly": "Icon Only",
-  "appearanceNavBarStyleIconOnlySub": "Always visible, never hides. Icons only; a dot marks the page.",
+  "appearanceNavBarStyleIconOnlySub": "Icons only; a dot marks the page.",
   "appearanceNavBarStyleSlim": "Slim Bar",
   "appearanceNavBarStyleSlimSub": "A full-width bar with a label under every icon.",
   "appearanceNavBarStyleCapsule": "Floating Capsule",
