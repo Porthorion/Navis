@@ -14,6 +14,7 @@ final _l10n = lookupAppLocalizations(const Locale('en'));
 List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
   bool touchDock = true,
+  bool phoneNav = true,
   bool desktop = false,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
@@ -34,6 +35,7 @@ List<SettingsSearchEntry> _entries(
   ],
   _l10n,
   touchDock: touchDock,
+  phoneNav: phoneNav,
   desktop: desktop,
 );
 
@@ -81,21 +83,43 @@ void main() {
   });
 
   test('floating finds Mini Player Style on phones only', () {
-    final hit = searchSettings('floating', _entries(_phone)).first;
-    expect(hit.entry.item, SettingsSearchItem.miniPlayerStyle);
-    expect(hit.entry.title, 'Mini Player Style');
+    Set<SettingsSearchItem?> items(List<SettingsSearchEntry> e) => {
+      for (final h in searchSettings('floating', e)) h.entry.item,
+    };
     expect(
-      searchSettings('floating', _entries(_phone, touchDock: false)),
+      items(_entries(_phone)),
+      contains(SettingsSearchItem.miniPlayerStyle),
+    );
+    expect(
+      items(_entries(_phone, touchDock: false)),
+      isNot(contains(SettingsSearchItem.miniPlayerStyle)),
+    );
+  });
+
+  test('capsule finds Nav Bar Style on phone navs only', () {
+    expect(
+      searchSettings('capsule', _entries(_phone)).first.entry.item,
+      isIn(<SettingsSearchItem>[
+        SettingsSearchItem.navBarStyle,
+        SettingsSearchItem.miniPlayerArtShape,
+      ]),
+    );
+    expect(
+      searchSettings('hide on scroll', _entries(_phone)).first.entry.item,
+      SettingsSearchItem.navHideOnScroll,
+    );
+    expect(
+      searchSettings('hide on scroll', _entries(_phone, phoneNav: false)),
       isEmpty,
     );
   });
 
-  test('mini player shape finds Mini Player Art Shape on every shell', () {
+  test('mini player shape finds Floating Shape on every shell', () {
     for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
       for (final query in ['mini player circle', 'mini player art shape']) {
         final hit = searchSettings(query, _entries(pages)).first;
         expect(hit.entry.item, SettingsSearchItem.miniPlayerArtShape);
-        expect(hit.entry.title, 'Mini Player Art Shape');
+        expect(hit.entry.title, 'Floating Shape');
       }
     }
   });

@@ -533,6 +533,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             categories,
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
+            phoneNav: showsNavBarStyleRow(context),
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),

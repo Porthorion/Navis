@@ -2277,7 +2277,7 @@ target-selection rules.
     `artworkBorderRadius`: rounded is 4 below 40 px, 8 below 96 px and 12
     otherwise, so row thumbnails and cards share one look. `ArtworkShapeRole`
     names the setting a surface follows (Artwork Shape for album, song and
-    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Mini Player Art Shape
+    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Floating Shape (the Mini Player Art Shape column)
     (`miniPlayerArtShape`, the mini player's cover and card in every style and
     the desktop Mini Player window), Artist Card Shape), and
     `artworkShapeProvider(role)` reads it. `CoverArtImage(shape: role)`
@@ -2902,6 +2902,10 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `DragStartBehavior.down`, so the edge stays under the finger. The panel is an
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
+- **Nav Bar Style rows (#1325).** Settings > Appearance > Layout > Navigation holds
+  Nav Bar Style (`navBarStyle`: Icon Only, Slim Bar, Floating Capsule) and Hide on
+  Scroll (`navHideOnScroll`). Both exist only on the phone bottom-nav shell
+  (`showsNavBarStyleRow`, search availability `phoneNav`); they are not in Looks.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
@@ -4539,7 +4543,7 @@ under them, and a radio, with no action row, keeps the volume on its own row.
 The tight window (`_DesktopMiniPlayerTightPlayback`) puts
 Play on the controls column axis with Previous (an empty slot for a radio),
 Next or Stop and More in equal slots, start-aligned metadata and 24 px gutters;
-its volume slider ends on the seek track's end. Both draw the cover in Mini Player Art Shape (`ArtworkShapeRole.miniPlayer`). Pin and
+its volume slider ends on the seek track's end. Both draw the cover in Floating Shape (`ArtworkShapeRole.miniPlayer`). Pin and
 Return are 32 px translucent discs in 40 px hit targets. A window-manager
 size below 560×360 is blocked and automatically restored to 720×405. A 400 ms
 settled resize across the Desktop boundary blocks the invalid surface and
@@ -6915,7 +6919,7 @@ the run that adds the column, copies `now_playing_art_shape` into it, so the
 mini player keeps the look it had. A re-run never overwrites a later choice.
 It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
 leaves the current value alone), written by `updateMiniPlayerArtShape`; the
-Appearance › Layout Mini Player Art Shape row and the diagnostics
+Appearance › Layout Floating Shape row and the diagnostics
 `miniPlayerArtShape` key are its writers.
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds

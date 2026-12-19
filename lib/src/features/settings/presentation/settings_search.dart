@@ -41,6 +41,9 @@ enum SettingsRowAvailability {
   /// compact-wide landscape strip.
   touchDock,
 
+  /// Nav Bar Style and Hide on Scroll: only the phone bottom-nav shell.
+  phoneNav,
+
   /// Lyrics Style: the desktop runtime and touch tablets that can show lyrics
   /// mode.
   lyricsStage,
@@ -62,6 +65,7 @@ enum SettingsRowAvailability {
   bool isAvailable({
     required bool touchDock,
     required bool desktop,
+    bool phoneNav = true,
     bool casting = true,
     bool fastSeek = true,
     bool mobileData = true,
@@ -69,6 +73,7 @@ enum SettingsRowAvailability {
   }) => switch (this) {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
+    SettingsRowAvailability.phoneNav => phoneNav,
     lyricsStage => desktop,
     SettingsRowAvailability.casting => casting,
     SettingsRowAvailability.fastSeek => fastSeek,
@@ -229,6 +234,16 @@ enum SettingsSearchItem {
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
     availability: SettingsRowAvailability.lyricsStage,
+  ),
+  navBarStyle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.phoneNav,
+  ),
+  navHideOnScroll(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.phoneNav,
   ),
   miniPlayerStyle(
     SettingsPage.appearance,
@@ -754,6 +769,20 @@ enum SettingsSearchItem {
         options: null,
         section: null,
       ),
+      navBarStyle => (
+        title: l.appearanceNavBarStyleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsNavBarStyle,
+        options: null,
+        section: null,
+      ),
+      navHideOnScroll => (
+        title: l.appearanceNavHideOnScrollLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsNavHideOnScroll,
+        options: null,
+        section: null,
+      ),
       miniPlayerStyle => (
         title: l.appearanceMiniPlayerStyleLabel,
         helper: null,
@@ -1164,6 +1193,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
   bool touchDock = true,
+  bool phoneNav = true,
   bool desktop = false,
   bool casting = true,
   bool fastSeek = true,
@@ -1174,6 +1204,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   final key = <Object?>[
     l.localeName,
     touchDock,
+    phoneNav,
     desktop,
     casting,
     fastSeek,
@@ -1195,6 +1226,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
     for (final item in SettingsSearchItem.values)
       if (item.availability.isAvailable(
         touchDock: touchDock,
+        phoneNav: phoneNav,
         desktop: desktop,
         casting: casting,
         fastSeek: fastSeek,
@@ -1244,6 +1276,15 @@ List<SettingsSearchEntry> settingsSearchEntries(
 bool showsMiniPlayerStyleRow(BuildContext context) {
   final adaptive = resolveAdaptiveContextFor(context);
   return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
+}
+
+/// Whether the Nav Bar Style and Hide on Scroll rows exist: only the phone
+/// bottom-nav shell draws the styled bar (bottom-nav tablets keep theirs).
+bool showsNavBarStyleRow(BuildContext context) {
+  final adaptive = resolveAdaptiveContextFor(context);
+  return adaptive.isPhoneFormFactor &&
+      !adaptive.useDesktopShell &&
+      !adaptive.useRailNavigation;
 }
 
 /// Whether the Lyrics Style row exists: the desktop runtime's Now Playing

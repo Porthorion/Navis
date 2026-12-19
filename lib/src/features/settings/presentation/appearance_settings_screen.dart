@@ -233,6 +233,42 @@ class _PerformanceModeOption extends ConsumerWidget {
   }
 }
 
+/// Nav Bar Style: Icon Only, Slim Bar or Floating Capsule. The sub-line is the
+/// selected style's description.
+class _NavBarStyleOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final sub = switch (value) {
+      'iconOnly' => l10n.appearanceNavBarStyleIconOnlySub,
+      'slim' => l10n.appearanceNavBarStyleSlimSub,
+      _ => l10n.appearanceNavBarStyleCapsuleSub,
+    };
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNavBarStyleLabel,
+      description: '${l10n.appearanceNavBarStyleSub} $sub',
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('navBarStyleSelector'),
+        value: AppSettingsModel.navBarStyles.contains(value)
+            ? value
+            : 'capsule',
+        segments: <(String, String, Widget?)>[
+          ('iconOnly', l10n.appearanceNavBarStyleIconOnly, null),
+          ('slim', l10n.appearanceNavBarStyleSlim, null),
+          ('capsule', l10n.appearanceNavBarStyleCapsule, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 /// Mini Player Style: Floating or Compact. [value] and [onChanged] carry the
 /// stored [MiniDockStyle] key.
 class _MiniPlayerStyleOption extends StatelessWidget {
@@ -808,6 +844,40 @@ class _AppearancePageBody extends ConsumerWidget {
           ]),
         ],
       ),
+      // The styled bottom bar exists on the phone shell only.
+      if (showsNavBarStyleRow(context))
+        PreviewSection(
+          label: l10n.appearanceNavigationCaption,
+          stage: const MiniPlayerPreviewStage(),
+          children: <Widget>[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.navBarStyle,
+              child: _NavBarStyleOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                  ),
+                ),
+                onChanged: dao.updateNavBarStyle,
+              ),
+            ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.navHideOnScroll,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('navHideOnScrollSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.appearanceNavHideOnScrollLabel),
+                subtitle: Text(l10n.appearanceNavHideOnScrollSub),
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.navHideOnScroll ?? false,
+                  ),
+                ),
+                onChanged: dao.updateNavHideOnScroll,
+              ),
+            ),
+          ],
+        ),
       // Style and Progress belong to the touch dock; the art shape is also
       // read by the desktop Mini Player window.
       PreviewSection(

@@ -1068,6 +1068,31 @@ void main() {
       ),
     ),
 
+    // Navigation is not in the Look snapshot: no Look field changes.
+    _Control(
+      search: SettingsSearchItem.navBarStyle,
+      'Nav Bar Style: slim',
+      page: _Page.layout,
+      writers: {'updateNavBarStyle'},
+      columns: {'navBarStyle'},
+      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Slim Bar')),
+      effect: (c) =>
+          expect(c.read(appSettingsProvider).asData?.value.navBarStyle, 'slim'),
+    ),
+    _Control(
+      search: SettingsSearchItem.navHideOnScroll,
+      'Hide on Scroll',
+      page: _Page.layout,
+      writers: {'updateNavHideOnScroll'},
+      columns: {'navHideOnScroll'},
+      act: (t) =>
+          tap(t, find.byKey(const ValueKey<String>('navHideOnScrollSwitch'))),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.navHideOnScroll,
+        isTrue,
+      ),
+    ),
+
     for (final v in const ['edgeLine', 'fill', 'coverRing', 'off'])
       _Control(
         search: SettingsSearchItem.miniPlayerProgress,

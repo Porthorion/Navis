@@ -524,10 +524,8 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
     return _Stage(
       children: <Widget>[
         _Captioned(
-          // Compact is a switch, not a placement: the caption names the
-          // placement only.
-          caption: style.isDocked
-              ? l10n.appearanceMiniPlayerStyleDocked
+          caption: style.isCompact
+              ? l10n.appearanceMiniPlayerStyleCompact
               : l10n.appearanceMiniPlayerStyleFloating,
           child: _ShapeSwitcher(
             shape: '${style.name}-${progress.name}-$shape',

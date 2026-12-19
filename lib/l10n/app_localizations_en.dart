@@ -594,11 +594,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
-      'dock floating docked compact mini player';
+      'dock floating compact mini player';
+
+  @override
+  String get settingsSearchKeywordsNavBarStyle =>
+      'navigation bar tabs bottom icon only slim capsule floating docked';
+
+  @override
+  String get settingsSearchKeywordsNavHideOnScroll =>
+      'hide navigation bar scroll auto hide tabs';
 
   @override
   String get settingsSearchKeywordsMiniPlayerArtShape =>
-      'mini player cover art shape square rounded circle corners';
+      'floating shape capsule mini player cover art shape square rounded circle corners';
 
   @override
   String get settingsSearchKeywordsMiniPlayerProgress =>
@@ -5752,14 +5760,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNpArtShapeSub =>
-      'Changes the cover on Now Playing. The mini player has its own Art Shape in Layout.';
+      'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.';
 
   @override
-  String get appearanceMiniPlayerArtShapeLabel => 'Mini Player Art Shape';
+  String get appearanceMiniPlayerArtShapeLabel => 'Floating Shape';
 
   @override
   String get appearanceMiniPlayerArtShapeSub =>
-      'Changes the cover in the mini player, and its card follows it.';
+      'Shape of the floating nav and player.';
 
   @override
   String get appearanceCoverArtShapeSub =>
@@ -5854,17 +5862,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceMiniPlayerStyleSub =>
-      'The player above the navigation bar. Its card always fits around the cover.';
+      'The player above the nav bar. Its card always fits around the cover.';
 
   @override
   String get appearanceMiniPlayerStyleFloating => 'Floating';
 
   @override
   String get appearanceMiniPlayerStyleFloatingSub =>
-      'A rounded card that floats above the navigation bar.';
-
-  @override
-  String get appearanceMiniPlayerStyleDocked => 'Docked';
+      'A rounded card that floats above the nav bar.';
 
   @override
   String get appearanceMiniPlayerStyleCompact => 'Compact';
@@ -5917,6 +5922,44 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceMiniPlayerCaption => 'Mini Player';
+
+  @override
+  String get appearanceNavigationCaption => 'Navigation';
+
+  @override
+  String get appearanceNavBarStyleLabel => 'Nav Bar Style';
+
+  @override
+  String get appearanceNavBarStyleSub =>
+      'How you move between Home, Library, Search and Settings.';
+
+  @override
+  String get appearanceNavBarStyleIconOnly => 'Icon Only';
+
+  @override
+  String get appearanceNavBarStyleIconOnlySub =>
+      'Always visible, never hides. Icons only; a dot marks the page.';
+
+  @override
+  String get appearanceNavBarStyleSlim => 'Slim Bar';
+
+  @override
+  String get appearanceNavBarStyleSlimSub =>
+      'A full-width bar with a label under every icon.';
+
+  @override
+  String get appearanceNavBarStyleCapsule => 'Floating Capsule';
+
+  @override
+  String get appearanceNavBarStyleCapsuleSub =>
+      'A floating capsule. The page scrolls visibly around it.';
+
+  @override
+  String get appearanceNavHideOnScrollLabel => 'Hide on Scroll';
+
+  @override
+  String get appearanceNavHideOnScrollSub =>
+      'Hide the nav bar while scrolling down.';
 
   @override
   String get appearanceArtistCardShapeLabel => 'Artist Card Art';

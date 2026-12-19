@@ -1117,13 +1117,25 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
   ///
   /// In en, this message translates to:
-  /// **'dock floating docked compact mini player'**
+  /// **'dock floating compact mini player'**
   String get settingsSearchKeywordsMiniPlayerStyle;
+
+  /// No description provided for @settingsSearchKeywordsNavBarStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'navigation bar tabs bottom icon only slim capsule floating docked'**
+  String get settingsSearchKeywordsNavBarStyle;
+
+  /// No description provided for @settingsSearchKeywordsNavHideOnScroll.
+  ///
+  /// In en, this message translates to:
+  /// **'hide navigation bar scroll auto hide tabs'**
+  String get settingsSearchKeywordsNavHideOnScroll;
 
   /// No description provided for @settingsSearchKeywordsMiniPlayerArtShape.
   ///
   /// In en, this message translates to:
-  /// **'mini player cover art shape square rounded circle corners'**
+  /// **'floating shape capsule mini player cover art shape square rounded circle corners'**
   String get settingsSearchKeywordsMiniPlayerArtShape;
 
   /// No description provided for @settingsSearchKeywordsMiniPlayerProgress.
@@ -9030,19 +9042,19 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNpArtShapeSub.
   ///
   /// In en, this message translates to:
-  /// **'Changes the cover on Now Playing. The mini player has its own Art Shape in Layout.'**
+  /// **'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.'**
   String get appearanceNpArtShapeSub;
 
   /// No description provided for @appearanceMiniPlayerArtShapeLabel.
   ///
   /// In en, this message translates to:
-  /// **'Mini Player Art Shape'**
+  /// **'Floating Shape'**
   String get appearanceMiniPlayerArtShapeLabel;
 
   /// No description provided for @appearanceMiniPlayerArtShapeSub.
   ///
   /// In en, this message translates to:
-  /// **'Changes the cover in the mini player, and its card follows it.'**
+  /// **'Shape of the floating nav and player.'**
   String get appearanceMiniPlayerArtShapeSub;
 
   /// No description provided for @appearanceCoverArtShapeSub.
@@ -9204,7 +9216,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerStyleSub.
   ///
   /// In en, this message translates to:
-  /// **'The player above the navigation bar. Its card always fits around the cover.'**
+  /// **'The player above the nav bar. Its card always fits around the cover.'**
   String get appearanceMiniPlayerStyleSub;
 
   /// No description provided for @appearanceMiniPlayerStyleFloating.
@@ -9216,14 +9228,8 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerStyleFloatingSub.
   ///
   /// In en, this message translates to:
-  /// **'A rounded card that floats above the navigation bar.'**
+  /// **'A rounded card that floats above the nav bar.'**
   String get appearanceMiniPlayerStyleFloatingSub;
-
-  /// No description provided for @appearanceMiniPlayerStyleDocked.
-  ///
-  /// In en, this message translates to:
-  /// **'Docked'**
-  String get appearanceMiniPlayerStyleDocked;
 
   /// No description provided for @appearanceMiniPlayerStyleCompact.
   ///
@@ -9314,6 +9320,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mini Player'**
   String get appearanceMiniPlayerCaption;
+
+  /// No description provided for @appearanceNavigationCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation'**
+  String get appearanceNavigationCaption;
+
+  /// No description provided for @appearanceNavBarStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Nav Bar Style'**
+  String get appearanceNavBarStyleLabel;
+
+  /// No description provided for @appearanceNavBarStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How you move between Home, Library, Search and Settings.'**
+  String get appearanceNavBarStyleSub;
+
+  /// No description provided for @appearanceNavBarStyleIconOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon Only'**
+  String get appearanceNavBarStyleIconOnly;
+
+  /// No description provided for @appearanceNavBarStyleIconOnlySub.
+  ///
+  /// In en, this message translates to:
+  /// **'Always visible, never hides. Icons only; a dot marks the page.'**
+  String get appearanceNavBarStyleIconOnlySub;
+
+  /// No description provided for @appearanceNavBarStyleSlim.
+  ///
+  /// In en, this message translates to:
+  /// **'Slim Bar'**
+  String get appearanceNavBarStyleSlim;
+
+  /// No description provided for @appearanceNavBarStyleSlimSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A full-width bar with a label under every icon.'**
+  String get appearanceNavBarStyleSlimSub;
+
+  /// No description provided for @appearanceNavBarStyleCapsule.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating Capsule'**
+  String get appearanceNavBarStyleCapsule;
+
+  /// No description provided for @appearanceNavBarStyleCapsuleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A floating capsule. The page scrolls visibly around it.'**
+  String get appearanceNavBarStyleCapsuleSub;
+
+  /// No description provided for @appearanceNavHideOnScrollLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide on Scroll'**
+  String get appearanceNavHideOnScrollLabel;
+
+  /// No description provided for @appearanceNavHideOnScrollSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the nav bar while scrolling down.'**
+  String get appearanceNavHideOnScrollSub;
 
   /// No description provided for @appearanceArtistCardShapeLabel.
   ///
