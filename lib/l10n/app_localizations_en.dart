@@ -409,6 +409,98 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hapticsSubtitle => 'Vibration for taps and gestures.';
 
   @override
+  String get notificationsSettingsTitle => 'Notifications';
+
+  @override
+  String get notificationsSettingsSubtitle => 'Choose which messages appear';
+
+  @override
+  String get notificationsGroupConnection => 'Connection';
+
+  @override
+  String get notificationsGroupPlayback => 'Playback';
+
+  @override
+  String get notificationsGroupLibraryDownloads => 'Library And Downloads';
+
+  @override
+  String get notificationsGroupApp => 'App';
+
+  @override
+  String get notificationsLoadError =>
+      'Notification settings could not be loaded.';
+
+  @override
+  String get notificationsSaveError =>
+      'Notification settings could not be saved.';
+
+  @override
+  String get settingsSearchKeywordsNotifications =>
+      'notifications messages toasts alerts mute pop-ups notices';
+
+  @override
+  String get notificationsBackOnlineTitle => 'Back Online';
+
+  @override
+  String get notificationsBackOnlineSubtitle =>
+      'Brief message when the server is reachable again.';
+
+  @override
+  String get notificationsAddedToQueueTitle => 'Added To Queue';
+
+  @override
+  String get notificationsAddedToQueueSubtitle =>
+      'Confirms Add To Queue and Play Next.';
+
+  @override
+  String get notificationsCastingTipsTitle => 'Casting Tips';
+
+  @override
+  String get notificationsCastingTipsSubtitle =>
+      'Setup hints when you cast, such as Sonos proxy or keeping the app open.';
+
+  @override
+  String get notificationsDownloadQueuedTitle => 'Download Queued';
+
+  @override
+  String get notificationsDownloadQueuedSubtitle =>
+      'Confirms a download or re-download was added.';
+
+  @override
+  String get notificationsDownloadCompleteTitle => 'Download Complete';
+
+  @override
+  String get notificationsDownloadCompleteSubtitle =>
+      'One message when a batch of downloads finishes.';
+
+  @override
+  String get notificationsDownloadFailedTitle => 'Download Failed';
+
+  @override
+  String get notificationsDownloadFailedSubtitle =>
+      'When a background download cannot finish.';
+
+  @override
+  String get notificationsPlaylistCreatedTitle => 'Playlist Created';
+
+  @override
+  String get notificationsPlaylistCreatedSubtitle => 'Confirms a new playlist.';
+
+  @override
+  String get notificationsLookAppliedTitle => 'Look Applied';
+
+  @override
+  String get notificationsLookAppliedSubtitle =>
+      'Confirms an appearance preset was applied.';
+
+  @override
+  String get notificationsUpdateAvailableTitle => 'Update Available';
+
+  @override
+  String get notificationsUpdateAvailableSubtitle =>
+      'When a new Navis version is ready.';
+
+  @override
   String get hapticsMasterTitle => 'Haptics';
 
   @override

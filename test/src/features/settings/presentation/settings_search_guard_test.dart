@@ -32,6 +32,7 @@ import 'package:navis/src/features/settings/presentation/cache_settings_screen.d
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/notifications_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/privacy_screen.dart';
@@ -497,6 +498,13 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
   ],
   SettingsPage.haptics => [
     _case(page.name, page.location, (f) => HapticsSettingsScreen(focus: f)),
+  ],
+  SettingsPage.notifications => [
+    _case(
+      page.name,
+      page.location,
+      (f) => NotificationsSettingsScreen(focus: f),
+    ),
   ],
   SettingsPage.about => [
     _case(page.name, page.location, (f) => AboutScreen(focus: f)),

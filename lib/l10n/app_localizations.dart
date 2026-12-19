@@ -814,6 +814,168 @@ abstract class AppLocalizations {
   /// **'Vibration for taps and gestures.'**
   String get hapticsSubtitle;
 
+  /// No description provided for @notificationsSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get notificationsSettingsTitle;
+
+  /// No description provided for @notificationsSettingsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which messages appear'**
+  String get notificationsSettingsSubtitle;
+
+  /// No description provided for @notificationsGroupConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get notificationsGroupConnection;
+
+  /// No description provided for @notificationsGroupPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get notificationsGroupPlayback;
+
+  /// No description provided for @notificationsGroupLibraryDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Library And Downloads'**
+  String get notificationsGroupLibraryDownloads;
+
+  /// No description provided for @notificationsGroupApp.
+  ///
+  /// In en, this message translates to:
+  /// **'App'**
+  String get notificationsGroupApp;
+
+  /// No description provided for @notificationsLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification settings could not be loaded.'**
+  String get notificationsLoadError;
+
+  /// No description provided for @notificationsSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification settings could not be saved.'**
+  String get notificationsSaveError;
+
+  /// No description provided for @settingsSearchKeywordsNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'notifications messages toasts alerts mute pop-ups notices'**
+  String get settingsSearchKeywordsNotifications;
+
+  /// No description provided for @notificationsBackOnlineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Back Online'**
+  String get notificationsBackOnlineTitle;
+
+  /// No description provided for @notificationsBackOnlineSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Brief message when the server is reachable again.'**
+  String get notificationsBackOnlineSubtitle;
+
+  /// No description provided for @notificationsAddedToQueueTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Added To Queue'**
+  String get notificationsAddedToQueueTitle;
+
+  /// No description provided for @notificationsAddedToQueueSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms Add To Queue and Play Next.'**
+  String get notificationsAddedToQueueSubtitle;
+
+  /// No description provided for @notificationsCastingTipsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Casting Tips'**
+  String get notificationsCastingTipsTitle;
+
+  /// No description provided for @notificationsCastingTipsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup hints when you cast, such as Sonos proxy or keeping the app open.'**
+  String get notificationsCastingTipsSubtitle;
+
+  /// No description provided for @notificationsDownloadQueuedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Queued'**
+  String get notificationsDownloadQueuedTitle;
+
+  /// No description provided for @notificationsDownloadQueuedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms a download or re-download was added.'**
+  String get notificationsDownloadQueuedSubtitle;
+
+  /// No description provided for @notificationsDownloadCompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Complete'**
+  String get notificationsDownloadCompleteTitle;
+
+  /// No description provided for @notificationsDownloadCompleteSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'One message when a batch of downloads finishes.'**
+  String get notificationsDownloadCompleteSubtitle;
+
+  /// No description provided for @notificationsDownloadFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Failed'**
+  String get notificationsDownloadFailedTitle;
+
+  /// No description provided for @notificationsDownloadFailedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When a background download cannot finish.'**
+  String get notificationsDownloadFailedSubtitle;
+
+  /// No description provided for @notificationsPlaylistCreatedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist Created'**
+  String get notificationsPlaylistCreatedTitle;
+
+  /// No description provided for @notificationsPlaylistCreatedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms a new playlist.'**
+  String get notificationsPlaylistCreatedSubtitle;
+
+  /// No description provided for @notificationsLookAppliedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Look Applied'**
+  String get notificationsLookAppliedTitle;
+
+  /// No description provided for @notificationsLookAppliedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms an appearance preset was applied.'**
+  String get notificationsLookAppliedSubtitle;
+
+  /// No description provided for @notificationsUpdateAvailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Available'**
+  String get notificationsUpdateAvailableTitle;
+
+  /// No description provided for @notificationsUpdateAvailableSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When a new Navis version is ready.'**
+  String get notificationsUpdateAvailableSubtitle;
+
   /// No description provided for @hapticsMasterTitle.
   ///
   /// In en, this message translates to:

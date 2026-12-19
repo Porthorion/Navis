@@ -461,6 +461,12 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         page: SettingsPage.interface,
         adornment: interfaceHasNewOptions ? newOptionsTag : null,
       ),
+      _SettingsEntry(
+        icon: Icons.notifications_none_rounded,
+        title: l10n.notificationsSettingsTitle,
+        subtitle: l10n.notificationsSettingsSubtitle,
+        page: SettingsPage.notifications,
+      ),
       // Desktop haptics are silent, so there is nothing to set there.
       if (adaptiveContext.desktopRuntime)
         _SettingsEntry(

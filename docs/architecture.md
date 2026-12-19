@@ -4389,6 +4389,10 @@ category names, default `downloadComplete`, unknown names ignored on read;
 `AppSettingsModel.mutedNotices`, written by `SettingsRepository.setMutedNotices`).
 The shell copies the set into `AppNoticeController.muted`, the one place a
 muted notice is dropped.
+Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
+Look & Feel row, searchable per toggle) has one switch per category, grouped
+Connection, Playback, Library And Downloads, App; each switch writes the whole
+muted set through `setMutedNotices`.
 
 ### AdaptiveContext
 
