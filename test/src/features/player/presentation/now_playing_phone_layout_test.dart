@@ -118,6 +118,44 @@ void main() {
     }
   }
 
+  group('Modern radio (no info chip)', () {
+    for (final (phoneName, w, h) in _phones) {
+      for (final scale in _scales) {
+        test('$phoneName ${scale}x: fixed 20 dp title to transport gap', () {
+          final l = NowPlayingPhoneLayout.compute(
+            width: w,
+            height: _bodyHeight(h, 24),
+            textScaler: TextScaler.linear(scale),
+            isRadio: true,
+            showInfoChip: false,
+          );
+          expect(l.afterTitle, 20);
+          // The leftover height goes around the cover, never between the
+          // title and the transport.
+          expect(l.aboveArt, lessThanOrEqualTo(16 + 0.4 * l.slack + _eps));
+          expect(l.artToTitle, lessThanOrEqualTo(28 + 0.6 * l.slack + _eps));
+          if (!l.scalesUpper) {
+            expect(
+              l.upperHeight + l.lowerHeight,
+              closeTo(_bodyHeight(h, 24), _eps),
+            );
+          }
+        });
+      }
+    }
+
+    test('Classic radio keeps its range and slack share', () {
+      final classic = NowPlayingPhoneLayout.compute(
+        width: 390,
+        height: 900,
+        textScaler: TextScaler.noScaling,
+        isRadio: true,
+      );
+      expect(classic.slack, greaterThan(0));
+      expect(classic.afterTitle, closeTo(32 + 0.3 * classic.slack, _eps));
+    });
+  });
+
   test('classes follow the body height', () {
     expect(NowPlayingPhoneLayout.tierFor(574), NowPlayingPhoneTier.short);
     expect(NowPlayingPhoneLayout.tierFor(619.9), NowPlayingPhoneTier.short);

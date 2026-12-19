@@ -3275,7 +3275,13 @@ layouts keep their own geometry. With cast available the phone top bar is
   above the artwork (lowering the composition toward the thumb) and 40% between
   artwork and title. Radio, which has no info line, seek bar or action row,
   shares the slack 40/30/30 above the artwork, between artwork and title, and
-  between title and transport.
+  between title and transport. Modern (Cover First) radio (#1320) instead
+  keeps a fixed 20 dp title to transport gap (`modernRadioAfterTitleRange`)
+  (the Cover First stack sizes the cover band from the controls, so no slack
+  sits between title and transport); its title block
+  (`radioFlow`) may wrap the station title to two lines and drops an artist
+  line that repeats the title (no ICY metadata), so the title block takes its
+  natural height and the cover band follows the controls.
 - **Small screens.** The artwork may shrink below its preferred 62% of the
   width (capped at 320 dp) down to 45% (120-200 dp). On short phones only, the
   info pager is dropped when the artwork would otherwise fall below the

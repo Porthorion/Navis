@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Radio in the Modern player keeps the station title right above the controls, lets a long title wrap to two lines and shows the station name once when a stream sends no track info.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Settings search understands typos, plurals and related words, ignores filler words and matches several words across a setting\'s name, helper text and synonyms.',
         type: ChangelogEntryType.improvement,
       ),

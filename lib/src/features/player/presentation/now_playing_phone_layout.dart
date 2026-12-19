@@ -113,6 +113,13 @@ class NowPlayingPhoneLayout {
     NavisSpace.md,
     NavisSpace.xxl,
   );
+  // Modern radio: the title sits a fixed step above the transport; the
+  // leftover height goes around the cover instead (#1320).
+  static const (double, double) modernRadioAfterTitleRange = (
+    NavisSpace.lg,
+    NavisSpace.lg,
+  );
+  static const (double, double, double) modernRadioSlackShares = (0.4, 0.6, 0);
 
   /// Narrowest width that fits the larger Play button in the transport row.
   static const double largeTransportMinWidth = 380;
@@ -226,6 +233,8 @@ class NowPlayingPhoneLayout {
     bool showInfoChip = true,
   }) {
     final tier = tierFor(height);
+    // Cover First (no info chip) radio: fixed title to transport gap.
+    final modernRadio = isRadio && !showInfoChip;
     // Radio keeps the artist/album pair on two lines (its artist can be
     // several links), so its short class reuses the normal sizes.
     final foldAlbum = tier == NowPlayingPhoneTier.short && !isRadio;
@@ -278,7 +287,9 @@ class NowPlayingPhoneLayout {
         <(double, double)>[
           aboveArtRange,
           artToTitleRange,
-          if (isRadio)
+          if (modernRadio)
+            modernRadioAfterTitleRange
+          else if (isRadio)
             radioAfterTitleRange
           else if (withInfo)
             afterTitleRange
@@ -324,7 +335,9 @@ class NowPlayingPhoneLayout {
       scales = true;
     }
 
-    final shares = isRadio
+    final shares = modernRadio
+        ? modernRadioSlackShares
+        : isRadio
         ? radioSlackShares
         : (slackAboveArtShare, 1 - slackAboveArtShare, 0.0);
     double gap(int i) => gaps[i].$1 + (gaps[i].$2 - gaps[i].$1) * t;
