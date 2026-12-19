@@ -5867,10 +5867,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceMiniPlayerStyleDocked => 'Docked';
 
   @override
-  String get appearanceMiniPlayerStyleDockedSub =>
-      'A full-width strip, sitting on the navigation bar.';
-
-  @override
   String get appearanceMiniPlayerStyleCompact => 'Compact';
 
   @override

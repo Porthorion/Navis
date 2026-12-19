@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 129;
+  static const currentSchemaVersion = 130;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -490,6 +490,7 @@ class NavisDatabase extends _$NavisDatabase {
       from126To127,
       from127To128,
       from128To129,
+      from129To130,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -799,6 +800,28 @@ class NavisDatabase extends _$NavisDatabase {
         'UPDATE app_settings SET mini_player_art_shape = now_playing_art_shape',
       );
     }
+  }
+
+  /// Nav Bar Style and Hide on Scroll: two `app_settings` columns, no
+  /// backfill (the defaults are the upgrade values). Docked and Docked Compact
+  /// left Mini Player Style: they become Floating and Compact, so the user
+  /// keeps the Compact choice. Re-running changes nothing.
+  Future<void> from129To130(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'nav_bar_style')) {
+      await migrator.addColumn(appSettingsTable, appSettingsTable.navBarStyle);
+    }
+    if (!await _columnExists('app_settings', 'nav_hide_on_scroll')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.navHideOnScroll,
+      );
+    }
+    await customStatement(
+      "UPDATE app_settings SET mini_player_style = CASE mini_player_style "
+      "WHEN 'docked' THEN 'floating' WHEN 'dockedCompact' THEN 'compact' "
+      "ELSE mini_player_style END "
+      "WHERE mini_player_style IN ('docked', 'dockedCompact')",
+    );
   }
 
   /// Search ranking by Deezer popularity (`deezer.searchRanking`) is on by

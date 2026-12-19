@@ -495,10 +495,11 @@ class SettingsRepository {
         row.nowPlayingLayout,
         AppSettingsModel.nowPlayingLayouts,
       ),
-      miniPlayerStyle: _choice(
+      miniPlayerStyle: AppSettingsModel.miniPlayerStyleFromStored(
         row.miniPlayerStyle,
-        AppSettingsModel.miniPlayerStyles,
       ),
+      navBarStyle: _choice(row.navBarStyle, AppSettingsModel.navBarStyles),
+      navHideOnScroll: row.navHideOnScroll,
       miniPlayerProgress: _choice(
         row.miniPlayerProgress,
         AppSettingsModel.miniPlayerProgressStyles,

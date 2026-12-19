@@ -879,6 +879,8 @@ class SyncDiagnosticsServer {
           final nowPlayingLayout = body['nowPlayingLayout'];
           final miniPlayerStyle = body['miniPlayerStyle'];
           final miniPlayerProgress = body['miniPlayerProgress'];
+          final navBarStyle = body['navBarStyle'];
+          final navHideOnScroll = body['navHideOnScroll'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
           final sidePanelTab = body['desktopSidePanelTab'];
           final sidePanelStyle = body['desktopSidePanelStyle'];
@@ -898,6 +900,7 @@ class SyncDiagnosticsServer {
             'nowPlayingLayout': AppSettingsModel.nowPlayingLayouts,
             'miniPlayerStyle': AppSettingsModel.miniPlayerStyles,
             'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
+            'navBarStyle': AppSettingsModel.navBarStyles,
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
@@ -917,6 +920,7 @@ class SyncDiagnosticsServer {
             'albumArtColoredShade',
             'keepTitleVersionVisible',
             'desktopSidePanelOpen',
+            'navHideOnScroll',
           ]) {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
@@ -1029,6 +1033,8 @@ class SyncDiagnosticsServer {
                   'nowPlayingLayout',
                   'miniPlayerStyle',
                   'miniPlayerProgress',
+                  'navBarStyle',
+                  'navHideOnScroll',
                   'desktopSidePanelOpen',
                   'desktopSidePanelTab',
                   'desktopSidePanelStyle',
@@ -1148,6 +1154,12 @@ class SyncDiagnosticsServer {
           if (miniPlayerStyle is String) {
             await dao.updateMiniPlayerStyle(miniPlayerStyle);
           }
+          if (navBarStyle is String) {
+            await dao.updateNavBarStyle(navBarStyle);
+          }
+          if (navHideOnScroll is bool) {
+            await dao.updateNavHideOnScroll(navHideOnScroll);
+          }
           if (miniPlayerProgress is String) {
             await dao.updateMiniPlayerProgress(miniPlayerProgress);
           }
@@ -1259,6 +1271,8 @@ class SyncDiagnosticsServer {
           'nowPlayingLayout': model.nowPlayingLayout,
           'miniPlayerStyle': model.miniPlayerStyle,
           'miniPlayerProgress': model.miniPlayerProgress,
+          'navBarStyle': model.navBarStyle,
+          'navHideOnScroll': model.navHideOnScroll,
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,
           'desktopSidePanelStyle': model.desktopSidePanelStyle,

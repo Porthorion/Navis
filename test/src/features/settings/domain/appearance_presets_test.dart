@@ -281,10 +281,15 @@ void main() {
     },
   );
 
-  test('a Look keeps compact and accepts dockedCompact', () {
-    for (final key in ['compact', 'dockedCompact']) {
+  test('a saved Look maps retired Docked keys to Floating and Compact', () {
+    for (final (key, applied) in [
+      ('compact', 'compact'),
+      ('floating', 'floating'),
+      ('dockedCompact', 'compact'),
+      ('docked', 'floating'),
+    ]) {
       expect(AppearanceSnapshot.fromJson({'miniPlayerStyle': key}).toJson(), {
-        'miniPlayerStyle': key,
+        'miniPlayerStyle': applied,
       });
     }
   });

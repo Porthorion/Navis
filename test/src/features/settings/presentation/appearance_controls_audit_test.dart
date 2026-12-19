@@ -1047,34 +1047,26 @@ void main() {
       ),
     ),
 
-    // Docked is a segment; Compact is a switch (from Floating it writes
-    // `compact`).
-    for (final (name, control) in <(String, Finder Function())>[
-      (
-        'docked',
-        () => inSelector(
+    // Compact is a segment (from Floating it writes `compact`).
+    _Control(
+      search: SettingsSearchItem.miniPlayerStyle,
+      'Mini Player Style: compact',
+      page: _Page.layout,
+      writers: {'updateMiniPlayerStyle'},
+      columns: {'miniPlayerStyle'},
+      fields: {'miniPlayerStyle'},
+      act: (t) => tap(
+        t,
+        inSelector(
           'miniPlayerStyleSelector',
-          l10n.appearanceMiniPlayerStyleDocked,
+          l10n.appearanceMiniPlayerStyleCompact,
         ),
       ),
-      (
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
         'compact',
-        () => find.byKey(const ValueKey<String>('miniPlayerCompactSwitch')),
       ),
-    ])
-      _Control(
-        search: SettingsSearchItem.miniPlayerStyle,
-        'Mini Player Style: $name',
-        page: _Page.layout,
-        writers: {'updateMiniPlayerStyle'},
-        columns: {'miniPlayerStyle'},
-        fields: {'miniPlayerStyle'},
-        act: (t) => tap(t, control()),
-        effect: (c) => expect(
-          c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
-          name,
-        ),
-      ),
+    ),
 
     for (final v in const ['edgeLine', 'fill', 'coverRing', 'off'])
       _Control(

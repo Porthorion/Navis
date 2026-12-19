@@ -4411,15 +4411,20 @@ void main() {
       PlaybackSnapshot playback = _activePlayback,
     }) async {
       setAdaptiveTestViewport(tester, size);
+      // Docked is no longer a stored choice (1.6); the strip is pinned
+      // in memory. The Floating card has its own group below (S2c phase 2).
       final container = _createContainerWithDatabase(
-        overrides: _authenticatedShellOverrides(playback: playback),
+        overrides: [
+          ..._authenticatedShellOverrides(playback: playback),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: 'docked',
+              ),
+            ),
+          ),
+        ],
       );
-      // These tests describe the Docked strip; the Floating card has its own
-      // group below (S2c phase 2).
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateMiniPlayerStyle('docked');
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
@@ -4647,12 +4652,17 @@ void main() {
     }) async {
       setAdaptiveTestViewport(tester, size);
       final container = _createContainerWithDatabase(
-        overrides: _authenticatedShellOverrides(playback: playback),
+        overrides: [
+          ..._authenticatedShellOverrides(playback: playback),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: style,
+              ),
+            ),
+          ),
+        ],
       );
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateMiniPlayerStyle(style);
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
@@ -6054,7 +6064,6 @@ void main() {
       'floating': (12, 366, 64, 8, 0, 76),
       'docked': (0, 390, 64, 0, 64, 0),
       'compact': (12, 366, 56, 8, 0, 68),
-      'dockedCompact': (0, 390, 52, 0, 52, 0),
     };
     for (final MapEntry(key: style, value: t) in table.entries) {
       testWidgets('$style: card rect, bar gap and page reserve', (
@@ -6396,9 +6405,6 @@ void main() {
         ('floating', const Size(390, 844), 64.0),
         ('docked', const Size(390, 844), 64.0),
         ('compact', const Size(390, 844), 56.0),
-        ('dockedCompact', const Size(390, 844), 52.0),
-        ('dockedCompact', const Size(834, 1194), 52.0),
-        ('dockedCompact', const Size(320, 568), 52.0),
         ('floating', const Size(834, 1194), 72.0),
       ]) {
         for (final scale in [1.0, 1.3, 2.0]) {
@@ -6425,41 +6431,7 @@ void main() {
       }
     });
 
-    testWidgets('dockedCompact strip: no heart, play stays reachable', (
-      tester,
-    ) async {
-      await pumpDock(tester, style: 'dockedCompact');
-      expect(
-        find.descendant(
-          of: radioStrip(),
-          matching: find.byIcon(Icons.favorite_border),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: radioStrip(), matching: find.byTooltip('Pause')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('rail Docked treats dockedCompact as Docked (64 px)', (
-      tester,
-    ) async {
-      await pumpDock(
-        tester,
-        style: 'dockedCompact',
-        size: const Size(1194, 834),
-      );
-      expect(tester.takeException(), isNull);
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey<String>('railBottomMiniPlayer')))
-            .height,
-        64,
-      );
-    });
-
-    for (final style in ['docked', 'compact', 'dockedCompact']) {
+    for (final style in ['docked', 'compact']) {
       testWidgets('phone $style dock golden', (tester) async {
         await pumpDock(tester, style: style);
         await expectLater(

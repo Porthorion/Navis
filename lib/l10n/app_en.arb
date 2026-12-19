@@ -2810,7 +2810,6 @@
   "appearanceMiniPlayerStyleFloating": "Floating",
   "appearanceMiniPlayerStyleFloatingSub": "A rounded card that floats above the navigation bar.",
   "appearanceMiniPlayerStyleDocked": "Docked",
-  "appearanceMiniPlayerStyleDockedSub": "A full-width strip, sitting on the navigation bar.",
   "appearanceMiniPlayerStyleCompact": "Compact",
   "appearanceMiniPlayerStyleCompactSub": "A slimmer player: cover, title and play.",
   "appearanceMiniPlayerProgressLabel": "Mini Player Progress",

@@ -9225,12 +9225,6 @@ abstract class AppLocalizations {
   /// **'Docked'**
   String get appearanceMiniPlayerStyleDocked;
 
-  /// No description provided for @appearanceMiniPlayerStyleDockedSub.
-  ///
-  /// In en, this message translates to:
-  /// **'A full-width strip, sitting on the navigation bar.'**
-  String get appearanceMiniPlayerStyleDockedSub;
-
   /// No description provided for @appearanceMiniPlayerStyleCompact.
   ///
   /// In en, this message translates to:

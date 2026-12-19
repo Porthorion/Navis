@@ -2489,6 +2489,33 @@ class $AppSettingsTableTable extends AppSettingsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('floating'),
   );
+  static const VerificationMeta _navBarStyleMeta = const VerificationMeta(
+    'navBarStyle',
+  );
+  @override
+  late final GeneratedColumn<String> navBarStyle = GeneratedColumn<String>(
+    'nav_bar_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('capsule'),
+  );
+  static const VerificationMeta _navHideOnScrollMeta = const VerificationMeta(
+    'navHideOnScroll',
+  );
+  @override
+  late final GeneratedColumn<bool> navHideOnScroll = GeneratedColumn<bool>(
+    'nav_hide_on_scroll',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("nav_hide_on_scroll" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _miniPlayerProgressMeta =
       const VerificationMeta('miniPlayerProgress');
   @override
@@ -2711,6 +2738,8 @@ class $AppSettingsTableTable extends AppSettingsTable
     castKeyNoteShown,
     nowPlayingLayout,
     miniPlayerStyle,
+    navBarStyle,
+    navHideOnScroll,
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
@@ -3919,6 +3948,24 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('nav_bar_style')) {
+      context.handle(
+        _navBarStyleMeta,
+        navBarStyle.isAcceptableOrUnknown(
+          data['nav_bar_style']!,
+          _navBarStyleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('nav_hide_on_scroll')) {
+      context.handle(
+        _navHideOnScrollMeta,
+        navHideOnScroll.isAcceptableOrUnknown(
+          data['nav_hide_on_scroll']!,
+          _navHideOnScrollMeta,
+        ),
+      );
+    }
     if (data.containsKey('mini_player_progress')) {
       context.handle(
         _miniPlayerProgressMeta,
@@ -4530,6 +4577,14 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}mini_player_style'],
       )!,
+      navBarStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nav_bar_style'],
+      )!,
+      navHideOnScroll: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}nav_hide_on_scroll'],
+      )!,
       miniPlayerProgress: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}mini_player_progress'],
@@ -4965,10 +5020,18 @@ class AppSettingsTableData extends DataClass
   /// `applyNowPlayingDefaultsOnce` decides.
   final String nowPlayingLayout;
 
-  /// Mini player style: 'floating', 'docked', 'compact' (Floating plus
-  /// Compact) or 'dockedCompact' (Docked plus Compact). Default
+  /// Mini player style: 'floating' or 'compact'. Docked and Docked Compact
+  /// left the choice in 1.6: `from129To130` rewrote them to 'floating' and
+  /// 'compact', and a stored legacy key still reads that way. Default
   /// 'floating', for upgraders too.
   final String miniPlayerStyle;
+
+  /// Phone nav bar style: 'capsule' (Floating Capsule), 'slim' (Slim Bar) or
+  /// 'iconOnly' (Icon Only). Default 'capsule' for everyone, upgraders too.
+  final String navBarStyle;
+
+  /// Hide the phone nav bar while scrolling down. Default off.
+  final bool navHideOnScroll;
 
   /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
   /// 'coverRing' or 'off'. Default 'ring'.
@@ -5128,6 +5191,8 @@ class AppSettingsTableData extends DataClass
     required this.castKeyNoteShown,
     required this.nowPlayingLayout,
     required this.miniPlayerStyle,
+    required this.navBarStyle,
+    required this.navHideOnScroll,
     required this.miniPlayerProgress,
     required this.desktopSidePanelOpen,
     required this.desktopSidePanelTab,
@@ -5370,6 +5435,8 @@ class AppSettingsTableData extends DataClass
     map['cast_key_note_shown'] = Variable<bool>(castKeyNoteShown);
     map['now_playing_layout'] = Variable<String>(nowPlayingLayout);
     map['mini_player_style'] = Variable<String>(miniPlayerStyle);
+    map['nav_bar_style'] = Variable<String>(navBarStyle);
+    map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll);
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
     map['desktop_side_panel_tab'] = Variable<String>(desktopSidePanelTab);
@@ -5575,6 +5642,8 @@ class AppSettingsTableData extends DataClass
       castKeyNoteShown: Value(castKeyNoteShown),
       nowPlayingLayout: Value(nowPlayingLayout),
       miniPlayerStyle: Value(miniPlayerStyle),
+      navBarStyle: Value(navBarStyle),
+      navHideOnScroll: Value(navHideOnScroll),
       miniPlayerProgress: Value(miniPlayerProgress),
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
       desktopSidePanelTab: Value(desktopSidePanelTab),
@@ -5848,6 +5917,8 @@ class AppSettingsTableData extends DataClass
       castKeyNoteShown: serializer.fromJson<bool>(json['castKeyNoteShown']),
       nowPlayingLayout: serializer.fromJson<String>(json['nowPlayingLayout']),
       miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
+      navBarStyle: serializer.fromJson<String>(json['navBarStyle']),
+      navHideOnScroll: serializer.fromJson<bool>(json['navHideOnScroll']),
       miniPlayerProgress: serializer.fromJson<String>(
         json['miniPlayerProgress'],
       ),
@@ -6064,6 +6135,8 @@ class AppSettingsTableData extends DataClass
       'castKeyNoteShown': serializer.toJson<bool>(castKeyNoteShown),
       'nowPlayingLayout': serializer.toJson<String>(nowPlayingLayout),
       'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
+      'navBarStyle': serializer.toJson<String>(navBarStyle),
+      'navHideOnScroll': serializer.toJson<bool>(navHideOnScroll),
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
       'desktopSidePanelTab': serializer.toJson<String>(desktopSidePanelTab),
@@ -6210,6 +6283,8 @@ class AppSettingsTableData extends DataClass
     bool? castKeyNoteShown,
     String? nowPlayingLayout,
     String? miniPlayerStyle,
+    String? navBarStyle,
+    bool? navHideOnScroll,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
@@ -6430,6 +6505,8 @@ class AppSettingsTableData extends DataClass
     castKeyNoteShown: castKeyNoteShown ?? this.castKeyNoteShown,
     nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
     miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+    navBarStyle: navBarStyle ?? this.navBarStyle,
+    navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
     desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
@@ -6838,6 +6915,12 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: data.miniPlayerStyle.present
           ? data.miniPlayerStyle.value
           : this.miniPlayerStyle,
+      navBarStyle: data.navBarStyle.present
+          ? data.navBarStyle.value
+          : this.navBarStyle,
+      navHideOnScroll: data.navHideOnScroll.present
+          ? data.navHideOnScroll.value
+          : this.navHideOnScroll,
       miniPlayerProgress: data.miniPlayerProgress.present
           ? data.miniPlayerProgress.value
           : this.miniPlayerProgress,
@@ -7008,6 +7091,8 @@ class AppSettingsTableData extends DataClass
           ..write('castKeyNoteShown: $castKeyNoteShown, ')
           ..write('nowPlayingLayout: $nowPlayingLayout, ')
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
+          ..write('navBarStyle: $navBarStyle, ')
+          ..write('navHideOnScroll: $navHideOnScroll, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
@@ -7156,6 +7241,8 @@ class AppSettingsTableData extends DataClass
     castKeyNoteShown,
     nowPlayingLayout,
     miniPlayerStyle,
+    navBarStyle,
+    navHideOnScroll,
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
@@ -7312,6 +7399,8 @@ class AppSettingsTableData extends DataClass
           other.castKeyNoteShown == this.castKeyNoteShown &&
           other.nowPlayingLayout == this.nowPlayingLayout &&
           other.miniPlayerStyle == this.miniPlayerStyle &&
+          other.navBarStyle == this.navBarStyle &&
+          other.navHideOnScroll == this.navHideOnScroll &&
           other.miniPlayerProgress == this.miniPlayerProgress &&
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
           other.desktopSidePanelTab == this.desktopSidePanelTab &&
@@ -7457,6 +7546,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<bool> castKeyNoteShown;
   final Value<String> nowPlayingLayout;
   final Value<String> miniPlayerStyle;
+  final Value<String> navBarStyle;
+  final Value<bool> navHideOnScroll;
   final Value<String> miniPlayerProgress;
   final Value<bool> desktopSidePanelOpen;
   final Value<String> desktopSidePanelTab;
@@ -7600,6 +7691,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.castKeyNoteShown = const Value.absent(),
     this.nowPlayingLayout = const Value.absent(),
     this.miniPlayerStyle = const Value.absent(),
+    this.navBarStyle = const Value.absent(),
+    this.navHideOnScroll = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
@@ -7744,6 +7837,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.castKeyNoteShown = const Value.absent(),
     this.nowPlayingLayout = const Value.absent(),
     this.miniPlayerStyle = const Value.absent(),
+    this.navBarStyle = const Value.absent(),
+    this.navHideOnScroll = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
@@ -7888,6 +7983,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<bool>? castKeyNoteShown,
     Expression<String>? nowPlayingLayout,
     Expression<String>? miniPlayerStyle,
+    Expression<String>? navBarStyle,
+    Expression<bool>? navHideOnScroll,
     Expression<String>? miniPlayerProgress,
     Expression<bool>? desktopSidePanelOpen,
     Expression<String>? desktopSidePanelTab,
@@ -8101,6 +8198,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (castKeyNoteShown != null) 'cast_key_note_shown': castKeyNoteShown,
       if (nowPlayingLayout != null) 'now_playing_layout': nowPlayingLayout,
       if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
+      if (navBarStyle != null) 'nav_bar_style': navBarStyle,
+      if (navHideOnScroll != null) 'nav_hide_on_scroll': navHideOnScroll,
       if (miniPlayerProgress != null)
         'mini_player_progress': miniPlayerProgress,
       if (desktopSidePanelOpen != null)
@@ -8252,6 +8351,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<bool>? castKeyNoteShown,
     Value<String>? nowPlayingLayout,
     Value<String>? miniPlayerStyle,
+    Value<String>? navBarStyle,
+    Value<bool>? navHideOnScroll,
     Value<String>? miniPlayerProgress,
     Value<bool>? desktopSidePanelOpen,
     Value<String>? desktopSidePanelTab,
@@ -8433,6 +8534,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       castKeyNoteShown: castKeyNoteShown ?? this.castKeyNoteShown,
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+      navBarStyle: navBarStyle ?? this.navBarStyle,
+      navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
@@ -8950,6 +9053,12 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (miniPlayerStyle.present) {
       map['mini_player_style'] = Variable<String>(miniPlayerStyle.value);
     }
+    if (navBarStyle.present) {
+      map['nav_bar_style'] = Variable<String>(navBarStyle.value);
+    }
+    if (navHideOnScroll.present) {
+      map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll.value);
+    }
     if (miniPlayerProgress.present) {
       map['mini_player_progress'] = Variable<String>(miniPlayerProgress.value);
     }
@@ -9130,6 +9239,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('castKeyNoteShown: $castKeyNoteShown, ')
           ..write('nowPlayingLayout: $nowPlayingLayout, ')
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
+          ..write('navBarStyle: $navBarStyle, ')
+          ..write('navHideOnScroll: $navHideOnScroll, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
@@ -39091,6 +39202,8 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<bool> castKeyNoteShown,
       Value<String> nowPlayingLayout,
       Value<String> miniPlayerStyle,
+      Value<String> navBarStyle,
+      Value<bool> navHideOnScroll,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
@@ -39236,6 +39349,8 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<bool> castKeyNoteShown,
       Value<String> nowPlayingLayout,
       Value<String> miniPlayerStyle,
+      Value<String> navBarStyle,
+      Value<bool> navHideOnScroll,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
@@ -39928,6 +40043,16 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get miniPlayerStyle => $composableBuilder(
     column: $table.miniPlayerStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get navBarStyle => $composableBuilder(
+    column: $table.navBarStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get navHideOnScroll => $composableBuilder(
+    column: $table.navHideOnScroll,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40654,6 +40779,16 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get navBarStyle => $composableBuilder(
+    column: $table.navBarStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get navHideOnScroll => $composableBuilder(
+    column: $table.navHideOnScroll,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => ColumnOrderings(column),
@@ -41367,6 +41502,16 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get navBarStyle => $composableBuilder(
+    column: $table.navBarStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get navHideOnScroll => $composableBuilder(
+    column: $table.navHideOnScroll,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => column,
@@ -41579,6 +41724,8 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> castKeyNoteShown = const Value.absent(),
                 Value<String> nowPlayingLayout = const Value.absent(),
                 Value<String> miniPlayerStyle = const Value.absent(),
+                Value<String> navBarStyle = const Value.absent(),
+                Value<bool> navHideOnScroll = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
@@ -41724,6 +41871,8 @@ class $$AppSettingsTableTableTableManager
                 castKeyNoteShown: castKeyNoteShown,
                 nowPlayingLayout: nowPlayingLayout,
                 miniPlayerStyle: miniPlayerStyle,
+                navBarStyle: navBarStyle,
+                navHideOnScroll: navHideOnScroll,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
@@ -41875,6 +42024,8 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> castKeyNoteShown = const Value.absent(),
                 Value<String> nowPlayingLayout = const Value.absent(),
                 Value<String> miniPlayerStyle = const Value.absent(),
+                Value<String> navBarStyle = const Value.absent(),
+                Value<bool> navHideOnScroll = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
@@ -42020,6 +42171,8 @@ class $$AppSettingsTableTableTableManager
                 castKeyNoteShown: castKeyNoteShown,
                 nowPlayingLayout: nowPlayingLayout,
                 miniPlayerStyle: miniPlayerStyle,
+                navBarStyle: navBarStyle,
+                navHideOnScroll: navHideOnScroll,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,

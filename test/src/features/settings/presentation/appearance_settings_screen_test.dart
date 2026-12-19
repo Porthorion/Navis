@@ -2852,81 +2852,43 @@ void main() {
       return row!.miniPlayerStyle;
     }
 
-    testWidgets('phone Layout shows two segments and the Compact switch', (
+    testWidgets('phone Layout shows two segments, Floating and Compact', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1400));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
       final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments.map((s) => s.value), ['floating', 'docked']);
+      expect(button.segments.map((s) => s.value), ['floating', 'compact']);
       expect(button.selected, {'floating'});
       expect(
         find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
         findsOneWidget,
       );
-      expect(tester.widget<SwitchListTile>(compactSwitch).value, isFalse);
-      expect(find.text(l10n.appearanceMiniPlayerStyleCompact), findsOneWidget);
-      expect(
-        find.text(l10n.appearanceMiniPlayerStyleCompactSub),
-        findsOneWidget,
-      );
-      expect(
-        l10n.appearanceMiniPlayerStyleCompactSub,
-        'A slimmer player: cover, title and play.',
-      );
+      expect(compactSwitch, findsNothing);
     });
 
-    testWidgets('a stored compact reads as Floating plus the switch on', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
-      await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-        miniPlayerStyle: 'compact',
-      );
-      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
-        'floating',
+    // Legacy keys are mapped by the repository, so only these reach the UI.
+    for (final (stored, selected) in <(String, String)>[
+      ('compact', 'compact'),
+      ('floating', 'floating'),
+    ]) {
+      testWidgets('a stored $stored selects $selected', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 1400));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          miniPlayerStyle: stored,
+        );
+        expect(tester.widget<SegmentedButton<String>>(selector).selected, {
+          selected,
+        });
       });
-      expect(tester.widget<SwitchListTile>(compactSwitch).value, isTrue);
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
-        findsOneWidget,
-      );
-    });
+    }
 
-    testWidgets('a stored dockedCompact reads as Docked plus the switch on', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
-      await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-        miniPlayerStyle: 'dockedCompact',
-      );
-      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
-        'docked',
-      });
-      expect(tester.widget<SwitchListTile>(compactSwitch).value, isTrue);
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleDockedSub),
-        findsOneWidget,
-      );
-    });
-
-    // (stored style, tapped control, key written): the segments move the
-    // placement and keep Compact; the switch flips Compact and keeps the
-    // placement.
     for (final (from, tap, to) in <(String, String, String)>[
-      ('floating', 'docked', 'docked'),
-      ('floating', 'switch', 'compact'),
-      ('docked', 'floating', 'floating'),
-      ('docked', 'switch', 'dockedCompact'),
-      ('compact', 'docked', 'dockedCompact'),
-      ('compact', 'switch', 'floating'),
-      ('dockedCompact', 'floating', 'compact'),
-      ('dockedCompact', 'switch', 'docked'),
+      ('floating', 'compact', 'compact'),
+      ('compact', 'floating', 'floating'),
     ]) {
       testWidgets('$from: tapping $tap writes $to', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2400));
@@ -2936,16 +2898,14 @@ void main() {
           miniPlayerStyle: from,
         );
         await tester.tap(
-          tap == 'switch'
-              ? compactSwitch
-              : find.descendant(
-                  of: selector,
-                  matching: find.text(
-                    tap == 'docked'
-                        ? l10n.appearanceMiniPlayerStyleDocked
-                        : l10n.appearanceMiniPlayerStyleFloating,
-                  ),
-                ),
+          find.descendant(
+            of: selector,
+            matching: find.text(
+              tap == 'compact'
+                  ? l10n.appearanceMiniPlayerStyleCompact
+                  : l10n.appearanceMiniPlayerStyleFloating,
+            ),
+          ),
         );
         expect(await storedStyle(tester, container), to);
       });

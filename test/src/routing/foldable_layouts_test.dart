@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart' show RenderBox, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -787,17 +788,22 @@ void main() {
     _testApp('tapping a letter on the rail still scrolls the grid there', (
       tester,
     ) async {
-      final container = await _pumpApp(tester, _duoPortrait);
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateArtistViewMode('grid');
       // The alphabet rail runs under a Floating tablet card until the tablet
-      // page branches are padded (S2c phase 3): pin the strip it was written for.
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateMiniPlayerStyle('docked');
+      // page branches are padded (S2c phase 3): pin the strip it was written
+      // for (Docked is no longer stored, so in memory; Artists default grid).
+      await _pumpApp(
+        tester,
+        _duoPortrait,
+        extraOverrides: [
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: 'docked',
+              ),
+            ),
+          ),
+        ],
+      );
       await _go(tester, AppRoutes.librarySection('artists'));
       await _settle(tester);
 
@@ -2391,11 +2397,19 @@ void main() {
     _testApp('docked: the panel is never clipped by the right system inset', (
       tester,
     ) async {
-      final container = await _pumpApp(tester, _duoFolded);
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateMiniPlayerStyle('docked');
+      await _pumpApp(
+        tester,
+        _duoFolded,
+        extraOverrides: [
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: 'docked',
+              ),
+            ),
+          ),
+        ],
+      );
       await _settle(tester, 10);
 
       await dragCardUp(tester, 24);

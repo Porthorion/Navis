@@ -2907,17 +2907,17 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
-  no heart, 48 px hit targets), Docked today's full-width 64 px strip. Compact
-  is a switch on either placement (Settings shows Floating | Docked plus a
-  Compact switch); the stored key encodes the pair in the one text column:
-  `floating`, `compact` (Floating + Compact), `docked`, `dockedCompact`
-  (Docked + Compact, a 52 px strip with a 40 px cover; the rail's Docked strip
-  ignores Compact and stays 64). `MiniDockStyle.isDocked`, `isCompact` and
-  `MiniDockStyle.of(docked:, compact:)` read and build the pair; never compare
-  against a single value. An older build reads `dockedCompact` as Floating. The card
+  no heart, 48 px hit targets). Settings shows Floating | Compact; the stored
+  key is `floating` or `compact`. Docked and Docked Compact left the choice in
+  1.6 (schema 130, `from129To130`, rewrote them to `floating` and `compact`;
+  `AppSettingsModel.miniPlayerStyleFromStored` and the Look decoder map a
+  stored legacy key the same way). `MiniDockStyle.docked` stays for the
+  desktop, rail and compact-wide strips, which are always flat. Schema 130
+  also adds `nav_bar_style` (`capsule` default, `slim`, `iconOnly`) and
+  `nav_hide_on_scroll` (off); the diagnostics API reads and writes both. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Mini
   Player Art Shape and stays concentric. Floating cards have a slot (76 / 68 px with
-  Compact) instead of Docked's reserve (64 px, 52 with Compact); with no navigation bar below (Android
+  Compact) instead of Docked's reserve (64 px); with no navigation bar below (Android
   side-strip layouts) the card also clears the system gesture area
   (`gestureFloor`, at least 24 px, less the view padding so the keyboard never
   changes the slot).
@@ -2934,7 +2934,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     veil absorbs taps in the slot only (the card's gaps), so rows in the halo
     stay tappable. Settings and Search draw the same halo around their page
     card (`DockFieldCard`), and a list ending above it pads its end by
-    `kDockHaloReach`. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
+    `kDockHaloReach`. Docked (64 px reserve) and desktop keep padding 0,
     byte-identical.
   - **Docked = one flat block (SM2 P3).** On Settings and Search the Docked and
     Docked + Compact strip merges with the page field the same way (`mergedDock`

@@ -904,7 +904,7 @@ void main() {
 
   // SM2 P3: Docked (D) and Docked + Compact (DC) draw one flat block: the page
   // field row on the same fill as the strip, a hairline between them.
-  const docks = <(String, double)>[('docked', 64), ('dockedCompact', 52)];
+  const docks = <(String, double)>[('docked', 64)];
   final reserveFinder = find.byKey(
     const ValueKey<String>('bottomNavPlayerReserve'),
   );
@@ -931,7 +931,6 @@ void main() {
   for (final (style, expected) in <(String, double)>[
     ('floating', kDockHaloReach),
     ('docked', 0.0),
-    ('dockedCompact', 0.0),
   ]) {
     _testApp('phone 390x844 $style settings: list end pad is $expected', (
       tester,
@@ -1160,7 +1159,7 @@ void main() {
     await _settle(tester, 15);
     goTo(tester, AppRoutes.home);
     await _settle(tester, 15);
-    for (final style in <String>['docked', 'dockedCompact', 'floating']) {
+    for (final style in <String>['docked', 'floating']) {
       settings.add(base.copyWith(miniPlayerStyle: style));
       await _settle(tester, 15);
       expect(tester.takeException(), isNull);
@@ -1176,12 +1175,6 @@ void main() {
 
   for (final (name, style, route, kb) in <(String, String, String, double)>[
     ('settings_one_dock_docked', 'docked', AppRoutes.settings, 0),
-    (
-      'settings_one_dock_docked_compact',
-      'dockedCompact',
-      AppRoutes.settings,
-      0,
-    ),
     ('search_one_dock_docked_keyboard', 'docked', AppRoutes.search, 300),
   ]) {
     _testApp('phone 390x844 $name golden', (tester) async {

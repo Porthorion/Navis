@@ -1132,6 +1132,18 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the phone nav bar style.
+  Future<void> updateNavBarStyle(String style) {
+    return _writeSettings(AppSettingsTableCompanion(navBarStyle: Value(style)));
+  }
+
+  /// Targeted update for Hide on Scroll.
+  Future<void> updateNavHideOnScroll(bool enabled) {
+    return _writeSettings(
+      AppSettingsTableCompanion(navHideOnScroll: Value(enabled)),
+    );
+  }
+
   /// Targeted update for the mini player progress display.
   Future<void> updateMiniPlayerProgress(String progress) {
     return _writeSettings(

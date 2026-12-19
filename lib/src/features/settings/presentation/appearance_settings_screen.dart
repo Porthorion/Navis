@@ -233,8 +233,8 @@ class _PerformanceModeOption extends ConsumerWidget {
   }
 }
 
-/// Mini Player Style: Floating or Docked, plus a Compact switch for either.
-/// [value] and [onChanged] carry the stored [MiniDockStyle] key.
+/// Mini Player Style: Floating or Compact. [value] and [onChanged] carry the
+/// stored [MiniDockStyle] key.
 class _MiniPlayerStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -245,42 +245,22 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final style = MiniDockStyle.fromKey(value);
-    final sub = style.isDocked
-        ? l10n.appearanceMiniPlayerStyleDockedSub
+    final sub = style.isCompact
+        ? l10n.appearanceMiniPlayerStyleCompactSub
         : l10n.appearanceMiniPlayerStyleFloatingSub;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        AppearanceChoiceSection(
-          title: l10n.appearanceMiniPlayerStyleLabel,
-          description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
-          insetSelector: false,
-          selector: FullWidthSegments(
-            selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
-            value: style.isDocked ? 'docked' : 'floating',
-            segments: <(String, String, Widget?)>[
-              ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
-              ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
-            ],
-            onChanged: (placement) => onChanged(
-              MiniDockStyle.of(
-                docked: placement == 'docked',
-                compact: style.isCompact,
-              ).name,
-            ),
-          ),
-        ),
-        NavisSwitchListTile(
-          key: const ValueKey<String>('miniPlayerCompactSwitch'),
-          contentPadding: appearanceSwitchPadding(context),
-          title: Text(l10n.appearanceMiniPlayerStyleCompact),
-          subtitle: Text(l10n.appearanceMiniPlayerStyleCompactSub),
-          value: style.isCompact,
-          onChanged: (compact) => onChanged(
-            MiniDockStyle.of(docked: style.isDocked, compact: compact).name,
-          ),
-        ),
-      ],
+    return AppearanceChoiceSection(
+      title: l10n.appearanceMiniPlayerStyleLabel,
+      description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
+        value: style.isCompact ? 'compact' : 'floating',
+        segments: <(String, String, Widget?)>[
+          ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
+          ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
+        ],
+        onChanged: onChanged,
+      ),
     );
   }
 }
