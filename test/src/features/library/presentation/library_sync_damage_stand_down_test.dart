@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/library_sync_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -98,6 +99,23 @@ void main() {
   group('catch paths', backlogTests);
 
   test(
+    'a stand-down returns the damage deferral, not a leftover success',
+    () async {
+      final controller =
+          container.read(librarySyncControllerProvider.notifier) as _Controller;
+      controller.markSucceeded();
+      for (final result in [
+        await controller.syncIfStale(),
+        await controller.syncNow(),
+      ]) {
+        expect(result.status, LibrarySyncStatus.deferred);
+        expect(result.planReason, 'databaseDamaged');
+      }
+      expect(engine.requests, isEmpty);
+    },
+  );
+
+  test(
     'a damage deferral is not left showing once the damage clears',
     () async {
       final controller =
@@ -117,6 +135,12 @@ void main() {
 }
 
 class _Controller extends LibrarySyncController {
+  void markSucceeded() => state = LibrarySyncState(
+    status: LibrarySyncStatus.succeeded,
+    stage: LibrarySyncStage.completed,
+    completedAt: DateTime.utc(2026, 12, 19),
+  );
+
   void deferForDamage() => state = const LibrarySyncState(
     status: LibrarySyncStatus.deferred,
     stage: LibrarySyncStage.completed,
@@ -143,6 +167,15 @@ class _Backlog extends DamagedDatabaseFake {
 class _ScriptedSyncDao extends LibrarySyncDao {
   _ScriptedSyncDao(super.attachedDatabase);
   final pendingWork = StreamController<int>.broadcast();
+
+  /// Thrown by every state read once set: the damage a running sync meets.
+  Object? failure;
+
+  @override
+  Future<LibrarySyncStateTableData> getOrCreateState(int serverId) async {
+    if (failure case final failure?) throw failure;
+    return super.getOrCreateState(serverId);
+  }
 
   @override
   Stream<int> watchPendingWork(int serverId) => pendingWork.stream;
@@ -225,6 +258,69 @@ void backlogTests() {
     });
     expect(errors, hasLength(1));
   });
+
+  /// A sync that is running when the damage lands: its first request marks the
+  /// database damaged (every state read now throws) and ends as [end]
+  /// says; later requests succeed.
+  Future<void> midRunDamage(Future<LibrarySyncState> Function() end) async {
+    final database = _Backlog(real, damaged: false);
+    var calls = 0;
+    final damaging = StubLibrarySyncEngine((request, {onProgress}) async {
+      if (calls++ > 0) {
+        return LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+          completedAt: DateTime.utc(2026, 12, 19),
+        );
+      }
+      database.damageValue = DamagedDatabaseFake.testDamage();
+      database.librarySyncDao.failure = DatabaseDamagedException(
+        DamagedDatabaseFake.testDamage(),
+      );
+      return end();
+    });
+    final errors = await collectUncaught(() async {
+      final container = _containerFor(database, damaging);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final state = container.read(librarySyncControllerProvider);
+      expect(damaging.requests, hasLength(1));
+      expect(state.status, LibrarySyncStatus.deferred);
+      expect(state.planReason, 'databaseDamaged');
+      expect(state.errorMessage, isNull);
+
+      database.librarySyncDao.failure = null;
+      database.damageValue = null;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final repaired = container.read(librarySyncControllerProvider);
+      expect(repaired.status, isNot(LibrarySyncStatus.deferred));
+      expect(repaired.status, isNot(LibrarySyncStatus.failed));
+      expect(
+        damaging.requests.length,
+        greaterThanOrEqualTo(2),
+        reason: 'the next sync ran',
+      );
+    });
+    expect(errors, isEmpty);
+  }
+
+  test(
+    'damage during a running sync ends as a deferral and resumes after repair',
+    () => midRunDamage(
+      () async => const LibrarySyncState(
+        status: LibrarySyncStatus.deferred,
+        stage: LibrarySyncStage.completed,
+        planReason: 'databaseDamaged',
+      ),
+    ),
+  );
+
+  test(
+    'a damage error thrown out of a running sync is a deferral, not a failure',
+    () => midRunDamage(
+      () async =>
+          throw DatabaseDamagedException(DamagedDatabaseFake.testDamage()),
+    ),
+  );
 
   test('the startup pass resumes once per repair', () async {
     final database = _Backlog(real);

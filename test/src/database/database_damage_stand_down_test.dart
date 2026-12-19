@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../helpers/damaged_database_fakes.dart';
@@ -21,18 +22,53 @@ void main() {
     expect(isDatabaseDamageError(error, healthy), isTrue);
   });
 
-  test('corruption and closed connections count only while damage is set', () {
-    for (final error in <Object>[corrupt, StateError('database closed')]) {
+  test('corruption is a damage error even before the damage is confirmed', () {
+    final notadb = SqliteException(extendedResultCode: 26, message: 'x');
+    for (final error in <Object>[corrupt, notadb]) {
       expect(isDatabaseDamageError(error, damaged), isTrue);
-      expect(isDatabaseDamageError(error, healthy), isFalse);
+      expect(isDatabaseDamageError(error, healthy), isTrue);
     }
+  });
+
+  test('a closed connection counts only while damage is set', () {
+    final closed = StateError('database closed');
+    expect(isDatabaseDamageError(closed, damaged), isTrue);
+    expect(isDatabaseDamageError(closed, healthy), isFalse);
     expect(isDatabaseDamageError(ArgumentError('x'), damaged), isFalse);
+    expect(
+      isDatabaseDamageError(
+        SqliteException(extendedResultCode: 5, message: 'busy'),
+        damaged,
+      ),
+      isFalse,
+    );
   });
 
   test('standing down follows the damage, not the error, without one', () {
     expect(databaseStandsDown(damaged, 'test'), isTrue);
     expect(databaseStandsDown(healthy, 'test'), isFalse);
-    expect(databaseStandsDown(healthy, 'test', corrupt), isFalse);
+    expect(databaseStandsDown(healthy, 'test', corrupt), isTrue);
+    expect(databaseStandsDown(healthy, 'test', ArgumentError('x')), isFalse);
     expect(databaseStandsDown(damaged, 'test', corrupt), isTrue);
+  });
+
+  test('each subsystem logs its stand-down once per damage record', () {
+    AppLogger.debugResetRecentLogs();
+    final record = ValueNotifier<DatabaseDamage?>(
+      DamagedDatabaseFake.testDamage(),
+    );
+    for (var i = 0; i < 3; i++) {
+      databaseStandsDown(record, 'sync');
+      databaseStandsDown(record, 'downloads');
+      databaseStandsDown(record, 'queue restore');
+    }
+    final log = AppLogger.redactedRecentLogs(header: const []);
+    for (final what in ['sync', 'downloads', 'queue restore']) {
+      expect(
+        'Database damaged: $what stands down'.allMatches(log),
+        hasLength(1),
+        reason: what,
+      );
+    }
   });
 }

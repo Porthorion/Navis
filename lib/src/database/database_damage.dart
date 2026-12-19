@@ -131,24 +131,24 @@ class DatabaseDamagedException implements Exception {
   String toString() => 'DatabaseDamagedException(code ${damage.code})';
 }
 
-/// Whether [error] comes from a database that [damage] reports as damaged:
-/// the executor's own [DatabaseDamagedException], or, while damage is set,
-/// corruption (code 11/26) or a closed connection from a statement already in
-/// flight when the file was condemned. Never true while no damage is set, so a
-/// healthy database's errors are never hidden.
+/// Whether [error] comes from a damaged database: the executor's own
+/// [DatabaseDamagedException]; corruption (code 11/26), which is never a normal
+/// error and may arrive before the executor has confirmed the damage; or,
+/// while damage is set, a closed connection from a statement already in flight
+/// when the file was condemned.
 bool isDatabaseDamageError(
   Object error,
   ValueListenable<DatabaseDamage?> damage,
 ) =>
     error is DatabaseDamagedException ||
-    (damage.value != null &&
-        (isDatabaseCorruption(error) || error is StateError));
+    isDatabaseCorruption(error) ||
+    (damage.value != null && error is StateError);
 
-final _announced = Expando<bool>('database damage stand-down');
+final _announced = Expando<Set<String>>('database damage stand-down');
 
 /// Whether a background path must stand down: [error] is a damage error, or,
 /// without [error], damage is set. Silent self-healing: the repair page is the
-/// only surface, so this only logs, once per damage record.
+/// only surface, so this only logs, once per damage record and [what].
 bool databaseStandsDown(
   ValueListenable<DatabaseDamage?> damage,
   String what, [
@@ -158,8 +158,7 @@ bool databaseStandsDown(
   if (error == null ? record == null : !isDatabaseDamageError(error, damage)) {
     return false;
   }
-  if (record != null && _announced[record] == null) {
-    _announced[record] = true;
+  if (record != null && (_announced[record] ??= <String>{}).add(what)) {
     AppLogger.info('Database damaged: $what stands down until it is repaired.');
   }
   return true;

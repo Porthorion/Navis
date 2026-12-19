@@ -593,13 +593,13 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       );
 
   Future<LibrarySyncState> syncIfStale() {
-    if (_standDownForDamage()) return Future.value(state);
+    if (_standDownForDamage()) return Future.value(databaseDamageDeferral);
     final active = _activeAutomaticCheck;
     if (active != null) {
       return active;
     }
     final task = _runAutomaticCheckIfDue().onError<Object>((error, stack) {
-      if (_standDownForDamage(error)) return state;
+      if (_standDownForDamage(error)) return databaseDamageDeferral;
       Error.throwWithStackTrace(error, stack);
     });
     _activeAutomaticCheck = task;
@@ -1809,7 +1809,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // The last run in the chain must leave a final status: runs publish
     // nothing while a successor is queued, and a throw or early return skips
     // their own terminal publish (#890).
-    void finish(LibrarySyncStatus status, {bool failed = false}) {
+    void finish(
+      LibrarySyncStatus status, {
+      bool failed = false,
+      bool damaged = false,
+    }) {
       if (!identical(_activeCatalogSync, task)) return;
       _activeCatalogSync = null;
       _activeCatalogSyncPriority = null;
@@ -1820,6 +1824,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         completedAt: DateTime.now(),
         failureCategory: failed ? 'sync' : null,
         errorMessage: failed ? librarySyncFailureMessage : null,
+        planReason: damaged ? databaseDamageDeferral.planReason : null,
       );
       unawaited(ref.read(librarySyncNotifierProvider).dismissProgress());
     }
@@ -1830,6 +1835,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         return result;
       },
       onError: (Object error, StackTrace stack) {
+        // The damage surfacing mid-run is a stand-down, not a failed sync.
+        if (_standDownForDamage(error)) {
+          finish(LibrarySyncStatus.deferred, damaged: true);
+          return databaseDamageDeferral;
+        }
         finish(LibrarySyncStatus.failed, failed: true);
         Error.throwWithStackTrace(error, stack);
       },
@@ -1880,7 +1890,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     required SyncRunOrigin repairOrigin,
     HeldDeletionConfirmation? confirmation,
   }) async {
-    if (_standDownForDamage()) return state;
+    if (_standDownForDamage()) return databaseDamageDeferral;
     final engine = ref.read(librarySyncEngineProvider);
     final notifier = ref.read(librarySyncNotifierProvider);
     final generation = _sessionGeneration;
@@ -1973,6 +1983,18 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // has reset this controller for the next session: do not overwrite it.
     if (!ref.mounted || generation != _sessionGeneration) {
       return result;
+    }
+    // Damage landed during the run: publish the stand-down before any further
+    // database read, which would throw.
+    if (result.planReason == databaseDamageDeferral.planReason) {
+      state = state.copyWith(
+        status: LibrarySyncStatus.deferred,
+        stage: LibrarySyncStage.completed,
+        planReason: result.planReason,
+        clearErrorMessage: true,
+      );
+      unawaited(notifier.dismissProgress());
+      return databaseDamageDeferral;
     }
     if (completingSetup &&
         (isCompletedInitialSyncRun(result) ||

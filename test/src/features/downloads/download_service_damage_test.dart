@@ -13,6 +13,7 @@ import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 
@@ -43,6 +44,22 @@ class _ScriptedQueueDao extends DownloadQueueDao {
   _ScriptedQueueDao(super.attachedDatabase);
   final changes = StreamController<List<DownloadQueueTableData>>.broadcast();
   void Function()? beforeQueuedItems;
+
+  /// How many rows each `requeueStuckDownloads` call put back.
+  final requeued = <int>[];
+
+  @override
+  Future<int> requeueStuckDownloads({
+    bool keepJournaled = false,
+    Iterable<int> except = const <int>[],
+  }) async {
+    final count = await super.requeueStuckDownloads(
+      keepJournaled: keepJournaled,
+      except: except,
+    );
+    requeued.add(count);
+    return count;
+  }
 
   @override
   Stream<List<DownloadQueueTableData>> watchQueue() {
@@ -212,6 +229,31 @@ void main() {
       expect(damage.listeners, 0);
     }
     expect(settingsDao.starts, 1, reason: 'a running service is not restarted');
+  });
+
+  test('rows a worker left downloading are requeued on resume', () async {
+    damage.value = null;
+    await service.start();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+      SongsTableCompanion.insert(id: 'song-1', title: 'Test Song'),
+    ]);
+    // A worker running when the damage hit never got to write its result.
+    await queueDao.enqueue(
+      DownloadQueueTableCompanion.insert(
+        songId: const Value('song-1'),
+        status: DownloadStatus.downloading,
+        addedAt: DateTime(2026, 12, 19),
+      ),
+    );
+    queueDao.requeued.clear();
+    damage.value = DamagedDatabaseFake.testDamage();
+    await service.processQueuedDownloads();
+    expect(queueDao.requeued, isEmpty, reason: 'nothing runs while damaged');
+
+    damage.value = null;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(queueDao.requeued, [1]);
   });
 
   test('a stopped service registers no repair watch', () async {

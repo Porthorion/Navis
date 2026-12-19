@@ -625,7 +625,7 @@ class DownloadService {
         _unwatchRepair();
         if (_stopped || _disposed) return;
         _trackBackgroundTask(
-          _queueSubscription == null ? start() : _processNext(),
+          _queueSubscription == null ? start() : _resumeAfterRepair(),
         );
       }
 
@@ -634,6 +634,20 @@ class DownloadService {
     }
     return true;
   }
+
+  /// Workers running when the damage hit never wrote their result; their rows
+  /// still say `downloading`, which the pump does not read.
+  Future<void> _resumeAfterRepair() async {
+    await _requeueStuckDownloads();
+    await _processNext();
+  }
+
+  Future<int> _requeueStuckDownloads() async =>
+      _downloadQueueDao.requeueStuckDownloads(
+        keepJournaled: await _cacheDao.attachedDatabase
+            .hasUnverifiedContainerPaths(),
+        except: _workers.keys,
+      );
 
   void _unwatchRepair() {
     final watch = _repairWatch;
@@ -720,10 +734,7 @@ class DownloadService {
             await _reconcileMissingDownloads(generation);
             _checkRecovery(generation);
             if (_folderProblem != null) return;
-            await _downloadQueueDao.requeueStuckDownloads(
-              keepJournaled: await _cacheDao.attachedDatabase
-                  .hasUnverifiedContainerPaths(),
-            );
+            await _requeueStuckDownloads();
             _checkRecovery(generation);
             // Files shows the iOS root, so a file the user put there is theirs.
             if (!_readCustomDownloadFolderEnabled() && !_isIOS) {

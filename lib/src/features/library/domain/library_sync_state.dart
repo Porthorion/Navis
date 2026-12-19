@@ -34,6 +34,15 @@ enum LibrarySyncStage {
 }
 
 @immutable
+/// What a sync reports while the database is damaged: no retry time and no
+/// completion stamp, because the repair page ends the damage and the next
+/// request then runs normally and is not counted as a check.
+const databaseDamageDeferral = LibrarySyncState(
+  status: LibrarySyncStatus.deferred,
+  stage: LibrarySyncStage.completed,
+  planReason: 'databaseDamaged',
+);
+
 class LibrarySyncState {
   const new({
     required this.status,

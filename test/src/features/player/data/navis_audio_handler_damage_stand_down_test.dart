@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart' show SongsTableData;
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../../../helpers/damaged_database_fakes.dart';
 import 'navis_audio_handler_navigation_harness.dart';
@@ -92,6 +93,53 @@ void main() {
       });
       expect(errors, isEmpty);
     },
+  );
+
+  test(
+    'the first corruption error, before damage is confirmed, keeps the queue',
+    () async {
+      final damage = ValueNotifier<DatabaseDamage?>(null);
+      final directory = await Directory.systemTemp.createTemp('navis-damage-');
+      final errors = await collectUncaught(() async {
+        final (handler, _, database) = await createHandler(
+          directory,
+          70,
+          savedQueueIndex: 0,
+          damage: damage,
+          wrapResolver: (resolver) => _CorruptResolver(resolver),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        await handler.play().then<void>((_) {}, onError: (Object _) {});
+        expect(damage.value, isNull, reason: 'the executor has not confirmed');
+        expect(
+          handler.collectPlaybackDiagnostics()['queueRestoreOutcome'],
+          'deferred_damage',
+        );
+        expect((await database.playQueueDao.getQueueItems()).length, 70);
+      });
+      expect(errors, isEmpty);
+    },
+  );
+}
+
+/// Fails like the first corruption error: the damage is not yet confirmed.
+class _CorruptResolver extends GatedSourceResolver {
+  _CorruptResolver(super.delegate);
+
+  @override
+  Future<ResolvedPlaybackSource> resolveForSong(
+    SongsTableData song, {
+    bool preferLockCaching = true,
+    bool allowStreaming = true,
+    Duration? transcodeOffset,
+    bool fastSeekBridge = false,
+  }) async => throw SqliteException(
+    extendedResultCode: 11,
+    message: 'database disk image is malformed',
   );
 }
 

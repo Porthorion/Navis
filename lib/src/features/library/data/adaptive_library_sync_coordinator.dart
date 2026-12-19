@@ -198,14 +198,6 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         nextRetryAt: _now().add(databaseBusyRetryDelay),
       );
 
-  /// No retry time and no completion stamp: the repair page ends the damage,
-  /// and the next request then runs normally and is not counted as a check.
-  LibrarySyncState _damageDeferral() => const LibrarySyncState(
-    status: LibrarySyncStatus.deferred,
-    stage: LibrarySyncStage.completed,
-    planReason: 'databaseDamaged',
-  );
-
   @override
   Future<LibrarySyncState> requestSync(
     LibrarySyncRequest request, {
@@ -214,7 +206,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   }) async {
     // Damaged database: the repair page owns it; no work, no failure record.
     if (databaseStandsDown(_database.damage, 'library sync')) {
-      return _damageDeferral();
+      return databaseDamageDeferral;
     }
     final cancellationGeneration = _cancellationGeneration;
     final LibrarySyncState result;
@@ -229,7 +221,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       // lock past the busy wait on any write of this request: contention, not
       // a sync failure.
       if (databaseStandsDown(_database.damage, 'library sync', error)) {
-        return _damageDeferral();
+        return databaseDamageDeferral;
       }
       if (!isDatabaseLockTimeout(error)) rethrow;
       return _busyDeferral();
