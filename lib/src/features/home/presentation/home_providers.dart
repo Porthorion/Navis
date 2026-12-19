@@ -2894,7 +2894,9 @@ Future<List<HomeRandomShowcaseAlbum>> _buildLikedDiscoveryAlbums({
         continue;
       }
       final albumId = song.albumId?.trim();
-      if (albumId == null || albumId.isEmpty) {
+      if (albumId == null ||
+          albumId.isEmpty ||
+          isExternalCatalogSource(id: albumId)) {
         continue;
       }
       if (unseenCandidates.containsKey(albumId) ||
