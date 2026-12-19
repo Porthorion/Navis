@@ -75,6 +75,7 @@ extension _NavisPersistence on NavisAudioHandler {
         _queueRestoreOutcome = 'superseded';
         return;
       }
+      if (_standDownForDamage(error)) return;
       _queueRestoreOutcome = 'failed';
       AppLogger.error(
         'Queue restore failed. Clearing persisted queue to keep playback functional.',
@@ -90,7 +91,8 @@ extension _NavisPersistence on NavisAudioHandler {
     // A Play that is already restoring the saved queue needs no retry; a
     // later one waits for this retry instead.
     if (!_canRetryDeferredQueueRestore ||
-        _prepareQueueForUserPlayInFlight != null) {
+        _prepareQueueForUserPlayInFlight != null ||
+        _damage?.value != null) {
       return;
     }
     // Queued behind, never superseding, a command already in the lane; any
@@ -104,7 +106,7 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   bool get _canRetryDeferredQueueRestore =>
-      _queueRestoreOutcome == 'deferred_auth' &&
+      _restoreDeferred &&
       !_disposeHandlerStarted &&
       _radioStation == null &&
       _queueItems.isEmpty &&

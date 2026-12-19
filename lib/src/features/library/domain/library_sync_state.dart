@@ -33,6 +33,15 @@ enum LibrarySyncStage {
   completed,
 }
 
+/// What a sync reports while the database is damaged: no retry time and no
+/// completion stamp, because the repair page ends the damage and the next
+/// request then runs normally and is not counted as a check.
+const databaseDamageDeferral = LibrarySyncState(
+  status: LibrarySyncStatus.deferred,
+  stage: LibrarySyncStage.completed,
+  planReason: 'databaseDamaged',
+);
+
 @immutable
 class LibrarySyncState {
   const new({
@@ -275,6 +284,7 @@ class LibrarySyncState {
     int? canonicalizedSongCount,
     int? ambiguousMatchCount,
     LibrarySyncPlanKind? planKind,
+    bool clearPlanKind = false,
     String? planReason,
     bool clearPlanReason = false,
     int? pendingWorkCount,
@@ -355,7 +365,7 @@ class LibrarySyncState {
       canonicalizedSongCount:
           canonicalizedSongCount ?? this.canonicalizedSongCount,
       ambiguousMatchCount: ambiguousMatchCount ?? this.ambiguousMatchCount,
-      planKind: planKind ?? this.planKind,
+      planKind: clearPlanKind ? null : planKind ?? this.planKind,
       planReason: clearPlanReason ? null : planReason ?? this.planReason,
       pendingWorkCount: pendingWorkCount ?? this.pendingWorkCount,
       lastRunBytes: lastRunBytes ?? this.lastRunBytes,

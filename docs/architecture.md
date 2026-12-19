@@ -3282,6 +3282,18 @@ layouts keep their own geometry. With cast available the phone top bar is
   (`radioFlow`) may wrap the station title to two lines and drops an artist
   line that repeats the title (no ICY metadata), so the title block takes its
   natural height and the cover band follows the controls.
+- **Scrub overlay (#1323).** `NowPlayingSeekBar` publishes the drag as a
+  `ValueNotifier<NowPlayingScrub?>` (`target`, drag-start `start`; the screen
+  owns it, like `quickActionsShown`). `NowPlayingScrubVeil`
+  (`now_playing_scrub_veil.dart`) listens on it over the art in every layout
+  (`buildCurrentArt`, and the Cover First band with a bottom inset for the
+  controls overlap): a dark veil, the target time and a `+m:ss` / `−m:ss`
+  pill, clipped to the art shape, faded with `MotionPolicy.surface`
+  (instant under reduced motion) and hidden from semantics. The slider's
+  track and thumb grow while dragging, and reaching 0:00 or the end plays one
+  `slidersAndRulers` tick per arrival. Radio and the 48 dp thumbnail have no
+  veil, and it does not show while inline lyrics replace the art (no art to
+  dim).
 - **Small screens.** The artwork may shrink below its preferred 62% of the
   width (capped at 320 dp) down to 45% (120-200 dp). On short phones only, the
   info pager is dropped when the artwork would otherwise fall below the
@@ -4737,6 +4749,16 @@ delegate and blocks the executor with `DatabaseDamagedException`;
 `NavisDatabase.damage` exposes it. A later launch re-verifies a marker once and
 drops it when the file is clean. The Android background worker defers while a
 marker exists.
+
+While damage is set, background paths stand down quietly (no notice, one
+info log per damage record, `databaseStandsDown` / `isDatabaseDamageError` in
+`database_damage.dart`): the library sync coordinator defers with plan reason
+`databaseDamaged` and the sync controller skips its startup, periodic and
+persisted-state reads; `DownloadService` starts no work and errors from its
+queue streams are ignored; the startup queue restore keeps the saved queue and
+reports `deferred_damage`. Each resumes when the damage clears (repair or a
+clean re-verify). The executor itself never swallows damage: it is what opens
+the repair page.
 
 While the database is blocked, `NavisApp` shows `DatabaseRepairScreen` before it
 watches any setting (default Navis theme, system locale). Repair

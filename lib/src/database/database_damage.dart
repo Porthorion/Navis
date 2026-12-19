@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:navis/src/database/database_utils.dart';
+import 'package:navis/src/database/navis_database.dart'
+    show isDatabaseCorruption;
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// What [checkDatabaseFile] proved about a database file.
@@ -125,6 +129,45 @@ class DatabaseDamagedException implements Exception {
 
   @override
   String toString() => 'DatabaseDamagedException(code ${damage.code})';
+}
+
+/// Whether [error] comes from a damaged database: the executor's own
+/// [DatabaseDamagedException]; corruption (code 11/26), which is never a normal
+/// error and may arrive before the executor has confirmed the damage; or,
+/// while damage is set, a closed connection from a statement already in flight
+/// when the file was condemned.
+bool isDatabaseDamageError(
+  Object error,
+  ValueListenable<DatabaseDamage?> damage,
+) =>
+    error is DatabaseDamagedException ||
+    isDatabaseCorruption(error) ||
+    (damage.value != null && error is StateError);
+
+final _announcedUnconfirmed = <String>{};
+final _announced = Expando<Set<String>>('database damage stand-down');
+
+/// Whether a background path must stand down: [error] is a damage error, or,
+/// without [error], damage is set. Silent self-healing: the repair page is the
+/// only surface, so this only logs, once per damage record and [what].
+bool databaseStandsDown(
+  ValueListenable<DatabaseDamage?> damage,
+  String what, [
+  Object? error,
+]) {
+  final record = damage.value;
+  if (error == null ? record == null : !isDatabaseDamageError(error, damage)) {
+    return false;
+  }
+  if (record == null) {
+    // Unconfirmed corruption has no record to key on: once per [what].
+    if (_announcedUnconfirmed.add(what)) {
+      AppLogger.info('Database corruption error: $what stands down for now.');
+    }
+  } else if ((_announced[record] ??= <String>{}).add(what)) {
+    AppLogger.info('Database damaged: $what stands down until it is repaired.');
+  }
+  return true;
 }
 
 File damageMarkerFile(File database) => File('${database.path}.damage');

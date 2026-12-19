@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:convert/convert.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
@@ -203,6 +204,10 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     Iterable<String> priorityAlbumIds = const <String>[],
     LibrarySyncProgressCallback? onProgress,
   }) async {
+    // Damaged database: the repair page owns it; no work, no failure record.
+    if (databaseStandsDown(_database.damage, 'library sync')) {
+      return databaseDamageDeferral;
+    }
     final cancellationGeneration = _cancellationGeneration;
     final LibrarySyncState result;
     try {
@@ -215,6 +220,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       // Another engine's long transaction (a worker promotion) held the writer
       // lock past the busy wait on any write of this request: contention, not
       // a sync failure.
+      if (databaseStandsDown(_database.damage, 'library sync', error)) {
+        return databaseDamageDeferral;
+      }
       if (!isDatabaseLockTimeout(error)) rethrow;
       return _busyDeferral();
     }

@@ -28,6 +28,7 @@ import 'package:navis/src/features/player/presentation/now_playing_phone_layout.
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_pages.dart';
+import 'package:navis/src/features/player/presentation/now_playing_scrub_veil.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
@@ -1599,6 +1600,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   /// counts as not shown.
   final _transportQuickActionsShown = ValueNotifier<bool>(false);
 
+  /// The seek drag in flight, for the scrub overlay over the art (#1323). Not
+  /// disposed: the seek bar clears it a frame after it unmounts.
+  final _scrub = ValueNotifier<NowPlayingScrub?>(null);
+
   /// The transport's outer buttons' distance from the centre axis, for the
   /// phone action row's grid.
   final _transportOuterHalfSpan = ValueNotifier<double?>(null);
@@ -2524,20 +2529,33 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     // Local factory for the cover the three layouts (compact-wide, standard
     // and split) construct identically. Each layout still supplies its own
     // keys, geometry, swipe and animation wrappers.
+    // The scrub overlay rides on the art, so every layout dims it the same way
+    // (radio has no seek bar; the thumbnail and the bleed band skip it).
     Widget buildCurrentArt(
       double maxSize, {
       Key? key,
       bool ignoreArtShape = false,
-    }) => NowPlayingCover(
-      key: key,
-      coverArtId: coverArtId,
-      artUrl: artUrl,
-      isRadio: isRadio,
-      isExternal: song?.isExternal ?? false,
-      semanticLabel: title,
-      maxSize: maxSize,
-      ignoreArtShape: ignoreArtShape,
-    );
+      bool veil = true,
+    }) {
+      final cover = NowPlayingCover(
+        key: key,
+        coverArtId: coverArtId,
+        artUrl: artUrl,
+        isRadio: isRadio,
+        isExternal: song?.isExternal ?? false,
+        semanticLabel: title,
+        maxSize: maxSize,
+        ignoreArtShape: ignoreArtShape,
+      );
+      if (isRadio || !veil) return cover;
+      return Stack(
+        fit: StackFit.passthrough,
+        children: <Widget>[
+          cover,
+          NowPlayingScrubVeil(scrub: _scrub, ignoreArtShape: ignoreArtShape),
+        ],
+      );
+    }
 
     Widget buildTrackInfo({
       Key? key,
@@ -2916,6 +2934,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       SizedBox(height: vSpacing),
                       _SeekBar(
                         vm: vm,
+                        scrub: _scrub,
                         remaining:
                             !widget.desktopStage && !widget.miniPlayerWindow,
                       ),
@@ -3272,12 +3291,28 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               : math.max(band.width, band.height);
           Widget bleedArt() => SizedBox.fromSize(
             size: band,
-            child: OverflowBox(
-              minWidth: artSide,
-              maxWidth: artSide,
-              minHeight: artSide,
-              maxHeight: artSide,
-              child: buildCurrentArt(artSide, ignoreArtShape: true),
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                OverflowBox(
+                  minWidth: artSide,
+                  maxWidth: artSide,
+                  minHeight: artSide,
+                  maxHeight: artSide,
+                  child: buildCurrentArt(
+                    artSide,
+                    ignoreArtShape: true,
+                    veil: false,
+                  ),
+                ),
+                if (!isRadio)
+                  NowPlayingScrubVeil(
+                    scrub: _scrub,
+                    ignoreArtShape: true,
+                    // The controls cover the band's lower overlap.
+                    bottomInset: bleed!.overlap,
+                  ),
+              ],
             ),
           );
           final artSwitcher = songSwapArtSwitcher(
@@ -3368,6 +3403,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? null
             : _SeekBar(
                 vm: vm,
+                scrub: _scrub,
                 remaining: !widget.desktopStage && !widget.miniPlayerWindow,
               );
 
@@ -3721,7 +3757,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               onSkipPrevious: skipPrevious,
               onSkipNext: skipNext,
             ),
-            seek: _SeekBar(vm: vm, inlineTimes: true),
+            seek: _SeekBar(vm: vm, inlineTimes: true, scrub: _scrub),
             actions: _ActionRow(
               vm: vm,
               showLyrics: true,
@@ -3739,7 +3775,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             volumeIcon: widget.touchLyricsMode
                 ? null
                 : const _NowPlayingEmbeddedVolumeControl(iconOnly: true),
-            thumb: stageImmersive ? buildCurrentArt(48) : null,
+            thumb: stageImmersive ? buildCurrentArt(48, veil: false) : null,
             title: title,
             artist: artist,
           );
@@ -4342,6 +4378,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               const SizedBox(height: 12),
               _SeekBar(
                 vm: vm,
+                scrub: _scrub,
                 remaining: !widget.desktopStage && !widget.miniPlayerWindow,
               ),
               const SizedBox(height: 8),
