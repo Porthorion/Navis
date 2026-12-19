@@ -1573,6 +1573,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
         listenBrainzFeedbackServiceProvider,
       ),
       starSyncDao: database.starSyncDao,
+      damage: database.damage,
       initialVolume: initialVolume,
       reportNetworkUsage: _networkUsageReporter(networkUsageMeter),
       readPermanentArtwork: ref.read(permanentArtworkStoreProvider).fileFor,
@@ -3081,6 +3082,7 @@ DownloadService buildDownloadService(
     },
     readApplicationSupportDirectory: _downloadSupportDirectoryOverride,
     readDatabaseFile: () => db.databaseFile ?? Future<File?>.value(),
+    damage: db.damage,
     artworkStore: ref.read(permanentArtworkStoreProvider),
     readLocalizations: () =>
         resolveNotificationLocalizations(ref.read(appLocaleProvider)),

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter/foundation.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -59,4 +62,85 @@ class DamagedDatabaseFake implements NavisDatabase {
   dynamic noSuchMethod(Invocation invocation) => throw StateError(
     'the damaged database was queried: ${invocation.memberName}',
   );
+}
+
+/// Runs [body] and returns every error that escaped to the zone unhandled:
+/// the "no unhandled error" half of a background path's stand-down check.
+Future<List<Object>> collectUncaught(Future<void> Function() body) {
+  final errors = <Object>[];
+  final done = Completer<void>();
+  unawaited(
+    runZonedGuarded(
+      () async {
+        try {
+          await body();
+          // Unawaited futures and stream callbacks surface on later turns.
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        } finally {
+          if (!done.isCompleted) done.complete();
+        }
+      },
+      (error, _) {
+        errors.add(error);
+        if (!done.isCompleted) done.complete();
+      },
+    ),
+  );
+  return done.future.then((_) => errors);
+}
+
+/// Counts the statements a real in-memory database receives, so a test can
+/// prove a path started no database work (or that it ran again).
+class StatementCounter extends QueryInterceptor {
+  int count = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return executor.runSelect(statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return executor.runInsert(statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return executor.runUpdate(statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return executor.runDelete(statement, args);
+  }
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return executor.runCustom(statement, args);
+  }
 }

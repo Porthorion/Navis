@@ -16,6 +16,24 @@ void main() {
       await database.close();
     });
 
+    test('prune failure can be swallowed by catchError', () async {
+      final dao = database.networkUsageDao;
+      final now = DateTime(2026, 6, 5, 12);
+      await dao.recordUsage(
+        category: NetworkUsageCategory.audioStream.key,
+        networkType: 'wifi',
+        bytes: 1,
+        occurredAt: now.subtract(const Duration(days: 40)),
+      );
+      await database.customStatement(
+        'CREATE TRIGGER block_delete BEFORE DELETE ON network_usage_events '
+        "BEGIN SELECT RAISE(ABORT, 'damaged'); END",
+      );
+
+      // Future<int> returned as Future<void> made this throw ArgumentError.
+      await dao.pruneOlderThan(now).catchError((Object _) {});
+    });
+
     test('aggregates, prunes, and clears usage rows', () async {
       final dao = database.networkUsageDao;
       final now = DateTime(2026, 6, 5, 12);

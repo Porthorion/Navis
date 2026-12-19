@@ -82,11 +82,16 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
   ///
   /// With [keepJournaled], rows that carry a finish journal past the transfer
   /// stay as they are, for a launch whose journal paths cannot be trusted; an
-  /// interrupted transfer holds nothing and is requeued as usual.
-  Future<int> requeueStuckDownloads({bool keepJournaled = false}) {
+  /// interrupted transfer holds nothing and is requeued as usual. Rows in
+  /// [except] belong to a live worker and are left alone.
+  Future<int> requeueStuckDownloads({
+    bool keepJournaled = false,
+    Iterable<int> except = const <int>[],
+  }) {
     return (update(downloadQueueTable)..where(
           (t) =>
               t.status.equalsValue(DownloadStatus.downloading) &
+              t.id.isNotIn(except) &
               (keepJournaled
                   ? t.finishJournal.isNull() |
                         t.finishJournal.like('%"phase":"transferring"%')

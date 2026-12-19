@@ -98,13 +98,13 @@ class NetworkUsageDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  Future<void> pruneOlderThan(DateTime cutoff) {
-    return (delete(
+  Future<void> pruneOlderThan(DateTime cutoff) async {
+    await (delete(
       networkUsageTable,
     )..where((table) => table.occurredAt.isSmallerThanValue(cutoff))).go();
   }
 
-  Future<void> clearAll() {
-    return delete(networkUsageTable).go();
+  Future<void> clearAll() async {
+    await delete(networkUsageTable).go();
   }
 }

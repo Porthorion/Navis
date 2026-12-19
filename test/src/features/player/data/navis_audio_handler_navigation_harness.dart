@@ -5,7 +5,9 @@ import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:rxdart/rxdart.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
+import 'package:navis/src/database/database_damage.dart';
 
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 
@@ -1936,6 +1938,7 @@ createHandler(
   NavisDatabase? sharedDatabase,
   LibraryDao Function(NavisDatabase)? createLibraryDao,
   PlayQueueDao Function(NavisDatabase)? createPlayQueueDao,
+  ValueListenable<DatabaseDamage?>? damage,
   HistoryDao Function(NavisDatabase)? createHistoryDao,
   // Songs stream from a server, with desktop sidecar caching.
   Future<NetworkReconciliation> Function()? reconcileNetwork,
@@ -2023,6 +2026,7 @@ createHandler(
   );
   final resolver = wrapResolver?.call(baseResolver) ?? baseResolver;
   NavisAudioHandler buildHandler() => NavisAudioHandler(
+    damage: damage,
     reconcileNetwork: reconcileNetwork,
     checkDeviceConnected: checkDeviceConnected,
     recoveredNetwork: recoveredNetwork,

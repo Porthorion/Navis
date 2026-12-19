@@ -6,7 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, VoidCallback, visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:drift/drift.dart';
 import 'package:navis/src/api/lrclib_client.dart';
@@ -191,10 +192,12 @@ class DownloadService {
     Future<Directory> Function()? readApplicationSupportDirectory,
     Future<Directory> Function()? readApplicationDocumentsDirectory,
     this._readDatabaseFile,
+    this._damage,
     PermanentArtworkStore? artworkStore,
     Future<void> Function(Directory)? validateCustomRoot,
     this.folderRecheckInterval = const Duration(seconds: 5),
     this.playbackHoldLimit = const Duration(seconds: 15),
+    this.unconfirmedDamageRetry = const Duration(seconds: 30),
     Dio? dio,
     bool? isAndroid,
     bool? isIOS,
@@ -293,6 +296,11 @@ class DownloadService {
   final Duration folderRecheckInterval;
   Timer? _folderRecheckTimer;
   final Duration playbackHoldLimit;
+
+  /// How long a stand-down on an unconfirmed damage error waits before the
+  /// pump runs again: with no damage record there is no repair to wait for.
+  @visibleForTesting
+  final Duration unconfirmedDamageRetry;
   Timer? _playbackHoldTimer;
   String? _playbackHoldSongId;
 
@@ -540,6 +548,7 @@ class DownloadService {
 
   /// Rechecks after a folder choice, storage switch or explicit resume request.
   Future<void> refreshDownloadFolder() async {
+    if (_standDown()) return;
     if (await _checkDownloadFolder(explicitRepair: true)) {
       await _recoverStartup();
     }
@@ -606,6 +615,75 @@ class DownloadService {
   /// answer, a database without a file): no gate.
   final Future<File?> Function()? _readDatabaseFile;
 
+  /// The database's proven damage, or null (no gate). While set, every path
+  /// stands down quietly and resumes once the repair clears it.
+  final ValueListenable<DatabaseDamage?>? _damage;
+  VoidCallback? _repairWatch;
+  bool _wasStarted = false;
+
+  /// Whether to stand down: the database is damaged, or [error] is the damage
+  /// surfacing. Registers the one-shot resume for when the damage clears.
+  bool _standDown([Object? error]) {
+    final damage = _damage;
+    if (damage == null || !databaseStandsDown(damage, 'downloads', error)) {
+      return false;
+    }
+    if (!_wasStarted || _stopped || _disposed) return true;
+    void resume() {
+      _retryTimer?.cancel();
+      if (_stopped || _disposed) return;
+      // Damage proven after an unconfirmed error: the watch covers it.
+      if (damage.value != null) {
+        _standDown();
+        return;
+      }
+      _unwatchRepair();
+      _trackBackgroundTask(
+        _queueSubscription == null ? start() : _resumeAfterRepair(),
+      );
+    }
+
+    if (damage.value == null) {
+      // Corruption the file check has not (yet) confirmed: nothing will clear,
+      // so the pump re-arms once later; a repeat error re-arms it again.
+      if (!(_retryTimer?.isActive ?? false)) {
+        _retryTimer = Timer(unconfirmedDamageRetry, resume);
+      }
+    } else if (_repairWatch == null) {
+      _repairWatch = () {
+        if (damage.value == null) resume();
+      };
+      damage.addListener(_repairWatch!);
+    }
+    return true;
+  }
+
+  /// Workers running when the damage hit never wrote their result; their rows
+  /// still say `downloading`, which the pump does not read.
+  Future<void> _resumeAfterRepair() async {
+    await _requeueStuckDownloads();
+    await _processNext();
+  }
+
+  Future<int> _requeueStuckDownloads() async {
+    final keepJournaled = await _cacheDao.attachedDatabase
+        .hasUnverifiedContainerPaths();
+    return await _downloadQueueDao.requeueStuckDownloads(
+      keepJournaled: keepJournaled,
+      except: _workers.keys,
+    );
+  }
+
+  void _unwatchRepair() {
+    final watch = _repairWatch;
+    if (watch != null) _damage?.removeListener(watch);
+    _repairWatch = null;
+  }
+
+  void _onStreamError(Object error, StackTrace stack) {
+    if (!_standDown(error)) Error.throwWithStackTrace(error, stack);
+  }
+
   Future<void>? _startInFlight;
   Future<void>? _recoveryInFlight;
   int _lifecycleGeneration = 0;
@@ -617,9 +695,19 @@ class DownloadService {
   ///
   /// Recovers any items stuck in `downloading` status from a previous crash.
   Future<void> start() {
-    return _startInFlight ??= _start().whenComplete(() {
+    _wasStarted = true;
+    return _startInFlight ??= _startQuietly().whenComplete(() {
       _startInFlight = null;
     });
+  }
+
+  Future<void> _startQuietly() async {
+    if (_standDown()) return;
+    try {
+      await _start();
+    } on Object catch (error) {
+      if (!_standDown(error)) rethrow;
+    }
   }
 
   Future<void> _start() async {
@@ -671,10 +759,7 @@ class DownloadService {
             await _reconcileMissingDownloads(generation);
             _checkRecovery(generation);
             if (_folderProblem != null) return;
-            await _downloadQueueDao.requeueStuckDownloads(
-              keepJournaled: await _cacheDao.attachedDatabase
-                  .hasUnverifiedContainerPaths(),
-            );
+            await _requeueStuckDownloads();
             _checkRecovery(generation);
             // Files shows the iOS root, so a file the user put there is theirs.
             if (!_readCustomDownloadFolderEnabled() && !_isIOS) {
@@ -701,7 +786,7 @@ class DownloadService {
       ..add(
         _appSettingsDao.watchDownloadsPaused().listen((paused) {
           if (paused != _paused) unawaited(_applyPaused(paused));
-        }),
+        }, onError: _onStreamError),
       )
       ..add(
         _appSettingsDao.watchMaxConcurrentDownloads().listen((value) {
@@ -710,7 +795,7 @@ class DownloadService {
           // Lowering the limit lets running transfers finish; it only stops
           // new ones from starting.
           unawaited(_processNext());
-        }),
+        }, onError: _onStreamError),
       );
   }
 
@@ -757,6 +842,7 @@ class DownloadService {
   /// before this returns.
   Future<void> stopAndWait() async {
     _stopped = true;
+    _unwatchRepair();
     _lifecycleGeneration++;
     _folderCheckGeneration++;
     _folderRecheckTimer?.cancel();
@@ -1286,9 +1372,10 @@ class DownloadService {
 
   Future<void> _startQueueSubscription() async {
     await _queueSubscription?.cancel();
-    _queueSubscription = _downloadQueueDao.watchQueue().listen((_) {
-      unawaited(_processNext());
-    });
+    _queueSubscription = _downloadQueueDao.watchQueue().listen(
+      (_) => unawaited(_processNext()),
+      onError: _onStreamError,
+    );
     unawaited(_processNext());
   }
 
@@ -1302,6 +1389,7 @@ class DownloadService {
   /// The internal processing and Wi-Fi guards remain authoritative, so callers
   /// can invoke this optimistically when settings or connectivity change.
   Future<void> processQueuedDownloads() async {
+    if (_standDown()) return;
     _pumpBackfills(rearm: true);
     if (await _checkDownloadFolder()) await _recoverStartup();
     await _processNext();
@@ -1994,13 +2082,15 @@ class DownloadService {
         _pumpRequested = false;
         await _fillWorkers();
       } while (_pumpRequested && !_stopped);
+    } on Object catch (error) {
+      if (!_standDown(error)) rethrow;
     } finally {
       _pumping = false;
     }
   }
 
   Future<void> _fillWorkers() async {
-    if (_stopped || _maintenanceInProgress) return;
+    if (_stopped || _maintenanceInProgress || _standDown()) return;
     final queue = await _downloadQueueDao.getQueuedItems();
     // In-flight workers may still requeue a no-space failure.
     if (queue.isEmpty &&
