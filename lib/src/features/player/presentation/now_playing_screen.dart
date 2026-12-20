@@ -8,10 +8,8 @@ import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
     show PlayerSheetInnerDrag;
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
-import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
-import 'package:navis/src/features/casting/presentation/cast_playing_pill.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
@@ -597,14 +595,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       mediaItem: currentMediaItem,
     );
     final showCast = ref.watch(castingEnabledProvider);
-    final castDeviceName = ref.watch(castActiveDeviceNameProvider);
-    // "Playing on" only for a live session, not while connecting, reconnecting
-    // or handing back.
-    final castLive =
-        castDeviceName != null &&
-        ref.watch(
-          castSessionProvider.select((s) => s.status == CastStatus.casting),
-        );
     final layoutSetting = ref.watch(
       appSettingsProvider.select(
         (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
@@ -760,14 +750,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           // strip, and no art under the bar.
           final coverFirstCast =
               showCast && (playback.isRadioMode || _stageLyricsOn);
-          final coverFirstPill =
-              phoneBody && !playback.isRadioMode && !_stageLyricsOn && castLive;
           // Phone songs have cast in the action row.
           final classicCast = showCast && !(phoneBody && !playback.isRadioMode);
-          final classicPill = phoneBody && !playback.isRadioMode && castLive;
           final classicBarHeight = _NowPlayingTopBar.heightFor(
             showCast: classicCast,
-            showPill: classicPill,
             chevronAtStart: chevronAtStart,
             hasTrailing: widget.topBarTrailing.isNotEmpty,
           );
@@ -805,7 +791,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   ? safeTop +
                                         _NowPlayingTopBar.heightFor(
                                           showCast: coverFirstCast,
-                                          showPill: coverFirstPill,
                                           chevronAtStart: chevronAtStart,
                                           hasTrailing: false,
                                         )
@@ -822,7 +807,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               bottom: false,
                               child: _NowPlayingTopBar(
                                 showCast: coverFirstCast,
-                                showPill: coverFirstPill,
                                 chevronAtStart: chevronAtStart,
                                 onArt: !_stageLyricsOn,
                                 castOnArt: !g.side && !_stageLyricsOn,
@@ -866,7 +850,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           bottom: false,
                           child: _NowPlayingTopBar(
                             showCast: classicCast,
-                            showPill: classicPill,
                             chevronAtStart: chevronAtStart,
                             showHandle: !widget.desktopStage,
                             trailing: widget.topBarTrailing,
@@ -886,7 +869,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             widget.desktopStage)
                           _NowPlayingTopBar(
                             showCast: classicCast,
-                            showPill: classicPill,
                             chevronAtStart: chevronAtStart,
                             showHandle: !widget.desktopStage,
                             trailing: widget.topBarTrailing,
@@ -970,7 +952,6 @@ class _NowPlayingTopBar extends StatelessWidget {
   const new({
     required this.showCast,
     required this.chevronAtStart,
-    this.showPill = false,
     this.onArt = false,
     this.castOnArt = false,
     this.handleOverStartHalf = false,
@@ -980,9 +961,6 @@ class _NowPlayingTopBar extends StatelessWidget {
 
   final bool showCast;
   final bool chevronAtStart;
-
-  /// The phone's "Playing on {device}" pill under the handle.
-  final bool showPill;
 
   /// Cover First: the bar floats over the art, so the handle is white.
   final bool onArt;
@@ -1002,16 +980,14 @@ class _NowPlayingTopBar extends StatelessWidget {
   /// The bar's height: only as tall as the handle unless an entry needs room.
   static double heightFor({
     required bool showCast,
-    required bool showPill,
     required bool chevronAtStart,
     required bool hasTrailing,
-  }) => showCast || showPill || chevronAtStart || hasTrailing ? 56 : 18;
+  }) => showCast || chevronAtStart || hasTrailing ? 56 : 18;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     height: heightFor(
       showCast: showCast,
-      showPill: showPill,
       chevronAtStart: chevronAtStart,
       hasTrailing: trailing.isNotEmpty,
     ),
@@ -1026,17 +1002,9 @@ class _NowPlayingTopBar extends StatelessWidget {
               child: handleOverStartHalf
                   ? SizedBox(
                       width: box.maxWidth / 2,
-                      child: _NowPlayingHandle(onArt: onArt, hug: showPill),
+                      child: _NowPlayingHandle(onArt: onArt),
                     )
-                  : _NowPlayingHandle(onArt: onArt, hug: showPill),
-            ),
-          if (showPill)
-            const Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: CastPlayingPill(),
-              ),
+                  : _NowPlayingHandle(onArt: onArt),
             ),
           if (trailing.isNotEmpty)
             PositionedDirectional(
@@ -1081,7 +1049,7 @@ class _NowPlayingTopBar extends StatelessWidget {
                 ],
               ),
             )
-          else if (showHandle && (showPill || chevronAtStart))
+          else if (showHandle && chevronAtStart)
             const PositionedDirectional(top: 4, end: 8, child: OfflineGlyph()),
         ],
       ),
@@ -1090,21 +1058,17 @@ class _NowPlayingTopBar extends StatelessWidget {
 }
 
 class _NowPlayingHandle extends StatelessWidget {
-  const new({this.onArt = false, this.hug = false});
+  const new({this.onArt = false});
 
   final bool onArt;
-
-  /// The handle hugs the top (a pill sits below it) instead of centring.
-  final bool hug;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      // Above the pill the handle sits higher: a 1.3x pill grows to its top.
-      padding: EdgeInsets.only(top: hug ? 4 : 8, bottom: 6),
+      padding: const EdgeInsets.only(top: 8, bottom: 6),
       // Over the art the handle hugs the top; Classic keeps its centring.
       child: Center(
-        heightFactor: onArt || hug ? 1 : null,
+        heightFactor: onArt ? 1 : null,
         child: Container(
           key: const ValueKey('nowPlayingHandle'),
           width: 36,

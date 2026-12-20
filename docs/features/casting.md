@@ -151,7 +151,7 @@ and seek bars and lyrics tap-to-seek. The phone mini-bar shows no casting conten
 connected icon or spinner and no cast button: the strip reads exactly as when
 not casting; the picker opens from Now Playing), while every other `CastButton` (Now Playing, desktop bar) glows in
 the accent while casting and never shows the device name next to it; the
-tooltip and semantics still say "Casting to {device}". `CastButton` is disabled with "This
+tooltip and semantics still say "Casting to {device}" (Now Playing has no "Playing on" pill above the cover). `CastButton` is disabled with "This
 station can't be cast" while an HLS or playlist station (or any station on iOS) plays and
 nothing is cast.
 
