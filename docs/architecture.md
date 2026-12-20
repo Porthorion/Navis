@@ -3049,7 +3049,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   the bar hidden after Back. The bar keeps its layout size.
   Expanded, Now Playing is fullscreen and keeps its own bottom system inset
   (it reads the raw view padding, since the shell scope removes it from
-  `MediaQuery`). `test/src/routing/app_shell_navigation_test.dart` counts page
+  `MediaQuery`). `test/src/routing/app_shell_navigation_b_desktop_player_mini_rails_test.dart` counts page
   layouts during an expand, a collapse and finger drags, and checks hit
   testing and semantics of the bar, and that Back, predictive back, swipe,
   fling, a programmatic collapse, reduced motion and a quick re-open all end
