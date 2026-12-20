@@ -1,6 +1,8 @@
 // Merged floating nav + mini player (#1325 part 2, P2): one surface holds the
 // player row above the nav row when the phone shows the Floating Capsule nav
 // and the Floating mini player.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
@@ -34,7 +37,8 @@ void main() {
           ('compact mini player', 'compact', 'capsule', true, false),
           ('slim nav', 'floating', 'slim', true, false),
           ('icon-only nav', 'floating', 'iconOnly', true, false),
-          ('nothing playing', 'floating', 'capsule', false, false),
+          // The surface draws the nav-only capsule the player row arrives in.
+          ('nothing playing', 'floating', 'capsule', false, true),
         ]) {
       testDockApp(label, (tester) async {
         await pumpDockShell(
@@ -237,6 +241,339 @@ void main() {
       await settleDock(tester, 15);
       expect(container.read(playerSheetExpandedProvider), isFalse);
       expect(find.byKey(_surface), findsOneWidget);
+    });
+  });
+
+  group(
+    'motion: the player row arrives and leaves behind the nav row (P3)',
+    () {
+      double padBottom(WidgetTester t) =>
+          MediaQuery.paddingOf(t.element(find.byType(HomeScreen).first)).bottom;
+      double objectHeight(WidgetTester t) =>
+          t.getSize(find.byKey(_surface)).height;
+
+      Future<StreamController<PlaybackSnapshot>> pumpIdle(
+        WidgetTester tester, {
+        bool reduceMotion = false,
+      }) async {
+        final controller = StreamController<PlaybackSnapshot>();
+        addTearDown(controller.close);
+        controller.add(const PlaybackSnapshot.idle());
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: _homeBar,
+          playback: null,
+          playbackStream: controller.stream,
+          reduceMotion: reduceMotion,
+        );
+        return controller;
+      }
+
+      testDockApp('idle is the nav-only capsule, 64 dp', (tester) async {
+        await pumpIdle(tester);
+        expect(objectHeight(tester), 64);
+        expect(padBottom(tester), 64 + 8 + 34);
+      });
+
+      testDockApp('arrival grows the object and the page slot over the track', (
+        tester,
+      ) async {
+        final controller = await pumpIdle(tester);
+        controller.add(dockPlaying);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pump(const Duration(milliseconds: 60));
+        final bottom = tester.getRect(find.byKey(_surface)).bottom;
+        expect(objectHeight(tester), inExclusiveRange(64, 128));
+        expect(padBottom(tester), inExclusiveRange(64 + 8 + 34, 128 + 8 + 34));
+        // The bar and the object's bottom edge never move.
+        expect(tester.getRect(find.byKey(_surface)).bottom, bottom);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(objectHeight(tester), 128);
+        expect(padBottom(tester), 128 + 8 + 34);
+        expect(tester.getRect(find.byKey(_surface)).bottom, bottom);
+      });
+
+      testDockApp('the strip rises from behind the nav row, clipped there', (
+        tester,
+      ) async {
+        final controller = await pumpIdle(tester);
+        controller.add(dockPlaying);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pump(const Duration(milliseconds: 60));
+        final nav = tester.getRect(find.byType(NavigationBar));
+        final clip = tester.widget<ClipRect>(
+          find.ancestor(of: _strip(), matching: find.byType(ClipRect)).first,
+        );
+        expect(clip.clipBehavior, Clip.hardEdge);
+        // The strip is still partly below the nav row's top edge.
+        expect(tester.getRect(_strip()).bottom, greaterThan(nav.top));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.getRect(_strip()).bottom, nav.top);
+        expect(
+          tester
+              .widget<ClipRect>(
+                find
+                    .ancestor(of: _strip(), matching: find.byType(ClipRect))
+                    .first,
+              )
+              .clipBehavior,
+          Clip.none,
+        );
+      });
+
+      testDockApp('departure shrinks back to the nav-only capsule', (
+        tester,
+      ) async {
+        final controller = await pumpIdle(tester);
+        controller.add(dockPlaying);
+        await settleDock(tester, 6);
+        expect(objectHeight(tester), 128);
+        controller.add(const PlaybackSnapshot.idle());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(objectHeight(tester), inExclusiveRange(64, 128));
+        await settleDock(tester, 6);
+        expect(objectHeight(tester), 64);
+        expect(padBottom(tester), 64 + 8 + 34);
+        expect(find.byIcon(Icons.pause_rounded), findsNothing);
+      });
+
+      testDockApp('reduced motion: the object changes at once', (tester) async {
+        final controller = await pumpIdle(tester, reduceMotion: true);
+        controller.add(dockPlaying);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(objectHeight(tester), 128);
+        expect(padBottom(tester), 128 + 8 + 34);
+        controller.add(const PlaybackSnapshot.idle());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(objectHeight(tester), 64);
+      });
+    },
+  );
+
+  group('Hide on Scroll tucks the nav row (P3)', () {
+    const screen = 844.0;
+
+    Future<Finder> probe(WidgetTester tester) async {
+      Navigator.of(tester.element(find.byType(HomeScreen).first)).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: ListView(
+              children: <Widget>[
+                for (var i = 0; i < 40; i++) ListTile(title: Text('row $i')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await settleDock(tester, 6);
+      return find.byType(ListView).last;
+    }
+
+    Future<void> scrollDown(WidgetTester t, Finder list) async {
+      await t.drag(list, const Offset(0, -300));
+      await settleDock(t, 6);
+    }
+
+    testDockApp('scrolling down folds the nav row, the player row stays '
+        'and sits at the object bottom', (tester) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        hideOnScroll: true,
+      );
+      final before = tester.getRect(find.byKey(_surface));
+      final list = await probe(tester);
+      final padding = MediaQuery.paddingOf(
+        tester.element(find.byType(ListView).last),
+      ).bottom;
+      await scrollDown(tester, list);
+      final after = tester.getRect(find.byKey(_surface));
+      expect(after.height, 64);
+      expect(after.bottom, before.bottom);
+      expect(after.left, before.left);
+      // The player row rests where the bar was, tappable.
+      expect(tester.getRect(_strip()).bottom, after.bottom);
+      expect(tester.getRect(_strip()).top, after.top);
+      // Paint only for the page: nothing is laid out again.
+      expect(
+        MediaQuery.paddingOf(tester.element(find.byType(ListView).last)).bottom,
+        padding,
+      );
+      // Corners follow the height (circle: 32).
+      expect(
+        tester
+            .widget<MiniDockCard>(
+              find.descendant(
+                of: find.byKey(_surface),
+                matching: find.byType(MiniDockCard),
+              ),
+            )
+            .radius,
+        lessThanOrEqualTo(32),
+      );
+      // The nav row is out of reach.
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find
+                  .ancestor(
+                    of: find.byType(NavigationBar),
+                    matching: find.byType(IgnorePointer),
+                  )
+                  .first,
+            )
+            .ignoring,
+        isTrue,
+      );
+      // Scrolling up restores the whole object.
+      await tester.drag(list, const Offset(0, 120));
+      await settleDock(tester, 6);
+      expect(tester.getRect(find.byKey(_surface)), before);
+    });
+
+    testDockApp('the notice and the veil follow the tucked height', (
+      tester,
+    ) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      AppNoticeScope.maybeOf(tester.element(find.byType(Scaffold).first))!
+          .show(message: 'Saved', duration: const Duration(seconds: 30));
+      await settleDock(tester, 6);
+      final surface = tester.getRect(find.byKey(_surface));
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey<String>('appNoticePill')))
+            .bottom,
+        surface.top - 8,
+      );
+      expect(tester.getRect(find.byKey(const ValueKey('dockHalo'))), surface);
+      // Only the player band absorbs taps.
+      expect(tester.getRect(find.byKey(dockVeilKey)).height, 64);
+    });
+
+    testDockApp('nothing playing: the whole capsule leaves and returns', (
+      tester,
+    ) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        playback: null,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(
+        tester.getRect(find.byKey(_surface)).top,
+        greaterThanOrEqualTo(screen),
+      );
+      await tester.drag(list, const Offset(0, 120));
+      await settleDock(tester, 6);
+      expect(tester.getRect(find.byKey(_surface)).height, 64);
+      expect(tester.getRect(find.byKey(_surface)).bottom, screen - 34 - 8);
+    });
+
+    testDockApp('TalkBack keeps Hide on Scroll off', (tester) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        hideOnScroll: true,
+        accessibleNavigation: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(tester.getRect(find.byKey(_surface)).height, 128);
+    });
+
+    testDockApp('Now Playing opened while tucked restores the object', (
+      tester,
+    ) async {
+      final container = await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      expect(tester.getRect(find.byKey(_surface)).height, 64);
+      await tester.tapAt(tester.getRect(_strip()).center);
+      await settleDock(tester, 15);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await settleDock(tester, 15);
+      expect(tester.getRect(find.byKey(_surface)).height, 128);
+    });
+
+    testDockApp('the keyboard hides the whole object, and it comes back', (
+      tester,
+    ) async {
+      await pumpDockShell(tester, _phone, padding: _homeBar);
+      GoRouter.of(tester.element(find.byType(Scaffold).first))
+          .go(AppRoutes.search);
+      await settleDock(tester, 12);
+      setDockInsets(tester, _homeBar, 300);
+      await tester.pump();
+      await settleDock(tester, 8);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.descendant(
+                of: find.byKey(_surface),
+                matching: find.byType(AnimatedOpacity),
+              ),
+            )
+            .opacity,
+        0,
+      );
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.byKey(const ValueKey('miniKeyboardFold')),
+            )
+            .opacity,
+        0,
+      );
+      setDockInsets(tester, _homeBar, 0);
+      await tester.pump();
+      await settleDock(tester, 8);
+      expect(tester.getRect(find.byKey(_surface)).height, 128);
+    });
+
+    testDockApp('leaving and re-entering the phone layout never sticks a '
+        'tuck', (tester) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        hideOnScroll: true,
+      );
+      final list = await probe(tester);
+      await scrollDown(tester, list);
+      tester.view.physicalSize = const Size(700, 1000) * dockRatio;
+      await settleDock(tester, 8);
+      tester.view.physicalSize = _phone * dockRatio;
+      await settleDock(tester, 8);
+      expect(tester.getRect(find.byKey(_surface)).height, 128);
+      expect(
+        MediaQuery.paddingOf(tester.element(find.byType(ListView).last)).bottom,
+        128 + 8 + 34,
+      );
     });
   });
 }

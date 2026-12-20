@@ -5356,6 +5356,7 @@ void main() {
       ValueNotifier<PlaybackSnapshot>? playing,
       bool desktop = false,
       List<Override> extra = const <Override>[],
+      bool hasSettings = false,
     }) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           FakeAccessibilityFeatures(disableAnimations: reduce);
@@ -5369,6 +5370,14 @@ void main() {
             playing: playing,
             desktopRuntime: desktop,
           ),
+          // Two objects: the default Floating + Capsule pair merges (#1325),
+          // whose player row rises behind the nav row instead of fading.
+          if (!hasSettings && !desktop)
+            appSettingsProvider.overrideWithValue(
+              AsyncData(
+                const AppSettingsModel.defaults().copyWith(navBarStyle: 'slim'),
+              ),
+            ),
           ...extra,
         ],
       );
@@ -5513,7 +5522,7 @@ void main() {
         final reserve = find.byKey(const ValueKey('bottomNavPlayerReserve'));
         final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
         expect(tester.getSize(reserve).height, 0);
-        expect(snPageInset(tester), snCapsuleSlot);
+        expect(snPageInset(tester), snSlimSlot);
         expect(host, findsNothing);
 
         await startPlayback(tester, playing);
@@ -5561,7 +5570,7 @@ void main() {
         expect(host, findsNothing);
         await tester.pumpAndSettle();
         expect(tester.getSize(reserve).height, 0);
-        expect(snPageInset(tester), snCapsuleSlot);
+        expect(snPageInset(tester), snSlimSlot);
       });
 
       testWidgets(
@@ -5600,7 +5609,9 @@ void main() {
           '($tag)', (tester) async {
         final styles = StreamController<AppSettingsModel>();
         addTearDown(styles.close);
-        const base = AppSettingsModel.defaults();
+        final base = const AppSettingsModel.defaults().copyWith(
+          navBarStyle: 'slim',
+        );
         styles.add(base.copyWith(miniPlayerStyle: 'floating'));
         await pumpShell(
           tester,
@@ -5609,6 +5620,7 @@ void main() {
           extra: <Override>[
             appSettingsProvider.overrideWith((ref) => styles.stream),
           ],
+          hasSettings: true,
           playing: ValueNotifier<PlaybackSnapshot>(snActivePlayback),
         );
         final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
