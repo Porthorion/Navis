@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
@@ -14,6 +15,21 @@ WaveformPeaks _peaks(int count) => WaveformPeaks(
   peak: Uint8List.fromList(List.filled(count, 9)),
   durationMs: count * 100,
 );
+
+/// Reads its rows, then runs [afterRows] before returning them: a song that
+/// turns complete while a sweep is already under way.
+class _RacingCache extends CacheDao {
+  _RacingCache(super.db, this.afterRows);
+
+  final Future<void> Function() afterRows;
+
+  @override
+  Future<List<CachedTracksTableData>> getCachedTracks() async {
+    final rows = await super.getCachedTracks();
+    await afterRows();
+    return rows;
+  }
+}
 
 void main() {
   late Directory support;
@@ -172,6 +188,37 @@ void main() {
       expect(fresh.existsSync(), isTrue);
       expect(await store.exists(k('keep')), isTrue);
     });
+
+    test(
+      'a file written for a row that turns complete mid-sweep survives',
+      () async {
+        await track('other');
+        await store.write(k('other'), _peaks(2));
+        final racing = _RacingCache(db, () async {
+          await track('late');
+          await store.write(k('late'), _peaks(2));
+        });
+        await store.reconcile(racing);
+        expect(await store.exists(k('late')), isTrue);
+      },
+    );
+
+    test(
+      'stale desktop temp WAVs in waveforms/tmp go, fresh ones stay',
+      () async {
+        await track('keep');
+        final tmp = Directory('${support.path}/waveforms/tmp')
+          ..createSync(recursive: true);
+        final stale = File('${tmp.path}/peaks-1.wav')..writeAsBytesSync([1]);
+        stale.setLastModifiedSync(
+          DateTime.now().subtract(const Duration(hours: 3)),
+        );
+        final fresh = File('${tmp.path}/peaks-2.wav')..writeAsBytesSync([1]);
+        await store.reconcile(db.cacheDao);
+        expect(stale.existsSync(), isFalse);
+        expect(fresh.existsSync(), isTrue);
+      },
+    );
 
     test('no folder yet is a no-op', () async {
       await track('keep');

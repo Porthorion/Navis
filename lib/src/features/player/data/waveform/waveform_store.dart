@@ -86,6 +86,18 @@ class WaveformStore {
   /// existing `cacheSystemUpgradeRequiredProvider != false`).
   Future<int> reconcile(CacheDao cache, {bool resetRunning = false}) async {
     if (resetRunning) return 0;
+    final root = await _root();
+    if (!await root.exists()) return 0;
+    // Listed before the rows are read: a file written for a row that turns
+    // complete during a long sweep is not in this list, so it is never judged
+    // against rows older than itself.
+    final List<FileSystemEntity> entities;
+    try {
+      entities = await root.list().toList();
+    } on FileSystemException catch (error) {
+      AppLogger.debug('Waveform sweep stopped: ${error.runtimeType}.');
+      return 0;
+    }
     final rows = await cache.getCachedTracks();
     if (rows.isEmpty) return 0;
     final live = {
@@ -97,19 +109,33 @@ class WaveformStore {
             format: row.format,
           ).fileName,
     };
-    final root = await _root();
-    if (!await root.exists()) return 0;
     var removed = 0;
+    Future<void> sweepFile(File file, {required bool stale}) async {
+      if (!stale) return;
+      await file.delete();
+      removed++;
+    }
+
+    Future<bool> old(File file) async =>
+        DateTime.now().difference(await file.lastModified()) > _staleTmp;
+
     try {
-      await for (final entity in root.list()) {
-        if (entity is! File) continue;
-        final name = p.basename(entity.path);
-        final stale = name.endsWith('.tmp')
-            ? DateTime.now().difference(await entity.lastModified()) > _staleTmp
-            : !live.contains(name);
-        if (!stale) continue;
-        await entity.delete();
-        removed++;
+      for (final entity in entities) {
+        if (entity is File) {
+          final name = p.basename(entity.path);
+          await sweepFile(
+            entity,
+            stale: name.endsWith('.tmp')
+                ? await old(entity)
+                : !live.contains(name),
+          );
+        } else if (entity is Directory && p.basename(entity.path) == 'tmp') {
+          // Desktop decode WAVs (`peaks-N.wav`): leftovers of a crash or a
+          // delete Windows refused.
+          await for (final inner in entity.list()) {
+            if (inner is File) await sweepFile(inner, stale: await old(inner));
+          }
+        }
       }
     } on FileSystemException catch (error) {
       AppLogger.debug('Waveform sweep stopped: ${error.runtimeType}.');
