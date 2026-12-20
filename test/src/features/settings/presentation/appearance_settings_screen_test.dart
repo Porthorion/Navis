@@ -3175,7 +3175,7 @@ void main() {
     for (final (name, nav, mini) in <(String, String, String)>[
       ('Slim', 'slim', 'floating'),
       ('Icon Only', 'iconOnly', 'floating'),
-      ('Compact mini player', 'capsule', 'compact'),
+      ('Docked mini player', 'capsule', 'docked'),
     ]) {
       testWidgets('$name: Player Separation is absent', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
@@ -3189,6 +3189,19 @@ void main() {
         expect(separation, findsNothing);
       });
     }
+
+    testWidgets('Compact mini player + capsule: Player Separation shows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        navBarStyle: 'capsule',
+        miniPlayerStyle: 'compact',
+      );
+      expect(separation, findsOneWidget);
+    });
 
     testWidgets('capsule: Floating Nav Labels is With Labels, Icons Only with '
         'With Labels selected, and Compact mini player keeps it', (

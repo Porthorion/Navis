@@ -1,6 +1,6 @@
 // Merged floating nav + mini player (#1325 part 2, P2): one surface holds the
 // player row above the nav row when the phone shows the Floating Capsule nav
-// and the Floating mini player.
+// and the Floating or Compact mini player (#1389).
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -31,76 +31,86 @@ Finder _strip() => find
     .last;
 
 void main() {
-  group('layout gate: one object only for phone + capsule + floating', () {
-    for (final (label, style, nav, playing, merged)
-        in <(String, String, String, bool, bool)>[
-          ('floating + capsule, playing', 'floating', 'capsule', true, true),
-          ('compact mini player', 'compact', 'capsule', true, false),
-          ('slim nav', 'floating', 'slim', true, false),
-          ('icon-only nav', 'floating', 'iconOnly', true, false),
-          // The surface draws the nav-only capsule the player row arrives in.
-          ('nothing playing', 'floating', 'capsule', false, true),
-        ]) {
-      testDockApp(label, (tester) async {
-        await pumpDockShell(
-          tester,
-          _phone,
-          padding: _homeBar,
-          style: style,
-          navStyle: nav,
-          playback: playing ? dockPlaying : null,
-        );
-        expect(find.byKey(_surface), merged ? findsOneWidget : findsNothing);
-      });
-    }
+  group(
+    'layout gate: one object only for phone + capsule + floating/compact',
+    () {
+      for (final (label, style, nav, playing, merged)
+          in <(String, String, String, bool, bool)>[
+            ('floating + capsule, playing', 'floating', 'capsule', true, true),
+            ('compact + capsule, playing', 'compact', 'capsule', true, true),
+            ('docked mini player', 'docked', 'capsule', true, false),
+            ('slim nav', 'floating', 'slim', true, false),
+            ('icon-only nav', 'floating', 'iconOnly', true, false),
+            // The surface draws the nav-only capsule the player row arrives in.
+            ('nothing playing', 'floating', 'capsule', false, true),
+          ]) {
+        testDockApp(label, (tester) async {
+          await pumpDockShell(
+            tester,
+            _phone,
+            padding: _homeBar,
+            style: style,
+            navStyle: nav,
+            playback: playing ? dockPlaying : null,
+          );
+          expect(find.byKey(_surface), merged ? findsOneWidget : findsNothing);
+        });
+      }
 
-    // The merged object wins over the one-dock page card: the page keeps its
-    // own field card, without the player, above the object.
-    for (final (label, route) in <(String, String)>[
-      ('Search', AppRoutes.search),
-      ('Settings (portrait)', AppRoutes.settings),
-      ('Downloads manage (portrait)', AppRoutes.downloadsManage),
-    ]) {
-      testDockApp('$label keeps ONE merged object, field card above it', (
-        tester,
-      ) async {
-        await pumpDockShell(tester, _phone, padding: _homeBar);
-        GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
-        await settleDock(tester, 15);
-        expect(find.byKey(_surface), findsOneWidget);
-        final card = find.byKey(const ValueKey<String>('dockFieldCard'));
-        expect(card, findsOneWidget);
-        // No player inside the page card.
-        expect(
-          find.descendant(of: card, matching: find.byIcon(Icons.pause_rounded)),
-          findsNothing,
-        );
-        expect(DockFrame.maybeOf(tester.element(card))!.miniHeight, 0);
-        final surface = tester.getRect(find.byKey(_surface));
-        final field = tester.getRect(
-          find.descendant(of: card, matching: find.byType(TextField)).first,
-        );
-        // The field is fully visible, above the object by the usual 8 dp gap.
-        expect(field.top, greaterThanOrEqualTo(0));
-        expect(tester.getRect(card).bottom, surface.top - 8);
-        expect(field.bottom, lessThanOrEqualTo(surface.top - 8));
-        // The player strip is the object's, below the page card.
-        expect(tester.getRect(_strip()).top, greaterThanOrEqualTo(surface.top));
-      });
-    }
-
-    for (final separation in <String>['none', 'divider', 'plate']) {
-      testDockApp('$separation: the same single object', (tester) async {
-        await pumpDockShell(
+      // The merged object wins over the one-dock page card: the page keeps its
+      // own field card, without the player, above the object.
+      for (final (label, route) in <(String, String)>[
+        ('Search', AppRoutes.search),
+        ('Settings (portrait)', AppRoutes.settings),
+        ('Downloads manage (portrait)', AppRoutes.downloadsManage),
+      ]) {
+        testDockApp('$label keeps ONE merged object, field card above it', (
           tester,
-          _phone,
-          padding: _homeBar,
-          separation: separation,
-        );
-        expect(find.byKey(_surface), findsOneWidget);
-      });
-    }
-  });
+        ) async {
+          await pumpDockShell(tester, _phone, padding: _homeBar);
+          GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+          await settleDock(tester, 15);
+          expect(find.byKey(_surface), findsOneWidget);
+          final card = find.byKey(const ValueKey<String>('dockFieldCard'));
+          expect(card, findsOneWidget);
+          // No player inside the page card.
+          expect(
+            find.descendant(
+              of: card,
+              matching: find.byIcon(Icons.pause_rounded),
+            ),
+            findsNothing,
+          );
+          expect(DockFrame.maybeOf(tester.element(card))!.miniHeight, 0);
+          final surface = tester.getRect(find.byKey(_surface));
+          final field = tester.getRect(
+            find.descendant(of: card, matching: find.byType(TextField)).first,
+          );
+          // The field is fully visible, above the object by the usual 8 dp gap.
+          expect(field.top, greaterThanOrEqualTo(0));
+          expect(tester.getRect(card).bottom, surface.top - 8);
+          expect(field.bottom, lessThanOrEqualTo(surface.top - 8));
+          // The player strip is the object's, below the page card.
+          expect(
+            tester.getRect(_strip()).top,
+            greaterThanOrEqualTo(surface.top),
+          );
+        });
+      }
+
+      for (final separation in <String>['none', 'divider', 'plate']) {
+        testDockApp('$separation: the same single object', (tester) async {
+          await pumpDockShell(
+            tester,
+            _phone,
+            padding: _homeBar,
+            separation: separation,
+          );
+          expect(find.byKey(_surface), findsOneWidget);
+        });
+      }
+    },
+  );
 
   group('geometry', () {
     testDockApp('the surface holds the player row over the nav row', (
@@ -121,6 +131,21 @@ void main() {
       expect(strip.bottom, nav.top);
       expect(strip.left, surface.left);
       expect(strip.right, surface.right);
+    });
+
+    testDockApp('Compact: the surface holds the 56 dp row over the nav row', (
+      tester,
+    ) async {
+      await pumpDockShell(tester, _phone, padding: _homeBar, style: 'compact');
+      final surface = tester.getRect(find.byKey(_surface));
+      final nav = tester.getRect(find.byType(NavigationBar));
+      final strip = tester.getRect(_strip());
+      expect(surface.bottom, 844 - 34 - 8);
+      expect(surface.height, 120);
+      expect(nav.bottom, surface.bottom);
+      expect(nav.height, 64);
+      expect(strip.top, surface.top);
+      expect(strip.bottom, nav.top);
     });
 
     testDockApp('the surface radius is the card rule, capped at half height', (
@@ -582,13 +607,13 @@ void main() {
     NavigationBar bar(WidgetTester t) =>
         t.widget<NavigationBar>(find.byType(NavigationBar));
 
-    testDockApp('alone (Compact mini player): a 52 dp capsule with dots, no '
+    testDockApp('alone (Docked mini player): a 52 dp capsule with dots, no '
         'labels, page slot follows', (tester) async {
       await pumpDockShell(
         tester,
         _phone,
         padding: _homeBar,
-        style: 'compact',
+        style: 'docked',
         navLabels: 'icons',
       );
       expect(find.byKey(_surface), findsNothing);
@@ -601,21 +626,9 @@ void main() {
         find.byKey(const ValueKey<String>('navIconOnlyDot')),
         findsOneWidget,
       );
-      // 8 dp clear + the home bar under the capsule; the page reads 52 + 8 + 34
-      // plus the compact strip's own slot.
+      // 8 dp clear + the home bar under the capsule. The Docked strip keeps a
+      // section of its own, so the page reads no under-bar padding.
       expect(tester.getRect(find.byType(NavigationBar)).bottom, 844 - 34 - 8);
-      final page = MediaQuery.paddingOf(
-        tester.element(find.byType(HomeScreen).first),
-      );
-      expect(
-        page.bottom,
-        navBarGeometry(
-              NavBarStyle.capsule,
-              gestureInset: 34,
-              iconsOnly: true,
-            ).slotHeight +
-            miniDockGeometry(MiniDockStyle.compact).slotHeight,
-      );
     });
 
     testDockApp('merged: 64 player row + 48 nav row = 112, 48 dp targets', (

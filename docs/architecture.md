@@ -2986,18 +2986,19 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
   nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and
   exists only where the merge holds: phone bottom-nav shell, Floating Capsule nav
-  and Floating mini player (`showsPlayerSeparationRow`, one gate next to
+  and a Floating or Compact mini player (#1389; `showsPlayerSeparationRow`, one gate next to
   `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
   Looks.
 - **Merged nav and mini player (#1325).** On a phone with the Floating Capsule nav and
-  the Floating mini player, `app_shell.dart` draws one surface (`_MergedDockSurface`):
-  the player row (64 dp) above the nav row, split by `playerSeparation`. The layout
+  a Floating or Compact mini player (#1389), `app_shell.dart` draws one surface
+  (`_MergedDockSurface`): the player row (64 dp Floating, 56 dp Compact, from
+  `miniDockGeometry(style, merged: true)`) above the nav row, split by `playerSeparation`. The layout
   holds with nothing playing, where the surface is the nav-only capsule. The shell
   owns `_dockPresence` (0..1, written by `_SlideUpPlayerTransition`) and the page
   slot, veil and notices follow it. Hide on Scroll (`_navHide`) tucks the nav row and
   keeps the player row at the object's bottom; the keyboard hides the whole object;
-  Reduce Motion makes arrival, departure and tuck instant. Compact mini player, tablet
-  and desktop keep the split bar and strip.
+  Reduce Motion makes arrival, departure and tuck instant. Tablet and desktop keep
+  the split bar and strip.
 - **White controls by default (#1374, schema 135).** `control_color` now
   defaults to `white` (`NavisControlColor.parse` falls back to it; Accent is
   opt-in). `from134To135` runs `UPDATE app_settings SET control_color = 'white'

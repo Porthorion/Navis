@@ -45,7 +45,7 @@ enum SettingsRowAvailability {
   phoneNav,
 
   /// Player Separation: only where the nav bar and mini player merge (phone,
-  /// Floating Capsule, Floating mini player; [showsPlayerSeparationRow]).
+  /// Floating Capsule, Floating or Compact mini player; [showsPlayerSeparationRow]).
   playerMerge,
 
   /// Floating Nav Labels: only the phone shell with the Floating Capsule nav
@@ -1550,8 +1550,8 @@ bool showsFloatingNavLabelsRow(
 }) => showsNavBarStyleRow(context) && navBarStyle == 'capsule';
 
 /// Whether the nav bar and mini player merge into one floating object
-/// (#1325): phone bottom-nav shell, Floating Capsule nav and Floating mini
-/// player. Player Separation exists only then, and the merged layout reads the
+/// (#1325, #1389): phone bottom-nav shell, Floating Capsule nav and a Floating
+/// or Compact mini player. Player Separation exists only then, and the merged layout reads the
 /// same gate.
 bool showsPlayerSeparationRow(
   BuildContext context, {
@@ -1560,7 +1560,7 @@ bool showsPlayerSeparationRow(
 }) =>
     showsNavBarStyleRow(context) &&
     navBarStyle == 'capsule' &&
-    miniPlayerStyle == 'floating';
+    (miniPlayerStyle == 'floating' || miniPlayerStyle == 'compact');
 
 /// Whether the Lyrics Style row exists: the desktop runtime's Now Playing
 /// stage and touch tablets that can turn to lyrics mode (N4) apply it. Not the

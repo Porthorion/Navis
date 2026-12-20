@@ -1,7 +1,8 @@
 // Goldens of the merged floating nav + mini player object (#1325 part 2):
-// three Player Separations x three Floating Shapes, and the nav bar alone
+// three Player Separations x three Floating Shapes (and the Compact player
+// x three Separations, #1389), and the nav bar alone
 // with nothing playing, at 360 and 412 dp, dark. Icons Only (Floating Nav
-// Labels): the 52 dp capsule alone (Compact mini player, nothing playing) and
+// Labels): the 52 dp capsule alone (Docked mini player, nothing playing) and
 // the merged object.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,23 @@ void main() {
         });
       }
     }
+    for (final separation in <String>['none', 'divider', 'plate']) {
+      testDockApp('${width.toInt()} Compact $separation', (tester) async {
+        await pumpDockShell(
+          tester,
+          size,
+          padding: homeBar,
+          separation: separation,
+          style: 'compact',
+        );
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile(
+            'goldens/merged_dock_compact_${separation}_${width.toInt()}.png',
+          ),
+        );
+      });
+    }
     testDockApp('${width.toInt()} Icons Only: the 52 dp capsule alone', (
       tester,
     ) async {
@@ -38,7 +56,7 @@ void main() {
         tester,
         size,
         padding: homeBar,
-        style: 'compact',
+        style: 'docked',
         playback: null,
         navLabels: 'icons',
       );

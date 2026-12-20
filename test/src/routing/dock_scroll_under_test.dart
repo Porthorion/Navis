@@ -53,7 +53,7 @@ double _slot(
 
 /// Floating + the capsule is ONE merged object (#1325): the tests about the
 /// floating card on its own run it over the slim bar, the two-object split.
-String _splitNav(String style) => style == 'floating' ? 'slim' : 'capsule';
+String _splitNav(String style) => style == 'docked' ? 'capsule' : 'slim';
 
 Matcher _near(Rect r) => isA<Rect>().having(
   (x) =>
@@ -148,7 +148,7 @@ void main() {
             'compact',
             false,
             true,
-            _capsule(34) + _slot('compact'),
+            _capsule(34) + _slot('compact', merged: true),
           ),
           // 14 = max(48, 24) - viewPadding.bottom 34
           (
@@ -615,6 +615,7 @@ void main() {
         tester,
         phone,
         padding: homeBar,
+        navStyle: 'slim',
         hideOnScroll: true,
       );
       final list = await probe(tester);
@@ -630,8 +631,8 @@ void main() {
     });
 
     // #1388: the page-colour halo follows the unmerged card, not stays behind.
-    for (final nav in ['capsule', 'slim']) {
-      for (final style in ['compact', if (nav == 'slim') 'floating']) {
+    for (final nav in ['slim']) {
+      for (final style in ['compact', 'floating']) {
         _testApp('$style + $nav: the halo drops with the card', (tester) async {
           await _pump(
             style: style,
