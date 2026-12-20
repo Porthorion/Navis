@@ -4078,6 +4078,24 @@ abstract class AppLocalizations {
   /// **'Your weekly ListenBrainz playlists on Home and in Library.'**
   String get integrationsFeatureListenBrainzWeeklyPlaylistsSubtitle;
 
+  /// No description provided for @integrationsFeatureListenBrainzSmartYouMightLikeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart You Might Like'**
+  String get integrationsFeatureListenBrainzSmartYouMightLikeTitle;
+
+  /// No description provided for @integrationsFeatureListenBrainzSmartYouMightLikeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fills You Might Like on Home with albums from your weekly playlists, minus the ones you already know.'**
+  String get integrationsFeatureListenBrainzSmartYouMightLikeSubtitle;
+
+  /// No description provided for @integrationsFeatureListenBrainzSmartYouMightLikeNeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a ListenBrainz account with weekly playlists'**
+  String get integrationsFeatureListenBrainzSmartYouMightLikeNeeds;
+
   /// No description provided for @integrationsFeatureLrclibLyricsTitle.
   ///
   /// In en, this message translates to:

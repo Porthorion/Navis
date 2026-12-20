@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:navis/src/api/models/deezer_models.dart';
+import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/metadata_normalization.dart';
 
 /// Library album the picker can match against, with its "already known"
@@ -35,9 +37,21 @@ typedef SmartYmlGroup = ({
   int score,
 });
 
+/// The server's remote album a [SmartYmlGroup] resolved to.
+typedef SmartYmlRemote = ({
+  String id,
+  String name,
+  String? artist,
+  int? year,
+  int? songCount,
+});
+
+/// `remote` maps a group key to its Deezer album, or to null once Deezer had
+/// no strict match, so a miss is not asked again.
 typedef SmartYmlResult = ({
   List<SmartYmlPick> picks,
   List<SmartYmlGroup> unmatched,
+  Map<String, SmartYmlRemote?> remote,
 });
 
 /// Smart You Might Like shows only with at least this many library picks.
@@ -114,7 +128,7 @@ SmartYmlResult pickSmartYouMightLikeAlbums({
   }
 
   final scores = <String, ({int first, int score})>{};
-  final unmatched = <({int first, SmartYmlGroup group})>[];
+  final unmatchedByName = <String, ({int first, SmartYmlGroup group})>{};
   for (final MapEntry(:key, value: group) in groups.entries) {
     final track = group.track;
     final release = _mbid(track.releaseMbid);
@@ -124,16 +138,20 @@ SmartYmlResult pickSmartYouMightLikeAlbums({
         (release == null ? null : byRelease[release]) ??
         (name.isEmpty ? null : byName[name]);
     if (album == null) {
-      unmatched.add((
-        first: group.first,
+      // One album, with and without a release MBID, is one group.
+      final merged = unmatchedByName[name.isEmpty ? key : name];
+      unmatchedByName[name.isEmpty ? key : name] = (
+        first: merged == null || group.first < merged.first
+            ? group.first
+            : merged.first,
         group: (
-          key: key,
+          key: merged?.group.key ?? key,
           artist: track.artist,
           album: track.album,
-          releaseMbid: release,
-          score: group.score,
+          releaseMbid: release ?? merged?.group.releaseMbid,
+          score: group.score + (merged?.group.score ?? 0),
         ),
-      ));
+      );
       continue;
     }
     if (_isKnown(album)) continue;
@@ -150,18 +168,20 @@ SmartYmlResult pickSmartYouMightLikeAlbums({
       b.score != a.score ? b.score - a.score : a.first - b.first;
   final ranked = scores.entries.toList()
     ..sort((a, b) => byStrength(a.value, b.value));
-  unmatched.sort(
-    (a, b) => byStrength(
-      (first: a.first, score: a.group.score),
-      (first: b.first, score: b.group.score),
-    ),
-  );
+  final unmatched = unmatchedByName.values.toList()
+    ..sort(
+      (a, b) => byStrength(
+        (first: a.first, score: a.group.score),
+        (first: b.first, score: b.group.score),
+      ),
+    );
   return (
     picks: [
       for (final entry in ranked)
         (albumId: entry.key, score: entry.value.score),
     ],
     unmatched: [for (final entry in unmatched) entry.group],
+    remote: const {},
   );
 }
 
@@ -179,6 +199,18 @@ String smartYmlToJson(SmartYmlResult result) => jsonEncode({
         'score': group.score,
       },
   ],
+  'remote': {
+    for (final MapEntry(:key, value: album) in result.remote.entries)
+      key: album == null
+          ? null
+          : {
+              'id': album.id,
+              'name': album.name,
+              'artist': album.artist,
+              'year': album.year,
+              'songCount': album.songCount,
+            },
+  },
 });
 
 /// Null when [json] is not what [smartYmlToJson] wrote.
@@ -201,8 +233,78 @@ SmartYmlResult? smartYmlFromJson(String json) {
             score: group['score'] as int,
           ),
       ],
+      remote: {
+        for (final MapEntry(:key, :value)
+            in ((decoded['remote'] ?? const <String, Object?>{}) as Map)
+                .entries)
+          key as String: value == null
+              ? null
+              : (
+                  id: value['id'] as String,
+                  name: value['name'] as String,
+                  artist: value['artist'] as String?,
+                  year: value['year'] as int?,
+                  songCount: value['songCount'] as int?,
+                ),
+      },
     );
   } on Object {
     return null;
   }
+}
+
+/// The Deezer album that is [group]'s album: normalized artist and album both
+/// equal (editions kept apart), else null. Never a fuzzy guess: a wrong remote
+/// card is worse than a missing one.
+SmartYmlRemote? matchDeezerAlbum(
+  SmartYmlGroup group,
+  Iterable<DeezerAlbum> candidates,
+) {
+  final artist = normalizeMetadataKeepingEdition(group.artist ?? '');
+  final album = normalizeMetadataKeepingEdition(group.album ?? '');
+  if (artist.isEmpty || album.isEmpty) return null;
+  for (final candidate in candidates) {
+    if (normalizeMetadataKeepingEdition(candidate.title) == album &&
+        normalizeMetadataKeepingEdition(candidate.artist?.name ?? '') ==
+            artist) {
+      return (
+        id: remoteDeezerAlbumId(candidate.id),
+        name: candidate.title,
+        artist: candidate.artist?.name,
+        year: int.tryParse((candidate.releaseDate ?? '').split('-').first),
+        songCount: candidate.trackCount,
+      );
+    }
+  }
+  return null;
+}
+
+/// A library album (`albumId`) or a resolved remote album, in Home order.
+typedef SmartYmlRanked = ({String? albumId, SmartYmlRemote? remote});
+
+/// Library and (resolved) remote picks by recommendation strength together;
+/// a library pick goes first on a tie. ponytail: ties ignore list position
+/// across the two lists; carry `first` in both if that ever matters.
+List<SmartYmlRanked> rankSmartYmlPicks(
+  SmartYmlResult result, {
+  bool includeRemote = true,
+}) {
+  final remotes = <({SmartYmlRemote remote, int score})>[
+    if (includeRemote)
+      for (final group in result.unmatched)
+        if (result.remote[group.key] case final remote?)
+          (remote: remote, score: group.score),
+  ];
+  final ranked = <SmartYmlRanked>[];
+  var next = 0;
+  for (final pick in result.picks) {
+    while (next < remotes.length && remotes[next].score > pick.score) {
+      ranked.add((albumId: null, remote: remotes[next++].remote));
+    }
+    ranked.add((albumId: pick.albumId, remote: null));
+  }
+  for (final entry in remotes.skip(next)) {
+    ranked.add((albumId: null, remote: entry.remote));
+  }
+  return ranked;
 }

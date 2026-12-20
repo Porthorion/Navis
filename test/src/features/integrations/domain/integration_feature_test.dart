@@ -65,6 +65,7 @@ void main() {
         'listenbrainz.scrobbling',
         'listenbrainz.feedback',
         'listenbrainz.weeklyPlaylists',
+        'listenbrainz.smartYouMightLike',
         'lrclib.lyrics',
         'updates.automatic',
         'autoeq.catalogue',

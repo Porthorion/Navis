@@ -145,6 +145,13 @@ enum IntegrationFeature {
     'listenbrainz.weeklyPlaylists',
     IntegrationService.listenBrainz,
   ),
+
+  /// Ranks Home's You Might Like from the weekly playlists; it also needs
+  /// [listenBrainzWeeklyPlaylists] on.
+  listenBrainzSmartYouMightLike(
+    'listenbrainz.smartYouMightLike',
+    IntegrationService.listenBrainz,
+  ),
   lrclibLyrics(
     'lrclib.lyrics',
     IntegrationService.lrclib,

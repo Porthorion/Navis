@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Smart You Might Like: with a ListenBrainz account and Weekly Playlists on, Home\'s You Might Like now starts with albums from your weekly playlists, strongest first, leaving out albums you have liked, have a liked song on, or have played a lot. Albums your server lacks can appear too, marked Remote, when your server has a remote catalogue, Show Remote Results is on and Deezer is allowed. Switch it off in Settings > Integrations > ListenBrainz > Smart You Might Like. Home no longer waits for the server\'s similar-song suggestions either: it shows the last ones at once and swaps in fresh ones when they arrive.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The seek bar can now draw the song as a waveform. Songs that are downloaded or cached get it automatically on Wi-Fi (or always, or never, in Settings > Look & Feel > Appearance > Layout > Now Playing), in Rounded Bars, Mirrored or Smooth RMS, with an optional seek handle. The style travels with your Looks. Performance Mode turns it off, and on desktop the bottom player bar can show it too (Settings > Desktop). Downloaded songs get their waveform in the background, even when you are offline.',
         type: ChangelogEntryType.newFeature,
       ),

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/models/deezer_models.dart';
 import 'package:navis/src/features/home/domain/smart_you_might_like.dart';
 
 const _mbidA = '11111111-1111-1111-1111-111111111111';
@@ -224,13 +225,93 @@ void main() {
             score: 3,
           ),
         ],
+        remote: {
+          'k': (
+            id: 'ext-deezer-album-9',
+            name: 'Album',
+            artist: 'Artist',
+            year: 2024,
+            songCount: 10,
+          ),
+          'miss': null,
+        },
       );
       final json = smartYmlToJson(result);
       // Records compare by runtime type, so compare what they encode.
       expect(smartYmlToJson(smartYmlFromJson(json)!), json);
       expect(smartYmlFromJson(json)!.unmatched.single.releaseMbid, _mbidA);
+      expect(smartYmlFromJson(json)!.remote['k']!.id, 'ext-deezer-album-9');
+      expect(smartYmlFromJson(json)!.remote, contains('miss'));
+      expect(smartYmlFromJson(json)!.remote['miss'], isNull);
       expect(smartYmlFromJson('not json'), isNull);
       expect(smartYmlFromJson('[1]'), isNull);
+    });
+  });
+
+  group('remote picks', () {
+    DeezerAlbum deezer(int id, String title, String artist) => DeezerAlbum(
+      id: id,
+      title: title,
+      artist: DeezerArtist(id: 1, name: artist),
+    );
+    SmartYmlGroup group0({
+      String? artist = 'Artist',
+      String? album = 'Album',
+    }) => (key: 'k', artist: artist, album: album, releaseMbid: null, score: 1);
+
+    test(
+      'one album with and without a release MBID is one unmatched group',
+      () {
+        final result = pickSmartYouMightLikeAlbums(
+          tracks: [
+            _track(album: 'Gone', releaseMbid: _mbidA),
+            _track(album: 'Gone'),
+            _track(album: 'Gone'),
+          ],
+          albums: const [],
+        );
+        expect(result.unmatched, hasLength(1));
+        expect(result.unmatched.single.score, 3);
+        expect(result.unmatched.single.releaseMbid, _mbidA);
+      },
+    );
+
+    test('Deezer matches only on equal normalized artist and album', () {
+      final candidates = [
+        deezer(1, 'Album (Japanese Version)', 'Artist'),
+        deezer(2, 'Album', 'Someone Else'),
+        deezer(3, 'album', 'ARTIST'),
+      ];
+      expect(matchDeezerAlbum(group0(), candidates)!.id, 'ext-deezer-album-3');
+      expect(matchDeezerAlbum(group0(album: 'Other'), candidates), isNull);
+      expect(matchDeezerAlbum(group0(artist: null), candidates), isNull);
+    });
+
+    test('library and remote picks rank together, library first on ties', () {
+      const remote = (
+        id: 'ext-deezer-album-1',
+        name: 'R',
+        artist: null,
+        year: null,
+        songCount: null,
+      );
+      const result = (
+        picks: [(albumId: 'a', score: 2), (albumId: 'b', score: 1)],
+        unmatched: [
+          (key: 'r1', artist: 'x', album: 'R', releaseMbid: null, score: 3),
+          (key: 'r2', artist: 'x', album: 'S', releaseMbid: null, score: 1),
+          (key: 'r3', artist: 'x', album: 'T', releaseMbid: null, score: 1),
+        ],
+        remote: {'r1': remote, 'r2': remote, 'r3': null},
+      );
+      expect(
+        [
+          for (final pick in rankSmartYmlPicks(result))
+            pick.albumId ?? pick.remote!.id,
+        ],
+        ['ext-deezer-album-1', 'a', 'b', 'ext-deezer-album-1'],
+      );
+      expect(rankSmartYmlPicks(result, includeRemote: false), hasLength(2));
     });
   });
 }

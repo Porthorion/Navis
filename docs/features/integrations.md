@@ -39,8 +39,12 @@ Navis only talks to your server. Everything is on by default.
   Same Vibes and Personal Radio fall back to Deezer or the server. Only a local
   development build with the `NAVIS_LASTFM_API_KEY` define bundles a key (and
   then hides the field; a rejected bundled key stays silent).
-- **ListenBrainz** — scrobbling, likes (sent as loved) and weekly playlists,
-  after its User Token validates.
+- **ListenBrainz** — scrobbling, likes (sent as loved), weekly playlists and
+  **Smart You Might Like** (Home's You Might Like ranked from the weekly
+  playlists; it needs Weekly Playlists on and otherwise reads "Needs a
+  ListenBrainz account with weekly playlists"; its remote picks ask Deezer,
+  so they also follow the Deezer switch and Show Remote Results), after its
+  User Token validates.
 - **LRCLIB** synced lyrics (server lyrics as fallback), **update checks**,
   **AutoEQ** headphone profiles, **internet radio** now-playing info and
   **artwork** your server links from other sites.
