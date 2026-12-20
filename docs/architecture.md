@@ -1297,7 +1297,7 @@ target-selection rules.
 - Now Playing Background (`now_playing_backdrop.dart`, `now_playing_artwork_background.dart`):
   `NowPlayingBackdrop` owns image resolution, tint prewarming, failure fallback
   and surface decoration for `NowPlayingScreen`, including the desktop stage.
-  Art-Tinted is the existing tint/gradient (solid under Flat). Plain is the
+  Tinted is the existing tint/gradient (solid under Flat). Plain is the
   theme `surface` (black in OLED). Artwork decodes the standard 600 px cover
   through the shared `coverArtImageProviderFor` source resolver at 96 px
   (`ResizeImage`). Permanent downloaded artwork works offline; connected
@@ -1331,7 +1331,7 @@ target-selection rules.
   The decode listener disposes every received image handle, including stale
   callbacks, and detaches once on success or failure. Failed source keys are
   remembered by the layer and reported after async preparation,
-  selecting Art-Tinted without retrying on position rebuilds. A new source or
+  selecting Tinted without retrying on position rebuilds. A new source or
   revision can resolve again. Flat has no blur, so
   Artwork falls back to the Flat solid tint (OLED + Flat stays black); radio or
   external art uses the same allowed-artwork path as the tint, and with no
@@ -1354,7 +1354,7 @@ target-selection rules.
   cap is hit and the title is under 3.0:1, `nowPlayingArtworkAccent` shifts the
   title colour from the accent toward `onSurface` until it reaches 3.0:1
   (delivered through `NowPlayingArtworkLayerScope.accent`) instead of raising
-  the veil. In OLED the Art-Tinted
+  the veil. In OLED the Tinted
   gradient's top colour is capped at HCT tone 10, and with OLED + Flat the
   Now Playing Background selector notes that Now Playing stays black.
 - Density is provided by `NavisDensityScope` (`navis_density_scope.dart`,
@@ -2965,11 +2965,11 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
 - **Nav Bar Style rows (#1325).** Settings > Appearance > Layout > Navigation holds
-  Nav Bar Style (`navBarStyle`: Icon Only, Slim Bar, Floating Capsule) and Hide on
+  Nav Bar Style (`navBarStyle`: Icon Only, Slim, Floating) and Hide on
   Scroll (`navHideOnScroll`). Both exist only on the phone bottom-nav shell
   (`showsNavBarStyleRow`, search availability `phoneNav`); they are not in Looks.
   `common_widgets/nav_bar_style.dart` holds the pure geometry (`navBarGeometry`: Icon
-  Only bar 48 dp, Slim Bar and Floating Capsule 64 dp, the capsule 12 dp from the
+  Only bar 48 dp, Slim and Floating 64 dp, the capsule 12 dp from the
   sides and 8 dp above the gesture inset) and `routing/shell_nav_bar.dart` builds the
   bar from it. The phone page runs under the bar (`_ScrollUnderInset` takes the bar
   height plus the dock slot); Floating Shape sets the capsule's corners. The
@@ -3109,11 +3109,11 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `edgeFade` travel and drops to `Clip.none` once open. Tap and swipe belong
   to the card only; a vertical drag from the gaps around it still expands.
   Progress (`miniPlayerProgress`, same row group, phone dock only; every
-  other strip keeps the Edge Line) is `MiniProgressStyle`: Ring around Play
-  (default), Edge Line (the 3 px bar inside the card's clip), Fill, Cover Ring
+  other strip keeps the Edge) is `MiniProgressStyle`: Play Ring
+  (default), Edge (the 3 px bar inside the card's clip), Fill, Cover
   or Off, all paint-only so the strip never changes size. A leaf
   `_MiniProgressPaint` watches `watchDisplayedPlaybackPosition`, so ticks
-  repaint it, never the strip. Radio draws nothing but Edge Line's buffering bar.
+  repaint it, never the strip. Radio draws nothing but Edge's buffering bar.
 - **Mini player motion.** `_SlideUpPlayerTransition` (bottom-sheet path only)
   arrives on the `showPlayer` false to true edge over `MotionPolicy.track`
   (240 ms; 120 ms reduced, the first token whose reduced value is a crossfade):
@@ -3165,7 +3165,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Modern (named Cover First
-before 1.6; the stored id is unchanged), `upNext` to Cover with What's Next,
+before 1.6; the stored id is unchanged), `upNext` to Up Next,
 `classic` to Classic and every other value (garbage) to Modern, the default.
 The retired Just the Music (`justTheMusic`, removed in 1.6) is not in
 `AppSettingsModel.nowPlayingLayouts`, so `SettingsRepository` reads a stored
@@ -3174,7 +3174,7 @@ Look saved with it applies Modern (`AppearanceSnapshot.fromJson`). The desktop s
 the stored layout as its three forms (see the desktop stage section); the desktop Mini Player
 window, legacy desktop paths and the compact-wide landscape strip stay Classic.
 The settings row is visible on every platform; on desktop its Classic, Modern
-and Cover with What's Next tiles use desktop subtitles
+and Up Next tiles use desktop subtitles
 (`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
 own sub per tile), not segments: three names clip on phones. Looks capture the
 setting (NPL1; starters do not carry it).
@@ -3245,11 +3245,11 @@ outer buttons: the transport row measures the distance after layout
 the row reads it (until it reports, the outer slots sit 48 dp from the edges).
 The step is 56-73 dp. Cast moves out
 of the phone top bar for songs (it stays there for radio). The row ends on the
-safe area; in Cover with What's Next it ends 14 dp above the peek, which
+safe area; in Up Next it ends 14 dp above the peek, which
 becomes header-only (and drops the info line) when the body is under 700 dp or
 no row fits above the cover floor.
 
-Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is retired on
+Up Next (`upNext`, `now_playing_up_next.dart`) is retired on
 phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Modern on a
 phone form factor and on a touch tablet whose body is narrower than 760 dp
 (`nowPlayingUpNextRetired`, one rule for the screen, the Appearance picker and
@@ -4381,7 +4381,7 @@ chevron, Esc and the Mini Player button close it. N5b renders the stored
 body's width (window minus sidebar and docked panel): Classic is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
 row, so its volume row spans the column); Modern is Backdrop (a centred
-cover, the controls in one centred group beneath); Cover with What's Next is
+cover, the controls in one centred group beneath); Up Next is
 three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
 Side by side with the list folded under the controls from 860 to 1399, and
 hidden for radio and while the Queue panel is shown
@@ -4399,7 +4399,7 @@ serves every stored layout (no Up Next): `_desktopLyricsBody` places the
 lyrics, the cover and the title block from `desktopLyricsGeometry` in body
 pixels (the area under the 56 px top bar), the Classic rest cover coming from
 `desktopStageRestCoverRect`. Lyrics Style (`lyrics_mode_style`) picks the look.
-Cover Stays (default): the cover shrinks in place (8 px steps, 240 to 600, big
+Cover (default): the cover shrinks in place (8 px steps, 240 to 600, big
 from a 1400 px stage) with the title block and info chip under it, lyrics beside
 it and a 72 px strip (`DesktopPlaybackProgress.playerHeight`) with the transport,
 a seek bar with inline times, the actions and the volume; under a 912 px stage

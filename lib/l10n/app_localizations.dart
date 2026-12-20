@@ -1297,7 +1297,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsNowPlayingLayout.
   ///
   /// In en, this message translates to:
-  /// **'layout, cover, full screen, player, now playing'**
+  /// **'layout, cover, full screen, player, now playing up next cover with what\'s next'**
   String get settingsSearchKeywordsNowPlayingLayout;
 
   /// No description provided for @settingsSearchKeywordsNowPlayingTitleAlign.
@@ -1357,13 +1357,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsNavBarStyle.
   ///
   /// In en, this message translates to:
-  /// **'navigation bar tabs bottom icon only slim capsule floating docked'**
+  /// **'navigation bar tabs bottom icon only slim capsule floating docked floating capsule slim bar'**
   String get settingsSearchKeywordsNavBarStyle;
 
   /// No description provided for @settingsSearchKeywordsWaveform.
   ///
   /// In en, this message translates to:
-  /// **'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle'**
+  /// **'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle rounded bars'**
   String get settingsSearchKeywordsWaveform;
 
   /// No description provided for @settingsSearchKeywordsNavHideOnScroll.
@@ -1381,7 +1381,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsMiniPlayerProgress.
   ///
   /// In en, this message translates to:
-  /// **'progress ring edge line fill cover position bar mini player'**
+  /// **'progress ring edge line fill cover position bar mini player ring around play cover ring edge line'**
   String get settingsSearchKeywordsMiniPlayerProgress;
 
   /// No description provided for @settingsSearchKeywordsLibraryPages.
@@ -8142,7 +8142,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingBackgroundTinted.
   ///
   /// In en, this message translates to:
-  /// **'Art-Tinted'**
+  /// **'Tinted'**
   String get appearanceNowPlayingBackgroundTinted;
 
   /// No description provided for @appearanceNowPlayingBackgroundArtwork.
@@ -9366,7 +9366,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingLayoutUpNext.
   ///
   /// In en, this message translates to:
-  /// **'Cover with What\'s Next'**
+  /// **'Up Next'**
   String get appearanceNowPlayingLayoutUpNext;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNextSub.
@@ -9468,7 +9468,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceLyricsModeStyleCoverStays.
   ///
   /// In en, this message translates to:
-  /// **'Cover Stays'**
+  /// **'Cover'**
   String get appearanceLyricsModeStyleCoverStays;
 
   /// No description provided for @appearanceLyricsModeStyleImmersive.
@@ -9540,7 +9540,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerProgressRing.
   ///
   /// In en, this message translates to:
-  /// **'Ring around Play'**
+  /// **'Play Ring'**
   String get appearanceMiniPlayerProgressRing;
 
   /// No description provided for @appearanceMiniPlayerProgressRingSub.
@@ -9552,7 +9552,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerProgressEdgeLine.
   ///
   /// In en, this message translates to:
-  /// **'Edge Line'**
+  /// **'Edge'**
   String get appearanceMiniPlayerProgressEdgeLine;
 
   /// No description provided for @appearanceMiniPlayerProgressEdgeLineSub.
@@ -9576,7 +9576,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerProgressCoverRing.
   ///
   /// In en, this message translates to:
-  /// **'Cover Ring'**
+  /// **'Cover'**
   String get appearanceMiniPlayerProgressCoverRing;
 
   /// No description provided for @appearanceMiniPlayerProgressCoverRingSub.
@@ -9636,7 +9636,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNavBarStyleSlim.
   ///
   /// In en, this message translates to:
-  /// **'Slim Bar'**
+  /// **'Slim'**
   String get appearanceNavBarStyleSlim;
 
   /// No description provided for @appearanceNavBarStyleSlimSub.
@@ -9648,7 +9648,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNavBarStyleCapsule.
   ///
   /// In en, this message translates to:
-  /// **'Floating Capsule'**
+  /// **'Floating'**
   String get appearanceNavBarStyleCapsule;
 
   /// No description provided for @appearanceNavBarStyleCapsuleSub.
@@ -9768,7 +9768,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceWaveformStyleBars.
   ///
   /// In en, this message translates to:
-  /// **'Rounded Bars'**
+  /// **'Bars'**
   String get appearanceWaveformStyleBars;
 
   /// No description provided for @appearanceWaveformStyleMirrored.
@@ -9780,7 +9780,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceWaveformStyleSmooth.
   ///
   /// In en, this message translates to:
-  /// **'Smooth RMS'**
+  /// **'Smooth'**
   String get appearanceWaveformStyleSmooth;
 
   /// No description provided for @appearanceWaveformShowHandleLabel.

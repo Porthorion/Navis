@@ -951,7 +951,7 @@ void main() {
       ),
     _Control(
       search: SettingsSearchItem.artworkSize,
-      'Now Playing background: Art-Tinted',
+      'Now Playing background: Tinted',
       page: _Page.layout,
       writers: {'updateNowPlayingBackground'},
       columns: {'nowPlayingBackground'},
@@ -1128,7 +1128,7 @@ void main() {
       page: _Page.layout,
       writers: {'updateNavBarStyle'},
       columns: {'navBarStyle'},
-      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Slim Bar')),
+      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Slim')),
       effect: (c) =>
           expect(c.read(appSettingsProvider).asData?.value.navBarStyle, 'slim'),
     ),

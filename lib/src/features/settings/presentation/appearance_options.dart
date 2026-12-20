@@ -948,7 +948,7 @@ class AppearanceChoiceSection extends StatelessWidget {
   }
 }
 
-/// Now Playing Background: Art-Tinted, Artwork or Plain, with a description
+/// Now Playing Background: Tinted, Artwork or Plain, with a description
 /// of the selected look. Shared by Themes settings and setup.
 class NowPlayingBackgroundOption extends StatelessWidget {
   const new({

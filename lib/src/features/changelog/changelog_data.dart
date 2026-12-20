@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Shorter option names in Settings > Appearance: Floating, Slim and Icon Only for the Nav Bar Style, Up Next for the Now Playing layout, Tinted for the Now Playing background, Play Ring, Edge, Fill and Cover for the Mini Player progress, Cover for Lyrics Style, and Bars and Smooth for the Waveform Style. Searching the old names still finds them.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Equalizer editor saves like Looks now. Edits show a cross to discard them, a Save button and a menu with Save as New, and saving says "Saved to" the preset name.',
         type: ChangelogEntryType.improvement,
       ),
