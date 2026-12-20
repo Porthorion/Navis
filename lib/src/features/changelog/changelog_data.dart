@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Equalizer editor saves like Looks now. Edits show a cross to discard them, a Save button and a menu with Save as New, and saving says "Saved to" the preset name.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Saving a Look or a speed preset is simpler. Changes now show a small Save pill with a cross to discard them, a Save button and a menu for Save as New Look. Saving over a Look says "Saved to" its name, and a new copy starts with a name like "Paper 2". Speed & Pitch presets get the same cross and Save next to their menu.',
         type: ChangelogEntryType.improvement,
       ),

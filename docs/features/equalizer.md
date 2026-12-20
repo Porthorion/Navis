@@ -268,10 +268,13 @@ is open, Back/Escape cancel the entry first; the Close X is unreachable then.
 The editor shows its own notices.
 
 **Inline editing (desktop).** The card's footer replaces Close and the top-bar
-Save: **Discard** (while a draft exists; asks, then drops the whole draft) or
-**Done** (no draft), and **Save Changes** (your preset) or **Save as New**
-(built-ins, plus a secondary Save as New for your own presets). Save, Save as
-New, Discard and Done return to the view with focus on the Edit button. Leaving
+Save: **Done** (no draft) on the left, and on the right the shared #1324 save
+pattern (`presetSaveButtons`): an X **Discard** (while a draft exists; asks,
+then drops the whole draft), a tonal **Save** (a check icon when narrow) and,
+for your own presets while edited, a ⋮ menu with **Save as New…**. Save writes
+your preset; on a built-in it opens the name prompt (a named copy). A
+successful Save or Save as New shows a centred "Saved to {name}" notice (the
+notice scope is taken before the write). Save, Save as New, Discard and Done return to the view with focus on the Edit button. Leaving
 the page (navigation, quitting, an error or loading body) never asks: the draft
 is kept and the view offers Resume Editing. Switching preset from outside
 (Now Playing quick EQ, diagnostics) ends the session and keeps the old preset's
@@ -287,10 +290,11 @@ The editor has three regions, each with one job:
   differs from the saved preset) with the editing mode under it as an
   *Advanced ▾* button (Simple / 10-Band / Advanced, plus Imported when that
   layout exists; it opens the shared settings choice sheet), then Undo, Redo and
-  Save (*Save Changes* for user presets, *Save as New* for built-ins and unnamed
-  work; icon-only with a tooltip when narrow). The status line and the master
+  Save (a tonal *Save*; a check icon with a tooltip when narrow; on a built-in
+  or unnamed curve it opens the name prompt) and, for your own presets while
+  edited, a ⋮ menu with **Save as New…**, with **Discard Draft** under it. The status line and the master
   switch live on the view, not here. A session resumed from a draft with no new
-  change shows an overflow menu with **Discard Draft** (the Close dialog only
+  change shows the ⋮ menu with only **Discard Draft** (the Close dialog only
   appears after a change). Above 1.3x text the bar takes two rows (Close and
   name, then mode and actions). While a number is entered, Cancel and Done take
   the trailing slot.

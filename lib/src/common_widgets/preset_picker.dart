@@ -195,34 +195,68 @@ List<Widget> presetEditedButtons(
   PresetPickerEntry? discard,
   bool dense = false,
   bool iconSave = false,
-}) => <Widget>[
-  if (discard != null && actions.onDiscard != null)
-    IconButton(
-      key: actions.key('Discard'),
-      tooltip: actions.labels.discard,
-      style: dense ? _denseIconButton : null,
-      onPressed: () => unawaited(actions.confirmDiscard(context, discard)),
-      icon: const Icon(Icons.close),
+}) => presetSaveButtons(
+  context,
+  saveLabel: actions.labels.save,
+  onSave: onSave,
+  saveKey: saveKey,
+  discardLabel: discard != null && actions.onDiscard != null
+      ? actions.labels.discard
+      : null,
+  discardKey: actions.key('Discard'),
+  onDiscard: () => unawaited(actions.confirmDiscard(context, discard!)),
+  dense: dense,
+  iconSave: iconSave,
+);
+
+/// The ✕ and Save buttons of [presetEditedButtons] for a caller with its own
+/// discard flow: ✕ shows with a [discardLabel] (its tooltip) and runs
+/// [onDiscard], or is disabled without one; a null [onSave] disables Save.
+/// [saveTooltip] (say, with a shortcut) wraps the text Save button.
+List<Widget> presetSaveButtons(
+  BuildContext context, {
+  required String saveLabel,
+  required VoidCallback? onSave,
+  required Key saveKey,
+  String? discardLabel,
+  Key? discardKey,
+  VoidCallback? onDiscard,
+  String? saveTooltip,
+  bool dense = false,
+  bool iconSave = false,
+}) {
+  final save = FilledButton.tonal(
+    key: saveKey,
+    style: FilledButton.styleFrom(
+      minimumSize: dense ? const Size(0, 36) : null,
+      tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
     ),
-  if (iconSave)
-    IconButton.filledTonal(
-      key: saveKey,
-      tooltip: actions.labels.save,
-      style: dense ? _denseIconButton : null,
-      onPressed: onSave,
-      icon: const Icon(Icons.check),
-    )
-  else
-    FilledButton.tonal(
-      key: saveKey,
-      style: FilledButton.styleFrom(
-        minimumSize: dense ? const Size(0, 36) : null,
-        tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
+    onPressed: onSave,
+    child: Text(saveLabel),
+  );
+  return <Widget>[
+    if (discardLabel != null)
+      IconButton(
+        key: discardKey,
+        tooltip: discardLabel,
+        style: dense ? _denseIconButton : null,
+        onPressed: onDiscard,
+        icon: const Icon(Icons.close),
       ),
-      onPressed: onSave,
-      child: Text(actions.labels.save),
-    ),
-];
+    if (iconSave)
+      IconButton.filledTonal(
+        key: saveKey,
+        tooltip: saveTooltip ?? saveLabel,
+        style: dense ? _denseIconButton : null,
+        onPressed: onSave,
+        icon: const Icon(Icons.check),
+      )
+    else if (saveTooltip != null)
+      Tooltip(message: saveTooltip, child: save)
+    else
+      save,
+  ];
+}
 
 /// Width of [text] in [style] at the current text size.
 double presetTextWidth(BuildContext context, String text, TextStyle? style) {

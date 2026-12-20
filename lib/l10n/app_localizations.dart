@@ -11973,12 +11973,6 @@ abstract class AppLocalizations {
   /// **'Saving draft…'**
   String get eqDraftSaving;
 
-  /// No description provided for @eqSaveChanges.
-  ///
-  /// In en, this message translates to:
-  /// **'Save Changes'**
-  String get eqSaveChanges;
-
   /// No description provided for @eqDiscardChanges.
   ///
   /// In en, this message translates to:
