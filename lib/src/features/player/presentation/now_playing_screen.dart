@@ -91,6 +91,8 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
+import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 
 part 'now_playing_metadata_panel.dart';
 part 'now_playing_cover_first.dart';
@@ -2410,6 +2412,17 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         (s) => s.asData?.value.nowPlayingTitleAlign == 'start',
       ),
     );
+    // Modern player options (#1380); only the Cover First stack form reads them.
+    final (fullCoverOn, cardEffect, pushDownOn) = ref.watch(
+      appSettingsProvider.select((s) {
+        final v = s.asData?.value;
+        return (
+          v?.nowPlayingFullCover ?? false,
+          v?.nowPlayingCardEffect ?? NowPlayingCardEffect.shadow,
+          v?.nowPlayingPushStatusBar ?? false,
+        );
+      }),
+    );
     final fullscreenLyricsMode = ref.watch(fullscreenModeLyricsProvider);
     ref.listen<AsyncValue<TransportVisualCue>>(transportVisualCueProvider, (
       _,
@@ -2741,6 +2754,18 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // compact-wide landscape branch below returns before it matters.
         final isCoverFirst = widget.layout == _NpLayout.coverFirst;
         final coverFirst = isCoverFirst ? widget.coverFirstGeometry : null;
+        // #1380: Full Cover and Push Status Bar Down act on the stack band
+        // only (the tablet side form keeps its half-width bleed).
+        final stackBand =
+            coverFirst != null && !(classicWide && coverFirst.side);
+        final statusInset = MediaQuery.paddingOf(context).top;
+        final bandTopInset = stackBand && pushDownOn ? statusInset : 0.0;
+        // Room the card keeps clear above itself: the handle row (the cast
+        // and chevron row for radio and the tablet) under the status bar the
+        // band does not skip.
+        final fullCoverTopReserve =
+            (isRadio || classicWide ? 56.0 : 28.0) +
+            (bandTopInset > 0 ? 0.0 : statusInset);
         final splitMetrics =
             layoutMode == _NowPlayingLayoutMode.split && !classicWide
             ? _resolveSplitMetrics(constraints)
@@ -3266,42 +3291,56 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // [wideLyrics] (Cover with What's Next): the lyrics fill the slot the
         // caller sized (the content column by the cover's height), not a
         // square of [size].
+        // [cardSide] (Full Cover, #1380): the band shows the cover as a square
+        // card on the backdrop instead of bleeding it.
         Widget buildArtOrLyrics(
           double size, {
           ({Size band, double overlap})? bleed,
           bool wideLyrics = false,
           bool lyricsInBand = false,
+          double? cardSide,
         }) {
           final band = bleed?.band;
           final artSide = band == null
               ? size
               : math.max(band.width, band.height);
-          Widget bleedArt() => SizedBox.fromSize(
-            size: band,
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                OverflowBox(
-                  minWidth: artSide,
-                  maxWidth: artSide,
-                  minHeight: artSide,
-                  maxHeight: artSide,
-                  child: buildCurrentArt(
-                    artSide,
-                    ignoreArtShape: true,
-                    veil: false,
+          Widget bleedArt() => cardSide != null
+              ? _FullCoverCard(
+                  band: band!,
+                  side: cardSide,
+                  topReserve: fullCoverTopReserve,
+                  overlap: bleed!.overlap,
+                  effect: cardEffect,
+                  coverArtId: isRadio ? null : song?.coverArt,
+                  revision: song?.coverArtRevision ?? 0,
+                  child: buildCurrentArt(cardSide, ignoreArtShape: true),
+                )
+              : SizedBox.fromSize(
+                  size: band,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      OverflowBox(
+                        minWidth: artSide,
+                        maxWidth: artSide,
+                        minHeight: artSide,
+                        maxHeight: artSide,
+                        child: buildCurrentArt(
+                          artSide,
+                          ignoreArtShape: true,
+                          veil: false,
+                        ),
+                      ),
+                      if (!isRadio)
+                        NowPlayingScrubVeil(
+                          scrub: _scrub,
+                          ignoreArtShape: true,
+                          // The controls cover the band's lower overlap.
+                          bottomInset: bleed!.overlap,
+                        ),
+                    ],
                   ),
-                ),
-                if (!isRadio)
-                  NowPlayingScrubVeil(
-                    scrub: _scrub,
-                    ignoreArtShape: true,
-                    // The controls cover the band's lower overlap.
-                    bottomInset: bleed!.overlap,
-                  ),
-              ],
-            ),
-          );
+                );
           final artSwitcher = songSwapArtSwitcher(
             _buildInteractiveSwipeableArt(
               key: ValueKey<String>('cover-$artVisualKey'),
@@ -3331,7 +3370,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             // LY1: from just under the drag handle to 12 dp above the title
             // block (the controls start [overlap] up into the band), 24 dp
             // side margins, faded at both ends.
-            final clear = MediaQuery.paddingOf(context).top + 18;
+            final clear = (bandTopInset > 0 ? 0.0 : statusInset) + 18;
             return SizedBox.fromSize(
               size: band,
               child: Padding(
@@ -3853,11 +3892,26 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             scrim: scrim,
             overlap: overlap,
             fadeBottom: fadeBottom,
-            buildArt: (size) => entrance(
+            topInset: bandTopInset,
+            strip: bandTopInset > 0
+                ? _StatusBarStrip(
+                    coverArtId: isRadio ? null : song?.coverArt,
+                    revision: song?.coverArtRevision ?? 0,
+                  )
+                : null,
+            cardSide: fullCoverOn && stackBand && fadeBottom
+                ? (size) => nowPlayingFullCoverSide(
+                    bandWidth: size.width,
+                    spaceAboveTitle: size.height - overlap,
+                    topReserve: fullCoverTopReserve,
+                  )
+                : null,
+            buildArt: (size, cardSide) => entrance(
               NowPlayingEntranceGroup.cover,
               buildArtOrLyrics(
                 0,
                 bleed: (band: size, overlap: fadeBottom ? overlap : 0),
+                cardSide: cardSide,
               ),
             )!,
           );

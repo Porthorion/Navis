@@ -1,5 +1,6 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
 
 void main() {
@@ -58,5 +59,110 @@ void main() {
         expect(g.column, closeTo(column, 0.5));
       });
     }
+  });
+
+  group('nowPlayingFullCoverSide (#1380)', () {
+    test('fits the width on a tall band', () {
+      // 390 wide: 16 dp margins; 503 above the title, 52 of top bar.
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 390,
+          spaceAboveTitle: 503,
+          topReserve: 52,
+        ),
+        358,
+      );
+    });
+
+    test('shrinks to the space above the title on a short phone', () {
+      // 271 - 52 - 2 * 12 = 195.
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 360,
+          spaceAboveTitle: 271,
+          topReserve: 52,
+        ),
+        195,
+      );
+    });
+
+    test('null (banner fallback) below 150 dp', () {
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 320,
+          spaceAboveTitle: 200,
+          topReserve: 52,
+        ),
+        isNull,
+      );
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 320,
+          spaceAboveTitle: 226,
+          topReserve: 52,
+        ),
+        150,
+      );
+    });
+
+    test('a very narrow band falls back too', () {
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 160,
+          spaceAboveTitle: 600,
+          topReserve: 52,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('nowPlayingGlowAlpha / Blur (#1380)', () {
+    test('alpha falls monotonically as the cover gets lighter', () {
+      var previous = double.infinity;
+      for (var i = 0; i <= 20; i++) {
+        final alpha = nowPlayingGlowAlpha(i / 20);
+        expect(alpha, lessThanOrEqualTo(previous));
+        previous = alpha;
+      }
+      expect(nowPlayingGlowAlpha(0), closeTo(0.55, 0.001));
+      expect(nowPlayingGlowAlpha(1), closeTo(0.15, 0.001));
+    });
+
+    test('alpha clamps out-of-range luminance', () {
+      expect(nowPlayingGlowAlpha(-1), closeTo(0.55, 0.001));
+      expect(nowPlayingGlowAlpha(2), closeTo(0.15, 0.001));
+    });
+
+    test('blur never exceeds the air below the card or 32 dp', () {
+      expect(nowPlayingGlowBlur(60), 32);
+      expect(nowPlayingGlowBlur(12), 12);
+      expect(nowPlayingGlowBlur(-5), 0);
+    });
+  });
+
+  group('nowPlayingStatusStripColour (#1380)', () {
+    const surface = Color(0xFF123456);
+
+    test('the surface while the cover is unsampled', () {
+      expect(nowPlayingStatusStripColour(null, surface), surface);
+    });
+
+    test('the top row darkened 60 percent toward black', () {
+      final cells = <Color>[
+        const Color(0xFFFF0000),
+        const Color(0xFFFF0000),
+        const Color(0xFFFF0000),
+        for (var i = 0; i < 6; i++) const Color(0xFF00FF00),
+      ];
+      final strip = nowPlayingStatusStripColour(
+        CoverColourField(cells),
+        surface,
+      );
+      expect(strip.r, closeTo(0.4, 0.01));
+      expect(strip.g, closeTo(0, 0.01));
+      expect(strip.b, closeTo(0, 0.01));
+      expect(strip.a, 1);
+    });
   });
 }

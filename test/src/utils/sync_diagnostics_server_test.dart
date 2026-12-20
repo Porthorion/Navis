@@ -636,6 +636,9 @@ void main() {
         'desktopSidePanelStyle': 'docked',
         'lyricsModeStyle': 'coverStays',
         'nowPlayingTitleAlign': 'center',
+        'nowPlayingFullCover': false,
+        'nowPlayingCardEffect': 'shadow',
+        'nowPlayingPushStatusBar': false,
         'waveformSeekBar': 'wifi',
         'waveformStyle': 'bars',
         'waveformShowHandle': false,
@@ -1054,6 +1057,9 @@ void main() {
       'desktopSidePanelStyle': 'docked',
       'lyricsModeStyle': 'coverStays',
       'nowPlayingTitleAlign': 'center',
+      'nowPlayingFullCover': false,
+      'nowPlayingCardEffect': 'shadow',
+      'nowPlayingPushStatusBar': false,
       'waveformSeekBar': 'wifi',
       'waveformStyle': 'bars',
       'waveformShowHandle': false,
@@ -1081,6 +1087,7 @@ void main() {
       ('nowPlayingTitleAlign', AppSettingsModel.nowPlayingTitleAligns),
       ('waveformSeekBar', AppSettingsModel.waveformSeekBarModes),
       ('waveformStyle', AppSettingsModel.waveformStyles),
+      ('nowPlayingCardEffect', ['shadow', 'glow']),
     ]) {
       for (final value in values) {
         final changed = await fixture.post(path, {key: value});
@@ -1111,6 +1118,8 @@ void main() {
       'desktopSidePanelOpen': true,
       'desktopSidePanelTab': 'info',
       'mutedNotices': ['backOnline', 'castingTips'],
+      'nowPlayingFullCover': true,
+      'nowPlayingPushStatusBar': true,
     });
     expect(both.statusCode, HttpStatus.ok);
     final stored = {
@@ -1126,6 +1135,9 @@ void main() {
       'desktopSidePanelStyle': 'floating',
       'lyricsModeStyle': 'immersive',
       'nowPlayingTitleAlign': 'start',
+      'nowPlayingFullCover': true,
+      'nowPlayingCardEffect': 'glow',
+      'nowPlayingPushStatusBar': true,
     };
     await expectLayout(stored);
     for (final invalid in <Map<String, Object?>>[
@@ -1151,6 +1163,9 @@ void main() {
       {'lyricsModeStyle': 1},
       {'nowPlayingTitleAlign': 'left'},
       {'nowPlayingTitleAlign': 1},
+      {'nowPlayingFullCover': 'yes'},
+      {'nowPlayingCardEffect': 'halo'},
+      {'nowPlayingPushStatusBar': 1},
       {'waveformSeekBar': 'sometimes'},
       {'waveformStyle': 'zigzag'},
       {'waveformShowHandle': 'true'},

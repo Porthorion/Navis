@@ -35,6 +35,7 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -891,6 +892,9 @@ class SyncDiagnosticsServer {
           final sidePanelStyle = body['desktopSidePanelStyle'];
           final lyricsStyle = body['lyricsModeStyle'];
           final titleAlign = body['nowPlayingTitleAlign'];
+          final fullCover = body['nowPlayingFullCover'];
+          final cardEffect = body['nowPlayingCardEffect'];
+          final pushStatusBar = body['nowPlayingPushStatusBar'];
           final waveformSeekBar = body['waveformSeekBar'];
           final waveformStyle = body['waveformStyle'];
           final waveformShowHandle = body['waveformShowHandle'];
@@ -917,6 +921,9 @@ class SyncDiagnosticsServer {
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
             'nowPlayingTitleAlign': AppSettingsModel.nowPlayingTitleAligns,
+            'nowPlayingCardEffect': NowPlayingCardEffect.values.map(
+              (value) => value.storageKey,
+            ),
             'waveformSeekBar': AppSettingsModel.waveformSeekBarModes,
             'waveformStyle': AppSettingsModel.waveformStyles,
           };
@@ -939,6 +946,8 @@ class SyncDiagnosticsServer {
             'waveformShowHandle',
             'waveformStoredOffWifi',
             'waveformDesktopBar',
+            'nowPlayingFullCover',
+            'nowPlayingPushStatusBar',
           ]) {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
@@ -1069,6 +1078,9 @@ class SyncDiagnosticsServer {
                   'desktopSidePanelStyle',
                   'lyricsModeStyle',
                   'nowPlayingTitleAlign',
+                  'nowPlayingFullCover',
+                  'nowPlayingCardEffect',
+                  'nowPlayingPushStatusBar',
                   'waveformSeekBar',
                   'waveformStyle',
                   'waveformShowHandle',
@@ -1243,6 +1255,15 @@ class SyncDiagnosticsServer {
           if (titleAlign is String) {
             await dao.updateNowPlayingTitleAlign(titleAlign);
           }
+          if (fullCover is bool) {
+            await dao.updateNowPlayingFullCover(enabled: fullCover);
+          }
+          if (cardEffect is String) {
+            await dao.updateNowPlayingCardEffect(cardEffect);
+          }
+          if (pushStatusBar is bool) {
+            await dao.updateNowPlayingPushStatusBar(enabled: pushStatusBar);
+          }
           if (coverShape is String) await dao.updateCoverArtShape(coverShape);
           if (nowPlayingShape is String) {
             await dao.updateNowPlayingArtShape(nowPlayingShape);
@@ -1355,6 +1376,9 @@ class SyncDiagnosticsServer {
           'desktopSidePanelStyle': model.desktopSidePanelStyle,
           'lyricsModeStyle': model.lyricsModeStyle,
           'nowPlayingTitleAlign': model.nowPlayingTitleAlign,
+          'nowPlayingFullCover': model.nowPlayingFullCover,
+          'nowPlayingCardEffect': model.nowPlayingCardEffect.storageKey,
+          'nowPlayingPushStatusBar': model.nowPlayingPushStatusBar,
           'waveformSeekBar': model.waveformSeekBar,
           'waveformStyle': model.waveformStyle,
           'waveformShowHandle': model.waveformShowHandle,

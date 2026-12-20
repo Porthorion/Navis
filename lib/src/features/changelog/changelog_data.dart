@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Two new Modern player options, both off by default (Settings > Look & Feel > Appearance > Layout > Now Playing). Show Full Cover shows the whole cover as a centred card with rounded corners instead of the cropped banner; Card Effect gives the card a soft Shadow or a Glow in the cover\'s colour. On a very short phone the card shrinks, and below a small size the banner comes back. Push Status Bar Down starts the cover below the clock and battery, over a darkened strip in the cover\'s top colour. The title, seek bar and buttons stay exactly where they are.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Grey, black and white covers no longer give the app a blue accent: with Dynamic Accent on, art without a real colour now keeps your chosen colour.',
         type: ChangelogEntryType.fix,
       ),

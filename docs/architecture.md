@@ -3197,7 +3197,30 @@ the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid; cast shows the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
-down to the title, cropped at the sides. Modern has no info chip (the cover stays unobstructed;
+down to the title, cropped at the sides. Two opt-in settings (#1380, stack form
+only; the tablet side form keeps its half-width bleed) change only the band's
+content, never `_CoverFirstStackDelegate`, so the title, seek bar, transport and
+actions keep today's rects. **Show Full Cover** (`nowPlayingFullCover`) swaps the
+bleed art for a centred square card on the usual backdrop (`_FullCoverCard`:
+`buildCurrentArt` with `ignoreArtShape`, 14 dp corners, no fade and no top
+scrim). `nowPlayingFullCoverSide` picks the side, `min(band width - 32, space
+above the title - top reserve - 24)`, where the reserve is the status bar
+inset plus 28 dp (56 for radio and the tablet, whose top bar holds cast and
+chevron); the card is centred in that room, below 150 dp it returns null and the
+banner is drawn. **Card Effect** (`nowPlayingCardEffect`): Shadow is black 35 %,
+blur 24, y 8; Glow is a no-offset halo in the cover's average colour from the
+colour field (`backgroundCoverColourFieldProvider`), alpha
+`nowPlayingGlowAlpha(luminance)` falling from 0.55 to 0.15 as the cover
+lightens, blur `nowPlayingGlowBlur` capped at 32 and at the air under the card
+so it cannot reach the title; no halo until the cover is sampled.
+**Push Status Bar Down** (`nowPlayingPushStatusBar`, banner and card): the band
+widget keeps its rect and puts `MediaQuery.paddingOf(context).top` of strip
+(`nowPlayingStatusStrip`) above its content (`nowPlayingCoverFirstContent`);
+the strip is `CoverColourField.topRowAverage` darkened 60 % toward black
+(`nowPlayingStatusStripColour`), the theme surface until sampled; lyrics in the
+band then clear 18 dp from the content top instead of inset + 18. The three
+keys are also readable and writable through the diagnostics settings endpoint.
+Modern has no info chip (the cover stays unobstructed;
 its info lives in Track Info, opened by holding the title); only the cast
 next-track hint keeps the info slot while casting rendered audio, and
 `NowPlayingPhoneLayout.compute(showInfoChip: false)` gives the freed height to
@@ -7142,7 +7165,7 @@ value, unknown values read as `shadow`) and `now_playing_push_status_bar`
 `updateNowPlayingPushStatusBar`; the Appearance › Layout rows (Modern layout
 and touch shells only; Card Effect only while Full Cover is on) are their
 writers, and each row is a Settings search item gated on the layout (Card
-Effect on Full Cover). Phase 1 stores them; Now Playing does not read them yet.
+Effect on Full Cover). The Modern stack band reads them (see the Modern layout above).
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds
 `app_settings.now_playing_title_align` (`center`; `start` is the other value,
