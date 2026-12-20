@@ -3277,6 +3277,53 @@ void main() {
       await readHomeRandomShowcase(container, filters);
       expect(api.totalSimilarSongCalls, calls);
     });
+
+    test(
+      'a refresh that finds nothing keeps the last good discovery',
+      () async {
+        final database = createTestDatabase();
+        final seeds = similar();
+        final api = _FakeDiscoveryApiClient(seeds);
+        final container = discoveryContainer(database, api);
+        addTearDown(() async {
+          container.dispose();
+          await pumpEventQueue();
+          await database.close();
+        });
+        const filters = (downloadedOnly: false, likedOnly: false);
+        await readHomeRandomShowcase(container, filters);
+        List<HomeRandomShowcaseItem> shown = const [];
+        for (var i = 0; i < 50 && shown.length < 6; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          shown = await readHomeRandomShowcase(container, filters);
+        }
+        expect(shown.length, greaterThanOrEqualTo(6));
+        seeds.clear(); // the next refresh finds nothing
+        final calls = api.totalSimilarSongCalls;
+        container
+            .read(homeRandomShowcaseShuffleSeedProvider.notifier)
+            .reshuffle();
+        for (var i = 0; i < 50 && api.totalSimilarSongCalls == calls; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await readHomeRandomShowcase(container, filters);
+        }
+        // The refresh lands in the background; a rebuild after it must still
+        // serve the last good discovery.
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          container.invalidate(homeRandomAlbumShowcaseFallbackProvider);
+          shown = await readHomeRandomShowcase(container, filters);
+          if ((shown.first as HomeRandomShowcaseAlbum).source !=
+              HomeRandomShowcaseSource.likedDiscovery) {
+            break;
+          }
+        }
+        expect(
+          (shown.first as HomeRandomShowcaseAlbum).source,
+          HomeRandomShowcaseSource.likedDiscovery,
+        );
+      },
+    );
   });
 
   test('offline falls back to local random pool', () async {

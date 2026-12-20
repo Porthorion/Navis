@@ -11,6 +11,8 @@ import 'package:navis/src/api/models/deezer_models.dart';
 import 'package:navis/src/features/integrations/data/deezer_catalog.dart';
 import 'package:navis/src/features/integrations/data/integration_json_cache.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -80,14 +82,20 @@ class _FakeDeezer extends DeezerCatalog {
   final Map<String, DeezerAlbum> albums;
   final Completer<void>? gate;
   final List<String> queries = [];
+  final List<CancelToken?> tokens = [];
+  final List<({bool background, bool retryQuota})> modes = [];
 
   @override
   Future<List<DeezerAlbum>> searchAlbums(
     String query, {
     int limit = DeezerCatalog.searchLimit,
     CancelToken? cancelToken,
+    bool background = false,
+    bool retryQuota = true,
   }) async {
     queries.add(query);
+    tokens.add(cancelToken);
+    modes.add((background: background, retryQuota: retryQuota));
     if (gate != null) await gate!.future;
     return [?albums[query]];
   }
@@ -119,6 +127,8 @@ ProviderContainer _container(
   DeezerCatalog? deezer,
   bool showRemote = true,
   String disabled = '[]',
+  DateTime? lastSynced,
+  List<Override> overrides = const [],
 }) {
   final container = ProviderContainer(
     overrides: <Override>[
@@ -136,6 +146,19 @@ ProviderContainer _container(
         ),
       ),
       if (deezer != null) deezerCatalogProvider.overrideWithValue(deezer),
+      if (lastSynced != null)
+        serverConfigStateProvider.overrideWithValue(
+          AsyncData(
+            ServerConfigModel(
+              url: 'https://example.com',
+              username: 'alice',
+              password: 'x',
+              apiVersion: '1.16.1',
+              lastSynced: lastSynced,
+            ),
+          ),
+        ),
+      ...overrides,
       // Home never waits for the network: a stream that never emits must not
       // hold the picks back.
       listenBrainzDiscoverStreamProvider.overrideWith(
@@ -260,6 +283,32 @@ void main() {
       });
     }, timeout: _gate);
 
+    test('Retry reruns a failed fallback', () async {
+      var calls = 0;
+      final container = _container(
+        db,
+        overrides: [
+          homeRandomAlbumShowcaseFallbackProvider.overrideWith((
+            ref,
+            filters,
+          ) async {
+            if (calls++ == 0) throw StateError('database busy');
+            return const [];
+          }),
+        ],
+      );
+      await expectLater(
+        container.read(homeRandomAlbumShowcaseProvider(_filters).future),
+        throwsStateError,
+      );
+      container.invalidate(homeRandomAlbumShowcaseProvider);
+      expect(
+        await container.read(homeRandomAlbumShowcaseProvider(_filters).future),
+        isEmpty,
+      );
+      expect(calls, 2);
+    }, timeout: _gate);
+
     test('liked and downloaded filters skip smart picks', () async {
       await _weekly(db, 'weekly-exploration', [1, 2, 3, 4, 5, 6]);
       final container = _container(db);
@@ -343,14 +392,62 @@ void main() {
     test('the weekly loader ignores the stored picks row', () async {
       await _weekly(db, 'weekly-exploration', [1, 2, 3, 4, 5, 6]);
       await _smartIds(_container(db));
-      final container = _container(db);
-      // Reading the weekly playlists from the cache must not trip on the row.
-      final playlists = await db.cacheDao.getListenBrainzWeeklyCacheForUser(
-        'alice',
+      // A new week recomputes through _loadListenBrainzWeeklyCache, which now
+      // meets the stored picks row among the weekly rows.
+      expect(
+        (await db.cacheDao.getListenBrainzWeeklyCacheForUser('alice'))
+            .map((row) => row.sourcePatch),
+        contains(_storedPatch),
       );
-      expect(playlists.map((row) => row.sourcePatch), contains(_storedPatch));
-      expect(await _smartIds(container), hasLength(6));
+      await _weekly(db, 'weekly-exploration', [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+      ], identifier: 'week-2');
+      expect(await _smartIds(_container(db)), [
+        'a3', 'a4', 'a5', 'a6', 'a7', 'a8', //
+      ]);
     }, timeout: _gate);
+
+    test('a library sync (lastSynced) recomputes the picks', () async {
+      await _weekly(db, 'weekly-exploration', [1, 2, 3, 4, 5, 6, 9]);
+      final first = DateTime.utc(2026, 12, 20);
+      expect(await _smartIds(_container(db, lastSynced: first)), hasLength(6));
+      await _album(db, 9); // the sync brought the recommended album in
+      expect(
+        await _smartIds(_container(db, lastSynced: first)),
+        hasLength(6), // same key: the stored picks stand
+      );
+      expect(
+        await _smartIds(
+          _container(db, lastSynced: first.add(const Duration(hours: 1))),
+        ),
+        contains('a9'),
+      );
+    }, timeout: _gate);
+
+    test(
+      'albums starred or played since the picks were stored drop out',
+      () async {
+        await db.delete(db.albumsTable).go();
+        for (var n = 1; n <= 8; n++) {
+          await _album(db, n);
+        }
+        await _weekly(db, 'weekly-exploration', [1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(await _smartIds(_container(db)), hasLength(8));
+        await (db.update(db.albumsTable)..where((t) => t.id.equals('a1')))
+            .write(AlbumsTableCompanion(starred: Value(DateTime.utc(2026))));
+        await (db.update(db.albumsTable)..where((t) => t.id.equals('a2')))
+            .write(const AlbumsTableCompanion(playCount: Value(30)));
+        expect(await _smartIds(_container(db)), [
+          'a3', 'a4', 'a5', 'a6', 'a7', 'a8', //
+        ]);
+      },
+      timeout: _gate,
+    );
   });
 
   group('remote picks', () {
@@ -458,6 +555,90 @@ void main() {
       },
       timeout: _gate,
     );
+  });
+
+  group('remote resolution', () {
+    Future<void> seed() =>
+        _weekly(db, 'weekly-exploration', [1, 2, 3, 4, 5, 20, 21, 20]);
+
+    Future<ListenBrainzWeeklyCacheTableData?> row() async =>
+        (await db.cacheDao.getListenBrainzWeeklyCacheForUser('alice'))
+            .where((row) => row.sourcePatch == _storedPatch)
+            .firstOrNull;
+
+    test('lookups run in the background without quota retries', () async {
+      await seed();
+      await _remoteSeen(db);
+      final deezer = _FakeDeezer(albums: {});
+      await _smartIdsUntil(_container(db, deezer: deezer), (_) => false);
+      expect(deezer.modes, isNotEmpty);
+      expect(deezer.modes.every((m) => m.background && !m.retryQuota), isTrue);
+    }, timeout: _gate);
+
+    test('a rebuild or a toggle cancels the running lookups', () async {
+      await seed();
+      await _remoteSeen(db);
+      final deezer = _FakeDeezer(gate: Completer<void>());
+      final container = _container(db, deezer: deezer);
+      await _smartIds(container);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(deezer.tokens.single!.isCancelled, isFalse);
+      container.invalidate(homeSmartYouMightLikeAlbumsProvider);
+      expect(deezer.tokens.single!.isCancelled, isTrue);
+    }, timeout: _gate);
+
+    test('a run that outlives a sign-out writes nothing', () async {
+      await seed();
+      await _remoteSeen(db);
+      final gate = Completer<void>();
+      final deezer = _FakeDeezer(
+        albums: {'Artist Album 20': _deezerAlbum(20, 'Album 20')},
+        gate: gate,
+      );
+      await _smartIds(_container(db, deezer: deezer));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await db.delete(db.listenBrainzWeeklyCacheTable).go();
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await row(), isNull);
+    }, timeout: _gate);
+
+    test('a stale run never overwrites the recomputed picks', () async {
+      await seed();
+      await _remoteSeen(db);
+      final gate = Completer<void>();
+      final stale = _FakeDeezer(
+        albums: {'Artist Album 20': _deezerAlbum(20, 'Album 20')},
+        gate: gate,
+      );
+      await _smartIds(_container(db, deezer: stale));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // A new week recomputes (no Deezer on this container).
+      await _weekly(db, 'weekly-exploration', [
+        1, 2, 3, 4, 5, 6, //
+      ], identifier: 'week-2');
+      await _smartIds(_container(db));
+      final marker = (await row())!.weekMarker;
+      expect(marker, contains('week-2'));
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect((await row())!.weekMarker, marker);
+    }, timeout: _gate);
+
+    test('a failing store is logged, not thrown', () async {
+      await seed();
+      await _remoteSeen(db);
+      final gate = Completer<void>();
+      final deezer = _FakeDeezer(
+        albums: {'Artist Album 20': _deezerAlbum(20, 'Album 20')},
+        gate: gate,
+      );
+      await _smartIds(_container(db, deezer: deezer));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await db.close(); // the write after the lookups now fails
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }, timeout: _gate);
   });
 
   group('toggle', () {

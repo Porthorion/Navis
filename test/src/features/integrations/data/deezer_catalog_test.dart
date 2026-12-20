@@ -90,6 +90,8 @@ class _FakeDeezer extends DeezerApiClient {
     String query, {
     int limit = 25,
     CancelToken? cancelToken,
+    bool background = false,
+    bool retryQuota = true,
   }) async {
     calls.add('search/album?q=$query&limit=$limit');
     return const [

@@ -2403,6 +2403,7 @@ final homeSmartYouMightLikeAlbumsProvider =
           .where((row) => row.sourcePatch == _smartYouMightLikeSourcePatch)
           .firstOrNull;
       final libraryDao = db.libraryDao;
+      final starredAlbumIds = await libraryDao.getStarredSongAlbumIds();
 
       final storedResult = stored == null
           ? null
@@ -2414,7 +2415,6 @@ final homeSmartYouMightLikeAlbumsProvider =
           libraryDao: libraryDao,
           userName: userName,
         );
-        final starredAlbumIds = await libraryDao.getStarredSongAlbumIds();
         final picked = pickSmartYouMightLikeAlbums(
           tracks: [
             for (final playlist in playlists)
@@ -2428,16 +2428,7 @@ final homeSmartYouMightLikeAlbumsProvider =
           ],
           albums: [
             for (final album in await libraryDao.getAllAlbums())
-              (
-                id: album.id,
-                name: album.name,
-                artist: album.artistName,
-                releaseMbid: album.releaseMbid,
-                songCount: album.songCount,
-                playCount: album.playCount,
-                starred: album.starred != null,
-                hasStarredSong: starredAlbumIds.contains(album.id),
-              ),
+              _smartYmlAlbum(album, starredAlbumIds),
           ],
         );
         // Deezer answers (and misses) outlive a recompute: they are per group.
@@ -2450,6 +2441,8 @@ final homeSmartYouMightLikeAlbumsProvider =
                 group.key: storedResult!.remote[group.key],
           },
         );
+        // A sign-out or account switch can land while the library was read.
+        if (!ref.mounted) return const <HomeRandomShowcaseAlbum>[];
         await _storeSmartYouMightLike(db, userName, key, result);
       }
 
@@ -2463,34 +2456,37 @@ final homeSmartYouMightLikeAlbumsProvider =
             (group) => !current.remote.containsKey(group.key),
           )) {
         // Never awaited: Home shows the library picks now and the provider
-        // rebuilds when the answers land.
-        final resolutions = ref.read(_smartYmlResolutionsProvider);
-        final resolution = resolutions[key] ??=
-            _resolveSmartYmlRemote(
-              db: db,
-              catalog: ref.read(deezerCatalogProvider),
-              userName: userName,
-              key: key,
-              result: current,
-            ).whenComplete(() {
-              // A block body: returning the removed future would await itself.
-              unawaited(resolutions.remove(key));
-            });
-        var disposed = false;
-        ref.onDispose(() => disposed = true);
+        // rebuilds when the answers land. A rebuild, a toggle or an account
+        // switch disposes this build and cancels the run.
+        final cancelToken = CancelToken();
+        ref.onDispose(cancelToken.cancel);
         unawaited(
-          resolution.then((changed) {
-            if (changed && !disposed) ref.invalidateSelf();
-          }),
+          _resolveSmartYmlRemote(
+            db: db,
+            catalog: ref.read(deezerCatalogProvider),
+            userName: userName,
+            key: key,
+            result: current,
+            cancelToken: cancelToken,
+          ).then(
+            (changed) {
+              if (changed && ref.mounted) ref.invalidateSelf();
+            },
+            onError: (Object error) => AppLogger.debug(
+              'Smart You Might Like: storing Deezer picks failed: $error',
+            ),
+          ),
         );
       }
 
       final ranked = rankSmartYmlPicks(current, includeRemote: allowRemote);
+      // The stored picks may predate a star or a play: drop what is known now.
       final byId = {
         for (final album in await libraryDao.getAlbumsByIds([
           for (final pick in ranked) ?pick.albumId,
         ]))
-          album.id: HomeRandomShowcaseAlbum.fromLocal(album),
+          if (!smartYmlIsKnown(_smartYmlAlbum(album, starredAlbumIds)))
+            album.id: HomeRandomShowcaseAlbum.fromLocal(album),
       };
       final albums = [
         for (final pick in ranked)
@@ -2504,10 +2500,15 @@ final homeSmartYouMightLikeAlbumsProvider =
           : const <HomeRandomShowcaseAlbum>[];
     });
 
-/// In-flight Deezer resolutions by picks key, so a rebuild during one waits
-/// for it instead of asking Deezer again.
-final _smartYmlResolutionsProvider = Provider<Map<String, Future<bool>>>(
-  (ref) => {},
+SmartYmlAlbum _smartYmlAlbum(AlbumsTableData album, Set<String> starredIds) => (
+  id: album.id,
+  name: album.name,
+  artist: album.artistName,
+  releaseMbid: album.releaseMbid,
+  songCount: album.songCount,
+  playCount: album.playCount,
+  starred: album.starred != null,
+  hasStarredSong: starredIds.contains(album.id),
 );
 
 Future<void> _storeSmartYouMightLike(
@@ -2529,18 +2530,22 @@ Future<void> _storeSmartYouMightLike(
 
 /// Asks Deezer, one album search at a time, for every unmatched group not
 /// asked yet and stores each answer (a miss too) in the picks row. A failed
-/// search ends the run, to be retried at the next rebuild. True when it
-/// learned something.
+/// search, or [cancelToken], ends the run, to be retried at the next rebuild.
+/// Background priority and no quota retries, like Home's other Deezer reads.
+/// True when it stored something: only while the picks row still holds [key]
+/// (a sign-out wipes it, a recompute replaces it).
 Future<bool> _resolveSmartYmlRemote({
   required NavisDatabase db,
   required DeezerCatalog catalog,
   required String userName,
   required String key,
   required SmartYmlResult result,
+  required CancelToken cancelToken,
 }) async {
   final remote = {...result.remote};
   try {
     for (final group in result.unmatched) {
+      if (cancelToken.isCancelled) break;
       if (remote.containsKey(group.key)) continue;
       final artist = group.artist?.trim() ?? '';
       final album = group.album?.trim() ?? '';
@@ -2548,13 +2553,22 @@ Future<bool> _resolveSmartYmlRemote({
           ? null
           : matchDeezerAlbum(
               group,
-              await catalog.searchAlbums('$artist $album'),
+              await catalog.searchAlbums(
+                '$artist $album',
+                cancelToken: cancelToken,
+                background: true,
+                retryQuota: false,
+              ),
             );
     }
   } on Object catch (error) {
     AppLogger.debug('Smart You Might Like: Deezer lookup stopped: $error');
   }
   if (remote.length == result.remote.length) return false;
+  final row = (await db.cacheDao.getListenBrainzWeeklyCacheForUser(userName))
+      .where((row) => row.sourcePatch == _smartYouMightLikeSourcePatch)
+      .firstOrNull;
+  if (row?.weekMarker != key) return false;
   await _storeSmartYouMightLike(db, userName, key, (
     picks: result.picks,
     unmatched: result.unmatched,
@@ -2571,11 +2585,13 @@ class _LikedDiscoveryCache extends ChangeNotifier {
   int? seed;
   bool refreshing = false;
 
+  /// A refresh that errors or finds too little keeps the last good result.
   void finish(List<HomeRandomShowcaseAlbum> found, int forSeed) {
-    albums = found;
     seed = forSeed;
     refreshing = false;
-    if (found.length >= _homeRandomDiscoveryMinResults) notifyListeners();
+    if (found.length < _homeRandomDiscoveryMinResults) return;
+    albums = found;
+    notifyListeners();
   }
 }
 
@@ -2586,7 +2602,7 @@ final _likedDiscoveryCacheProvider = Provider<_LikedDiscoveryCache>((ref) {
 
 /// Today's You Might Like algorithm (liked discovery, server random, local
 /// shuffle); [homeRandomAlbumShowcaseProvider] fills behind Smart picks with it.
-final _homeRandomAlbumShowcaseFallbackProvider =
+final homeRandomAlbumShowcaseFallbackProvider =
     FutureProvider.family<
       List<HomeRandomShowcaseAlbum>,
       ({bool downloadedOnly, bool likedOnly})
@@ -2760,9 +2776,12 @@ final homeRandomAlbumShowcaseProvider =
       if (smart.length >= _homeRandomShowcaseLimit) {
         return smart;
       }
-      final fallback = await ref.watch(
-        _homeRandomAlbumShowcaseFallbackProvider(filters).future,
-      );
+      final fallbackProvider = homeRandomAlbumShowcaseFallbackProvider(filters);
+      // Retry invalidates only this provider: a failed fallback reruns too.
+      if (ref.read(fallbackProvider).hasError) {
+        ref.invalidate(fallbackProvider);
+      }
+      final fallback = await ref.watch(fallbackProvider.future);
       if (smart.isEmpty) {
         return fallback;
       }

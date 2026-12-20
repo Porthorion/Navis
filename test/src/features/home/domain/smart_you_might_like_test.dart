@@ -214,7 +214,7 @@ void main() {
 
   group('JSON', () {
     test('result round-trips through JSON', () {
-      const result = (
+      final result = (
         picks: [(albumId: 'a', score: 2)],
         unmatched: [
           (
@@ -288,28 +288,30 @@ void main() {
     });
 
     test('library and remote picks rank together, library first on ties', () {
-      const remote = (
-        id: 'ext-deezer-album-1',
+      SmartYmlRemote remote(int n) => (
+        id: 'ext-deezer-album-$n',
         name: 'R',
         artist: null,
         year: null,
         songCount: null,
       );
-      const result = (
+      final result = (
         picks: [(albumId: 'a', score: 2), (albumId: 'b', score: 1)],
         unmatched: [
           (key: 'r1', artist: 'x', album: 'R', releaseMbid: null, score: 3),
           (key: 'r2', artist: 'x', album: 'S', releaseMbid: null, score: 1),
           (key: 'r3', artist: 'x', album: 'T', releaseMbid: null, score: 1),
+          (key: 'r4', artist: 'x', album: 'U', releaseMbid: null, score: 1),
         ],
-        remote: {'r1': remote, 'r2': remote, 'r3': null},
+        // r2 resolves to the album r1 did: the stronger one stays.
+        remote: {'r1': remote(1), 'r2': remote(1), 'r3': null, 'r4': remote(4)},
       );
       expect(
         [
           for (final pick in rankSmartYmlPicks(result))
             pick.albumId ?? pick.remote!.id,
         ],
-        ['ext-deezer-album-1', 'a', 'b', 'ext-deezer-album-1'],
+        ['ext-deezer-album-1', 'a', 'b', 'ext-deezer-album-4'],
       );
       expect(rankSmartYmlPicks(result, includeRemote: false), hasLength(2));
     });

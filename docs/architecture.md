@@ -2390,16 +2390,18 @@ library sync, so a new week, a rematch or a sync recomputes it.
 
 **Remote picks.** When the active server row has `remote_catalogue_seen`,
 Search's Show Remote Results is on and the Deezer service switch allows it,
-`homeSmartYouMightLikeAlbumsProvider` starts (unawaited, one run per picks key)
-a background resolution of the unmatched groups: one
-`DeezerCatalog.searchAlbums("artist album")` at a time, accepted only when
+`homeSmartYouMightLikeAlbumsProvider` starts (unawaited, one run per build,
+cancelled when the build is disposed) a background resolution of the unmatched groups: one
+`DeezerCatalog.searchAlbums("artist album")` at a time (background priority,
+no quota retries), accepted only when
 `matchDeezerAlbum` finds an equal normalized artist and album (editions kept
 apart), otherwise dropped. Hits become `ext-deezer-album-<id>` albums
 (`HomeRandomShowcaseAlbum.fromSmartRemote`, `isExternal`, so cards carry the
 Remote chip and open the server's remote album with its name for the page's
 search). Answers, misses included, are written into the same cache row
 (`remote`, per group key, carried across recomputes) so Deezer is asked once
-per group; a failed search stops the run for a retry at the next rebuild. The
+per group, and only while the row still holds the run's key; a failed or
+cancelled search stops the run for a retry at the next rebuild. The
 provider rebuilds when a run lands; Home never waits for Deezer. There is no
 cap: `rankSmartYmlPicks` orders library and remote picks together by
 recommendation strength (library first on a tie). Turning Show Remote Results

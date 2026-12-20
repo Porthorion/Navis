@@ -80,7 +80,8 @@ String _nameKey(String? artist, String? album) {
       : normalizeMetadataKeepingEdition('${artist ?? ''} ${album ?? ''}');
 }
 
-bool _isKnown(SmartYmlAlbum album) {
+/// Starred, with a starred song, or played [_knownPlaysPerSong] times per song.
+bool smartYmlIsKnown(SmartYmlAlbum album) {
   final songs = album.songCount ?? 0;
   return album.starred ||
       album.hasStarredSong ||
@@ -154,7 +155,7 @@ SmartYmlResult pickSmartYouMightLikeAlbums({
       );
       continue;
     }
-    if (_isKnown(album)) continue;
+    if (smartYmlIsKnown(album)) continue;
     final merged = scores[album.id];
     scores[album.id] = (
       first: merged == null || group.first < merged.first
@@ -289,10 +290,13 @@ List<SmartYmlRanked> rankSmartYmlPicks(
   SmartYmlResult result, {
   bool includeRemote = true,
 }) {
+  // Two groups can resolve to one Deezer album; the stronger one stays.
+  final seenRemoteIds = <String>{};
   final remotes = <({SmartYmlRemote remote, int score})>[
     if (includeRemote)
       for (final group in result.unmatched)
-        if (result.remote[group.key] case final remote?)
+        if (result.remote[group.key] case final remote?
+            when seenRemoteIds.add(remote.id))
           (remote: remote, score: group.score),
   ];
   final ranked = <SmartYmlRanked>[];
