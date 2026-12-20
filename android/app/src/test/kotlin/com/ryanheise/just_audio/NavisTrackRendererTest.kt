@@ -729,4 +729,86 @@ class NavisTrackRendererTest {
         assertTrue(b.exists()); assertFalse(a.exists())
         rr.dispose()
     }
+
+    // ---- #1359 waveform peaks
+
+    private fun peaksRequest() = NavisTrackRenderer.Request("file:///in", null)
+
+    @Test fun peaksOfASineAreThePhase1Bytes() {
+        // 1 kHz mono at 48 kHz: 4800 frames per bucket hold whole cycles. 1.5 s = 15 buckets.
+        val bufs = (0 until 15).map { sine16(4800, 1, hz = 1000.0, from = it * 4800) }
+        val src = FakeSource(info(ch = 1), pcmEvents(48000, 1, bufs))
+        val r = renderer(src).render(peaksRequest(), AtomicBoolean(), true)
+        assertEquals(r.detail, "ok", r.code)
+        val p = r.peaks!!
+        assertEquals(30, p.size)
+        for (i in 0 until 15) {
+            // 0.4 * 32767 s16 sine: rms 0.2828 -> 208, peak 0.4 -> 221 (waveformByte)
+            assertEquals("rms $i", 208.0, (p[2 * i].toInt() and 255).toDouble(), 2.0)
+            assertEquals("peak $i", 221.0, (p[2 * i + 1].toInt() and 255).toDouble(), 2.0)
+        }
+        assertEquals(72000L, r.frames)
+        assertEquals(48000, r.sampleRate)
+        assertEquals(1, src.closed)
+    }
+
+    @Test fun peaksOfSilenceAreZeroAndAPartialLastBucketCounts() {
+        val silence = ByteBuffer.allocate(4800 * 2 * 2).order(ByteOrder.LITTLE_ENDIAN)
+        val r = renderer(FakeSource(info(), pcmEvents(48000, 2, listOf(silence, silence.duplicate())))).render(peaksRequest(), AtomicBoolean(), true)
+        assertEquals(r.detail, "ok", r.code)
+        assertArrayEquals(ByteArray(4), r.peaks) // two buckets, (0, 0) each
+        val third = renderer(FakeSource(info(), pcmEvents(48000, 2, listOf(silence, silence, sine16(100, 2))))).render(peaksRequest(), AtomicBoolean(), true)
+        assertEquals(6, third.peaks!!.size)
+    }
+
+    @Test fun peaksCancelMidStreamIsCancelledWithNoPeaks() {
+        val cancel = AtomicBoolean()
+        val src = FakeSource(info(), pcmEvents(48000, 2, (0 until 50).map { sine16(500, 2) })) { if (it == 10) cancel.set(true) }
+        val r = renderer(src).render(peaksRequest(), cancel, true)
+        assertEquals("cancelled", r.code)
+        assertNull(r.peaks)
+        assertEquals(1, src.closed)
+    }
+
+    @Test fun peaksUnderThermalSevereFailBeforeAnyOpen() {
+        val src = FakeSource(info(), emptyList())
+        val r = renderer(src, thermal = { 3 }).render(peaksRequest(), AtomicBoolean(), true)
+        assertEquals("thermal", r.code)
+        assertEquals(0, src.opens)
+    }
+
+    @Test fun aCastRenderIsNotQueuedBehindARunningPeaksJob() {
+        val release = CountDownLatch(1)
+        val peaksStarted = CountDownLatch(1)
+        val blocked = FakeSource(info(), pcmEvents(48000, 2, (0 until 4).map { sine16(500, 2) })) {
+            if (it == 1) { peaksStarted.countDown(); release.await(10, TimeUnit.SECONDS) }
+        }
+        val fast = FakeSource(info(), pcmEvents(48000, 2, listOf(sine16(500, 2))))
+        val rr = NavisTrackRenderer(
+            NavisTrackRenderer.SourceFactory { if (it.out == null) blocked else fast },
+            java.util.function.LongSupplier { System.nanoTime() / 1_000_000 },
+            java.util.function.IntSupplier { 0 },
+        )
+        val peaksDone = CountDownLatch(1)
+        val renderDone = CountDownLatch(1)
+        var rendered: NavisTrackRenderer.Result? = null
+        rr.startPeaks("p", peaksRequest()) { peaksDone.countDown() }
+        assertTrue(peaksStarted.await(5, TimeUnit.SECONDS))
+        rr.start("r", request()) { rendered = it; renderDone.countDown() }
+        assertTrue("the render waited for the peaks job", renderDone.await(5, TimeUnit.SECONDS))
+        assertEquals("ok", rendered!!.code)
+        assertEquals(1L, peaksDone.count)
+        release.countDown()
+        assertTrue(peaksDone.await(5, TimeUnit.SECONDS))
+        rr.dispose()
+    }
+
+    @Test fun peaksOf24BitInputGoThroughToInt16() {
+        val enc = C.ENCODING_PCM_24BIT
+        val r = renderer(FakeSource(info(ch = 1, enc = enc), pcmEvents(48000, 1, listOf(sine24(14400, 1)), enc))).render(peaksRequest(), AtomicBoolean(), true)
+        assertEquals(r.detail, "ok", r.code)
+        assertEquals(6, r.peaks!!.size)
+        assertEquals(208.0, (r.peaks!![0].toInt() and 255).toDouble(), 2.0)
+        assertEquals(221.0, (r.peaks!![1].toInt() and 255).toDouble(), 2.0)
+    }
 }

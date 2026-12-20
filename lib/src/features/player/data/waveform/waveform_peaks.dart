@@ -264,7 +264,7 @@ Uint8List encodeWaveform(WaveformKey key, WaveformPeaks peaks) {
 typedef DecodedWaveform = ({WaveformKey key, WaveformPeaks peaks});
 
 /// Null for anything short, corrupt, another magic or a newer version.
-DecodedWaveform? decodeWaveform(Uint8List bytes) {
+DecodedWaveform? parseWaveform(Uint8List bytes) {
   try {
     if (bytes.length < 15 || String.fromCharCodes(bytes, 0, 4) != _magic) {
       return null;

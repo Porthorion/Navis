@@ -36,7 +36,7 @@ class WaveformStore {
   /// format (the file name is a hash; the header is the truth).
   Future<WaveformPeaks?> read(WaveformKey key) async {
     try {
-      final decoded = decodeWaveform(await (await _file(key)).readAsBytes());
+      final decoded = parseWaveform(await (await _file(key)).readAsBytes());
       return decoded?.key == key ? decoded!.peaks : null;
     } on FileSystemException {
       return null;

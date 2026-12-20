@@ -614,6 +614,13 @@ deletes exactly the `part` path it is given, so pass a path unique to the job, n
   Await that reply before reusing or deleting the `part` path (the cancelled job deletes it).
 - Two jobs run at once; others queue. An identical format re-announce after output is ignored; a
   change of rate, channel count or encoding fails `format`.
+- `peaks` `{job: String, input: String}` (waveform seek bar, #1359) runs the same extractor and decoder
+  but with no WAV, speed, ReplayGain or EQ and no rate or channel limit: the s16 output is folded by
+  `PeakBucketer` into one (rms, peak) byte pair per 100 ms over all channels, with the Dart
+  `waveformByte` formula (`waveform_peaks.dart`). It answers `{code, peaks: bytes (rms, peak interleaved),
+  frames, sampleRate, ...}`, `peaks` only with `ok`. Codes, `cancel` and the thermal guard are the
+  `render` ones. Peaks jobs run on their own single thread at `THREAD_PRIORITY_BACKGROUND`, never the
+  two-thread render pool, so a cast render never queues behind one; they share the job-id namespace.
 
 Media3 1.4.1 traps handled here: `MediaExtractorCompat` forgets END_OF_INPUT and `FlacExtractor` then
 re-emits its last frame forever, so for `audio/flac` only, end of input is `advance()` false or a sample

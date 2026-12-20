@@ -163,7 +163,7 @@ void main() {
 
     test('round trip keeps the identity and every byte', () {
       final source = _peaks(3000);
-      final decoded = decodeWaveform(encodeWaveform(key, source));
+      final decoded = parseWaveform(encodeWaveform(key, source));
       expect(decoded, isNotNull);
       expect(decoded!.key, key);
       expect(decoded.peaks.rms, source.rms);
@@ -184,19 +184,19 @@ void main() {
 
     test('corrupt, short, wrong magic or newer version is null', () {
       final good = encodeWaveform(key, _peaks(10));
-      expect(decodeWaveform(Uint8List(0)), isNull);
-      expect(decodeWaveform(good.sublist(0, 10)), isNull);
-      expect(decodeWaveform(good.sublist(0, good.length - 1)), isNull);
+      expect(parseWaveform(Uint8List(0)), isNull);
+      expect(parseWaveform(good.sublist(0, 10)), isNull);
+      expect(parseWaveform(good.sublist(0, good.length - 1)), isNull);
       final magic = Uint8List.fromList(good)..[0] = 0x58;
-      expect(decodeWaveform(magic), isNull);
+      expect(parseWaveform(magic), isNull);
       final newer = Uint8List.fromList(good)..[4] = 2;
-      expect(decodeWaveform(newer), isNull);
+      expect(parseWaveform(newer), isNull);
     });
 
     test('trailing bytes are ignored', () {
       final good = encodeWaveform(key, _peaks(4));
       final padded = Uint8List.fromList([...good, 9, 9, 9]);
-      expect(decodeWaveform(padded)?.peaks.count, 4);
+      expect(parseWaveform(padded)?.peaks.count, 4);
     });
   });
 

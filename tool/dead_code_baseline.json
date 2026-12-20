@@ -98,20 +98,20 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
-      "name": "WaveformPeaks.matchesDuration",
-      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
+      "path": "lib/src/features/player/data/waveform/waveform_decoder.dart",
+      "name": "decodeWaveform",
+      "reason": "deliberate: #1359 phase 2 API, wired by the controller phase of the same PR"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/player/data/waveform/waveform_decoder.dart",
+      "name": "waveformInputFor",
+      "reason": "deliberate: #1359 phase 2 API, wired by the controller phase of the same PR"
     },
     {
       "kind": "declaration",
       "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
       "name": "bucketPcm16",
-      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
-      "name": "scanWav",
       "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
     },
     {
