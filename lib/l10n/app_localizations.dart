@@ -7899,6 +7899,12 @@ abstract class AppLocalizations {
   /// **'Saved to {name}'**
   String appearanceLooksSaved(String name);
 
+  /// No description provided for @appearanceLooksSavedAs.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as {name}'**
+  String appearanceLooksSavedAs(String name);
+
   /// No description provided for @appearanceLooksSaveAsNew.
   ///
   /// In en, this message translates to:

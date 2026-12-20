@@ -87,6 +87,23 @@ class PreviewSection {
   final List<Widget> children;
 }
 
+/// The gap between the options and the preview column. The options' own gutter
+/// sits inside their box, so the visible gap is [kSettingsPaneGap].
+double _previewGap(BuildContext context) =>
+    math.max(0, kSettingsPaneGap - AppearanceLayout.gutterOf(context));
+
+/// Width of the options column of a [SectionPreviewScrollView] [page] wide:
+/// the page measure, less the preview column and its gap beside it; all of
+/// [page] outside the Settings pane.
+double sectionPreviewOptionsWidth(BuildContext context, double page) {
+  final pane = SettingsPaneScope.maybeOf(context);
+  if (pane == null) return page;
+  final beside = pane.previewColumn == null
+      ? 0
+      : _previewGap(context) + pane.previewColumn!;
+  return math.min(kSettingsPageMeasure, page - beside);
+}
+
 /// A scroll view with one preview frame pinned above its sections. The frame
 /// shows the stage of the section [sectionPreviewAt] picks and fades to the
 /// next one when it changes.
@@ -241,14 +258,7 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
                 ),
               ),
             ),
-            // The options' own gutter sits inside their box, so the visible
-            // gap is kSettingsPaneGap.
-            SizedBox(
-              width: math.max(
-                0,
-                kSettingsPaneGap - AppearanceLayout.gutterOf(context),
-              ),
-            ),
+            SizedBox(width: _previewGap(context)),
             FocusTraversalOrder(
               order: const NumericFocusOrder(0),
               child: Padding(

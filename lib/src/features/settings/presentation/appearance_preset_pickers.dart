@@ -12,6 +12,7 @@ import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
@@ -152,6 +153,8 @@ void _lookNotice(BuildContext context, PresetFailure? failure) {
 PresetActions _looksActions(BuildContext context, WidgetRef ref) {
   final l10n = AppLocalizations.of(context)!;
   final controller = ref.read(appearanceLooksControllerProvider.notifier);
+  // Taken now: saving can take the widget that asked (the pill) off the page.
+  final notices = AppNoticeScope.maybeOf(context);
   Future<void> report(Future<PresetFailure?> command) async {
     final failure = await command;
     if (context.mounted) _lookNotice(context, failure);
@@ -168,12 +171,17 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
       nameField: l10n.appearanceLooksName,
     ),
     onSaveNew: (name) async {
-      final failure = (await controller.saveAsNew(name)).failure;
-      return failure == null
-          ? null
-          : presetFailureMessage(l10n, failure, look: true);
+      final result = await controller.saveAsNew(name);
+      final failure = result.failure;
+      if (failure != null) {
+        return presetFailureMessage(l10n, failure, look: true);
+      }
+      notices?.show(
+        message: l10n.appearanceLooksSavedAs(result.value!.name),
+        duration: _kSavedNoticeDuration,
+      );
+      return null;
     },
-    onUpdate: (id) => report(controller.update(id)),
     onDiscard: (id) async {
       if (await controller.revert(id) == null && context.mounted) {
         _lookNotice(context, PresetFailure.persistence);
@@ -198,6 +206,16 @@ bool appearanceLookBarShown(AppearanceLooksState state) =>
 
 /// Height of [AppearanceLookPill].
 const double _kLookPillHeight = 44;
+
+/// The least the pill leaves its Look name before it gives up "Unsaved", then
+/// the label of Save.
+const double _kLookPillNameMin = 56;
+
+/// An icon button of the pill, dense.
+const double _kLookPillIcon = 36;
+
+/// How long "Saved to" and "Saved as" stay up.
+const Duration _kSavedNoticeDuration = Duration(seconds: 3);
 
 /// What to do about values that are on no Look: a floating pill with a dot,
 /// the Look's name and "Unsaved", then Discard (✕, confirmed), Save and a ⋮
@@ -251,58 +269,94 @@ class AppearanceLookPill extends ConsumerWidget {
               start: NavisSpace.md,
               end: NavisSpace.xxs,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: theme.colorScheme.primary,
-                  ),
-                  child: const SizedBox.square(dimension: NavisSpace.xs),
-                ),
-                const SizedBox(width: NavisSpace.xs),
-                Flexible(
-                  child: Text(
-                    name ?? l10n.appearancePresetCustom,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-                const SizedBox(width: NavisSpace.xs),
-                Text(l10n.appearanceLooksUnsaved, maxLines: 1, style: unsaved),
-                const SizedBox(width: NavisSpace.xs),
-                ...presetEditedButtons(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Room goes to the name first, down to its minimum: then
+                // "Unsaved" goes, then the label of Save (a check icon).
+                final unsavedWidth =
+                    presetTextWidth(
+                      context,
+                      l10n.appearanceLooksUnsaved,
+                      unsaved,
+                    ) +
+                    NavisSpace.xs;
+                final saveWidth = presetSaveButtonWidth(
                   context,
-                  actions: actions,
-                  saveKey: saved
-                      ? actions.key('Update')
-                      : const ValueKey<String>('appearanceLookSaveNew'),
-                  discard: look == null
-                      ? null
-                      : PresetPickerEntry(id: look.id, label: name!),
-                  dense: true,
-                  onSave: saved
-                      ? () => unawaited(
-                          _save(context, controller, look.id, name!),
-                        )
-                      // A starter's Save is a named copy, "Paper 2" to start
-                      // with; Custom has no name to build on.
-                      : () => unawaited(
-                          actions.nameDialog(context, initialName: nextName),
-                        ),
-                ),
-                if (saved)
-                  PresetActionsMenu(
-                    actions: actions,
-                    dense: true,
-                    buttonKey: const ValueKey<String>(
-                      'appearanceLookPillActions',
+                  l10n.commonSave,
+                );
+                // The dot, the gaps around it and the name, then the icons.
+                final fixed =
+                    3 * NavisSpace.xs +
+                    (look == null ? 0 : _kLookPillIcon) +
+                    (saved ? _kLookPillIcon : 0);
+                bool fits(double rest) =>
+                    constraints.maxWidth - fixed - rest >= _kLookPillNameMin;
+                final showUnsaved = fits(unsavedWidth + saveWidth);
+                final iconSave = !showUnsaved && !fits(saveWidth);
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: theme.colorScheme.primary,
+                      ),
+                      child: const SizedBox.square(dimension: NavisSpace.xs),
                     ),
-                    saveNewName: nextName,
-                  ),
-              ],
+                    const SizedBox(width: NavisSpace.xs),
+                    Flexible(
+                      child: Text(
+                        name ?? l10n.appearancePresetCustom,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                    const SizedBox(width: NavisSpace.xs),
+                    if (showUnsaved) ...<Widget>[
+                      Text(
+                        l10n.appearanceLooksUnsaved,
+                        maxLines: 1,
+                        style: unsaved,
+                      ),
+                      const SizedBox(width: NavisSpace.xs),
+                    ],
+                    ...presetEditedButtons(
+                      context,
+                      actions: actions,
+                      saveKey: saved
+                          ? actions.key('Update')
+                          : const ValueKey<String>('appearanceLookSaveNew'),
+                      discard: look == null
+                          ? null
+                          : PresetPickerEntry(id: look.id, label: name!),
+                      dense: true,
+                      iconSave: iconSave,
+                      onSave: saved
+                          ? () => unawaited(
+                              _save(context, controller, look.id, name!),
+                            )
+                          // A starter's Save is a named copy, "Paper 2" to
+                          // start with; Custom has no name to build on.
+                          : () => unawaited(
+                              actions.nameDialog(
+                                context,
+                                initialName: nextName,
+                              ),
+                            ),
+                    ),
+                    if (saved)
+                      PresetActionsMenu(
+                        actions: actions,
+                        dense: true,
+                        buttonKey: const ValueKey<String>(
+                          'appearanceLookPillActions',
+                        ),
+                        saveNewName: nextName,
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -326,7 +380,7 @@ Future<void> _save(
   if (failure == null) {
     notices?.show(
       message: l10n.appearanceLooksSaved(name),
-      duration: const Duration(seconds: 3),
+      duration: _kSavedNoticeDuration,
     );
   } else if (context.mounted) {
     _lookNotice(context, failure);
@@ -335,7 +389,8 @@ Future<void> _save(
 
 /// An Appearance page with [AppearanceLookPill] floating over it, centred
 /// [NavisSpace.xs] above the bottom dock (or the pane's bottom edge with
-/// none). The pill takes no layout height; the page gets room under its last
+/// none); in the Settings pane, centred in the options column beside the
+/// preview ([sectionPreviewOptionsWidth]). The pill takes no layout height; the page gets room under its last
 /// row through the bottom padding instead, so it can scroll clear of the pill.
 class AppearanceLookBarHost extends ConsumerWidget {
   const new({required this.child, super.key});
@@ -368,13 +423,30 @@ class AppearanceLookBarHost extends ConsumerWidget {
         ),
         if (shown)
           Positioned(
-            left: gutter,
-            right: gutter,
+            left: 0,
+            right: 0,
             bottom: media.padding.bottom + NavisSpace.xs,
-            child: const Align(
-              alignment: Alignment.bottomCenter,
+            // In the Settings pane the pill belongs to the options column
+            // (start-aligned, at most the page measure, beside the preview).
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
               heightFactor: 1,
-              child: AppearanceLookPill(),
+              child: LayoutBuilder(
+                builder: (context, constraints) => SizedBox(
+                  width: sectionPreviewOptionsWidth(
+                    context,
+                    constraints.maxWidth,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
+                    child: const Align(
+                      alignment: Alignment.bottomCenter,
+                      heightFactor: 1,
+                      child: AppearanceLookPill(),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
       ],
@@ -440,7 +512,7 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
     final looks = [...state.starters, ...state.looks];
     final names = {for (final look in looks) look.id: _lookName(l10n, look)};
     final actions = _looksActions(context, ref);
-    // The bar under the page carries Save as New Look while the values are
+    // The pill over the page carries Save as New Look while the values are
     // on no Look.
     final barShown = appearanceLookBarShown(state);
     // Starters are built in: only saved Looks can be renamed or deleted.

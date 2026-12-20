@@ -187,7 +187,7 @@ void main() {
       autoLightLookId: autoLightLookId,
       autoDarkLookId: autoDarkLookId,
     );
-    // No Look status bar under the page unless the test saved Looks itself.
+    // No Look pill over the page unless the test saved Looks itself.
     final settings = looks.isEmpty && !noSavedLooks
         ? withMatchingAppearanceLook(base)
         : base;

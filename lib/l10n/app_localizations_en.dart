@@ -5043,6 +5043,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String appearanceLooksSavedAs(String name) {
+    return 'Saved as $name';
+  }
+
+  @override
   String get appearanceLooksSaveAsNew => 'Save as New Look';
 
   @override

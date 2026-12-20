@@ -1669,7 +1669,7 @@ void main() {
         }
         expect(looks().originLookId, looks().looks.single.id);
 
-        // 4. Save to Look is offered exactly then, and saving selects the Look.
+        // 4. The pill's Save is offered exactly then, and saving selects the Look.
         expect(
           find.byKey(const ValueKey<String>('appearanceLookUpdate')),
           captured ? findsOneWidget : findsNothing,

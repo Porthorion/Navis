@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -20,6 +21,7 @@ import 'package:navis/src/features/settings/presentation/appearance_options.dart
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
@@ -89,6 +91,8 @@ void main() {
   Widget app({
     required bool screen,
     AppearancePage page = AppearancePage.colors,
+    double? previewColumn,
+    double pageColumn = 1280,
   }) => UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
@@ -117,9 +121,15 @@ void main() {
       ),
       theme: buildTheme(),
       home: screen
-          ? AppearanceSettingsScreen(page: page)
+          ? previewColumn == null
+                ? AppearanceSettingsScreen(page: page)
+                : SettingsPaneScope(
+                    pageColumn: pageColumn,
+                    previewColumn: previewColumn,
+                    child: AppearanceSettingsScreen(page: page),
+                  )
           : Scaffold(
-              // The page host pins the status bar, as on the Appearance pages.
+              // The page host floats the pill, as on the Appearance pages.
               body: AppearanceLookBarHost(
                 child: Align(
                   alignment: Alignment.topCenter,
@@ -153,6 +163,7 @@ void main() {
     AppearancePage page = AppearancePage.colors,
     Size? size,
     bool freshInstall = false,
+    double? previewColumn,
   }) async {
     setAdaptiveTestViewport(
       tester,
@@ -171,7 +182,9 @@ void main() {
       await database.close();
     });
     if (seed != null) await tester.runAsync(seed);
-    await tester.pumpWidget(app(screen: screen, page: page));
+    await tester.pumpWidget(
+      app(screen: screen, page: page, previewColumn: previewColumn),
+    );
     await settleFirstFrame(tester);
   }
 
@@ -283,7 +296,13 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }
 
-  Future<String?> submitName(WidgetTester tester, String name) async {
+  /// Saves the name dialog. The "Saved as" notice it raises is dismissed
+  /// (its timer would outlive the test) unless the test is about it.
+  Future<String?> submitName(
+    WidgetTester tester,
+    String name, {
+    bool keepNotice = false,
+  }) async {
     await tester.enterText(input, name);
     await tester.tap(
       find.descendant(
@@ -294,6 +313,10 @@ void main() {
     await tester.pump();
     await settleWrites(tester);
     await tester.pumpAndSettle();
+    if (!keepNotice) {
+      notices.dismiss();
+      await tester.pumpAndSettle();
+    }
     if (input.evaluate().isEmpty) return null;
     return tester.widget<TextField>(input).decoration?.errorText;
   }
@@ -866,7 +889,7 @@ void main() {
     });
   });
 
-  group('Look status bar', () {
+  group('Look pill', () {
     final bar = find.byKey(const ValueKey<String>('appearanceLookPill'));
     final saveToLook = find.byKey(
       const ValueKey<String>('appearanceLookUpdate'),
@@ -900,10 +923,10 @@ void main() {
     ]) {
       testWidgets(
         'a custom Look edited on ${page.name} at ${size.width.toInt()} '
-        'dp shows the bar and Save to Look writes it',
+        'dp shows the pill and Save writes it',
         (tester) async {
           await pump(tester, screen: true, page: page, size: size);
-          // Custom: its own bar, Save as New Look only.
+          // Custom: its own pill, Save as New Look only.
           expect(bar, findsOneWidget);
           expect(saveToLook, findsNothing);
           await saveLook(tester, 'Night Out');
@@ -1032,6 +1055,134 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // Narrow windows and large text first drop "Unsaved", then turn Save into
+    // a check icon; the name keeps at least 56 dp (or all of it, if shorter).
+    for (final width in <double>[320, 360]) {
+      for (final scale in <double>[1, 1.5, 2]) {
+        for (final kind in <String>['saved', 'starter', 'custom']) {
+          testWidgets('the $kind pill keeps its name at ${width.toInt()} dp, '
+              'text x$scale', (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await pump(
+              tester,
+              screen: true,
+              page: AppearancePage.layout,
+              size: Size(width, 800),
+            );
+            final name = switch (kind) {
+              'saved' => 'Night Out With A Long Name',
+              'starter' => 'Paper',
+              _ => 'Custom',
+            };
+            if (kind == 'saved') await saveLook(tester, name);
+            if (kind == 'starter') await applyLook(tester, 'starter.paper');
+            await change(tester, [
+              () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+            ]);
+            expect(bar, findsOneWidget);
+            final text = find.descendant(of: bar, matching: find.text(name));
+            final paragraph = tester.renderObject<RenderParagraph>(text);
+            expect(paragraph.size.width, greaterThan(0));
+            expect(
+              paragraph.size.width >= 56 || !paragraph.didExceedMaxLines,
+              isTrue,
+              reason: 'name is ${paragraph.size.width} dp wide',
+            );
+            final rect = tester.getRect(bar);
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(width));
+            // Save stays one tap away, as a label or an icon.
+            expect(kind == 'saved' ? saveToLook : saveAsNew, findsOneWidget);
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    }
+
+    testWidgets('the pill drops Unsaved, then labels Save as an icon, as '
+        'the room shrinks', (tester) async {
+      Future<void> at(double width, double scale) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await pump(
+          tester,
+          screen: true,
+          page: AppearancePage.layout,
+          size: Size(width, 800),
+        );
+        await saveLook(tester, 'Night Out With A Long Name');
+        await change(tester, [
+          () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+        ]);
+      }
+
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final unsaved = find.descendant(of: bar, matching: find.text('Unsaved'));
+      final label = find.descendant(of: bar, matching: find.text('Save'));
+      await at(390, 1);
+      expect(unsaved, findsOneWidget);
+      expect(label, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      await at(320, 2);
+      expect(unsaved, findsNothing);
+      expect(label, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      await at(320, 3);
+      expect(unsaved, findsNothing);
+      expect(label, findsNothing);
+      expect(
+        find.descendant(of: saveToLook, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Save'), findsOneWidget);
+    });
+
+    testWidgets('every save says where it went: starter copy, Custom and the '
+        'menu', (tester) async {
+      await pump(
+        tester,
+        screen: true,
+        page: AppearancePage.layout,
+        size: const Size(390, 844),
+      );
+      Future<void> edit(NavisDensity density) => change(tester, [
+        () => database.appSettingsDao.updateDensity(density),
+      ]);
+      // Custom: the pill's only button.
+      await edit(NavisDensity.compact);
+      await tester.tap(saveAsNew);
+      await tester.pumpAndSettle();
+      expect(await submitName(tester, 'Mine', keepNotice: true), isNull);
+      expect(find.text('Saved as Mine'), findsOneWidget);
+      notices.dismiss();
+      await tester.pumpAndSettle();
+      // A starter's Save is a named copy.
+      await applyLook(tester, 'starter.paper');
+      await change(tester, [
+        () => database.appSettingsDao.updateCornerStyle('square'),
+      ]);
+      await tester.tap(saveAsNew);
+      await tester.pumpAndSettle();
+      expect(await submitName(tester, 'Paper 2', keepNotice: true), isNull);
+      expect(find.text('Saved as Paper 2'), findsOneWidget);
+      notices.dismiss();
+      await tester.pumpAndSettle();
+      // A saved Look's ⋮ saves a new one.
+      await edit(NavisDensity.compact);
+      await tester.tap(pillMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(saveAsNew);
+      await tester.pumpAndSettle();
+      expect(await submitName(tester, 'Third', keepNotice: true), isNull);
+      expect(find.text('Saved as Third'), findsOneWidget);
+      notices.dismiss();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('Discard asks "Discard changes?" before going back', (
       tester,
     ) async {
@@ -1053,8 +1204,8 @@ void main() {
       expect(bar, findsOneWidget);
     });
 
-    testWidgets('a starter edited outside the keys it carries shows the bar '
-        'without Save to Look; Save as New works', (tester) async {
+    testWidgets('a starter edited outside the keys it carries shows the pill '
+        'without Save over a Look; Save as New works', (tester) async {
       await pump(
         tester,
         screen: true,
@@ -1083,7 +1234,7 @@ void main() {
       expect(bar, findsNothing);
     });
 
-    testWidgets('Revert restores a key the Look does not carry and hides the '
+    testWidgets('Discard restores a key the Look does not carry and hides the '
         'bar', (tester) async {
       await pump(
         tester,
@@ -1167,7 +1318,7 @@ void main() {
       },
     );
 
-    testWidgets('Revert restores the Look after confirming', (tester) async {
+    testWidgets('Discard restores the Look after confirming', (tester) async {
       await pump(
         tester,
         screen: true,
@@ -1198,7 +1349,7 @@ void main() {
       expect(bar, findsNothing);
     });
 
-    testWidgets('the bar survives a restart', (tester) async {
+    testWidgets('the pill survives a restart', (tester) async {
       await pump(
         tester,
         screen: true,
@@ -1231,6 +1382,8 @@ void main() {
         );
         await tester.pump();
         await settleWrites(tester);
+        await tester.pumpAndSettle();
+        notices.dismiss();
         await tester.pumpAndSettle();
       }
 
@@ -1312,7 +1465,7 @@ void main() {
       });
 
       for (final page in AppearancePage.values) {
-        testWidgets('Custom shows the bar on ${page.name}; Save as New Look '
+        testWidgets('Custom shows the pill on ${page.name}; Save as New Look '
             'saves and selects it', (tester) async {
           await pump(
             tester,
@@ -1342,7 +1495,7 @@ void main() {
         });
       }
 
-      testWidgets('the bar does not cost a short phone its preview band', (
+      testWidgets('the pill does not cost a short phone its preview band', (
         tester,
       ) async {
         await pump(
@@ -1358,7 +1511,7 @@ void main() {
         );
       });
 
-      testWidgets('Custom bar goes when the values match a Look again', (
+      testWidgets('Custom pill goes when the values match a Look again', (
         tester,
       ) async {
         await pump(
@@ -1410,20 +1563,39 @@ void main() {
         expect(find.descendant(of: bar, matching: customStatus), findsOne);
       });
 
-      for (final (page, size) in <(AppearancePage, Size)>[
-        for (final page in AppearancePage.values) ...<(AppearancePage, Size)>[
-          (page, const Size(390, 844)),
-          (page, const Size(1280, 800)),
+      // [column]: the preview column's width in two-pane Settings, where the
+      // pill belongs to the options column beside it.
+      for (final (page, size, column) in <(AppearancePage, Size, double?)>[
+        for (final page
+            in AppearancePage.values) ...<(AppearancePage, Size, double?)>[
+          (page, const Size(390, 844), null),
+          (page, const Size(1280, 800), null),
+          (page, const Size(1280, 800), 360),
         ],
       ]) {
         testWidgets('the pill floats and the last row scrolls clear of it: '
-            '${page.name} at ${size.width.toInt()} dp', (tester) async {
-          await pump(tester, screen: true, page: page, size: size);
+            '${page.name} at ${size.width.toInt()} dp'
+            '${column == null ? '' : ' beside the preview'}', (tester) async {
+          await pump(
+            tester,
+            screen: true,
+            page: page,
+            size: size,
+            previewColumn: column,
+          );
           await saveLook(tester, 'Night Out');
           await change(tester, [
             () => database.appSettingsDao.updateDensity(NavisDensity.compact),
           ]);
           expect(bar, findsOneWidget);
+          if (column != null) {
+            // The options column is the page measure wide, the preview and
+            // its gap after it; the pill sits centred in the options.
+            final pill = tester.getRect(bar);
+            expect(pill.left, greaterThanOrEqualTo(0));
+            expect(pill.right, lessThanOrEqualTo(kSettingsPageMeasure));
+            expect(pill.center.dx, closeTo(kSettingsPageMeasure / 2, 2));
+          }
           final scrollable = find.byType(CustomScrollView).first;
           // The pill takes no layout height: the page fills its whole box.
           expect(
@@ -1456,23 +1628,24 @@ void main() {
       }
     });
 
-    testWidgets('on Colors the bar replaces the Save button beside the chips', (
-      tester,
-    ) async {
-      await pump(tester, screen: true);
-      await saveLook(tester, 'Night Out');
-      // The clean row's own Save Current as New Look.
-      expect(saveAsNew, findsOneWidget);
-      expect(bar, findsNothing);
-      await change(tester, [
-        () => database.appSettingsDao.updateDensity(NavisDensity.compact),
-      ]);
-      expect(bar, findsOneWidget);
-      // The row's button is gone: Save as New Look… is in the pill's ⋮.
-      expect(saveAsNew, findsNothing);
-      expect(find.descendant(of: bar, matching: pillMenu), findsOneWidget);
-      expect(saveToLook, findsOneWidget);
-    });
+    testWidgets(
+      'on Colors the pill replaces the Save button beside the chips',
+      (tester) async {
+        await pump(tester, screen: true);
+        await saveLook(tester, 'Night Out');
+        // The clean row's own Save Current as New Look.
+        expect(saveAsNew, findsOneWidget);
+        expect(bar, findsNothing);
+        await change(tester, [
+          () => database.appSettingsDao.updateDensity(NavisDensity.compact),
+        ]);
+        expect(bar, findsOneWidget);
+        // The row's button is gone: Save as New Look… is in the pill's ⋮.
+        expect(saveAsNew, findsNothing);
+        expect(find.descendant(of: bar, matching: pillMenu), findsOneWidget);
+        expect(saveToLook, findsOneWidget);
+      },
+    );
 
     group('Now Playing keys', () {
       final writes = <String, (String, Future<void> Function())>{
@@ -1492,7 +1665,7 @@ void main() {
 
       for (final entry in writes.entries) {
         testWidgets('editing ${entry.key} marks a starter and a saved Look '
-            'modified; Save to Look keeps it', (tester) async {
+            'modified; Save keeps it', (tester) async {
           await pump(
             tester,
             screen: true,
@@ -1514,7 +1687,7 @@ void main() {
           );
           await settleWrites(tester);
           await tester.pumpAndSettle();
-          expect(bar, findsNothing, reason: 'Revert puts the old value back');
+          expect(bar, findsNothing, reason: 'Discard puts the old value back');
 
           await saveLook(tester, 'Night Out');
           await change(tester, [entry.value.$2]);
@@ -1754,7 +1927,7 @@ void main() {
       expect(pickerText(tester), 'Custom');
     });
 
-    testWidgets('a starter has no menu and no Save to Look, only Revert', (
+    testWidgets('a starter has no menu and no Save over a Look, only Discard', (
       tester,
     ) async {
       await pump(tester);

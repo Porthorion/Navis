@@ -197,6 +197,32 @@ void main() {
       expect(_key('Update'), findsOneWidget);
     });
 
+    for (final (width, scale) in <(double, double)>[(320, 2), (280, 2)]) {
+      testWidgets('Save shrinks to an icon so the menu keeps its width at '
+          '${width.toInt()} px, text x${scale.toInt()}', (tester) async {
+        await pump(tester, updateId: 'a', width: width, textScale: scale);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
+        final save = _key('Update');
+        expect(save, findsOneWidget);
+        expect(
+          find.descendant(of: save, matching: find.byIcon(Icons.check)),
+          findsOneWidget,
+        );
+        expect(tester.getSize(_key('Dropdown')).width, greaterThan(100));
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(calls, ['update a']);
+      });
+    }
+
+    testWidgets('Save keeps its label where it fits', (tester) async {
+      await pump(tester, updateId: 'a', width: 360);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
+    });
+
     testWidgets('Discard is hidden when the origin is unavailable', (
       tester,
     ) async {

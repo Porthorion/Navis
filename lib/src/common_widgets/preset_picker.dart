@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
@@ -83,12 +84,13 @@ class PresetPickerLabels {
   final String Function(String name) discardConfirm;
 }
 
-/// The commands a preset UI offers (save, update, rename, delete, discard),
+/// The commands a preset UI offers (save as new, rename, delete, discard),
 /// with their name dialog and confirmations, shared by [PresetPicker] and any
 /// other control that lists presets its own way (the Looks chips).
 ///
-/// Widgets are named `<keyPrefix>Actions`, `SaveNew`, `Update`, `Rename`,
-/// `Delete`, `DeleteConfirm`, `Discard`, `DiscardConfirm` and `NameInput`.
+/// Widgets are named `<keyPrefix>Actions`, `SaveNew`, `Rename`, `Delete`,
+/// `DeleteConfirm`, `Discard`, `DiscardConfirm` and `NameInput`, and the Save
+/// button of an edited preset `Update`.
 @immutable
 class PresetActions {
   const new({
@@ -97,7 +99,6 @@ class PresetActions {
     required this.onSaveNew,
     required this.onRename,
     required this.onDelete,
-    this.onUpdate,
     this.onDiscard,
   });
 
@@ -106,7 +107,6 @@ class PresetActions {
   final Future<String?> Function(String name) onSaveNew;
   final Future<String?> Function(String id, String name) onRename;
   final Future<void> Function(String id) onDelete;
-  final Future<void> Function(String id)? onUpdate;
   final Future<void> Function(String id)? onDiscard;
 
   ValueKey<String> key(String suffix) => ValueKey<String>('$keyPrefix$suffix');
@@ -185,7 +185,8 @@ final ButtonStyle _denseIconButton = IconButton.styleFrom(
 
 /// The buttons of a preset whose values were edited: ✕ Discard (confirmed;
 /// only with a [discard] preset to go back to) and Save, which runs [onSave].
-/// [dense] makes both 36 dp tall, for a 44 dp control.
+/// [dense] makes both 36 dp tall, for a 44 dp control. [iconSave] shows Save as
+/// a check icon (tooltip: its label) where the text button would not fit.
 List<Widget> presetEditedButtons(
   BuildContext context, {
   required PresetActions actions,
@@ -193,6 +194,7 @@ List<Widget> presetEditedButtons(
   required Key saveKey,
   PresetPickerEntry? discard,
   bool dense = false,
+  bool iconSave = false,
 }) => <Widget>[
   if (discard != null && actions.onDiscard != null)
     IconButton(
@@ -202,16 +204,52 @@ List<Widget> presetEditedButtons(
       onPressed: () => unawaited(actions.confirmDiscard(context, discard)),
       icon: const Icon(Icons.close),
     ),
-  FilledButton.tonal(
-    key: saveKey,
-    style: FilledButton.styleFrom(
-      minimumSize: dense ? const Size(0, 36) : null,
-      tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
+  if (iconSave)
+    IconButton.filledTonal(
+      key: saveKey,
+      tooltip: actions.labels.save,
+      style: dense ? _denseIconButton : null,
+      onPressed: onSave,
+      icon: const Icon(Icons.check),
+    )
+  else
+    FilledButton.tonal(
+      key: saveKey,
+      style: FilledButton.styleFrom(
+        minimumSize: dense ? const Size(0, 36) : null,
+        tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
+      ),
+      onPressed: onSave,
+      child: Text(actions.labels.save),
     ),
-    onPressed: onSave,
-    child: Text(actions.labels.save),
-  ),
 ];
+
+/// Width of [text] in [style] at the current text size.
+double presetTextWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// Width of the text Save button of [presetEditedButtons] at the current text
+/// size, for deciding whether it fits or becomes an icon.
+double presetSaveButtonWidth(BuildContext context, String label) =>
+    // The button's own 24 dp padding on both sides, and its 64 dp minimum.
+    math.max(
+      64,
+      presetTextWidth(context, label, Theme.of(context).textTheme.labelLarge) +
+          48,
+    );
+
+/// The narrowest the preset menu keeps beside the edited buttons before Save
+/// becomes an icon.
+const double _kPresetMenuMinWidth = 144;
 
 /// The ⋮ menu of [PresetActions]: "Save as New…" (named [saveNewName] to start
 /// with), then Rename and Delete for [manage] and Delete for [extraDelete]. A
@@ -385,7 +423,6 @@ class _PresetPickerState extends State<PresetPicker> {
     onSaveNew: widget.onSaveNew,
     onRename: widget.onRename,
     onDelete: widget.onDelete,
-    onUpdate: widget.onUpdate,
     onDiscard: widget.onDiscard,
   );
 
@@ -413,46 +450,57 @@ class _PresetPickerState extends State<PresetPicker> {
     ];
     final shown = selected ?? _customId;
     final manage = _entry(widget.manageId);
-    return Row(
-      children: [
-        Expanded(
-          child: NavisMenuPicker<String>(
-            key: _key('Dropdown'),
-            enabled: widget.enabled,
-            expand: true,
-            label: labels.picker,
-            value: shown,
-            options: options,
-            onSelected: (id) {
-              if (id == _customId || id == selected) return;
-              unawaited(widget.onSelect(id));
-            },
-          ),
-        ),
-        if (edited != null && widget.onUpdate != null) ...[
-          const SizedBox(width: 4),
-          ...presetEditedButtons(
-            context,
-            actions: _actions,
-            saveKey: _key('Update'),
-            // An unavailable origin (say, unsupported here) cannot be
-            // re-applied.
-            discard: edited.enabled ? edited : null,
-            onSave: () => unawaited(widget.onUpdate!(edited.id)),
-          ),
-        ],
-        const SizedBox(width: 4),
-        PresetActionsMenu(
-          actions: _actions,
-          enabled: widget.enabled,
-          manage: manage,
-          // Entries that are unavailable here stay deletable.
-          extraDelete: [
-            for (final entry in widget.entries)
-              if (!entry.enabled && entry.id != manage?.id) entry,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // ✕, ⋮ and the two 4 dp gaps take 104 dp beside Save.
+        final iconSave =
+            constraints.maxWidth -
+                104 -
+                presetSaveButtonWidth(context, labels.save) <
+            _kPresetMenuMinWidth;
+        return Row(
+          children: [
+            Expanded(
+              child: NavisMenuPicker<String>(
+                key: _key('Dropdown'),
+                enabled: widget.enabled,
+                expand: true,
+                label: labels.picker,
+                value: shown,
+                options: options,
+                onSelected: (id) {
+                  if (id == _customId || id == selected) return;
+                  unawaited(widget.onSelect(id));
+                },
+              ),
+            ),
+            if (edited != null && widget.onUpdate != null) ...[
+              const SizedBox(width: 4),
+              ...presetEditedButtons(
+                context,
+                actions: _actions,
+                saveKey: _key('Update'),
+                // An unavailable origin (say, unsupported here) cannot be
+                // re-applied.
+                discard: edited.enabled ? edited : null,
+                iconSave: iconSave,
+                onSave: () => unawaited(widget.onUpdate!(edited.id)),
+              ),
+            ],
+            const SizedBox(width: 4),
+            PresetActionsMenu(
+              actions: _actions,
+              enabled: widget.enabled,
+              manage: manage,
+              // Entries that are unavailable here stay deletable.
+              extraDelete: [
+                for (final entry in widget.entries)
+                  if (!entry.enabled && entry.id != manage?.id) entry,
+              ],
+            ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }

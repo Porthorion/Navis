@@ -2350,6 +2350,12 @@
       "name": {"type": "String"}
     }
   },
+  "appearanceLooksSavedAs": "Saved as {name}",
+  "@appearanceLooksSavedAs": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "appearanceLooksSaveAsNew": "Save as New Look",
   "appearanceLooksName": "Look Name",
   "appearanceLooksMissing": "That Look no longer exists.",
