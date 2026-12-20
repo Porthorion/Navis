@@ -1966,7 +1966,7 @@ target-selection rules.
     Save and, for a saved Look only, a ⋮ with "Save as New Look…" (name
     prefilled "{name} 2", `nextAppearanceLookName`). The shared
     `presetEditedButtons` draws X and Save (the playback preset picker uses
-    it too). Narrow windows and large text give the Look name at least 56 dp:
+    it too; the Equalizer editor uses its `presetSaveButtons` core). Narrow windows and large text give the Look name at least 56 dp:
     "Unsaved" goes first, then Save becomes a check icon (tooltip "Save").
     A saved Look's Save writes it and shows a centred "Saved to
     {name}" notice; every save as new (starter copy, Custom, the ⋮ item, the

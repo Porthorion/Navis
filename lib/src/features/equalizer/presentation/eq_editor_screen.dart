@@ -6,7 +6,9 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/common_widgets/preset_picker.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
@@ -33,6 +35,9 @@ Route<void> eqEditorRoute({required bool reduceMotion}) =>
 
 /// [MaterialPageRoute] that opens and closes at once under Reduce Motion,
 /// which Flutter's platform page transitions ignore. Read at push time.
+/// How long "Saved to {name}" stays up.
+const Duration _kSavedNoticeDuration = Duration(seconds: 3);
+
 class _ReducedMotionPageRoute<T> extends MaterialPageRoute<T> {
   new({required super.builder, required this.reduceMotion});
 
@@ -245,11 +250,23 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     if (mounted) _exit(refocus: true);
   }
 
+  /// Saves the edits over the selected user preset and says so ("Saved to
+  /// Mine"); nothing is said when the save fails.
+  Future<bool> _update() async {
+    final notices = AppNoticeScope.maybeOf(context);
+    final name = ref.read(equalizerProvider).requireValue.selected?.name;
+    final message = name == null ? null : l10n.appearanceLooksSaved(name);
+    final ok = await controller.updatePreset();
+    if (ok && message != null) {
+      notices?.show(message: message, duration: _kSavedNoticeDuration);
+    }
+    return ok;
+  }
+
   Future<void> _footerSave() async {
     await _settleForFooter();
     if (!mounted) return;
-    final ok = await controller.updatePreset();
-    if (ok && mounted) _exit(refocus: true);
+    if (await _update() && mounted) _exit(refocus: true);
   }
 
   Future<void> _footerSaveAs() async {
@@ -267,11 +284,17 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
     // An external switch during the prompt already ended the session (inline);
     // the curve now is another preset's, so nothing may be saved under the name.
     if (ref.read(equalizerProvider).asData?.value.workspaceId != before) return;
+    final notices = AppNoticeScope.maybeOf(context);
+    final message = l10n.appearanceLooksSaved(name.trim());
+    EqPreset? saved;
     _selfSwitch = true;
     try {
-      await controller.saveAs(name);
+      saved = await controller.saveAs(name);
     } finally {
       _selfSwitch = false;
+    }
+    if (saved != null) {
+      notices?.show(message: message, duration: _kSavedNoticeDuration);
     }
     if (!mounted) return;
     final after = ref.read(equalizerProvider).asData?.value.workspaceId;
@@ -1135,58 +1158,50 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
   Widget _inlineFooter(EqState value) {
     final userPreset = value.selected?.builtIn == false;
     final canSave = value.dirty && !value.pending;
-    return Row(
-      children: [
-        if (value.hasDraft(value.workspaceId))
-          TextButton(
-            key: const ValueKey('eq-inline-discard'),
-            onPressed: value.pending ? null : () => unawaited(_discard()),
-            child: Text(l10n.eqDiscard),
-          )
-        else
-          TextButton(
-            key: const ValueKey('eq-inline-done'),
-            onPressed: () => unawaited(_footerDone()),
-            child: Text(l10n.eqDone),
-          ),
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: OverflowBar(
-              spacing: 8,
-              overflowSpacing: 8,
-              overflowAlignment: OverflowBarAlignment.end,
-              children: [
-                if (userPreset)
-                  FilledButton.tonal(
-                    key: const ValueKey('eq-save-as-new'),
-                    onPressed: canSave
-                        ? () => unawaited(_footerSaveAs())
-                        : null,
-                    child: Text(l10n.eqSaveAs),
-                  ),
-                Tooltip(
-                  message: l10n.eqShortcutTooltip(
-                    userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs,
-                    '${usesAppleShortcutKeys(defaultTargetPlatform) ? 'Cmd' : 'Ctrl'}+S',
-                  ),
-                  child: FilledButton(
-                    key: const ValueKey('eq-save'),
-                    onPressed: !canSave
-                        ? null
-                        : () => unawaited(
-                            userPreset ? _footerSave() : _footerSaveAs(),
-                          ),
-                    child: Text(
-                      userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs,
-                    ),
-                  ),
-                ),
-              ],
+    final hasDraft = value.hasDraft(value.workspaceId);
+    final shortcut = l10n.eqShortcutTooltip(
+      l10n.commonSave,
+      '${usesAppleShortcutKeys(defaultTargetPlatform) ? 'Cmd' : 'Ctrl'}+S',
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Done, ✕, Save and ⋮ side by side, else Save is a check icon.
+        final iconSave =
+            constraints.maxWidth <
+            presetSaveButtonWidth(context, l10n.eqDone) +
+                presetSaveButtonWidth(context, l10n.commonSave) +
+                96;
+        return Row(
+          children: [
+            if (!hasDraft)
+              TextButton(
+                key: const ValueKey('eq-inline-done'),
+                onPressed: () => unawaited(_footerDone()),
+                child: Text(l10n.eqDone),
+              ),
+            const Spacer(),
+            ...presetSaveButtons(
+              context,
+              saveLabel: l10n.commonSave,
+              saveKey: const ValueKey('eq-save'),
+              saveTooltip: shortcut,
+              onSave: !canSave
+                  ? null
+                  : () =>
+                        unawaited(userPreset ? _footerSave() : _footerSaveAs()),
+              discardLabel: hasDraft ? l10n.eqDiscard : null,
+              discardKey: const ValueKey('eq-inline-discard'),
+              onDiscard: value.pending ? null : () => unawaited(_discard()),
+              iconSave: iconSave,
             ),
-          ),
-        ),
-      ],
+            if (userPreset && canSave)
+              EqSaveMenu(
+                buttonKey: const ValueKey('eq-save-menu'),
+                onSaveAsNew: () => unawaited(_footerSaveAs()),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -1214,14 +1229,15 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       canRedo: controller.canRedo,
       onUndo: () => unawaited(_undo()),
       onRedo: () => unawaited(_redo()),
-      saveLabel: !_inline && value.dirty
-          ? (userPreset ? l10n.eqSaveChanges : l10n.eqSaveAs)
-          : null,
+      saveLabel: !_inline && value.dirty ? l10n.commonSave : null,
       onSave: value.pending
           ? null
           : userPreset
-          ? () => unawaited(controller.updatePreset())
-          : () => unawaited(eqSaveAs(context, ref)),
+          ? () => unawaited(_update())
+          : () => unawaited(_routeSaveAs()),
+      onSaveAsNew: userPreset && !_inline && value.dirty && !value.pending
+          ? () => unawaited(_routeSaveAs())
+          : null,
       editingNumber: _parameter != null,
       onCancelNumber: () => unawaited(cancelNumber()),
       onDoneNumber: () => unawaited(finishNumber()),
@@ -1296,6 +1312,18 @@ class EqEditorScreenState extends ConsumerState<EqEditorScreen> {
       } finally {
         _selfSwitch = false;
       }
+    }
+  }
+
+  /// The route editor's Save as New: prompts, saves and says where it went.
+  Future<void> _routeSaveAs() async {
+    final notices = AppNoticeScope.maybeOf(context);
+    final saved = await eqSaveAs(context, ref);
+    if (saved != null) {
+      notices?.show(
+        message: l10n.appearanceLooksSaved(saved.name),
+        duration: _kSavedNoticeDuration,
+      );
     }
   }
 

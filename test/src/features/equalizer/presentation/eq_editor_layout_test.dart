@@ -61,7 +61,7 @@ void main() {
       greaterThanOrEqualTo(tester.getRect(_key('eq-editor-title')).bottom - 1),
     );
     // With an old draft the overflow menu takes the Save label's room.
-    expect(find.byTooltip('Save as New'), findsOneWidget);
+    expect(find.byTooltip('Save'), findsOneWidget);
     expect(find.text('Discard'), findsNothing);
   }, skip: !sqliteAvailable);
 
@@ -69,8 +69,8 @@ void main() {
     'Save follows the preset identity and drops its label when narrow',
     (tester) async {
       final container = await mount(tester, size: const Size(320, 700));
-      expect(find.text('Save as New'), findsNothing);
-      expect(find.byTooltip('Save as New'), findsOneWidget);
+      expect(find.text('Save'), findsNothing);
+      expect(find.byTooltip('Save'), findsOneWidget);
       await container.read(equalizerProvider.notifier).discardChanges();
       await tester.pumpAndSettle();
       expect(_key('eq-save'), findsNothing);
@@ -267,6 +267,40 @@ void main() {
     // Unmount mid-number so dispose()'s preview restore can drain.
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 50));
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a user preset edit shows Save and a menu with Save as New and '
+      'Discard Draft', (tester) async {
+    final container = await mount(tester, configuration: _golden);
+    await container.read(equalizerProvider.notifier).saveAs('Mine');
+    await container
+        .read(equalizerProvider.notifier)
+        .setConfiguration(_golden.copyWith(preampDb: -6));
+    await tester.pumpAndSettle();
+    expect(_key('eq-save'), findsOneWidget);
+    expect(find.byTooltip('Save'), findsOneWidget);
+    await tester.tap(_key('eq-draft-menu'));
+    await tester.pumpAndSettle();
+    expect(_key('eq-save-as-new'), findsOneWidget);
+    expect(_key('eq-discard-draft'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('the Save button and menu fit 320 dp at 2x text', (tester) async {
+    final container = await mount(
+      tester,
+      size: const Size(320, 700),
+      scale: 2,
+      configuration: _golden,
+    );
+    await container.read(equalizerProvider.notifier).saveAs('Mine');
+    await container
+        .read(equalizerProvider.notifier)
+        .setConfiguration(_golden.copyWith(preampDb: -6));
+    await tester.pumpAndSettle();
+    expect(_key('eq-save'), findsOneWidget);
+    expect(_key('eq-draft-menu'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
   testWidgets('every top bar and panel control is a 48 dp target', (

@@ -30,6 +30,10 @@ final _en = AppLocalizationsEn();
 
 Finder get _edit => find.byKey(const ValueKey('eq-edit'));
 Finder get _editor => find.byType(EqEditorScreen);
+
+/// The Save button of the name prompt (the footer has its own Save).
+Finder get _dialogSave =>
+    find.descendant(of: find.byType(Dialog), matching: find.text(_en.eqSave));
 Finder _key(String key) => find.byKey(ValueKey(key));
 EqState _state(ProviderContainer c) => c.read(equalizerProvider).requireValue;
 EqController _ctl(ProviderContainer c) => c.read(equalizerProvider.notifier);
@@ -96,8 +100,8 @@ void main() {
     expect(_key('eq-editor-close'), findsNothing);
     expect(_key('eq-fader-minus'), findsNothing);
     expect(_key('eq-fader-plus'), findsNothing);
-    // Built-in: only Save as New, disabled until something changes.
-    expect(find.text(_en.eqSaveAs), findsOneWidget);
+    // Built-in: only Save (a named copy), disabled until something changes.
+    expect(find.text(_en.commonSave), findsOneWidget);
     expect(find.text(_en.eqSaveChanges), findsNothing);
     expect(tester.widget<FilledButton>(_key('eq-save')).onPressed, isNull);
   }, skip: !sqliteAvailable);
@@ -137,9 +141,9 @@ void main() {
     await _ctl(container).saveAs('Mine');
     await tester.pumpAndSettle();
     await _open(tester);
-    expect(find.text(_en.eqSaveAs), findsOneWidget); // secondary + none primary
+    expect(find.text(_en.commonSave), findsOneWidget);
     await _drag(tester, 1, -60);
-    expect(find.text(_en.eqSaveChanges), findsOneWidget);
+    expect(find.text(_en.commonSave), findsOneWidget);
     await tester.tap(_key('eq-save'));
     await tester.pumpAndSettle();
     expect(_editor, findsNothing);
@@ -162,7 +166,7 @@ void main() {
       await tester.tap(_key('eq-save'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).last, 'Copy one');
-      await tester.tap(find.text(_en.eqSave));
+      await tester.tap(_dialogSave);
       await tester.pumpAndSettle();
       expect(_editor, findsNothing);
       expect(_state(container).selected?.name, 'Copy one');
@@ -170,6 +174,64 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  testWidgets(
+    'an edited user preset shows discard, Save and a Save as New menu, '
+    'and Save says where it went',
+    (tester) async {
+      final container = await _page(tester);
+      await _ctl(container).saveAs('Mine');
+      await tester.pumpAndSettle();
+      await _open(tester);
+      expect(_key('eq-inline-done'), findsOneWidget);
+      await _drag(tester, 1, -60);
+      expect(_key('eq-inline-done'), findsNothing);
+      expect(_key('eq-inline-discard'), findsOneWidget);
+      expect(_key('eq-save'), findsOneWidget);
+      expect(find.text(_en.commonSave), findsOneWidget);
+      expect(_key('eq-save-menu'), findsOneWidget);
+      await tester.tap(_key('eq-save'));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.appearanceLooksSaved('Mine')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+    },
+    skip: !sqliteAvailable,
+  );
+
+  testWidgets('the Save menu offers Save as New and opens the name prompt', (
+    tester,
+  ) async {
+    final container = await _page(tester);
+    await _ctl(container).saveAs('Mine');
+    await tester.pumpAndSettle();
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    await tester.tap(_key('eq-save-menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('eq-save-as-new'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, 'Second');
+    await tester.tap(_dialogSave);
+    await tester.pumpAndSettle();
+    expect(_state(container).selected?.name, 'Second');
+    expect(find.text(_en.appearanceLooksSaved('Second')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a built-in preset has no menu; Save opens the name prompt', (
+    tester,
+  ) async {
+    await _page(tester);
+    await _open(tester);
+    await _drag(tester, 1, -60);
+    expect(_key('eq-save-menu'), findsNothing);
+    await tester.tap(_key('eq-save'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsWidgets);
+    await tester.tap(find.text(_en.eqCancel));
+    await tester.pumpAndSettle();
+    expect(find.text(_en.appearanceLooksSaved('Flat')), findsNothing);
+  }, skip: !sqliteAvailable);
 
   testWidgets('Edit in Advanced "copy" keeps editing inline', (tester) async {
     final container = await _page(tester);
@@ -182,7 +244,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(_en.eqCreateCurvePreset));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(_en.eqSave));
+    await tester.tap(_dialogSave);
     await tester.pumpAndSettle();
     expect(_state(container).workspaceId, isNot(before));
     expect(_editor, findsOneWidget);
@@ -568,7 +630,7 @@ void main() {
     await _ctl(container).selectPreset(EqPreset.builtIns[2]);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).last, 'Mine');
-    await tester.tap(find.text(_en.eqSave));
+    await tester.tap(_dialogSave);
     await tester.pumpAndSettle();
     expect(_editor, findsNothing);
     expect(_state(container).presets.any((p) => p.name == 'Mine'), isFalse);
@@ -1037,7 +1099,7 @@ void main() {
         _en.eqShortcutTooltip(_en.eqRedo, 'Ctrl+Shift+Z'),
       );
       expect(
-        find.byTooltip(_en.eqShortcutTooltip(_en.eqSaveAs, 'Ctrl+S')),
+        find.byTooltip(_en.eqShortcutTooltip(_en.commonSave, 'Ctrl+S')),
         findsOneWidget,
       );
     }, skip: !sqliteAvailable);

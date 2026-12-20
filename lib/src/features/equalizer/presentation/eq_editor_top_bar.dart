@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/preset_picker.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
 
 /// The editor's one compact top bar: Close, the preset name with the editing
 /// mode under it, then Undo, Redo and Save. While a number is being typed,
@@ -25,6 +25,7 @@ class EqEditorTopBar extends StatelessWidget {
     required this.onDoneNumber,
     required this.onClose,
     required this.onDiscardDraft,
+    this.onSaveAsNew,
     this.inline = false,
     this.undoTooltip,
     this.redoTooltip,
@@ -51,8 +52,11 @@ class EqEditorTopBar extends StatelessWidget {
   final VoidCallback onDoneNumber;
   final VoidCallback onClose;
 
-  /// Null hides the overflow menu that holds Discard Draft.
+  /// Null hides Discard Draft in the ⋮ menu beside Save.
   final VoidCallback? onDiscardDraft;
+
+  /// Null hides Save as New… in the ⋮ menu (built-in presets: Save is it).
+  final VoidCallback? onSaveAsNew;
 
   /// Inside the desktop page card: no Close button (the card footer ends the
   /// session), so the title starts at the edge.
@@ -158,14 +162,16 @@ class EqEditorTopBar extends StatelessWidget {
           }
 
           final oneLine = textWidth(modeLabel) + EqModeSelector.chromeWidth;
-          final menuWidth = onDiscardDraft == null ? 0 : 48;
+          final menuWidth = onDiscardDraft == null && onSaveAsNew == null
+              ? 0
+              : 48;
           final saveWidth = saveLabel == null ? 0 : 48;
           // Undo, Redo, Save and the menu, or Cancel and Done.
           final iconActions = editingNumber ? 168 : 96 + saveWidth + menuWidth;
-          // The labelled Save adds its text, icon and padding to a button.
+          // The labelled Save is its text and padding, not an icon button.
           final labelledActions = saveLabel == null
               ? iconActions
-              : iconActions - 48 + textWidth(saveLabel!) + 78;
+              : iconActions - 48 + textWidth(saveLabel!) + 56;
           // Large text, a phone narrower than the one-row bar needs, or a
           // picker slot too narrow for its widest word.
           final twoRows =
@@ -300,42 +306,64 @@ class EqEditorTopBar extends StatelessWidget {
         onPressed: canRedo ? onRedo : null,
         icon: const Icon(Icons.redo),
       ),
-      if (saveLabel != null && labelled)
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 4),
-          child: FilledButton.icon(
-            key: const ValueKey('eq-save'),
-            style: NavisColorStyleData.playStyleOf(context),
-            onPressed: onSave,
-            icon: const Icon(Icons.save_outlined),
-            label: Text(
-              saveLabel!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        )
-      else if (saveLabel != null)
-        IconButton.filled(
-          key: const ValueKey('eq-save'),
-          style: NavisColorStyleData.playStyleOf(context),
-          tooltip: saveLabel,
-          onPressed: onSave,
-          icon: const Icon(Icons.save_outlined),
+      if (saveLabel != null)
+        ...presetSaveButtons(
+          context,
+          saveLabel: saveLabel!,
+          saveKey: const ValueKey('eq-save'),
+          onSave: onSave,
+          iconSave: !labelled,
         ),
-      if (onDiscardDraft != null)
-        PopupMenuButton<String>(
-          key: const ValueKey('eq-draft-menu'),
-          tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-          onSelected: (_) => onDiscardDraft!(),
-          itemBuilder: (context) => [
-            PopupMenuItem<String>(
-              value: 'discard',
-              key: const ValueKey('eq-discard-draft'),
-              child: Text(l10n.eqDiscardDraft),
-            ),
-          ],
+      if (onDiscardDraft != null || onSaveAsNew != null)
+        EqSaveMenu(
+          buttonKey: const ValueKey('eq-draft-menu'),
+          onSaveAsNew: onSaveAsNew,
+          onDiscardDraft: onDiscardDraft,
         ),
     ];
+  }
+}
+
+/// The ⋮ menu beside Save: "Save as New…" and "Discard Draft", each only with
+/// its callback.
+class EqSaveMenu extends StatelessWidget {
+  const new({
+    required this.buttonKey,
+    this.onSaveAsNew,
+    this.onDiscardDraft,
+    super.key,
+  });
+
+  final Key buttonKey;
+  final VoidCallback? onSaveAsNew;
+  final VoidCallback? onDiscardDraft;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return MenuAnchor(
+      builder: (context, menu, _) => IconButton(
+        key: buttonKey,
+        tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.more_vert),
+      ),
+      menuChildren: [
+        if (onSaveAsNew != null)
+          MenuItemButton(
+            key: const ValueKey('eq-save-as-new'),
+            leadingIcon: const Icon(Icons.add),
+            onPressed: onSaveAsNew,
+            child: Text('${l10n.eqSaveAs}…'),
+          ),
+        if (onDiscardDraft != null)
+          MenuItemButton(
+            key: const ValueKey('eq-discard-draft'),
+            leadingIcon: const Icon(Icons.delete_outline),
+            onPressed: onDiscardDraft,
+            child: Text(l10n.eqDiscardDraft),
+          ),
+      ],
+    );
   }
 }
