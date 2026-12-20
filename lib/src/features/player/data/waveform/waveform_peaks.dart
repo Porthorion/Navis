@@ -75,19 +75,25 @@ class WaveformPeaks {
     return (durationMs - songDurationMs).abs() <= tolerance;
   }
 
-  /// [bars] values, each the largest RMS byte of the buckets it spans (at
-  /// least one, so more bars than buckets repeat). No buckets: all zeros.
+  /// [bars] values, each the RMS of the buckets it spans (at least one, so
+  /// more bars than buckets repeat). The bytes are dB, so the buckets are
+  /// averaged as power and converted back: one loud bucket lifts a bar but
+  /// does not flatten the song into a wall at 32 bars. No buckets: zeros.
   Uint8List downsample(int bars) {
     final out = Uint8List(bars < 0 ? 0 : bars);
     if (count == 0) return out;
     for (var i = 0; i < out.length; i++) {
       final start = i * count ~/ out.length;
-      final end = math.max((i + 1) * count ~/ out.length, start + 1);
-      var best = 0;
-      for (var j = start; j < end && j < count; j++) {
-        if (rms[j] > best) best = rms[j];
+      final end = math.min(
+        math.max((i + 1) * count ~/ out.length, start + 1),
+        count,
+      );
+      var power = 0.0;
+      for (var j = start; j < end; j++) {
+        power += math.pow(10, (rms[j] / 255 * 60 - 60) / 10);
       }
-      out[i] = best;
+      final db = 10 * math.log(power / (end - start)) / math.ln10;
+      out[i] = ((db + 60) / 60 * 255).round().clamp(0, 255);
     }
     return out;
   }

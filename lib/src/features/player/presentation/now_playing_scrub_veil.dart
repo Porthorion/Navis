@@ -11,9 +11,9 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
 /// The scrub overlay (#1323): while the seek bar is dragged, a dark veil over
-/// the art with the target time large and a pill with the distance from where
-/// the drag began. Fades out on release. Decorative: the seek bar announces
-/// the position, so it is hidden from screen readers and ignores touches.
+/// the art with the target time large. Fades out on release. Decorative: the
+/// seek bar announces the position, so it is hidden from screen readers and
+/// ignores touches.
 ///
 /// Fills its parent, clipped to the Now Playing art shape (square when
 /// [ignoreArtShape], the Cover First band). [bottomInset] keeps the readout
@@ -79,9 +79,6 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
     final theme = Theme.of(context);
     const onScrim = Colors.white;
     final scrimColor = NavisColorStyleData.of(context).artworkScrim;
-    final delta = scrub.target - scrub.start;
-    final seconds = (delta.inMilliseconds.abs() / 1000).round();
-    final sign = delta.isNegative && seconds > 0 ? '\u2212' : '+';
     final shape = ref.watch(nowPlayingArtShapeProvider);
     return Positioned.fill(
       child: ExcludeSemantics(
@@ -105,44 +102,30 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                   child: Padding(
                     padding: EdgeInsets.only(bottom: widget.bottomInset),
                     child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            formatDuration(scrub.target),
+                      // 112 sp (2.5x displayMedium), scaled down to fit
+                      // h:mm:ss and large text.
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: NavisSpace.md,
+                        ),
+                        child: FittedBox(
+                          child: Text(
+                            formatDuration(scrub.target, showHours: true),
                             key: const ValueKey<String>('nowPlayingScrubTime'),
                             textDirection: TextDirection.ltr,
                             style: theme.textTheme.displayMedium?.copyWith(
                               color: onScrim,
+                              fontSize:
+                                  (theme.textTheme.displayMedium?.fontSize ??
+                                      45) *
+                                  2.5,
+                              letterSpacing: -2.2,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],
                             ),
                           ),
-                          const SizedBox(height: NavisSpace.xs),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: onScrim.withValues(alpha: 0.2),
-                              borderRadius: NavisRadius.pillAll,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: NavisSpace.sm,
-                                vertical: NavisSpace.xxs,
-                              ),
-                              child: Text(
-                                '$sign${formatDuration(Duration(seconds: seconds))}',
-                                key: const ValueKey<String>(
-                                  'nowPlayingScrubDelta',
-                                ),
-                                textDirection: TextDirection.ltr,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: onScrim,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),

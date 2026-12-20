@@ -3351,12 +3351,13 @@ layouts keep their own geometry. With cast available the phone top bar is
   line that repeats the title (no ICY metadata), so the title block takes its
   natural height and the cover band follows the controls.
 - **Scrub overlay (#1323).** `NowPlayingSeekBar` publishes the drag as a
-  `ValueNotifier<NowPlayingScrub?>` (`target`, drag-start `start`; the screen
+  `ValueNotifier<NowPlayingScrub?>` (`target`; the screen
   owns it, like `quickActionsShown`). `NowPlayingScrubVeil`
   (`now_playing_scrub_veil.dart`) listens on it over the art in every layout
   (`buildCurrentArt`, and the Cover First band with a bottom inset for the
-  controls overlap): a dark veil, the target time and a `+m:ss` / `−m:ss`
-  pill, clipped to the art shape, faded with `MotionPolicy.surface`
+  controls overlap): a dark veil and the target time at 112 sp (`h:mm:ss` from an hour;
+  `FittedBox` scales it down to the art; no delta pill), clipped to the art
+  shape, faded with `MotionPolicy.surface`
   (instant under reduced motion) and hidden from semantics. The slider's
   track and thumb grow while dragging, and reaching 0:00 or the end plays one
   `slidersAndRulers` tick per arrival. Radio and the 48 dp thumbnail have no
@@ -6086,6 +6087,16 @@ waiting or decoding the backfill does not start a song, and a running backfill d
 (never marked failed) and retried. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
 the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
 reports `running`, `done`, `pending` of the current pass.
+
+Drawing (#1373): `WaveformTrackShape` draws a fixed bar count, whatever the width: 32 on a
+phone row (36 dp), 48 on tablet and desktop rows (44 dp) and the desktop bottom bar
+(`kWaveformBarsPhone` / `kWaveformBarsWide`, passed as `NowPlayingWaveform.bars`); bar width is 0.68
+of the pitch and a quiet bar is never thinner than wide. `WaveformPeaks.downsample` resamples the
+stored buckets to that count as the RMS (power mean) of each span, not the max, so 32 bars keep the
+song's dynamics. The appear (`MotionPolicy.waveformAppear`, 560 ms) is staggered left to right
+(`waveformBarRise`: bar x starts at x * 224 ms, rises 336 ms, ease-out cubic; the playhead morphs in
+during the first 40 %); Reduce Motion cross-fades in 200 ms (`stagger` off). Peaks decoded mid-song
+appear once; stored ones, and song changes, show at once.
 
 Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On Wi-Fi /
 Always / Off; Always asks through `showConfirmDialog` and Cancel keeps the old value), Waveform

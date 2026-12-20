@@ -124,7 +124,7 @@ void main() {
     expect(thumb(), isA<PlayheadThumbShape>());
   });
 
-  testWidgets('peaks decoded mid-song sweep for 0.8 s; stored ones do not', (
+  testWidgets('peaks decoded mid-song appear over 560 ms; stored ones do not', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -135,9 +135,19 @@ void main() {
       _app(bar(waveform: NowPlayingWaveform(height: 36, peaks: _peaks()))),
     );
     expect(shape(tester).reveal, 0);
-    await tester.pump(const Duration(milliseconds: 400));
+    expect(shape(tester).stagger, isTrue);
+    await tester.pump(const Duration(milliseconds: 280));
     expect(shape(tester).reveal, closeTo(0.5, 0.01));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(shape(tester).reveal, 1);
+    // The appear runs once: more position ticks and rebuilds leave it done.
+    progress.value = (
+      position: const Duration(seconds: 61),
+      buffer: const PlaybackBufferState.idle(),
+    );
+    await tester.pumpWidget(
+      _app(bar(waveform: NowPlayingWaveform(height: 36, peaks: _peaks()))),
+    );
     expect(shape(tester).reveal, 1);
 
     // A new song whose peaks are already there: shown at once.
@@ -150,7 +160,7 @@ void main() {
       ),
     );
     expect(shape(tester).reveal, 1);
-    // Peaks arriving within a second of the start were stored: no sweep.
+    // Peaks arriving within a second of the start were stored: no appear.
     await tester.pumpWidget(
       _app(bar(song: 'song-3', waveform: const NowPlayingWaveform(height: 36))),
     );
@@ -167,7 +177,59 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('reduced motion shows the waveform at once', (tester) async {
+  testWidgets('the plain line fades out as the bars arrive', (tester) async {
+    final alphas = <double>[];
+    Future<void> pumpAt(double reveal, {WaveformPeaks? peaks}) async {
+      alphas.clear();
+      await tester.pumpWidget(
+        _app(
+          SliderTheme(
+            data: SliderThemeData(
+              trackShape: WaveformTrackShape(
+                line: _RecordingLine(alphas),
+                peaks: peaks,
+                style: 'bars',
+                reveal: reveal,
+              ),
+            ),
+            child: Slider(value: 0.5, onChanged: (_) {}),
+          ),
+        ),
+      );
+    }
+
+    await pumpAt(0, peaks: _peaks());
+    expect(alphas.last, closeTo(1, 0.01));
+    await pumpAt(0.25, peaks: _peaks());
+    expect(alphas.last, closeTo(0.75, 0.01));
+    await pumpAt(1, peaks: _peaks());
+    expect(alphas, isEmpty, reason: 'line gone at the end');
+    await pumpAt(0);
+    expect(alphas.last, closeTo(1, 0.01), reason: 'no peaks: plain line');
+  });
+
+  testWidgets('the playhead is full height on a plain line, morphs on appear', (
+    tester,
+  ) async {
+    NowPlayingWaveform wave({WaveformPeaks? peaks}) =>
+        NowPlayingWaveform(height: 36, peaks: peaks, showHandle: true);
+    PlayheadThumbShape thumb() =>
+        SliderTheme.of(tester.element(_slider)).thumbShape!
+            as PlayheadThumbShape;
+    await tester.pumpWidget(_app(bar(waveform: wave())));
+    expect(thumb().appear, 1);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(_app(bar(waveform: wave(peaks: _peaks()))));
+    expect(thumb().appear, 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(thumb().appear, inExclusiveRange(0, 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(thumb().appear, 1);
+  });
+
+  testWidgets('reduced motion cross-fades the waveform in over 200 ms', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _app(
         bar(waveform: const NowPlayingWaveform(height: 36)),
@@ -181,7 +243,47 @@ void main() {
         reduceMotion: true,
       ),
     );
+    expect(shape(tester).reveal, 0);
+    expect(shape(tester).stagger, isFalse);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(shape(tester).reveal, closeTo(0.5, 0.01));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(shape(tester).reveal, 1);
+  });
+
+  testWidgets('the bar count is the row\'s, whatever its width', (
+    tester,
+  ) async {
+    for (final bars in [kWaveformBarsPhone, kWaveformBarsWide]) {
+      await tester.pumpWidget(
+        _app(
+          bar(
+            waveform: NowPlayingWaveform(
+              height: 36,
+              peaks: _peaks(),
+              bars: bars,
+            ),
+          ),
+        ),
+      );
+      expect(shape(tester).bars, bars);
+    }
+    expect(kWaveformBarsPhone, 32);
+    expect(kWaveformBarsWide, 48);
+    expect(const NowPlayingWaveform(height: 36).bars, 32);
+  });
+
+  test('bars rise left to right: 224 ms start spread, 336 ms rise', () {
+    // Of 560 ms: bar 0 starts at 0, the last bar at 224 ms (0.4).
+    expect(waveformBarRise(0, 0), 0);
+    expect(waveformBarRise(0.4, 1), 0);
+    expect(waveformBarRise(0.4, 0), greaterThan(0.5));
+    expect(waveformBarRise(0.6, 0), 1);
+    expect(waveformBarRise(1, 1), 1);
+    expect(waveformBarRise(0.3, 0), greaterThan(waveformBarRise(0.3, 0.5)));
+    expect(waveformBarRise(0.3, 0.5), greaterThan(waveformBarRise(0.3, 1)));
+    // Ease-out: past half way after a third of the rise.
+    expect(waveformBarRise(0.2, 0), greaterThan(0.5));
   });
 
   testWidgets('RTL paints the mirror image of LTR', (tester) async {
@@ -255,4 +357,25 @@ void main() {
       });
     }
   });
+}
+
+/// A line track that records the alpha of the active colour it is painted in.
+class _RecordingLine extends RoundedRectSliderTrackShape {
+  const _RecordingLine(this.alphas);
+  final List<double> alphas;
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+    required TextDirection textDirection,
+    double additionalActiveTrackHeight = 2,
+  }) => alphas.add(sliderTheme.activeTrackColor?.a ?? 1);
 }

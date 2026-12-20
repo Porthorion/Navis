@@ -45,10 +45,10 @@ class MotionPolicy {
   /// under Reduce Motion.
   Duration get lyricLine => Duration(milliseconds: reduceMotion ? 0 : 220);
 
-  /// Line to waveform sweep of the Now Playing seek bar; instant under
-  /// Reduce Motion.
-  Duration get waveformSweep =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 800);
+  /// Line to waveform appear of the Now Playing seek bar: bars rise left to
+  /// right over 560 ms; a 200 ms cross-fade under Reduce Motion.
+  Duration get waveformAppear =>
+      Duration(milliseconds: reduceMotion ? 200 : 560);
 
   /// Cover/title swap and the mini player's arrival. The first token whose
   /// reduced value is a crossfade, not zero: consumers drop travel and scale

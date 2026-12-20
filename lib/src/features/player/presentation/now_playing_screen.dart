@@ -31,6 +31,7 @@ import 'package:navis/src/features/player/presentation/now_playing_info_pages.da
 import 'package:navis/src/features/player/presentation/now_playing_scrub_veil.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
+import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_wide_layout.dart';

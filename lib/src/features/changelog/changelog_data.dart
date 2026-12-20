@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'The waveform seek bar now draws a fixed 32 bars on a phone (48 on a tablet or desktop), wider and easier to read, and they grow in one after another from left to right (a short fade with Reduce Motion on). While you drag the seek bar the time over the cover is bigger, and the plus/minus change pill is gone.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The seek bar can now draw the song as a waveform. Songs that are downloaded or cached get it automatically on Wi-Fi (or always, or never, in Settings > Look & Feel > Appearance > Layout > Now Playing), in Rounded Bars, Mirrored or Smooth RMS, with an optional seek handle. The style travels with your Looks. Performance Mode turns it off, and on desktop the bottom player bar can show it too (Settings > Desktop). Downloaded songs get their waveform in the background, even when you are offline.',
         type: ChangelogEntryType.newFeature,
       ),

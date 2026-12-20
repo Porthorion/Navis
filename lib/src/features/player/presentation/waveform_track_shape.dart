@@ -3,13 +3,29 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 
-/// Pitch and bar width of the Rounded Bars board (dp).
-const double _kPitch = 4;
-const double _kBarWidth = 2.5;
+/// Bar width over bar pitch (0.68: 6.6 dp bar, 3.1 dp gap at 312 dp, 32 bars).
+const double _kBarFill = 0.68;
+
+/// Bars on a phone row and on a tablet or desktop row: a fixed count, so the
+/// shape is the same at every width and the bars simply scale.
+const int kWaveformBarsPhone = 32;
+const int kWaveformBarsWide = 48;
+
+/// Appear animation: bar x starts at x * 224 ms and rises for 336 ms, 560 ms
+/// in all; a cross-fade of 200 ms under reduced motion (`MotionPolicy`).
+const double _kStartSpread = 0.4;
+
+/// How far bar [xFrac] (0 left .. 1 right) has risen at [reveal] (0..1):
+/// staggered left to right, ease-out cubic.
+double waveformBarRise(double reveal, double xFrac) =>
+    Curves.easeOutCubic.transform(
+      ((reveal - xFrac * _kStartSpread) / (1 - _kStartSpread)).clamp(0, 1),
+    );
 
 /// The waveform seek bar's track: the plain line (via [line], so the buffered
-/// tint stays the line phase's) until [peaks] exist, then the chosen style,
-/// revealed left to right (in reading direction) by [reveal] (0..1).
+/// tint stays the line phase's) until [peaks] exist, then the chosen style as
+/// [bars] bars, appearing by [reveal] (0..1): staggered left to right (in
+/// reading direction), or a plain cross-fade when [stagger] is off.
 ///
 /// Only the track and thumb shapes change; [Slider] keeps gestures, keyboard
 /// and semantics. The row height comes from the overlay, not from here.
@@ -19,7 +35,9 @@ class WaveformTrackShape extends SliderTrackShape {
     required this.line,
     required this.peaks,
     required this.style,
+    this.bars = kWaveformBarsPhone,
     this.reveal = 1,
+    this.stagger = true,
   });
 
   final SliderTrackShape line;
@@ -27,7 +45,9 @@ class WaveformTrackShape extends SliderTrackShape {
 
   /// `bars`, `mirrored` or `smooth`.
   final String style;
+  final int bars;
   final double reveal;
+  final bool stagger;
 
   @override
   Rect getPreferredRect({
@@ -59,11 +79,27 @@ class WaveformTrackShape extends SliderTrackShape {
   }) {
     final peaks = this.peaks;
     if (peaks == null || reveal < 1) {
+      // The line fades out as the bars arrive, so nothing pops at the end.
+      final keep = peaks == null ? 1.0 : 1 - reveal;
+      Color? fade(Color? c) => c?.withValues(alpha: c.a * keep);
       line.paint(
         context,
         offset,
         parentBox: parentBox,
-        sliderTheme: sliderTheme,
+        sliderTheme: sliderTheme.copyWith(
+          activeTrackColor: fade(sliderTheme.activeTrackColor),
+          inactiveTrackColor: fade(sliderTheme.inactiveTrackColor),
+          secondaryActiveTrackColor: fade(
+            sliderTheme.secondaryActiveTrackColor,
+          ),
+          disabledActiveTrackColor: fade(sliderTheme.disabledActiveTrackColor),
+          disabledInactiveTrackColor: fade(
+            sliderTheme.disabledInactiveTrackColor,
+          ),
+          disabledSecondaryActiveTrackColor: fade(
+            sliderTheme.disabledSecondaryActiveTrackColor,
+          ),
+        ),
         enableAnimation: enableAnimation,
         thumbCenter: thumbCenter,
         secondaryOffset: secondaryOffset,
@@ -99,13 +135,13 @@ class WaveformTrackShape extends SliderTrackShape {
     final maxHalf = (parentBox.size.height - 6) / 2;
     final smooth = style == 'smooth';
     final mirrored = style == 'mirrored';
-    final n = math.max(1, (rect.width / _kPitch).floor());
+    final n = bars;
     final pitch = rect.width / n;
     final values = _values(peaks, n, smooth: smooth);
-    // Ease each bar from the line to its height as the reveal edge passes.
-    double rise(double xFrac) => Curves.easeOutCubic.transform(
-      ((reveal * 1.15 - xFrac) / 0.15).clamp(0, 1),
-    );
+    // Each bar eases from the line to its height; without the stagger all
+    // bars are full height and the whole waveform fades in.
+    double rise(double xFrac) => stagger ? waveformBarRise(reveal, xFrac) : 1;
+    final fade = stagger ? 1.0 : reveal;
     final main = Path();
     final reflection = Path();
     if (smooth) {
@@ -130,9 +166,9 @@ class WaveformTrackShape extends SliderTrackShape {
       _curve(main, bottoms.reversed.toList(), first: false);
       main.close();
     } else {
-      final bar = math.min(_kBarWidth, pitch);
+      final bar = pitch * _kBarFill;
       for (var i = 0; i < n; i++) {
-        final e = rise((i + 0.5) / n);
+        final e = rise(n == 1 ? 0 : i / (n - 1));
         final w = _lerp(pitch, bar, e);
         final x = rect.left + i * pitch + (pitch - w) / 2;
         final r = Radius.circular(w / 2 * e);
@@ -142,7 +178,7 @@ class WaveformTrackShape extends SliderTrackShape {
           final base = mid - h / 2 + h * 0.58;
           final up = _lerp(
             lineH / 2,
-            math.max(1.5, values[i] * (h * 0.58 - 3)),
+            math.max(bar / 2, values[i] * (h * 0.58 - 3)),
             e,
           );
           final down = _lerp(
@@ -171,7 +207,11 @@ class WaveformTrackShape extends SliderTrackShape {
             ),
           );
         } else {
-          final half = _lerp(lineH / 2, math.max(1.5, values[i] * maxHalf), e);
+          final half = _lerp(
+            lineH / 2,
+            math.max(bar / 2, values[i] * maxHalf),
+            e,
+          );
           main.addRRect(
             RRect.fromLTRBR(
               x,
@@ -202,8 +242,8 @@ class WaveformTrackShape extends SliderTrackShape {
       }
     }
 
-    fill(main, 1);
-    if (mirrored) fill(reflection, 0.4);
+    fill(main, fade);
+    if (mirrored) fill(reflection, 0.4 * fade);
     canvas.restore();
   }
 
@@ -213,10 +253,12 @@ class WaveformTrackShape extends SliderTrackShape {
       other.line == line &&
       other.peaks == peaks &&
       other.style == style &&
-      other.reveal == reveal;
+      other.bars == bars &&
+      other.reveal == reveal &&
+      other.stagger == stagger;
 
   @override
-  int get hashCode => Object.hash(line, peaks, style, reveal);
+  int get hashCode => Object.hash(line, peaks, style, bars, reveal, stagger);
 }
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
@@ -272,12 +314,15 @@ List<double> _values(WaveformPeaks peaks, int bars, {required bool smooth}) {
 
 /// The thumb of a waveform bar with the handle on: a 3.5 dp playhead the
 /// height of the row with a [outline] ring so it separates from the bars.
+/// [appear] (0..1) morphs it in: 40 % of the height on the plain line, full
+/// height as the waveform arrives.
 @immutable
 class PlayheadThumbShape extends SliderComponentShape {
-  const new({required this.height, required this.outline});
+  const new({required this.height, required this.outline, this.appear = 1});
 
   final double height;
   final Color outline;
+  final double appear;
 
   @override
   Size getPreferredSize(bool isEnabled, bool isDiscrete) => Size(3.5, height);
@@ -298,11 +343,12 @@ class PlayheadThumbShape extends SliderComponentShape {
     required Size sizeWithOverflow,
   }) {
     final canvas = context.canvas;
+    final tall = _lerp(0.4, 1, Curves.easeOutCubic.transform(appear));
     RRect pill(double grow) => RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: center,
         width: 3.5 + grow * 2,
-        height: height - 2 + grow * 2,
+        height: (height - 2) * tall + grow * 2,
       ),
       Radius.circular((3.5 + grow * 2) / 2),
     );
