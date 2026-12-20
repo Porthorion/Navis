@@ -2976,7 +2976,16 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   exists only where the merge holds: phone bottom-nav shell, Floating Capsule nav
   and Floating mini player (`showsPlayerSeparationRow`, one gate next to
   `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
-  Looks. The shell does not read it yet (the merged object lands in a later phase).
+  Looks.
+- **Merged nav and mini player (#1325).** On a phone with the Floating Capsule nav and
+  the Floating mini player, `app_shell.dart` draws one surface (`_MergedDockSurface`):
+  the player row (64 dp) above the nav row, split by `playerSeparation`. The layout
+  holds with nothing playing, where the surface is the nav-only capsule. The shell
+  owns `_dockPresence` (0..1, written by `_SlideUpPlayerTransition`) and the page
+  slot, veil and notices follow it. Hide on Scroll (`_navHide`) tucks the nav row and
+  keeps the player row at the object's bottom; the keyboard hides the whole object;
+  Reduce Motion makes arrival, departure and tuck instant. Compact mini player, tablet
+  and desktop keep the split bar and strip.
 - **Floating Nav Labels (#1325, schema 134).** `floatingNavLabels` (`labels` default,
   `icons`; column `floating_nav_labels`, added by the same `from133To134`) drops the
   Floating Capsule's labels for the Icon Only dot. `navBarGeometry(capsule,
