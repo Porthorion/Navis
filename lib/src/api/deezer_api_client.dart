@@ -113,13 +113,18 @@ class DeezerApiClient {
     String query, {
     int limit = 25,
     CancelToken? cancelToken,
+    bool background = false,
+    bool retryQuota = true,
   }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
-    final data = await _getData('search/album', <String, Object>{
-      'q': trimmed,
-      'limit': limit,
-    }, cancelToken: cancelToken);
+    final data = await _getData(
+      'search/album',
+      <String, Object>{'q': trimmed, 'limit': limit},
+      cancelToken: cancelToken,
+      background: background,
+      retryQuota: retryQuota,
+    );
     return data.map(DeezerAlbum.fromJson).where((a) => a.id > 0).toList();
   }
 

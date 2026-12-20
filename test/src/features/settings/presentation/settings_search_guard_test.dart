@@ -300,6 +300,7 @@ final _unindexed = <String, Map<String, String>>{
     'Scrobbling':
         'link row to the Scrobbling entry, which now lives in Integrations',
     'Show': 'unmigrated control, becomes an entry in SS1 P5c',
+    'Smart You Might Like': 'unmigrated control, becomes an entry in SS1 P5c',
     'Use ListenBrainz • Needs a verified ListenBrainz token.':
         'unmigrated control, becomes an entry in SS1 P5c',
     'User Token': 'unmigrated control, becomes an entry in SS1 P5c',

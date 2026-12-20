@@ -3187,6 +3187,145 @@ void main() {
     },
   );
 
+  group('liked discovery never blocks Home', () {
+    ProviderContainer discoveryContainer(
+      NavisDatabase database,
+      _FakeDiscoveryApiClient api,
+    ) => ProviderContainer(
+      overrides: withHomeShowcaseTestOverrides(
+        database,
+        overrides: <Override>[
+          networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
+          _noListenBrainzTokenOverride(),
+          subsonicApiProvider.overrideWithValue(api),
+          homeRandomAlbumsProvider.overrideWith(
+            (ref) async => const <Album>[
+              Album(id: 'srv-1', name: 'Server Album'),
+            ],
+          ),
+          likedSongsProvider.overrideWithValue(
+            AsyncData(<SongsTableData>[
+              for (var i = 1; i <= 5; i++)
+                SongsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: 'seed-$i',
+                  title: 'Seed $i',
+                  albumId: 'liked-$i',
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+
+    Map<String, List<Song>> similar() => {
+      for (var i = 1; i <= 5; i++)
+        'seed-$i': [
+          for (var j = 0; j < 3; j++)
+            Song(
+              id: 'sim-$i-$j',
+              title: 'Sim',
+              albumId: 'disc-$i-$j',
+              album: 'Disc $i $j',
+            ),
+        ],
+    };
+
+    test('Home resolves while getSimilarSongs never completes', () async {
+      final database = createTestDatabase();
+      final gate = Completer<void>();
+      final api = _FakeDiscoveryApiClient(similar(), similarGate: gate);
+      final container = discoveryContainer(database, api);
+      addTearDown(() async {
+        gate.complete();
+        container.dispose();
+        await pumpEventQueue();
+        await database.close();
+      });
+      final result = await readHomeRandomShowcase(container, (
+        downloadedOnly: false,
+        likedOnly: false,
+      )).timeout(const Duration(milliseconds: 500));
+      expect(result.map((item) => (item as HomeRandomShowcaseAlbum).id), [
+        'srv-1',
+      ]);
+    });
+
+    test('the finished refresh is served the next time, then kept', () async {
+      final database = createTestDatabase();
+      final api = _FakeDiscoveryApiClient(similar());
+      final container = discoveryContainer(database, api);
+      addTearDown(() async {
+        container.dispose();
+        await pumpEventQueue();
+        await database.close();
+      });
+      const filters = (downloadedOnly: false, likedOnly: false);
+      await readHomeRandomShowcase(container, filters);
+      List<HomeRandomShowcaseItem> shown = const [];
+      for (var i = 0; i < 50 && shown.length < 6; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        shown = await readHomeRandomShowcase(container, filters);
+      }
+      expect(shown.length, greaterThanOrEqualTo(6));
+      expect(
+        (shown.first as HomeRandomShowcaseAlbum).source,
+        HomeRandomShowcaseSource.likedDiscovery,
+      );
+      final calls = api.totalSimilarSongCalls;
+      await readHomeRandomShowcase(container, filters);
+      expect(api.totalSimilarSongCalls, calls);
+    });
+
+    test(
+      'a refresh that finds nothing keeps the last good discovery',
+      () async {
+        final database = createTestDatabase();
+        final seeds = similar();
+        final api = _FakeDiscoveryApiClient(seeds);
+        final container = discoveryContainer(database, api);
+        addTearDown(() async {
+          container.dispose();
+          await pumpEventQueue();
+          await database.close();
+        });
+        const filters = (downloadedOnly: false, likedOnly: false);
+        await readHomeRandomShowcase(container, filters);
+        List<HomeRandomShowcaseItem> shown = const [];
+        for (var i = 0; i < 50 && shown.length < 6; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          shown = await readHomeRandomShowcase(container, filters);
+        }
+        expect(shown.length, greaterThanOrEqualTo(6));
+        seeds.clear(); // the next refresh finds nothing
+        final calls = api.totalSimilarSongCalls;
+        container
+            .read(homeRandomShowcaseShuffleSeedProvider.notifier)
+            .reshuffle();
+        for (var i = 0; i < 50 && api.totalSimilarSongCalls == calls; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await readHomeRandomShowcase(container, filters);
+        }
+        // The refresh lands in the background; a rebuild after it must still
+        // serve the last good discovery.
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          container.invalidate(homeRandomAlbumShowcaseFallbackProvider);
+          shown = await readHomeRandomShowcase(container, filters);
+          if ((shown.first as HomeRandomShowcaseAlbum).source !=
+              HomeRandomShowcaseSource.likedDiscovery) {
+            break;
+          }
+        }
+        expect(
+          (shown.first as HomeRandomShowcaseAlbum).source,
+          HomeRandomShowcaseSource.likedDiscovery,
+        );
+      },
+    );
+  });
+
   test('offline falls back to local random pool', () async {
     final database = createTestDatabase();
     await _insertAlbum(database, id: 'loc-1', name: 'Local Album');

@@ -224,10 +224,41 @@ void main() {
       expect(tile.onChanged, isNull, reason: feature.key);
       expect(
         (tile.subtitle! as Text).data,
-        'Needs a verified ListenBrainz token.',
+        feature == IntegrationFeature.listenBrainzSmartYouMightLike
+            ? 'Needs a ListenBrainz account with weekly playlists'
+            : 'Needs a verified ListenBrainz token.',
       );
     }
   });
+
+  testWidgets(
+    'Smart You Might Like is off and locked without weekly playlists',
+    (tester) async {
+      final h = await pumpIntegrations(
+        tester,
+        page: IntegrationsPage.listenBrainz,
+        seed: (dao) async {
+          await dao.updateListenBrainzScrobblingState(
+            enabled: true,
+            tokenValid: true,
+          );
+          await dao.setIntegrationEnabled(
+            IntegrationFeature.listenBrainzWeeklyPlaylists.key,
+            enabled: false,
+          );
+        },
+      );
+      final tile = h.featureTile(
+        IntegrationFeature.listenBrainzSmartYouMightLike,
+      );
+      expect(tile.value, isFalse);
+      expect(tile.onChanged, isNull);
+      expect(
+        (tile.subtitle! as Text).data,
+        'Needs a ListenBrainz account with weekly playlists',
+      );
+    },
+  );
   testWidgets('a locked service announces its localized reason', (
     tester,
   ) async {

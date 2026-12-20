@@ -3348,7 +3348,15 @@ class _DesktopRandomAlbumVisual extends ConsumerWidget {
       borderRadius: NavisShapeData.of(context).lgAll,
       child: InkWell(
         borderRadius: NavisShapeData.of(context).lgAll,
-        onTap: () => NavService.openAlbumDetail(context, ref, album.id),
+        onTap: () => NavService.openAlbumDetail(
+          context,
+          ref,
+          album.id,
+          // A remote pick's page searches for it by name when the server
+          // lacks it.
+          name: album.isExternal ? album.name : null,
+          artistName: album.isExternal ? album.artist : null,
+        ),
         enableFeedback: false,
         onLongPress: withLongPressHaptic(
           () => showAlbumContextMenu(context, ref, album.id),
@@ -3530,8 +3538,15 @@ class _DesktopRandomAlbumSongList extends ConsumerWidget {
             const SizedBox(height: 10),
             FilledButton.tonalIcon(
               style: NavisColorStyleData.tonalStyleOf(context),
-              onPressed: () =>
-                  NavService.openAlbumDetail(context, ref, album.id),
+              onPressed: () => NavService.openAlbumDetail(
+                context,
+                ref,
+                album.id,
+                // A remote pick's page searches for it by name when the server
+                // lacks it.
+                name: album.isExternal ? album.name : null,
+                artistName: album.isExternal ? album.artist : null,
+              ),
               icon: const Icon(Icons.album_outlined),
               label: Text(l10n.librarySongMenuOpenAlbum),
             ),
@@ -4480,7 +4495,15 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
         ),
       ),
       child: InkWell(
-        onTap: () => NavService.openAlbumDetail(context, ref, album.id),
+        onTap: () => NavService.openAlbumDetail(
+          context,
+          ref,
+          album.id,
+          // A remote pick's page searches for it by name when the server
+          // lacks it.
+          name: album.isExternal ? album.name : null,
+          artistName: album.isExternal ? album.artist : null,
+        ),
         enableFeedback: false,
         onLongPress: withLongPressHaptic(
           () => showAlbumContextMenu(context, ref, album.id),

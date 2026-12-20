@@ -670,6 +670,16 @@ class _FeatureTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final lock = policy.lockReason(feature);
     final copy = integrationFeatureCopy(feature, l10n);
+    // Smart You Might Like ranks the weekly playlists, so it needs an
+    // account and that feature; a master or service switch still explains
+    // itself first.
+    final needsWeekly =
+        feature == IntegrationFeature.listenBrainzSmartYouMightLike &&
+        (lock == IntegrationLockReason.notVerified ||
+            (lock == null &&
+                !policy.isFeatureSwitchOn(
+                  IntegrationFeature.listenBrainzWeeklyPlaylists,
+                )));
     return NavisSwitchListTile(
       key: ValueKey<String>('integrations-feature-${feature.key}'),
       contentPadding: EdgeInsets.zero,
@@ -679,11 +689,14 @@ class _FeatureTile extends StatelessWidget {
       // is shown, like its service switch.
       value:
           policy.isVerified(feature.service) &&
-          policy.isFeatureSwitchOn(feature),
-      onChanged: lock == null ? onChanged : null,
+          policy.isFeatureSwitchOn(feature) &&
+          !needsWeekly,
+      onChanged: lock == null && !needsWeekly ? onChanged : null,
       title: Text(copy.title),
       subtitle: Text(
-        lock == null
+        needsWeekly
+            ? l10n.integrationsFeatureListenBrainzSmartYouMightLikeNeeds
+            : lock == null
             ? copy.subtitle
             : integrationLockReasonText(
                 lock,

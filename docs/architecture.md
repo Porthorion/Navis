@@ -2362,6 +2362,58 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
 `you_might_like_widgets.dart` (a part of `home_screen.dart`) renders the
 recommendation showcase.
 
+**Where the albums come from.** `homeRandomAlbumShowcaseProvider` shows Smart
+picks first and fills the row (cap 12) from the earlier algorithm, which stays
+unchanged and runs as `_homeRandomAlbumShowcaseFallbackProvider` (liked
+discovery, server random, local shuffle). Smart picks apply only to the plain
+row (not Liked, Downloaded or offline) and only when qualified: the weekly
+ListenBrainz playlists feature and the `listenbrainz.smartYouMightLike`
+integration feature (Integrations > ListenBrainz, on when its key is absent)
+are on, the token is valid and at least `smartYmlMinPicks` (6) albums, library
+and remote together, survive filtering.
+`homeSmartYouMightLikeAlbumsProvider` reads only local data, so Home never
+waits for the network on it. The pure `pickSmartYouMightLikeAlbums`
+(`features/home/domain/smart_you_might_like.dart`) takes the cached
+weekly-exploration then weekly-jams tracks and groups them by release MBID
+(a track's `image` counts only when it is a UUID), else by
+`normalizeMetadataKeepingEdition(artist + album)`. Each group maps to a
+library album (the album of the song the weekly cache already matched, then
+`albums.releaseMbid`, then the normalized name), and groups on one album add
+up. The score is the number of recommended tracks; ties go to the earlier
+track. Starred albums, albums with a starred song and albums with
+`playCount >= 3 x songCount` drop out as already known. Groups with no library
+album are kept as `unmatched` (one group when the same album appears with and
+without a release MBID). The result persists as one extra `listenbrainz_weekly_cache` row (source patch
+`smart-you-might-like`, no schema change; the weekly loader ignores it) keyed
+by each weekly row's playlist id, matched count and fetch time plus the last
+library sync, so a new week, a rematch or a sync recomputes it.
+
+**Remote picks.** When the active server row has `remote_catalogue_seen`,
+Search's Show Remote Results is on and the Deezer service switch allows it,
+`homeSmartYouMightLikeAlbumsProvider` starts (unawaited, one run per build,
+cancelled when the build is disposed) a background resolution of the unmatched groups: one
+`DeezerCatalog.searchAlbums("artist album")` at a time (background priority,
+no quota retries), accepted only when
+`matchDeezerAlbum` finds an equal normalized artist and album (editions kept
+apart), otherwise dropped. Hits become `ext-deezer-album-<id>` albums
+(`HomeRandomShowcaseAlbum.fromSmartRemote`, `isExternal`, so cards carry the
+Remote chip and open the server's remote album with its name for the page's
+search). Answers, misses included, are written into the same cache row
+(`remote`, per group key, carried across recomputes) so Deezer is asked once
+per group, and only while the row still holds the run's key; a failed or
+cancelled search stops the run for a retry at the next rebuild. The
+provider rebuilds when a run lands; Home never waits for Deezer. There is no
+cap: `rankSmartYmlPicks` orders library and remote picks together by
+recommendation strength (library first on a tie). Turning Show Remote Results
+off hides cached remote picks again.
+
+**Liked discovery never blocks Home.** The earlier algorithm's liked-song
+discovery (`getSimilarSongs`) runs in the background behind
+`_likedDiscoveryCacheProvider` (in memory, per signed-in server): Home serves
+the last discovery, or the server-random and local fallbacks when there is
+none yet, and the row rebuilds when a refresh for the current shuffle seed
+finishes with enough results.
+
 **Phones: a left-aligned shelf.** `AdaptiveLayoutClass.phoneCompact` shows
 ~220 px cards (capped at 42% of the screen height) starting at the 16 px page
 inset, 12 px apart, with the next card peeking. Each card has its title,
@@ -5897,8 +5949,8 @@ any remaining slots, including when every candidate is short. Server random,
 liked discovery and local downloaded/liked/offline candidates reuse their
 existing song counts without additional API requests.
 
-**Hero items.** You Might Like shows library albums only
-(`HomeRandomShowcaseAlbum`; `HomeRandomShowcaseItem` stays `sealed` with that one
+**Hero items.** You Might Like shows library albums, plus the remote albums
+Smart You Might Like resolves (`HomeRandomShowcaseAlbum`; `HomeRandomShowcaseItem` stays `sealed` with that one
 subtype). Weekly ListenBrainz playlists and Trending Now live only in Made for
 You, with no fallback into the hero when Made for You is hidden. Only albums show
 Play in the hero.

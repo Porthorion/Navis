@@ -232,11 +232,19 @@ class DeezerCatalog {
     String query, {
     int limit = searchLimit,
     CancelToken? cancelToken,
+    bool background = false,
+    bool retryQuota = true,
   }) => _searchCached(
     'album',
     query,
     limit,
-    () => _client.searchAlbums(query, limit: limit, cancelToken: cancelToken),
+    () => _client.searchAlbums(
+      query,
+      limit: limit,
+      cancelToken: cancelToken,
+      background: background,
+      retryQuota: retryQuota,
+    ),
   );
 
   /// What the user typed is kept in memory only, for [DeezerCache.searchTtl],

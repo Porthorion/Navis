@@ -2598,6 +2598,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your weekly ListenBrainz playlists on Home and in Library.';
 
   @override
+  String get integrationsFeatureListenBrainzSmartYouMightLikeTitle =>
+      'Smart You Might Like';
+
+  @override
+  String get integrationsFeatureListenBrainzSmartYouMightLikeSubtitle =>
+      'Fills You Might Like on Home with albums from your weekly playlists, minus the ones you already know.';
+
+  @override
+  String get integrationsFeatureListenBrainzSmartYouMightLikeNeeds =>
+      'Needs a ListenBrainz account with weekly playlists';
+
+  @override
   String get integrationsFeatureLrclibLyricsTitle => 'Synced Lyrics';
 
   @override
