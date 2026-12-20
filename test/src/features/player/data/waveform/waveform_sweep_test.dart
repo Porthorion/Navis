@@ -31,6 +31,11 @@ class _IdleWaveform extends CurrentWaveform {
   WaveformState build() => const WaveformState(WaveformStatus.none);
 }
 
+class _IdleBackfill extends WaveformBackfill {
+  @override
+  BackfillStatus build() => (running: false, done: 0, pending: 0);
+}
+
 void main() {
   late NavisDatabase db;
   late _Recording store;
@@ -45,6 +50,8 @@ void main() {
           waveformStoreProvider.overrideWithValue(store),
           // The sweep also keeps the controller alive; stub it out here.
           currentWaveformProvider.overrideWith(_IdleWaveform.new),
+          // Its debounce timer would outlive a widget test.
+          waveformBackfillProvider.overrideWith(_IdleBackfill.new),
           cacheSystemUpgradeRequiredProvider.overrideWithValue(upgrade),
           serverConfigStateProvider.overrideWithValue(
             const AsyncData(

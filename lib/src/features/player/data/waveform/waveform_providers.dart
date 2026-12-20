@@ -411,6 +411,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
 final waveformDiagnosticsProvider = Provider<Map<String, Object?>>((ref) {
   final gate = ref.watch(waveformGateProvider);
   final situation = ref.watch(_situationProvider);
+  final backfill = ref.watch(waveformBackfillProvider);
   return {
     'effective': gate.showWaveform,
     'state': ref.watch(currentWaveformProvider.select((s) => s.status.name)),
@@ -422,6 +423,11 @@ final waveformDiagnosticsProvider = Provider<Map<String, Object?>>((ref) {
     'decodeAllowed': gate.decodeAllowed,
     'songId': situation.songId,
     'downloadStatus': situation.row?.downloadStatus.name,
+    'backfill': {
+      'running': backfill.running,
+      'done': backfill.done,
+      'pending': backfill.pending,
+    },
   };
 });
 
@@ -438,7 +444,9 @@ final waveformSweepProvider = Provider<void>((ref) {
   if (ref.watch(serverConfigStateProvider.select((c) => c.value == null))) {
     return;
   }
-  ref.listen(currentWaveformProvider, (_, _) {});
+  ref
+    ..listen(currentWaveformProvider, (_, _) {})
+    ..listen(waveformBackfillProvider, (_, _) {});
   final database = ref.watch(navisDatabaseProvider);
   var running = false;
   var again = false;
@@ -460,6 +468,8 @@ final waveformSweepProvider = Provider<void>((ref) {
                   ref.read(cacheSystemUpgradeRequiredProvider) != false,
             );
       } while (again);
+      // New downloads, or a reset that just ended: look for songs to backfill.
+      if (ref.mounted) ref.read(waveformBackfillProvider.notifier).trigger();
     } on Object catch (error) {
       AppLogger.debug('Waveform sweep failed: ${error.runtimeType}.');
     } finally {
@@ -485,3 +495,204 @@ final waveformSweepProvider = Provider<void>((ref) {
       if (upgrade == false) afterFrame();
     }, fireImmediately: true);
 });
+
+/// Pause between backfill songs, so a long backlog never hogs the decoder.
+final waveformBackfillGapProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 500),
+);
+
+/// Quiet time after a `cached_tracks` change before a backfill pass starts.
+final waveformBackfillDebounceProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 5),
+);
+
+/// The backfill may run: signed in, mode not off, supported platform, no
+/// Performance Mode, not casting, no reset or upgrade. Not network-gated: a
+/// decode reads a local file and uses no data.
+final _backfillAllowedProvider = Provider<bool>((ref) {
+  if (ref.watch(
+    serverConfigStateProvider.select((c) => c.hasValue && c.value == null),
+  )) {
+    return false;
+  }
+  final mode = ref.watch(
+    appSettingsProvider.select(
+      (s) => s.asData?.value.waveformSeekBar ?? 'wifi',
+    ),
+  );
+  return mode != 'off' &&
+      _platformSupported &&
+      !ref.watch(performanceModeActiveProvider) &&
+      !ref.watch(castActiveProvider) &&
+      ref.watch(cacheSystemUpgradeRequiredProvider) == false;
+});
+
+typedef BackfillStatus = ({bool running, int done, int pending});
+
+final waveformBackfillProvider =
+    NotifierProvider<WaveformBackfill, BackfillStatus>(WaveformBackfill.new);
+
+/// Decodes peaks for downloads that have none, one song at a time, behind
+/// the Now Playing controller. A cancel (blocker, controller wants the
+/// decoder, sign-out) never marks a song failed; a failed decode is skipped
+/// for the rest of the session. Passes never overlap: a trigger mid-pass
+/// queues exactly one more. A peaks file written for the playing song shows
+/// the next time the controller looks (song change or re-evaluation).
+class WaveformBackfill extends Notifier<BackfillStatus> {
+  static const _idle = (running: false, done: 0, pending: 0);
+
+  var _running = false;
+  var _again = false;
+  var _gen = 0;
+  Completer<void>? _cancel;
+  Timer? _debounce;
+  final _failed = <WaveformKey>{};
+
+  @override
+  BackfillStatus build() {
+    final database = ref.watch(navisDatabaseProvider);
+    final changes = database
+        .tableUpdates(TableUpdateQuery.onTable(database.cachedTracksTable))
+        .listen((_) {
+          _debounce?.cancel();
+          _debounce = Timer(
+            ref.read(waveformBackfillDebounceProvider),
+            trigger,
+          );
+        });
+    ref
+      ..onDispose(changes.cancel)
+      ..onDispose(() => _debounce?.cancel())
+      ..onDispose(_stopDecode)
+      ..listen(_backfillAllowedProvider, (_, allowed) {
+        if (allowed) {
+          trigger();
+        } else {
+          _stopDecode();
+        }
+      }, fireImmediately: true)
+      ..listen(currentWaveformProvider.select((s) => _busy(s.status)), (
+        _,
+        busy,
+      ) {
+        if (busy) {
+          _stopDecode();
+        } else {
+          trigger();
+        }
+      });
+    return _idle;
+  }
+
+  static bool _busy(WaveformStatus s) =>
+      s == WaveformStatus.waiting || s == WaveformStatus.decoding;
+
+  bool get _signedOut {
+    final config = ref.read(serverConfigStateProvider);
+    return config.hasValue && config.value == null;
+  }
+
+  bool get _ready =>
+      ref.mounted &&
+      ref.read(_backfillAllowedProvider) &&
+      !_busy(ref.read(currentWaveformProvider).status);
+
+  /// Cancels the decode in flight, if any; its result is dropped.
+  void _stopDecode() {
+    _gen++;
+    final cancel = _cancel;
+    _cancel = null;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+  }
+
+  void _set(BackfillStatus next) {
+    if (ref.mounted) state = next;
+  }
+
+  /// Starts a pass, or queues one more when a pass is running.
+  void trigger() {
+    if (!ref.mounted) return;
+    if (_running) {
+      _again = true;
+      return;
+    }
+    unawaited(_loop());
+  }
+
+  Future<void> _loop() async {
+    _running = true;
+    try {
+      do {
+        _again = false;
+        if (_ready) await _pass();
+      } while (_again && ref.mounted);
+    } on Object catch (error) {
+      if (ref.mounted) {
+        AppLogger.debug('Waveform backfill failed: ${error.runtimeType}.');
+      }
+    } finally {
+      _running = false;
+      _set(_idle);
+    }
+  }
+
+  Future<void> _pass() async {
+    final database = ref.read(navisDatabaseProvider);
+    final store = ref.read(waveformStoreProvider);
+    final todo = <(CachedTracksTableData, WaveformKey)>[];
+    for (final row in await database.cacheDao.getPermanentEntries()) {
+      if (row.downloadStatus != DownloadStatus.complete) continue;
+      final key = WaveformKey(
+        songId: row.songId,
+        fileSize: row.fileSize,
+        format: row.format,
+      );
+      if (!_failed.contains(key) && !await store.exists(key)) {
+        todo.add((row, key));
+      }
+    }
+    var done = 0;
+    for (final (row, key) in todo) {
+      if (!_ready) break;
+      _set((running: true, done: done, pending: todo.length - done));
+      if (await store.exists(key)) {
+        done++;
+        continue;
+      }
+      final input = waveformInputFor(row);
+      final song = await database.libraryDao.getSongById(
+        await database.songIdentityDao.resolveCanonicalId(row.songId),
+      );
+      final seconds = song?.duration ?? 0;
+      if (input == null || seconds <= 0) {
+        _failed.add(key);
+        continue;
+      }
+      final gen = ++_gen;
+      final cancel = _cancel = Completer<void>();
+      final peaks = await ref.read(waveformDecoderProvider)(
+        input: input,
+        duration: Duration(seconds: seconds),
+        cancel: cancel.future,
+      );
+      if (!ref.mounted) return;
+      if (identical(_cancel, cancel)) _cancel = null;
+      if (peaks == null) {
+        // Cancelled: the unblock or the controller going idle triggers a
+        // retry. Otherwise the decode failed.
+        if (gen != _gen) break;
+        _failed.add(key);
+      } else if (_signedOut) {
+        break; // Write nothing.
+      } else {
+        await store.write(key, peaks);
+        if (ref.mounted && _signedOut) {
+          await store.delete(key);
+          break;
+        }
+      }
+      done++;
+      await Future<void>.delayed(ref.read(waveformBackfillGapProvider));
+    }
+  }
+}

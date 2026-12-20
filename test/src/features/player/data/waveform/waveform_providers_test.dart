@@ -561,6 +561,7 @@ void main() {
           'decodeAllowed': true,
           'songId': 's1',
           'downloadStatus': 'complete',
+          'backfill': {'running': false, 'done': 0, 'pending': 0},
         });
       },
     );
