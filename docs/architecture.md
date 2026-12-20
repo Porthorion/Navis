@@ -6004,6 +6004,21 @@ output is filtered again for cached remote artist rows; with the switch off `sea
 (60) and the first 20 per type are kept. Diagnostics: `showRemoteSearchResults`
 in the settings endpoint (`remoteCatalogueSeen` read-only beside it).
 
+### Waveform seek bar data (#1359, phase 1)
+
+Schema 133 adds five `app_settings` columns: `waveform_seek_bar` (`wifi` | `always` |
+`off`, default `wifi`), `waveform_style` (`bars` | `mirrored` | `smooth`, default
+`bars`), `waveform_show_handle` (off), `waveform_stored_off_wifi` (on) and
+`waveform_desktop_bar` (off). Only `waveformStyle` travels with a Look (older Looks
+without it leave the stored value alone). Diagnostics read and write all five in the
+appearance endpoint. Peaks are 100 ms RMS and peak bytes (-60..0 dB mapped to 0..255,
+`waveform_peaks.dart`); `waveform_store.dart` keeps them in
+`<applicationSupport>/waveforms/<sha1(songId)>-<fileSize>-<format>.nwf` (format v1: `NWF1`,
+version, bucket ms, count, duration, song id, file size, format, byte pairs), written via
+`.tmp` and rename. `WaveformStore.reconcile` deletes files with no `complete`
+`cached_tracks` row; it does nothing when `cached_tracks` is empty or while a library
+reset or cache upgrade runs.
+
 Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
 (`app_notice.dart`); errors and action-needed notices stay uncategorised and
 always show. Schema 131 adds `app_settings.muted_notices` (comma-separated

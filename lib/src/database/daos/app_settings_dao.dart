@@ -839,6 +839,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             lyricsModeStyle: snapshot.lyricsModeStyle == null
                 ? const Value.absent()
                 : Value(snapshot.lyricsModeStyle!),
+            waveformStyle: snapshot.waveformStyle == null
+                ? const Value.absent()
+                : Value(snapshot.waveformStyle!),
             updatedAt: Value(DateTime.now()),
           ),
         );
@@ -1150,6 +1153,27 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
       AppSettingsTableCompanion(showRemoteSearchResults: Value(enabled)),
     );
   }
+
+  Future<void> updateWaveformSeekBar(String mode) =>
+      _writeSettings(AppSettingsTableCompanion(waveformSeekBar: Value(mode)));
+
+  Future<void> updateWaveformStyle(String style) =>
+      _writeSettings(AppSettingsTableCompanion(waveformStyle: Value(style)));
+
+  Future<void> updateWaveformShowHandle({required bool enabled}) =>
+      _writeSettings(
+        AppSettingsTableCompanion(waveformShowHandle: Value(enabled)),
+      );
+
+  Future<void> updateWaveformStoredOffWifi({required bool enabled}) =>
+      _writeSettings(
+        AppSettingsTableCompanion(waveformStoredOffWifi: Value(enabled)),
+      );
+
+  Future<void> updateWaveformDesktopBar({required bool enabled}) =>
+      _writeSettings(
+        AppSettingsTableCompanion(waveformDesktopBar: Value(enabled)),
+      );
 
   /// Targeted update for the muted notice categories (comma-separated names).
   Future<void> updateMutedNotices(String names) {

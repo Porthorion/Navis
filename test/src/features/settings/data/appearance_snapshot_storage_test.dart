@@ -57,6 +57,7 @@ void main() {
       nowPlayingLayout: 'upNext',
       nowPlayingTitleAlign: 'start',
       lyricsModeStyle: 'immersive',
+      waveformStyle: 'smooth',
       keepTitleVersionVisible: false,
       appLocale: 'en',
       homeRecommendationsAutoAdvance: true,
@@ -69,7 +70,7 @@ void main() {
     final original = AppearanceSnapshot.capture(await repository.getSettings());
     expect(
       original.toJson().length,
-      33,
+      34,
     ); // Every Look setting; tuning is Custom.
     await dao.applyAppearanceSnapshot(
       AppearanceSnapshot.capture(const AppSettingsModel.defaults()),
@@ -87,6 +88,7 @@ void main() {
     expect(restored.nowPlayingLayout, 'upNext');
     expect(restored.nowPlayingTitleAlign, 'start');
     expect(restored.lyricsModeStyle, 'immersive');
+    expect(restored.waveformStyle, 'smooth');
     // Song Titles lives on the Interface page, not in a Look.
     expect(original.toJson().containsKey('keepTitleVersionVisible'), isFalse);
     expect(restored.keepTitleVersionVisible, isTrue);
@@ -215,6 +217,44 @@ void main() {
     expect(after.nowPlayingLayout, 'coverFirst');
     expect(after.lyricsModeStyle, 'immersive');
     expect(matchingAppearanceLookId(after), 'plain');
+  }, skip: !sqliteAvailable);
+
+  test('a Look carries only the waveform style; older Looks leave it alone, '
+      'the other waveform settings never travel', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final dao = database.appSettingsDao;
+    await dao.getSettings();
+    await dao.updateWaveformStyle('smooth');
+    await dao.updateWaveformSeekBar('always');
+    await dao.updateWaveformShowHandle(enabled: true);
+    final before = await SettingsRepository(dao).getSettings();
+    final captured = AppearanceSnapshot.capture(before).toJson();
+    expect(captured['waveformStyle'], 'smooth');
+    for (final key in [
+      'waveformSeekBar',
+      'waveformShowHandle',
+      'waveformStoredOffWifi',
+      'waveformDesktopBar',
+    ]) {
+      expect(captured.containsKey(key), isFalse, reason: key);
+    }
+    // An old snapshot (no key) and an unknown value keep the stored style.
+    for (final raw in <Object?>[null, 'zigzag', 1]) {
+      final old = {...captured}..remove('waveformStyle');
+      final after = await applyLook(database, {
+        ...old,
+        if (raw != null) 'waveformStyle': raw,
+      });
+      expect(after.waveformStyle, 'smooth', reason: '$raw');
+    }
+    final applied = await applyLook(database, {
+      ...captured,
+      'waveformStyle': 'mirrored',
+    });
+    expect(applied.waveformStyle, 'mirrored');
+    expect(applied.waveformSeekBar, 'always');
+    expect(applied.waveformShowHandle, isTrue);
   }, skip: !sqliteAvailable);
 
   test('legacy queue and menu keys in a saved Look are ignored', () async {

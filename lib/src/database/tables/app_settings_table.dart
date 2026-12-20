@@ -528,6 +528,26 @@ class AppSettingsTable extends Table {
   BoolColumn get showRemoteSearchResults =>
       boolean().withDefault(const Constant(true))();
 
+  /// Waveform seek bar: `wifi` (decode only on an unmetered link), `always`
+  /// or `off`.
+  TextColumn get waveformSeekBar =>
+      text().withDefault(const Constant('wifi'))();
+
+  /// `bars`, `mirrored` or `smooth`. Travels with a Look.
+  TextColumn get waveformStyle => text().withDefault(const Constant('bars'))();
+
+  /// Playhead on the waveform seek bar. Default off.
+  BoolColumn get waveformShowHandle =>
+      boolean().withDefault(const Constant(false))();
+
+  /// In `wifi` mode, still show peaks already stored when off Wi-Fi.
+  BoolColumn get waveformStoredOffWifi =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Show the waveform in the desktop bottom player bar. Default off.
+  BoolColumn get waveformDesktopBar =>
+      boolean().withDefault(const Constant(false))();
+
   /// Notice categories that stay silent: comma-separated
   /// `AppNoticeCategory` names, unknown names ignored. Default only
   /// `downloadComplete` (the system notification already says it), for

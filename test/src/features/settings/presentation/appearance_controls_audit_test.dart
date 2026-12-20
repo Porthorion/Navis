@@ -1608,7 +1608,9 @@ void main() {
       final covered = {for (final c in controls) ...c.fields};
       // albumGridDensity is a legacy column: nothing reads or writes it
       // outside the Look snapshot, and the pages have no control for it.
-      const withoutControl = {'albumGridDensity'};
+      // waveformStyle has no control until the settings UI lands (#1359
+      // phase 5); that commit removes it from this set.
+      const withoutControl = {'albumGridDensity', 'waveformStyle'};
       expect(fields.difference(covered), withoutControl);
       expect(covered.difference(fields), isEmpty);
     });

@@ -44,6 +44,24 @@
     },
     {
       "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
+      "name": "CastMediaChannel.buildQueueJump",
+      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
+      "name": "CastMediaChannel.parseMediaStatus",
+      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
+      "name": "CastReceiverSession.sendMedia",
+      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
+    },
+    {
+      "kind": "declaration",
       "path": "lib/src/features/library/domain/library_sync_request.dart",
       "name": "SyncRunOrigin.invariant",
       "reason": "deliberate: enum index retained for decoding historical sync diagnostics rows in library_sync_dao.dart"
@@ -71,6 +89,30 @@
       "path": "lib/src/features/library/domain/sync_run_contract.dart",
       "name": "SyncSafeReason.providerUnsupported",
       "reason": "deliberate: enum index retained for decoding historical sync diagnostics rows in library_sync_dao.dart"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
+      "name": "WaveformPeaks.downsample",
+      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
+      "name": "WaveformPeaks.matchesDuration",
+      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
+      "name": "bucketPcm16",
+      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
+      "name": "scanWav",
+      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
     },
     {
       "kind": "dependency",
@@ -101,24 +143,6 @@
       "path": "pubspec.yaml",
       "name": "navis_android_storage",
       "reason": "deliberate: engine-registered Android SAF playback plugin is called via a method channel"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildQueueJump",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.parseMediaStatus",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
-      "name": "CastReceiverSession.sendMedia",
-      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
     }
   ],
   "dependencyUses": [

@@ -4577,6 +4577,86 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('132 to 133 waveform seek bar settings', () {
+    const columns = [
+      'waveform_seek_bar',
+      'waveform_style',
+      'waveform_show_handle',
+      'waveform_stored_off_wifi',
+      'waveform_desktop_bar',
+    ];
+    Future<File> fixture132({bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v133_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          for (final column in columns) {
+            raw.execute('ALTER TABLE app_settings DROP COLUMN $column');
+          }
+        }
+        raw.execute('PRAGMA user_version = 132');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get the defaults', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.waveformSeekBar, 'wifi');
+      expect(settings.waveformStyle, 'bars');
+      expect(settings.waveformShowHandle, isFalse);
+      expect(settings.waveformStoredOffWifi, isTrue);
+      expect(settings.waveformDesktopBar, isFalse);
+    });
+
+    test(
+      'upgrading adds the five columns with defaults, keeps values',
+      () async {
+        final db = createTestDatabase(file: await fixture132());
+        addTearDown(db.close);
+        final settings = (await db.appSettingsDao.getSettings())!;
+        expect(settings.waveformSeekBar, 'wifi');
+        expect(settings.waveformStyle, 'bars');
+        expect(settings.waveformShowHandle, isFalse);
+        expect(settings.waveformStoredOffWifi, isTrue);
+        expect(settings.waveformDesktopBar, isFalse);
+        expect(settings.hapticsEnabled, isFalse);
+        expect(
+          (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+            'user_version',
+          ),
+          NavisDatabase.currentSchemaVersion,
+        );
+        expect(NavisDatabase.currentSchemaVersion, 133);
+      },
+    );
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture132(dropColumns: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateWaveformSeekBar('always');
+      await db.appSettingsDao.updateWaveformStyle('smooth');
+      await db.appSettingsDao.updateWaveformShowHandle(enabled: true);
+      await db.appSettingsDao.updateWaveformStoredOffWifi(enabled: false);
+      await db.appSettingsDao.updateWaveformDesktopBar(enabled: true);
+      await db.from132To133(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.waveformSeekBar, 'always');
+      expect(settings.waveformStyle, 'smooth');
+      expect(settings.waveformShowHandle, isTrue);
+      expect(settings.waveformStoredOffWifi, isFalse);
+      expect(settings.waveformDesktopBar, isTrue);
+    });
+  }, skip: !sqliteAvailable);
+
   group('131 to 132 show remote search results', () {
     Future<File> fixture131({bool dropColumns = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v132_');
@@ -4634,7 +4714,7 @@ CREATE TABLE scrobble_queue (
         ),
         NavisDatabase.currentSchemaVersion,
       );
-      expect(NavisDatabase.currentSchemaVersion, 132);
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(132));
     });
 
     test('re-running keeps a later choice and the seen flag', () async {
@@ -4695,7 +4775,7 @@ CREATE TABLE scrobble_queue (
         ),
         NavisDatabase.currentSchemaVersion,
       );
-      expect(NavisDatabase.currentSchemaVersion, 132);
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(132));
     });
 
     test('re-running keeps a later choice', () async {

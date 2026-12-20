@@ -183,6 +183,9 @@ void main() {
     'lyricsModeStyle': const AppSettingsModel.defaults().copyWith(
       lyricsModeStyle: 'immersive',
     ),
+    'waveformStyle': const AppSettingsModel.defaults().copyWith(
+      waveformStyle: 'smooth',
+    ),
   };
   final layoutJson = <String, Object?>{
     'coverArtShape': 'circle',
@@ -198,6 +201,7 @@ void main() {
     'nowPlayingLayout': 'classic',
     'nowPlayingTitleAlign': 'start',
     'lyricsModeStyle': 'immersive',
+    'waveformStyle': 'smooth',
   };
   for (final entry in layoutEdits.entries) {
     test('${entry.key} is captured, round-trips and makes the Look Custom', () {
@@ -301,6 +305,7 @@ void main() {
           'nowPlayingLayout': raw,
           'nowPlayingTitleAlign': raw,
           'lyricsModeStyle': raw,
+          'waveformStyle': raw,
         }).toJson(),
         isEmpty,
         reason: '$raw',
