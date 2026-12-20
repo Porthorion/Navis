@@ -6023,6 +6023,14 @@ bar on screen. The diagnostics `waveform` entry reports `effective` and `state` 
 gate inputs (`eligible`, `always`, `unmetered`, `storedOffWifi`, `casting`,
 `decodeAllowed`, `songId`, `downloadStatus`).
 
+Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On Wi-Fi /
+Always / Off; Always asks through `showConfirmDialog` and Cancel keeps the old value), Waveform
+Style, Show Seek Handle and Keep Saved Waveforms Off Wi-Fi; the desktop bottom-bar switch is in
+Settings > Desktop > Player Bar. With Performance Mode on the mode row shows the same "Off while
+Performance Mode is on" line as Dynamic Album Color and keeps the stored choice. All five rows
+are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look
+field, so `appearance_controls_audit_test.dart` lists it and no other waveform column.
+
 Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
 (`app_notice.dart`); errors and action-needed notices stay uncategorised and
 always show. Schema 131 adds `app_settings.muted_notices` (comma-separated

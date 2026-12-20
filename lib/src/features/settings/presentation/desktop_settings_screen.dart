@@ -193,6 +193,26 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ],
                   onChanged: dao.updateDesktopSidePanelStyle,
                 ),
+                AppearanceHeading(
+                  title: l10n.desktopPlayerBarSectionLabel,
+                  level: AppearanceHeadingLevel.section,
+                ),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.waveformDesktopBar,
+                  child: NavisSwitchListTile(
+                    key: const ValueKey<String>('waveformDesktopBarSwitch'),
+                    secondary: const Icon(Icons.graphic_eq_rounded),
+                    title: Text(l10n.desktopWaveformBarLabel),
+                    subtitle: Text(l10n.desktopWaveformBarSub),
+                    value: ref.watch(
+                      appSettingsProvider.select(
+                        (s) => s.asData?.value.waveformDesktopBar ?? false,
+                      ),
+                    ),
+                    onChanged: (enabled) =>
+                        dao.updateWaveformDesktopBar(enabled: enabled),
+                  ),
+                ),
               ]),
             ),
           ),

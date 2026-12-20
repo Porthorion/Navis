@@ -714,6 +714,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'navigation bar tabs bottom icon only slim capsule floating docked';
 
   @override
+  String get settingsSearchKeywordsWaveform =>
+      'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle';
+
+  @override
   String get settingsSearchKeywordsNavHideOnScroll =>
       'hide navigation bar scroll auto hide tabs';
 
@@ -6066,6 +6070,70 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceNavBarStyleCapsuleSub =>
       'A floating capsule. The page scrolls visibly around it.';
+
+  @override
+  String get appearanceWaveformSeekBarLabel => 'Waveform Seek Bar';
+
+  @override
+  String get appearanceWaveformSeekBarSub =>
+      'Draw the song\'s waveform on the seek bar once it is downloaded or cached.';
+
+  @override
+  String get appearanceWaveformModeWifi => 'On Wi-Fi';
+
+  @override
+  String get appearanceWaveformModeAlways => 'Always';
+
+  @override
+  String get appearanceWaveformModeOff => 'Off';
+
+  @override
+  String get appearanceWaveformAlwaysTitle =>
+      'Use the Waveform on Mobile Data?';
+
+  @override
+  String get appearanceWaveformAlwaysMessage =>
+      'The waveform is built from songs already on your device, so it needs no extra download, but it does use some battery. Songs you stream still use data as usual.';
+
+  @override
+  String get appearanceWaveformAlwaysConfirm => 'Allow';
+
+  @override
+  String get appearanceWaveformStyleLabel => 'Waveform Style';
+
+  @override
+  String get appearanceWaveformStyleBars => 'Rounded Bars';
+
+  @override
+  String get appearanceWaveformStyleMirrored => 'Mirrored';
+
+  @override
+  String get appearanceWaveformStyleSmooth => 'Smooth RMS';
+
+  @override
+  String get appearanceWaveformShowHandleLabel => 'Show Seek Handle';
+
+  @override
+  String get appearanceWaveformShowHandleSub =>
+      'Draw a playhead on the waveform. Off shows the played part only.';
+
+  @override
+  String get appearanceWaveformStoredOffWifiLabel =>
+      'Keep Saved Waveforms Off Wi-Fi';
+
+  @override
+  String get appearanceWaveformStoredOffWifiSub =>
+      'Songs whose waveform is already saved keep it on mobile data; new ones wait for Wi-Fi.';
+
+  @override
+  String get desktopPlayerBarSectionLabel => 'Player Bar';
+
+  @override
+  String get desktopWaveformBarLabel => 'Waveform in the Player Bar';
+
+  @override
+  String get desktopWaveformBarSub =>
+      'Draw the waveform on the bottom bar\'s seek line.';
 
   @override
   String get appearanceNavHideOnScrollLabel => 'Hide on Scroll';
