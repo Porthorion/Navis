@@ -4577,6 +4577,83 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('131 to 132 show remote search results', () {
+    Future<File> fixture131({bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v132_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.com',
+          username: 'alice',
+          apiVersion: '1.16.1',
+        ),
+      );
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN show_remote_search_results',
+          );
+          raw.execute(
+            'ALTER TABLE server_config DROP COLUMN remote_catalogue_seen',
+          );
+        }
+        raw.execute('PRAGMA user_version = 131');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles show remote results, none seen', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.showRemoteSearchResults,
+        isTrue,
+      );
+    });
+
+    test('upgrading adds both columns with defaults, keeps values', () async {
+      final db = createTestDatabase(file: await fixture131());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.showRemoteSearchResults, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.serverDao.getActiveServer())!.remoteCatalogueSeen,
+        isFalse,
+      );
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, 132);
+    });
+
+    test('re-running keeps a later choice and the seen flag', () async {
+      final db = createTestDatabase(file: await fixture131(dropColumns: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateShowRemoteSearchResults(enabled: false);
+      await db.serverDao.markRemoteCatalogueSeen();
+      await db.from131To132(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.showRemoteSearchResults,
+        isFalse,
+      );
+      expect(
+        (await db.serverDao.getActiveServer())!.remoteCatalogueSeen,
+        isTrue,
+      );
+    });
+  }, skip: !sqliteAvailable);
+
   group('130 to 131 muted notices', () {
     Future<File> fixture130({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v131_');
@@ -4618,7 +4695,7 @@ CREATE TABLE scrobble_queue (
         ),
         NavisDatabase.currentSchemaVersion,
       );
-      expect(NavisDatabase.currentSchemaVersion, 131);
+      expect(NavisDatabase.currentSchemaVersion, 132);
     });
 
     test('re-running keeps a later choice', () async {

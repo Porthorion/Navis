@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Show Remote Results in Settings > Home & Library > Search hides the songs, albums and artists a server adds from its remote catalogue (an Octo-Fiesta setup, say) from Search and the quick search preview. It is on by default and only appears once a search on your server has returned a remote result.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The offline banner is gone. A small cloud-off glyph now sits at the end of each page header (beside Settings on desktop) while the server is unreachable: tap it to retry, long press for details. Nothing moves when it appears, and a short Back Online notice confirms the return.',
         type: ChangelogEntryType.improvement,
       ),

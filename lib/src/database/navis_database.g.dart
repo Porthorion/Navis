@@ -151,6 +151,20 @@ class $ServerConfigTableTable extends ServerConfigTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _remoteCatalogueSeenMeta =
+      const VerificationMeta('remoteCatalogueSeen');
+  @override
+  late final GeneratedColumn<bool> remoteCatalogueSeen = GeneratedColumn<bool>(
+    'remote_catalogue_seen',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("remote_catalogue_seen" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -165,6 +179,7 @@ class $ServerConfigTableTable extends ServerConfigTable
     alternateUrl,
     alternateIsInternal,
     useLegacyAuth,
+    remoteCatalogueSeen,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -271,6 +286,15 @@ class $ServerConfigTableTable extends ServerConfigTable
         ),
       );
     }
+    if (data.containsKey('remote_catalogue_seen')) {
+      context.handle(
+        _remoteCatalogueSeenMeta,
+        remoteCatalogueSeen.isAcceptableOrUnknown(
+          data['remote_catalogue_seen']!,
+          _remoteCatalogueSeenMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -328,6 +352,10 @@ class $ServerConfigTableTable extends ServerConfigTable
         DriftSqlType.bool,
         data['${effectivePrefix}use_legacy_auth'],
       )!,
+      remoteCatalogueSeen: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}remote_catalogue_seen'],
+      )!,
     );
   }
 
@@ -365,6 +393,10 @@ class ServerConfigTableData extends DataClass
   /// True when the server only accepts legacy (`p=enc:`) authentication,
   /// found by the sign-in probe. Never true for remote plain http.
   final bool useLegacyAuth;
+
+  /// True once a search on this server returned a remote-catalogue item.
+  /// Never reset; it only decides whether Settings offers Show Remote Results.
+  final bool remoteCatalogueSeen;
   const ServerConfigTableData({
     required this.id,
     this.name,
@@ -378,6 +410,7 @@ class ServerConfigTableData extends DataClass
     this.alternateUrl,
     required this.alternateIsInternal,
     required this.useLegacyAuth,
+    required this.remoteCatalogueSeen,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -404,6 +437,7 @@ class ServerConfigTableData extends DataClass
     }
     map['alternate_is_internal'] = Variable<bool>(alternateIsInternal);
     map['use_legacy_auth'] = Variable<bool>(useLegacyAuth);
+    map['remote_catalogue_seen'] = Variable<bool>(remoteCatalogueSeen);
     return map;
   }
 
@@ -429,6 +463,7 @@ class ServerConfigTableData extends DataClass
           : Value(alternateUrl),
       alternateIsInternal: Value(alternateIsInternal),
       useLegacyAuth: Value(useLegacyAuth),
+      remoteCatalogueSeen: Value(remoteCatalogueSeen),
     );
   }
 
@@ -452,6 +487,9 @@ class ServerConfigTableData extends DataClass
         json['alternateIsInternal'],
       ),
       useLegacyAuth: serializer.fromJson<bool>(json['useLegacyAuth']),
+      remoteCatalogueSeen: serializer.fromJson<bool>(
+        json['remoteCatalogueSeen'],
+      ),
     );
   }
   @override
@@ -470,6 +508,7 @@ class ServerConfigTableData extends DataClass
       'alternateUrl': serializer.toJson<String?>(alternateUrl),
       'alternateIsInternal': serializer.toJson<bool>(alternateIsInternal),
       'useLegacyAuth': serializer.toJson<bool>(useLegacyAuth),
+      'remoteCatalogueSeen': serializer.toJson<bool>(remoteCatalogueSeen),
     };
   }
 
@@ -486,6 +525,7 @@ class ServerConfigTableData extends DataClass
     Value<String?> alternateUrl = const Value.absent(),
     bool? alternateIsInternal,
     bool? useLegacyAuth,
+    bool? remoteCatalogueSeen,
   }) => ServerConfigTableData(
     id: id ?? this.id,
     name: name.present ? name.value : this.name,
@@ -501,6 +541,7 @@ class ServerConfigTableData extends DataClass
     alternateUrl: alternateUrl.present ? alternateUrl.value : this.alternateUrl,
     alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
     useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
+    remoteCatalogueSeen: remoteCatalogueSeen ?? this.remoteCatalogueSeen,
   );
   ServerConfigTableData copyWithCompanion(ServerConfigTableCompanion data) {
     return ServerConfigTableData(
@@ -532,6 +573,9 @@ class ServerConfigTableData extends DataClass
       useLegacyAuth: data.useLegacyAuth.present
           ? data.useLegacyAuth.value
           : this.useLegacyAuth,
+      remoteCatalogueSeen: data.remoteCatalogueSeen.present
+          ? data.remoteCatalogueSeen.value
+          : this.remoteCatalogueSeen,
     );
   }
 
@@ -549,7 +593,8 @@ class ServerConfigTableData extends DataClass
           ..write('isAuthenticated: $isAuthenticated, ')
           ..write('alternateUrl: $alternateUrl, ')
           ..write('alternateIsInternal: $alternateIsInternal, ')
-          ..write('useLegacyAuth: $useLegacyAuth')
+          ..write('useLegacyAuth: $useLegacyAuth, ')
+          ..write('remoteCatalogueSeen: $remoteCatalogueSeen')
           ..write(')'))
         .toString();
   }
@@ -568,6 +613,7 @@ class ServerConfigTableData extends DataClass
     alternateUrl,
     alternateIsInternal,
     useLegacyAuth,
+    remoteCatalogueSeen,
   );
   @override
   bool operator ==(Object other) =>
@@ -584,7 +630,8 @@ class ServerConfigTableData extends DataClass
           other.isAuthenticated == this.isAuthenticated &&
           other.alternateUrl == this.alternateUrl &&
           other.alternateIsInternal == this.alternateIsInternal &&
-          other.useLegacyAuth == this.useLegacyAuth);
+          other.useLegacyAuth == this.useLegacyAuth &&
+          other.remoteCatalogueSeen == this.remoteCatalogueSeen);
 }
 
 class ServerConfigTableCompanion
@@ -601,6 +648,7 @@ class ServerConfigTableCompanion
   final Value<String?> alternateUrl;
   final Value<bool> alternateIsInternal;
   final Value<bool> useLegacyAuth;
+  final Value<bool> remoteCatalogueSeen;
   const ServerConfigTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -614,6 +662,7 @@ class ServerConfigTableCompanion
     this.alternateUrl = const Value.absent(),
     this.alternateIsInternal = const Value.absent(),
     this.useLegacyAuth = const Value.absent(),
+    this.remoteCatalogueSeen = const Value.absent(),
   });
   ServerConfigTableCompanion.insert({
     this.id = const Value.absent(),
@@ -628,6 +677,7 @@ class ServerConfigTableCompanion
     this.alternateUrl = const Value.absent(),
     this.alternateIsInternal = const Value.absent(),
     this.useLegacyAuth = const Value.absent(),
+    this.remoteCatalogueSeen = const Value.absent(),
   }) : url = Value(url),
        username = Value(username),
        apiVersion = Value(apiVersion);
@@ -644,6 +694,7 @@ class ServerConfigTableCompanion
     Expression<String>? alternateUrl,
     Expression<bool>? alternateIsInternal,
     Expression<bool>? useLegacyAuth,
+    Expression<bool>? remoteCatalogueSeen,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -659,6 +710,8 @@ class ServerConfigTableCompanion
       if (alternateIsInternal != null)
         'alternate_is_internal': alternateIsInternal,
       if (useLegacyAuth != null) 'use_legacy_auth': useLegacyAuth,
+      if (remoteCatalogueSeen != null)
+        'remote_catalogue_seen': remoteCatalogueSeen,
     });
   }
 
@@ -675,6 +728,7 @@ class ServerConfigTableCompanion
     Value<String?>? alternateUrl,
     Value<bool>? alternateIsInternal,
     Value<bool>? useLegacyAuth,
+    Value<bool>? remoteCatalogueSeen,
   }) {
     return ServerConfigTableCompanion(
       id: id ?? this.id,
@@ -689,6 +743,7 @@ class ServerConfigTableCompanion
       alternateUrl: alternateUrl ?? this.alternateUrl,
       alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
       useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
+      remoteCatalogueSeen: remoteCatalogueSeen ?? this.remoteCatalogueSeen,
     );
   }
 
@@ -731,6 +786,9 @@ class ServerConfigTableCompanion
     if (useLegacyAuth.present) {
       map['use_legacy_auth'] = Variable<bool>(useLegacyAuth.value);
     }
+    if (remoteCatalogueSeen.present) {
+      map['remote_catalogue_seen'] = Variable<bool>(remoteCatalogueSeen.value);
+    }
     return map;
   }
 
@@ -748,7 +806,8 @@ class ServerConfigTableCompanion
           ..write('isAuthenticated: $isAuthenticated, ')
           ..write('alternateUrl: $alternateUrl, ')
           ..write('alternateIsInternal: $alternateIsInternal, ')
-          ..write('useLegacyAuth: $useLegacyAuth')
+          ..write('useLegacyAuth: $useLegacyAuth, ')
+          ..write('remoteCatalogueSeen: $remoteCatalogueSeen')
           ..write(')'))
         .toString();
   }
@@ -2516,6 +2575,21 @@ class $AppSettingsTableTable extends AppSettingsTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _showRemoteSearchResultsMeta =
+      const VerificationMeta('showRemoteSearchResults');
+  @override
+  late final GeneratedColumn<bool> showRemoteSearchResults =
+      GeneratedColumn<bool>(
+        'show_remote_search_results',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("show_remote_search_results" IN (0, 1))',
+        ),
+        defaultValue: const Constant(true),
+      );
   static const VerificationMeta _mutedNoticesMeta = const VerificationMeta(
     'mutedNotices',
   );
@@ -2752,6 +2826,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     miniPlayerStyle,
     navBarStyle,
     navHideOnScroll,
+    showRemoteSearchResults,
     mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
@@ -3979,6 +4054,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('show_remote_search_results')) {
+      context.handle(
+        _showRemoteSearchResultsMeta,
+        showRemoteSearchResults.isAcceptableOrUnknown(
+          data['show_remote_search_results']!,
+          _showRemoteSearchResultsMeta,
+        ),
+      );
+    }
     if (data.containsKey('muted_notices')) {
       context.handle(
         _mutedNoticesMeta,
@@ -4607,6 +4691,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}nav_hide_on_scroll'],
       )!,
+      showRemoteSearchResults: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}show_remote_search_results'],
+      )!,
       mutedNotices: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}muted_notices'],
@@ -5059,6 +5147,10 @@ class AppSettingsTableData extends DataClass
   /// Hide the phone nav bar while scrolling down. Default off.
   final bool navHideOnScroll;
 
+  /// Search shows the server's remote-catalogue results (Octo-Fiesta style
+  /// `ext-` rows). Default on; only offered once the server has returned one.
+  final bool showRemoteSearchResults;
+
   /// Notice categories that stay silent: comma-separated
   /// `AppNoticeCategory` names, unknown names ignored. Default only
   /// `downloadComplete` (the system notification already says it), for
@@ -5225,6 +5317,7 @@ class AppSettingsTableData extends DataClass
     required this.miniPlayerStyle,
     required this.navBarStyle,
     required this.navHideOnScroll,
+    required this.showRemoteSearchResults,
     required this.mutedNotices,
     required this.miniPlayerProgress,
     required this.desktopSidePanelOpen,
@@ -5470,6 +5563,7 @@ class AppSettingsTableData extends DataClass
     map['mini_player_style'] = Variable<String>(miniPlayerStyle);
     map['nav_bar_style'] = Variable<String>(navBarStyle);
     map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll);
+    map['show_remote_search_results'] = Variable<bool>(showRemoteSearchResults);
     map['muted_notices'] = Variable<String>(mutedNotices);
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
@@ -5678,6 +5772,7 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: Value(miniPlayerStyle),
       navBarStyle: Value(navBarStyle),
       navHideOnScroll: Value(navHideOnScroll),
+      showRemoteSearchResults: Value(showRemoteSearchResults),
       mutedNotices: Value(mutedNotices),
       miniPlayerProgress: Value(miniPlayerProgress),
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
@@ -5954,6 +6049,9 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
       navBarStyle: serializer.fromJson<String>(json['navBarStyle']),
       navHideOnScroll: serializer.fromJson<bool>(json['navHideOnScroll']),
+      showRemoteSearchResults: serializer.fromJson<bool>(
+        json['showRemoteSearchResults'],
+      ),
       mutedNotices: serializer.fromJson<String>(json['mutedNotices']),
       miniPlayerProgress: serializer.fromJson<String>(
         json['miniPlayerProgress'],
@@ -6173,6 +6271,9 @@ class AppSettingsTableData extends DataClass
       'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
       'navBarStyle': serializer.toJson<String>(navBarStyle),
       'navHideOnScroll': serializer.toJson<bool>(navHideOnScroll),
+      'showRemoteSearchResults': serializer.toJson<bool>(
+        showRemoteSearchResults,
+      ),
       'mutedNotices': serializer.toJson<String>(mutedNotices),
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
@@ -6322,6 +6423,7 @@ class AppSettingsTableData extends DataClass
     String? miniPlayerStyle,
     String? navBarStyle,
     bool? navHideOnScroll,
+    bool? showRemoteSearchResults,
     String? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
@@ -6545,6 +6647,8 @@ class AppSettingsTableData extends DataClass
     miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
     navBarStyle: navBarStyle ?? this.navBarStyle,
     navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+    showRemoteSearchResults:
+        showRemoteSearchResults ?? this.showRemoteSearchResults,
     mutedNotices: mutedNotices ?? this.mutedNotices,
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
@@ -6960,6 +7064,9 @@ class AppSettingsTableData extends DataClass
       navHideOnScroll: data.navHideOnScroll.present
           ? data.navHideOnScroll.value
           : this.navHideOnScroll,
+      showRemoteSearchResults: data.showRemoteSearchResults.present
+          ? data.showRemoteSearchResults.value
+          : this.showRemoteSearchResults,
       mutedNotices: data.mutedNotices.present
           ? data.mutedNotices.value
           : this.mutedNotices,
@@ -7135,6 +7242,7 @@ class AppSettingsTableData extends DataClass
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('navBarStyle: $navBarStyle, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
+          ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
           ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
@@ -7286,6 +7394,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerStyle,
     navBarStyle,
     navHideOnScroll,
+    showRemoteSearchResults,
     mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
@@ -7445,6 +7554,7 @@ class AppSettingsTableData extends DataClass
           other.miniPlayerStyle == this.miniPlayerStyle &&
           other.navBarStyle == this.navBarStyle &&
           other.navHideOnScroll == this.navHideOnScroll &&
+          other.showRemoteSearchResults == this.showRemoteSearchResults &&
           other.mutedNotices == this.mutedNotices &&
           other.miniPlayerProgress == this.miniPlayerProgress &&
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
@@ -7593,6 +7703,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String> miniPlayerStyle;
   final Value<String> navBarStyle;
   final Value<bool> navHideOnScroll;
+  final Value<bool> showRemoteSearchResults;
   final Value<String> mutedNotices;
   final Value<String> miniPlayerProgress;
   final Value<bool> desktopSidePanelOpen;
@@ -7739,6 +7850,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerStyle = const Value.absent(),
     this.navBarStyle = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
+    this.showRemoteSearchResults = const Value.absent(),
     this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
@@ -7886,6 +7998,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerStyle = const Value.absent(),
     this.navBarStyle = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
+    this.showRemoteSearchResults = const Value.absent(),
     this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
@@ -8033,6 +8146,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? miniPlayerStyle,
     Expression<String>? navBarStyle,
     Expression<bool>? navHideOnScroll,
+    Expression<bool>? showRemoteSearchResults,
     Expression<String>? mutedNotices,
     Expression<String>? miniPlayerProgress,
     Expression<bool>? desktopSidePanelOpen,
@@ -8249,6 +8363,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
       if (navBarStyle != null) 'nav_bar_style': navBarStyle,
       if (navHideOnScroll != null) 'nav_hide_on_scroll': navHideOnScroll,
+      if (showRemoteSearchResults != null)
+        'show_remote_search_results': showRemoteSearchResults,
       if (mutedNotices != null) 'muted_notices': mutedNotices,
       if (miniPlayerProgress != null)
         'mini_player_progress': miniPlayerProgress,
@@ -8403,6 +8519,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String>? miniPlayerStyle,
     Value<String>? navBarStyle,
     Value<bool>? navHideOnScroll,
+    Value<bool>? showRemoteSearchResults,
     Value<String>? mutedNotices,
     Value<String>? miniPlayerProgress,
     Value<bool>? desktopSidePanelOpen,
@@ -8587,6 +8704,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+      showRemoteSearchResults:
+          showRemoteSearchResults ?? this.showRemoteSearchResults,
       mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
@@ -9111,6 +9230,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (navHideOnScroll.present) {
       map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll.value);
     }
+    if (showRemoteSearchResults.present) {
+      map['show_remote_search_results'] = Variable<bool>(
+        showRemoteSearchResults.value,
+      );
+    }
     if (mutedNotices.present) {
       map['muted_notices'] = Variable<String>(mutedNotices.value);
     }
@@ -9296,6 +9420,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('navBarStyle: $navBarStyle, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
+          ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
           ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
@@ -37807,6 +37932,7 @@ typedef $$ServerConfigTableTableCreateCompanionBuilder =
       Value<String?> alternateUrl,
       Value<bool> alternateIsInternal,
       Value<bool> useLegacyAuth,
+      Value<bool> remoteCatalogueSeen,
     });
 typedef $$ServerConfigTableTableUpdateCompanionBuilder =
     ServerConfigTableCompanion Function({
@@ -37822,6 +37948,7 @@ typedef $$ServerConfigTableTableUpdateCompanionBuilder =
       Value<String?> alternateUrl,
       Value<bool> alternateIsInternal,
       Value<bool> useLegacyAuth,
+      Value<bool> remoteCatalogueSeen,
     });
 
 final class $$ServerConfigTableTableReferences
@@ -38130,6 +38257,11 @@ class $$ServerConfigTableTableFilterComposer
 
   ColumnFilters<bool> get useLegacyAuth => $composableBuilder(
     column: $table.useLegacyAuth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get remoteCatalogueSeen => $composableBuilder(
+    column: $table.remoteCatalogueSeen,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -38450,6 +38582,11 @@ class $$ServerConfigTableTableOrderingComposer
     column: $table.useLegacyAuth,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get remoteCatalogueSeen => $composableBuilder(
+    column: $table.remoteCatalogueSeen,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ServerConfigTableTableAnnotationComposer
@@ -38510,6 +38647,11 @@ class $$ServerConfigTableTableAnnotationComposer
 
   GeneratedColumn<bool> get useLegacyAuth => $composableBuilder(
     column: $table.useLegacyAuth,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get remoteCatalogueSeen => $composableBuilder(
+    column: $table.remoteCatalogueSeen,
     builder: (column) => column,
   );
 
@@ -38822,6 +38964,7 @@ class $$ServerConfigTableTableTableManager
                 Value<String?> alternateUrl = const Value.absent(),
                 Value<bool> alternateIsInternal = const Value.absent(),
                 Value<bool> useLegacyAuth = const Value.absent(),
+                Value<bool> remoteCatalogueSeen = const Value.absent(),
               }) => ServerConfigTableCompanion(
                 id: id,
                 name: name,
@@ -38835,6 +38978,7 @@ class $$ServerConfigTableTableTableManager
                 alternateUrl: alternateUrl,
                 alternateIsInternal: alternateIsInternal,
                 useLegacyAuth: useLegacyAuth,
+                remoteCatalogueSeen: remoteCatalogueSeen,
               ),
           createCompanionCallback:
               ({
@@ -38850,6 +38994,7 @@ class $$ServerConfigTableTableTableManager
                 Value<String?> alternateUrl = const Value.absent(),
                 Value<bool> alternateIsInternal = const Value.absent(),
                 Value<bool> useLegacyAuth = const Value.absent(),
+                Value<bool> remoteCatalogueSeen = const Value.absent(),
               }) => ServerConfigTableCompanion.insert(
                 id: id,
                 name: name,
@@ -38863,6 +39008,7 @@ class $$ServerConfigTableTableTableManager
                 alternateUrl: alternateUrl,
                 alternateIsInternal: alternateIsInternal,
                 useLegacyAuth: useLegacyAuth,
+                remoteCatalogueSeen: remoteCatalogueSeen,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -39260,6 +39406,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String> miniPlayerStyle,
       Value<String> navBarStyle,
       Value<bool> navHideOnScroll,
+      Value<bool> showRemoteSearchResults,
       Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
@@ -39408,6 +39555,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String> miniPlayerStyle,
       Value<String> navBarStyle,
       Value<bool> navHideOnScroll,
+      Value<bool> showRemoteSearchResults,
       Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
@@ -40111,6 +40259,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get navHideOnScroll => $composableBuilder(
     column: $table.navHideOnScroll,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get showRemoteSearchResults => $composableBuilder(
+    column: $table.showRemoteSearchResults,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40852,6 +41005,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get showRemoteSearchResults => $composableBuilder(
+    column: $table.showRemoteSearchResults,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get mutedNotices => $composableBuilder(
     column: $table.mutedNotices,
     builder: (column) => ColumnOrderings(column),
@@ -41580,6 +41738,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get showRemoteSearchResults => $composableBuilder(
+    column: $table.showRemoteSearchResults,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get mutedNotices => $composableBuilder(
     column: $table.mutedNotices,
     builder: (column) => column,
@@ -41799,6 +41962,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> navBarStyle = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
+                Value<bool> showRemoteSearchResults = const Value.absent(),
                 Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
@@ -41947,6 +42111,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerStyle: miniPlayerStyle,
                 navBarStyle: navBarStyle,
                 navHideOnScroll: navHideOnScroll,
+                showRemoteSearchResults: showRemoteSearchResults,
                 mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
@@ -42101,6 +42266,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> navBarStyle = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
+                Value<bool> showRemoteSearchResults = const Value.absent(),
                 Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
@@ -42249,6 +42415,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerStyle: miniPlayerStyle,
                 navBarStyle: navBarStyle,
                 navHideOnScroll: navHideOnScroll,
+                showRemoteSearchResults: showRemoteSearchResults,
                 mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,

@@ -60,7 +60,11 @@ enum SettingsRowAvailability {
   customFolder,
 
   /// Cast Devices and its options: only while casting is enabled.
-  casting;
+  casting,
+
+  /// Show Remote Results: only once a search on this server returned a
+  /// remote item.
+  remoteCatalogue;
 
   bool isAvailable({
     required bool touchDock,
@@ -70,6 +74,7 @@ enum SettingsRowAvailability {
     bool fastSeek = true,
     bool mobileData = true,
     bool customFolder = true,
+    bool remoteCatalogue = false,
   }) => switch (this) {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
@@ -79,6 +84,7 @@ enum SettingsRowAvailability {
     SettingsRowAvailability.fastSeek => fastSeek,
     SettingsRowAvailability.mobileData => mobileData,
     SettingsRowAvailability.customFolder => customFolder,
+    SettingsRowAvailability.remoteCatalogue => remoteCatalogue,
   };
 }
 
@@ -273,6 +279,10 @@ enum SettingsSearchItem {
   performanceMode(SettingsPage.appearance),
   libraryPages(SettingsPage.interface, kind: SettingsSearchKind.section),
   keepVersions(SettingsPage.interface),
+  showRemoteResults(
+    SettingsPage.interface,
+    availability: SettingsRowAvailability.remoteCatalogue,
+  ),
   hapticsMaster(SettingsPage.haptics),
   hapticsPlayerGestures(SettingsPage.haptics),
   hapticsPlaybackButtons(SettingsPage.haptics),
@@ -869,6 +879,13 @@ enum SettingsSearchItem {
         options: null,
         section: l.interfaceSongTitlesHeading,
       ),
+      showRemoteResults => (
+        title: l.searchShowRemoteResultsLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsShowRemoteResults,
+        options: null,
+        section: l.interfaceSearchHeading,
+      ),
       hapticsMaster => (
         title: l.hapticsMasterTitle,
         helper: null,
@@ -1273,6 +1290,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   bool fastSeek = true,
   bool mobileData = true,
   bool customFolder = true,
+  bool remoteCatalogue = false,
   List<EqPreset> savedEqPresets = const <EqPreset>[],
 }) {
   final key = <Object?>[
@@ -1284,6 +1302,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
     fastSeek,
     mobileData,
     customFolder,
+    remoteCatalogue,
     for (final p in savedEqPresets) ...<Object?>[p.id, p.name],
     for (final c in categories) ...<Object?>[
       c.page,
@@ -1306,6 +1325,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
         fastSeek: fastSeek,
         mobileData: mobileData,
         customFolder: customFolder,
+        remoteCatalogue: remoteCatalogue,
       ))
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)

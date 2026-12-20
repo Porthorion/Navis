@@ -9681,6 +9681,30 @@ abstract class AppLocalizations {
   /// **'Long titles keep tags like (Remastered) or (Radio Edit) whole and shorten the name instead.'**
   String get appearanceKeepTitleVersionSub;
 
+  /// No description provided for @interfaceSearchHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get interfaceSearchHeading;
+
+  /// No description provided for @searchShowRemoteResultsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Remote Results'**
+  String get searchShowRemoteResultsLabel;
+
+  /// No description provided for @searchShowRemoteResultsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Include songs, albums and artists from your server\'s remote catalogue in Search.'**
+  String get searchShowRemoteResultsSub;
+
+  /// No description provided for @settingsSearchKeywordsShowRemoteResults.
+  ///
+  /// In en, this message translates to:
+  /// **'search remote results catalogue external octo-fiesta deezer hide'**
+  String get settingsSearchKeywordsShowRemoteResults;
+
   /// No description provided for @interfaceSongTitlesHeading.
   ///
   /// In en, this message translates to:

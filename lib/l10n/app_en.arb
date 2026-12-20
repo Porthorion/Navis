@@ -2904,6 +2904,10 @@
   "appearanceDensityCompact": "Compact",
   "appearanceKeepTitleVersionLabel": "Keep Song Versions Visible",
   "appearanceKeepTitleVersionSub": "Long titles keep tags like (Remastered) or (Radio Edit) whole and shorten the name instead.",
+  "interfaceSearchHeading": "Search",
+  "searchShowRemoteResultsLabel": "Show Remote Results",
+  "searchShowRemoteResultsSub": "Include songs, albums and artists from your server's remote catalogue in Search.",
+  "settingsSearchKeywordsShowRemoteResults": "search remote results catalogue external octo-fiesta deezer hide",
   "interfaceSongTitlesHeading": "Song Titles",
 
   "desktopNavbarSectionLabel": "Navigation",

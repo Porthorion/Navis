@@ -507,6 +507,7 @@ class SettingsRepository {
       ),
       navBarStyle: _choice(row.navBarStyle, AppSettingsModel.navBarStyles),
       navHideOnScroll: row.navHideOnScroll,
+      showRemoteSearchResults: row.showRemoteSearchResults,
       mutedNotices: AppSettingsModel.mutedNoticesFromStored(row.mutedNotices),
       miniPlayerProgress: _choice(
         row.miniPlayerProgress,

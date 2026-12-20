@@ -4381,6 +4381,19 @@ headers adopt it page by page).
 
 ### Notice categories and muting
 
+Search can hide the server's remote-catalogue results (#1362). Schema 132 adds
+`app_settings.show_remote_search_results` (default on, `showRemoteSearchResultsProvider`,
+Settings > Home & Library > Search, searchable as `SettingsSearchItem.showRemoteResults`)
+and the per-server `server_config.remote_catalogue_seen` (never reset; set by
+`ServerDao.markRemoteCatalogueSeen` when any unfiltered `search3` answer holds a
+remote item, read by `remoteCatalogueSeenProvider`; the row shows only once it is
+true). `debouncedSearchProvider` and `searchLocalLibrary` (also the quick-search
+preview) drop remote items with `isExternalCatalogSource` before ranking, so
+`addLibraryArtistsDeezerFound` sees no remote catalogue and synthesises no
+`ext-deezer-artist-*`; with the switch off `search3` is asked for 3x the page
+(60) and the first 20 per type are kept. Diagnostics: `showRemoteSearchResults`
+in the settings endpoint.
+
 Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
 (`app_notice.dart`); errors and action-needed notices stay uncategorised and
 always show. Schema 131 adds `app_settings.muted_notices` (comma-separated

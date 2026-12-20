@@ -1144,6 +1144,13 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for Show Remote Results in Search.
+  Future<void> updateShowRemoteSearchResults({required bool enabled}) {
+    return _writeSettings(
+      AppSettingsTableCompanion(showRemoteSearchResults: Value(enabled)),
+    );
+  }
+
   /// Targeted update for the muted notice categories (comma-separated names).
   Future<void> updateMutedNotices(String names) {
     return _writeSettings(

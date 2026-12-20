@@ -1544,7 +1544,9 @@ void main() {
     };
     // The language picker needs a compile-time flag and a second locale;
     // neither exists, so it is not reachable (see the page).
-    const unreachable = {'updateAppLocale'};
+    // Show Remote Results appears only once a search saw a remote item;
+    // interface_settings_screen_test.dart covers it.
+    const unreachable = {'updateAppLocale', 'updateShowRemoteSearchResults'};
 
     test('every writer on the Appearance page has a row there', () {
       expect(

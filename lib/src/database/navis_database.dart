@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 131;
+  static const currentSchemaVersion = 132;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -492,6 +492,7 @@ class NavisDatabase extends _$NavisDatabase {
       from128To129,
       from129To130,
       from130To131,
+      from131To132,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -830,6 +831,23 @@ class NavisDatabase extends _$NavisDatabase {
   Future<void> from130To131(Migrator migrator) async {
     if (!await _columnExists('app_settings', 'muted_notices')) {
       await migrator.addColumn(appSettingsTable, appSettingsTable.mutedNotices);
+    }
+  }
+
+  /// Show Remote Results (`show_remote_search_results`, default on) and the
+  /// per-server `remote_catalogue_seen` flag. Re-running changes nothing.
+  Future<void> from131To132(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'show_remote_search_results')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.showRemoteSearchResults,
+      );
+    }
+    if (!await _columnExists('server_config', 'remote_catalogue_seen')) {
+      await migrator.addColumn(
+        serverConfigTable,
+        serverConfigTable.remoteCatalogueSeen,
+      );
     }
   }
 

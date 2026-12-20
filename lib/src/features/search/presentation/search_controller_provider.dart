@@ -18,6 +18,7 @@ import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
 import 'package:navis/src/features/search/domain/search_result_ranker.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 
 class SearchQueryNotifier extends Notifier<String> {
@@ -89,6 +90,19 @@ final quickSearchOverlayVisibleProvider =
 final searchIsOfflineProvider = Provider.autoDispose<bool>((ref) {
   final reachability = ref.watch(serverReachabilityControllerProvider);
   return reachability.status == ServerReachabilityStatus.offline;
+});
+
+/// Whether a search on the current server ever returned a remote-catalogue
+/// item: the only time Settings offers Show Remote Results.
+/// A one-off read (no stream), taken each time Settings opens.
+final remoteCatalogueSeenProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) async {
+  final row = await ref
+      .watch(navisDatabaseProvider)
+      .serverDao
+      .getActiveServer();
+  return row?.remoteCatalogueSeen ?? false;
 });
 
 @immutable
@@ -187,6 +201,11 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
     final deezer = _startDeezerSearch(ref, query, filter, cancelToken);
 
     const defaultCount = 20;
+    // A server that mixes in remote results leaves short pages once they are
+    // hidden: ask for three times as many, then keep the first 20 per type.
+    // ponytail: one bigger request, no paging loop.
+    final showRemote = ref.watch(showRemoteSearchResultsProvider);
+    final askCount = showRemote ? defaultCount : defaultCount * 3;
     yield SearchResultsState(
       genres: genres,
       result: localResult,
@@ -199,21 +218,28 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
       if (forceRemoteFailure) {
         throw StateError('Remote search failure injected by diagnostics.');
       }
+      final raw = await api.search3(
+        query: query,
+        artistCount: filter == null || filter == SearchResultType.artists
+            ? askCount
+            : 0,
+        albumCount: filter == null || filter == SearchResultType.albums
+            ? askCount
+            : 0,
+        songCount: filter == null || filter == SearchResultType.songs
+            ? askCount
+            : 0,
+        cancelToken: cancelToken,
+      );
+      // Seen from the unfiltered answer, so hiding never hides the setting.
+      if (_hasRemote(raw)) {
+        unawaited(
+          ref.read(navisDatabaseProvider).serverDao.markRemoteCatalogueSeen(),
+        );
+      }
       final apiResult = _filterResultByType(
         rankSearchResult(
-          await api.search3(
-            query: query,
-            artistCount: filter == null || filter == SearchResultType.artists
-                ? defaultCount
-                : 0,
-            albumCount: filter == null || filter == SearchResultType.albums
-                ? defaultCount
-                : 0,
-            songCount: filter == null || filter == SearchResultType.songs
-                ? defaultCount
-                : 0,
-            cancelToken: cancelToken,
-          ),
+          showRemote ? raw : _withoutRemote(raw, keep: defaultCount),
           query,
         ),
         filter,
@@ -368,9 +394,41 @@ Future<SearchResult3> searchLocalLibrary(
   Ref ref,
   String query,
   SearchResultType? filter,
-) async => _filterResultByType(
-  rankSearchResult(await _searchLocal(ref, query, filter), query),
-  filter,
+) async {
+  final showRemote = ref.watch(showRemoteSearchResultsProvider);
+  final local = await _searchLocal(ref, query, filter);
+  return _filterResultByType(
+    rankSearchResult(
+      // The cache can hold remote rows (liked ones, say): hidden as well.
+      showRemote ? local : _withoutRemote(local),
+      query,
+    ),
+    filter,
+  );
+}
+
+bool _isRemote(String id, bool? isExternal) =>
+    isExternalCatalogSource(id: id, apiIsExternal: isExternal);
+
+bool _hasRemote(SearchResult3 r) =>
+    r.artists.any((a) => _isRemote(a.id, a.isExternal)) ||
+    r.albums.any((a) => _isRemote(a.id, a.isExternal)) ||
+    r.songs.any((s) => _isRemote(s.id, s.isExternal));
+
+/// [r] without remote-catalogue items, at most [keep] of each type.
+SearchResult3 _withoutRemote(SearchResult3 r, {int? keep}) => SearchResult3(
+  artists: r.artists
+      .where((a) => !_isRemote(a.id, a.isExternal))
+      .take(keep ?? r.artists.length)
+      .toList(),
+  albums: r.albums
+      .where((a) => !_isRemote(a.id, a.isExternal))
+      .take(keep ?? r.albums.length)
+      .toList(),
+  songs: r.songs
+      .where((s) => !_isRemote(s.id, s.isExternal))
+      .take(keep ?? r.songs.length)
+      .toList(),
 );
 
 /// Genres matching [query] from the local index, so they work offline; empty

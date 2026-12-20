@@ -523,6 +523,11 @@ class AppSettingsTable extends Table {
   BoolColumn get navHideOnScroll =>
       boolean().withDefault(const Constant(false))();
 
+  /// Search shows the server's remote-catalogue results (Octo-Fiesta style
+  /// `ext-` rows). Default on; only offered once the server has returned one.
+  BoolColumn get showRemoteSearchResults =>
+      boolean().withDefault(const Constant(true))();
+
   /// Notice categories that stay silent: comma-separated
   /// `AppNoticeCategory` names, unknown names ignored. Default only
   /// `downloadComplete` (the system notification already says it), for

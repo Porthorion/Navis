@@ -881,6 +881,7 @@ class SyncDiagnosticsServer {
           final miniPlayerProgress = body['miniPlayerProgress'];
           final navBarStyle = body['navBarStyle'];
           final navHideOnScroll = body['navHideOnScroll'];
+          final showRemoteSearchResults = body['showRemoteSearchResults'];
           final mutedNotices = body['mutedNotices'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
           final sidePanelTab = body['desktopSidePanelTab'];
@@ -922,6 +923,7 @@ class SyncDiagnosticsServer {
             'keepTitleVersionVisible',
             'desktopSidePanelOpen',
             'navHideOnScroll',
+            'showRemoteSearchResults',
           ]) {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
@@ -1043,6 +1045,7 @@ class SyncDiagnosticsServer {
                   'miniPlayerProgress',
                   'navBarStyle',
                   'navHideOnScroll',
+                  'showRemoteSearchResults',
                   'mutedNotices',
                   'desktopSidePanelOpen',
                   'desktopSidePanelTab',
@@ -1169,6 +1172,11 @@ class SyncDiagnosticsServer {
           if (navHideOnScroll is bool) {
             await dao.updateNavHideOnScroll(navHideOnScroll);
           }
+          if (showRemoteSearchResults is bool) {
+            await dao.updateShowRemoteSearchResults(
+              enabled: showRemoteSearchResults,
+            );
+          }
           if (mutedNotices is List) {
             await dao.updateMutedNotices(mutedNotices.join(','));
           }
@@ -1285,6 +1293,7 @@ class SyncDiagnosticsServer {
           'miniPlayerProgress': model.miniPlayerProgress,
           'navBarStyle': model.navBarStyle,
           'navHideOnScroll': model.navHideOnScroll,
+          'showRemoteSearchResults': model.showRemoteSearchResults,
           'mutedNotices': [for (final c in model.mutedNotices) c.name],
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,
