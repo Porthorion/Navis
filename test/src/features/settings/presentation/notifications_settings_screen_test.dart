@@ -8,7 +8,6 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/presentation/notifications_settings_screen.dart';
-import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
