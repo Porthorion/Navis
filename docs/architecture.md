@@ -6031,7 +6031,7 @@ network-gated (a decode reads a local file) and not charging-gated. Passes start
 finishes, when a `cached_tracks` change settles for 5 s, and when it becomes allowed or the
 controller goes idle; a trigger mid-pass queues one more pass. The controller wins: while it is
 waiting or decoding the backfill does not start a song, and a running backfill decode is cancelled
-(never marked failed) and retried. A failed decode is skipped for the session. A file written for
+(never marked failed) and retried. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
 the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
 reports `running`, `done`, `pending` of the current pass.
 

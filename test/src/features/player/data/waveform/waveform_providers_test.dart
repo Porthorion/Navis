@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart'
+    show SessionTransition, sessionTransitionProvider;
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
@@ -385,6 +387,29 @@ void main() {
       await settle(200);
       expect(await store.exists(key), isFalse);
       expect(status(), WaveformStatus.none);
+    });
+
+    test('a wipe sign-out cancels the job before the config clears, nothing '
+        'is written', () async {
+      c = build(appWiring: true);
+      gate = Completer();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      expect(status(), WaveformStatus.decoding);
+      // Wipe order: transition, peaks deleted, decode ends, then the config
+      // clears (the row watch alone must not be what stops the job).
+      c
+          .read(sessionTransitionProvider.notifier)
+          .setTransition(SessionTransition.clearingData);
+      await store.deleteAll();
+      await settle();
+      expect(cancels.single.isCompleted, isTrue);
+      gate!.complete(_peaks());
+      await settle(200);
+      c.read(_cfg.notifier).state = const AsyncData(null);
+      await settle(100);
+      expect(await store.exists(key), isFalse);
     });
 
     test('no job before the start delay of playing', () async {

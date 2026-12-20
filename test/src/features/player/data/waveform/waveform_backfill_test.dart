@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart'
+    show SessionTransition, sessionTransitionProvider;
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
@@ -61,6 +63,30 @@ class _Controller extends CurrentWaveform {
   WaveformState build() => const WaveformState(WaveformStatus.none);
 
   void put(WaveformStatus status) => state = WaveformState(status);
+}
+
+/// A store that counts [exists] calls, can hold one of them, and can fail
+/// its writes.
+class _SpyStore extends WaveformStore {
+  _SpyStore({required super.readApplicationSupportDirectory});
+
+  var existsCalls = 0;
+  var writeCalls = 0;
+  var failWrites = false;
+  int? holdCall;
+  final release = Completer<void>();
+
+  @override
+  Future<bool> exists(WaveformKey key) async {
+    if (++existsCalls == holdCall) await release.future;
+    return super.exists(key);
+  }
+
+  @override
+  Future<bool> write(WaveformKey key, WaveformPeaks peaks) async {
+    writeCalls++;
+    return !failWrites && await super.write(key, peaks);
+  }
 }
 
 void main() {
@@ -207,7 +233,7 @@ void main() {
     expect(await store.exists(key('a')), isTrue);
     expect(await store.exists(key('b')), isTrue);
     expect(await store.exists(key('roll')), isFalse);
-    expect(c.read(waveformBackfillProvider).running, isFalse);
+    await until(() => !c.read(waveformBackfillProvider).running);
   });
 
   group('allowed', () {
@@ -281,7 +307,7 @@ void main() {
       controller().put(WaveformStatus.ready);
       await until(() => decoded.length == 2, what: 'retry');
       await until(() => cancelled.length == 2);
-      expect(c.read(waveformBackfillProvider).running, isFalse);
+      await until(() => !c.read(waveformBackfillProvider).running);
       expect(await store.exists(key('a')), isTrue);
     });
   });
@@ -350,7 +376,7 @@ void main() {
       await until(() => decoded.length == 2, what: 'b decoded');
       await quiet();
       expect(decoded, ['/x/a.mp3', '/x/b.mp3']);
-      expect(c.read(waveformBackfillProvider).running, isFalse);
+      await until(() => !c.read(waveformBackfillProvider).running);
     });
   });
 
@@ -368,6 +394,153 @@ void main() {
     expect(decoded, hasLength(1));
     expect(await store.exists(key('a')), isFalse);
     expect(await store.exists(key('b')), isFalse);
+  });
+
+  group('fix round', () {
+    test('wipe order: rows and peaks deleted, decode ends, then the config '
+        'clears: nothing is written', () async {
+      build();
+      await download('a');
+      held['/x/a.mp3'] = Completer();
+      start();
+      await until(() => decoded.length == 1);
+      c
+          .read(sessionTransitionProvider.notifier)
+          .setTransition(SessionTransition.clearingData);
+      await db.cacheDao.removeCachedTrack('a');
+      await store.deleteAll();
+      await quiet();
+      held['/x/a.mp3']!.complete(_peaks());
+      await quiet();
+      c.read(_cfg.notifier).state = const AsyncData(null);
+      await quiet();
+      expect(await store.exists(key('a')), isFalse);
+      expect(decoded, hasLength(1));
+    });
+
+    test('a session transition blocks, idle lets it start', () async {
+      build();
+      await download('a');
+      c
+          .read(sessionTransitionProvider.notifier)
+          .setTransition(SessionTransition.stoppingSync);
+      start();
+      await quiet();
+      expect(decoded, isEmpty);
+      c
+          .read(sessionTransitionProvider.notifier)
+          .setTransition(SessionTransition.idle);
+      await until(() => decoded.length == 1);
+    });
+
+    test(
+      'a blocker arriving during the pre-decode awaits starts no decode',
+      () async {
+        final spy = _SpyStore(
+          readApplicationSupportDirectory: () async => support,
+        )..holdCall = 2; // The in-loop look-up, after the pass listing.
+        store = spy;
+        build();
+        await download('a');
+        start();
+        await until(() => spy.existsCalls == 2, what: 'held exists');
+        c.read(_perf.notifier).state = true;
+        await quiet();
+        spy.release.complete();
+        await quiet();
+        expect(decoded, isEmpty);
+        c.read(_perf.notifier).state = false;
+        await until(() => decoded.length == 1, what: 'retried after unblock');
+      },
+    );
+
+    test('a failed write is recorded: no re-decode loop', () async {
+      final spy = _SpyStore(
+        readApplicationSupportDirectory: () async => support,
+      )..failWrites = true;
+      store = spy;
+      build();
+      await download('a');
+      start();
+      await until(() => decoded.length == 1);
+      await quiet();
+      c.read(waveformBackfillProvider.notifier).trigger();
+      await quiet();
+      await download('b');
+      await until(() => decoded.contains('/x/b.mp3'));
+      await quiet();
+      expect(decoded.where((i) => i == '/x/a.mp3'), hasLength(1));
+    });
+
+    test('a download deleted mid decode leaves no file', () async {
+      build();
+      await download('a');
+      held['/x/a.mp3'] = Completer();
+      start();
+      await until(() => decoded.length == 1);
+      await db.cacheDao.removeCachedTrack('a');
+      held['/x/a.mp3']!.complete(_peaks());
+      await quiet();
+      expect(await store.exists(key('a')), isFalse);
+    });
+
+    test('later passes only stat keys they have not verified', () async {
+      final spy = _SpyStore(
+        readApplicationSupportDirectory: () async => support,
+      );
+      store = spy;
+      build();
+      await download('has');
+      await store.write(key('has'), _peaks());
+      await download('a');
+      start();
+      await until(() => decoded.length == 1);
+      await until(() => !c.read(waveformBackfillProvider).running);
+      final stats = spy.existsCalls;
+      // A play touching the row, as touchTrack does on every play.
+      await db.cacheDao.touchTrack('a');
+      c.read(waveformBackfillProvider.notifier).trigger();
+      await quiet();
+      await until(() => !c.read(waveformBackfillProvider).running);
+      expect(spy.existsCalls, stats);
+      expect(decoded, hasLength(1));
+      // A deleted and re-downloaded song is stat-ed again.
+      await db.cacheDao.removeCachedTrack('a');
+      c.read(waveformBackfillProvider.notifier).trigger();
+      await quiet();
+      await store.delete(key('a'));
+      await download('a');
+      c.read(waveformBackfillProvider.notifier).trigger();
+      await until(() => decoded.length == 2, what: 're-decoded');
+    });
+
+    test('signed-out diagnostics do not build the backfill', () async {
+      build();
+      c.read(_cfg.notifier).state = const AsyncData(null);
+      final diagnostics = c.read(waveformDiagnosticsProvider);
+      expect(diagnostics['backfill'], {
+        'running': false,
+        'done': 0,
+        'pending': 0,
+      });
+      // ignore: deprecated_member_use
+      expect(c.exists(waveformBackfillProvider), isFalse);
+    });
+
+    test('skipped songs count as done', () async {
+      build();
+      await download('a', duration: null);
+      await download('b');
+      held['/x/b.mp3'] = Completer();
+      start();
+      await until(() => decoded.length == 1);
+      expect(c.read(waveformBackfillProvider), (
+        running: true,
+        done: 1,
+        pending: 1,
+      ));
+      held['/x/b.mp3']!.complete(_peaks());
+    });
   });
 
   test('the sweep provider starts the backfill', () async {
