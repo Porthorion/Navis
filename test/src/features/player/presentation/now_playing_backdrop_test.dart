@@ -2,6 +2,7 @@ import 'dart:convert' show base64Decode;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -141,6 +142,61 @@ void main() {
     expect(decoration(tester).gradient, isNotNull);
     expect(find.byKey(_artworkKey), findsNothing);
     expect(find.text('bare'), findsOneWidget);
+  });
+
+  // #1377: a colourless cover yields no tint; the previous cover's tint must
+  // not linger. With no server cover-2 has no image source, so its warm-up
+  // ends without a tint, the same outcome as a grey cover.
+  testWidgets('a cover with no tint drops the previous cover tint', (
+    tester,
+  ) async {
+    debugClearNowPlayingTint();
+    debugSeedNowPlayingTint(
+      brightness: Brightness.dark,
+      coverArtId: 'cover-1',
+      tint: _tint,
+    );
+    final coverId = ValueNotifier<String>('cover-1');
+    addTearDown(coverId.dispose);
+    addTearDown(debugClearNowPlayingTint);
+    final container = ProviderContainer(
+      overrides: [
+        nowPlayingBackgroundProvider.overrideWith(
+          (ref) => NowPlayingBackground.tinted,
+        ),
+        // Never touched: with no server the cover has no image source.
+        coverArtCacheManagerProvider.overrideWithValue(_NoCacheManager()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildDarkTheme(
+            const Color(0xFF3F7F6F),
+            style: NavisColorStyle.pastel,
+          ),
+          home: ValueListenableBuilder<String>(
+            valueListenable: coverId,
+            builder: (context, id, _) => NowPlayingBackdrop(
+              hasActivePlayback: true,
+              coverArtId: id,
+              coverArtRevision: 0,
+              artUrl: null,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(decoration(tester).gradient, isNotNull);
+
+    coverId.value = 'cover-2';
+    await settle(tester);
+    expect(decoration(tester).gradient, isNull);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Artwork draws the blurred layer and scopes the child', (
@@ -413,6 +469,8 @@ void main() {
     }
   });
 }
+
+class _NoCacheManager extends Fake implements CacheManager;
 
 class _BodyIdentity extends StatefulWidget {
   const new();
