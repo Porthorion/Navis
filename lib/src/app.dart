@@ -21,6 +21,7 @@ import 'package:navis/src/features/player/presentation/playback_recovery_provide
 import 'package:navis/src/features/settings/domain/auto_theme.dart';
 import 'package:navis/src/features/settings/presentation/auto_looks_coordinator.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
@@ -256,6 +257,7 @@ class _NavisAppState extends ConsumerState<NavisApp>
         if (direction != null) {
           content = Directionality(textDirection: direction, child: content);
         }
+        content = OfflineGlyphScopeHost(child: content);
         if (isDesktopRuntime) {
           content = DesktopPresentationHost(child: content);
         }

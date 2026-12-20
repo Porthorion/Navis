@@ -19,6 +19,7 @@ import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Pending review rows plus the saved song rows behind them (album names live
 /// on `songs`, which keeps tombstoned rows), read in one batched query.
@@ -227,6 +228,7 @@ class _UnavailableReviewScreenState
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !settingsInPane(context),
         title: Text(l10n.unavailableReviewTitle),
       ),

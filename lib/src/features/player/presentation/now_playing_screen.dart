@@ -78,6 +78,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
@@ -1042,6 +1043,9 @@ class _NowPlayingTopBar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
+                  // The 40 dp offline glyph reserve, leading the cluster: the
+                  // end-anchored actions never move when it appears.
+                  if (showHandle) const OfflineGlyph(),
                   if (showCast) NowPlayingCastAction(onArt: castOnArt),
                   ...trailing,
                 ],
@@ -1053,13 +1057,30 @@ class _NowPlayingTopBar extends StatelessWidget {
               end: 8,
               // Never crosses the drag handle: half the width, less the end
               // inset, the handle's half (18) and an 8 dp gap.
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: math.max(0, box.maxWidth / 2 - 8 - 18 - 8),
-                ),
-                child: NowPlayingCastAction(onArt: castOnArt),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (showHandle) const OfflineGlyph(),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: math.max(
+                          0,
+                          box.maxWidth / 2 -
+                              8 -
+                              18 -
+                              8 -
+                              (showHandle ? OfflineGlyph.reserve : 0),
+                        ),
+                      ),
+                      child: NowPlayingCastAction(onArt: castOnArt),
+                    ),
+                  ),
+                ],
               ),
-            ),
+            )
+          else if (showHandle && (showPill || chevronAtStart))
+            const PositionedDirectional(top: 4, end: 8, child: OfflineGlyph()),
         ],
       ),
     ),

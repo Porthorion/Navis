@@ -65,6 +65,8 @@ import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
@@ -127,6 +129,7 @@ import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
@@ -196,6 +199,9 @@ class _IdleDownloadService extends Fake implements DownloadService {
 
   @override
   Stream<DownloadFolderProblem> get folderNotices => const Stream.empty();
+
+  @override
+  Stream<DownloadNotice> get downloadNotices => const Stream.empty();
 }
 
 class _RecordingLikePlaybackHandler implements NavisPlaybackHandler {
@@ -676,6 +682,64 @@ void main() {
     );
   });
 
+  for (final muted in [true, false]) {
+    testWidgets(
+      'download complete notice ${muted ? 'is dropped when muted' : 'shows when unmuted'}',
+      (tester) async {
+        final notices = StreamController<DownloadNotice>.broadcast();
+        addTearDown(notices.close);
+        final container = _createContainerWithDatabase(
+          overrides: [
+            ..._authenticatedShellOverrides(),
+            downloadNoticeProvider.overrideWith((ref) => notices.stream),
+            appSettingsProvider.overrideWith(
+              (ref) => Stream.value(
+                const AppSettingsModel.defaults().copyWith(
+                  mutedNotices: muted
+                      ? {AppNoticeCategory.downloadComplete}
+                      : <AppNoticeCategory>{},
+                ),
+              ),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        notices.add(const DownloadNotice.complete(3));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('3 Songs Downloaded'),
+          muted ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('download failed notice shows with a View action to Downloads', (
+    tester,
+  ) async {
+    final notices = StreamController<DownloadNotice>.broadcast();
+    addTearDown(notices.close);
+    final container = _createContainerWithDatabase(
+      overrides: [
+        ..._authenticatedShellOverrides(),
+        downloadNoticeProvider.overrideWith((ref) => notices.stream),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    notices.add(const DownloadNotice.failed(DownloadFailureReason.notFound));
+    await tester.pumpAndSettle();
+    expect(find.text('View'), findsOneWidget);
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DownloadsScreen), findsOneWidget);
+  });
+
   group('Same Vibes and Instant Mix notices', () {
     Future<(_ScriptedSameVibes, _ScriptedInstantMix)> pumpShell(
       WidgetTester tester,
@@ -1117,7 +1181,7 @@ void main() {
     }),
   );
 
-  testWidgets('offline status uses a neutral retrying surface on desktop', (
+  testWidgets('offline shows the glyph in the desktop sidebar, no banner', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -1138,15 +1202,77 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final offlineMessage = find.text('Offline. Retrying…');
-    expect(offlineMessage, findsOneWidget);
-    final banner = find
-        .ancestor(of: offlineMessage, matching: find.byType(Material))
-        .first;
-    expect(
-      tester.widget<Material>(banner).color,
-      Theme.of(tester.element(banner)).colorScheme.surfaceContainerHigh,
+    expect(find.text('Offline. Retrying…'), findsNothing);
+    final glyph = find.byKey(OfflineGlyph.glyphKey);
+    expect(glyph, findsOneWidget);
+    // The glyph sits on the Settings tile's trailing end, beside it, and
+    // appearing moves no tile.
+    final settingsTile = find.byKey(
+      ValueKey<String>('railNavTile-${ShellBranch.settings.index}'),
     );
+    final settingsRect = tester.getRect(settingsTile);
+    final center = tester.getCenter(glyph);
+    expect(settingsRect.contains(center), isTrue);
+    expect(center.dx, greaterThan(settingsRect.center.dx));
+    final tileRects = <Rect>[
+      for (var i = 0; i < 4; i++)
+        tester.getRect(find.byKey(ValueKey<String>('railNavTile-$i'))),
+    ];
+    await tester.pump(const Duration(seconds: 3));
+
+    // The same shell online: every tile sits where it did with the glyph.
+    await tester.pumpWidget(const SizedBox());
+    final online = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: online, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    expect(glyph, findsNothing);
+    for (var i = 0; i < tileRects.length; i++) {
+      expect(
+        tester.getRect(find.byKey(ValueKey<String>('railNavTile-$i'))),
+        tileRects[i],
+      );
+    }
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('desktop offline shows exactly one glyph on every route', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(
+        reachability: ServerReachabilityStatus.offline,
+        desktopRuntime: true,
+      ),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    final router = container.read(appRouterProvider);
+    for (final route in <String>[
+      '/',
+      '/library',
+      '/search',
+      '/settings',
+      '/settings/appearance',
+      '/settings/notifications',
+      '/settings/downloads',
+    ]) {
+      router.go(route);
+      await tester.pumpAndSettle();
+      expect(find.byKey(OfflineGlyph.glyphKey), findsOneWidget, reason: route);
+    }
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('medium tablet layout keeps bottom navigation', (tester) async {

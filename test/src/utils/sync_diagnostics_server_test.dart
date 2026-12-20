@@ -626,6 +626,7 @@ void main() {
         'miniPlayerProgress': 'ring',
         'navBarStyle': 'capsule',
         'navHideOnScroll': false,
+        'mutedNotices': ['downloadComplete'],
         'desktopSidePanelOpen': false,
         'desktopSidePanelTab': 'queue',
         'desktopSidePanelStyle': 'docked',
@@ -1035,6 +1036,7 @@ void main() {
       'miniPlayerProgress': 'ring',
       'navBarStyle': 'capsule',
       'navHideOnScroll': false,
+      'mutedNotices': ['downloadComplete'],
       'desktopSidePanelOpen': false,
       'desktopSidePanelTab': 'queue',
       'desktopSidePanelStyle': 'docked',
@@ -1076,6 +1078,7 @@ void main() {
       'nowPlayingLayout': 'upNext',
       'desktopSidePanelOpen': true,
       'desktopSidePanelTab': 'info',
+      'mutedNotices': ['backOnline', 'castingTips'],
     });
     expect(both.statusCode, HttpStatus.ok);
     final stored = {
@@ -1084,6 +1087,7 @@ void main() {
       'miniPlayerProgress': 'off',
       'navBarStyle': 'iconOnly',
       'navHideOnScroll': false,
+      'mutedNotices': ['backOnline', 'castingTips'],
       'desktopSidePanelOpen': true,
       'desktopSidePanelTab': 'info',
       'desktopSidePanelStyle': 'floating',
@@ -1098,6 +1102,10 @@ void main() {
       {'miniPlayerStyle': 'dockedCompact'},
       {'navBarStyle': 'hexagon'},
       {'navHideOnScroll': 'true'},
+      {'mutedNotices': 'backOnline'},
+      {
+        'mutedNotices': ['nonsense'],
+      },
       {'miniPlayerProgress': 'bar'},
       {'nowPlayingLayout': null},
       {'nowPlayingLayout': 1},

@@ -3203,6 +3203,11 @@ final downloadFolderNoticeProvider = StreamProvider<DownloadFolderProblem>(
   (ref) => ref.watch(downloadServiceProvider).folderNotices,
 );
 
+/// Drained-batch and background-failure events for the in-app notices.
+final downloadNoticeProvider = StreamProvider<DownloadNotice>(
+  (ref) => ref.watch(downloadServiceProvider).downloadNotices,
+);
+
 /// Whether downloads should only proceed on Wi-Fi.
 final wifiOnlyDownloadsProvider = Provider<bool>((ref) {
   final settings =

@@ -47,6 +47,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Width from which Downloads uses the wide header and toolbar (touch ≥ 600).
 const double _kDownloadsWideMin = kAdaptiveMediumWidth;
@@ -161,6 +162,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
           appBar: desktopMode
               ? null
               : AppBar(
+                  actions: const <Widget>[OfflineGlyph()],
                   title: Text(l10n.downloadsTitle),
                   // Wide touch pages put the tabs under the title, left-aligned.
                   bottom: wide
@@ -1639,6 +1641,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         if (context.mounted) {
           showAppNotice(
             context,
+            category: AppNoticeCategory.downloadQueued,
             message: l10n.downloadsRedownloadQueued,
             level: AppNoticeLevel.success,
           );
@@ -1650,6 +1653,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         if (context.mounted) {
           showAppNotice(
             context,
+            category: AppNoticeCategory.addedToQueue,
             message: l10n.librarySongAddedToQueue(song?.title ?? track.songId),
             level: AppNoticeLevel.success,
           );

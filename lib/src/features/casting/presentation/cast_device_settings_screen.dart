@@ -20,6 +20,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 const _volumeSteps = <int>[2, 5, 10];
 
@@ -229,6 +230,7 @@ class _CastDeviceSettingsScreenState
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode,
         leading: desktopMode
             ? IconButton(

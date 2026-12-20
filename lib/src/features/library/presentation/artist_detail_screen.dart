@@ -56,6 +56,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/database/daos/library_dao.dart' show AlbumSortOrder;
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// The pane width from which the scrolled app bar adds the portrait, Play and
 /// Like (a phone pane keeps just the name).
@@ -757,6 +758,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                           l10n.artistDetailTitle,
                     ),
               actions: <Widget>[
+                const OfflineGlyph(),
                 if (currentArtist != null &&
                     showsArtist &&
                     paneWidth >= _slimActionsMinWidth)

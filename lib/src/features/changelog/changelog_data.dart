@@ -218,6 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The offline banner is gone. A small cloud-off glyph now sits at the end of each page header (beside Settings on desktop) while the server is unreachable: tap it to retry, long press for details. Nothing moves when it appears, and a short Back Online notice confirms the return.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Settings > Look & Feel > Notifications lets you turn each routine in-app notice on or off, including the new Download Complete ("3 Songs Downloaded", off by default) and Download Failed notices.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Nav Bar Style in Settings > Appearance > Layout gives the phone bottom bar three looks: Icon Only, Slim Bar and the new Floating Capsule, which is the default and floats over the page. Hide on Scroll slides the bar away as you scroll down and back as you scroll up, and the mini player drops to the bottom edge with it. The bar and mini player also step aside while the keyboard is up. Mini Player Art Shape is now Floating Shape and shapes the capsule too. Docked and Docked Compact mini players are retired and become Floating and Compact.',
         type: ChangelogEntryType.improvement,
       ),

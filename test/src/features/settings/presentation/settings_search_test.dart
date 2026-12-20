@@ -25,6 +25,7 @@ List<SettingsSearchEntry> _entries(
           SettingsPage.appearance => _l10n.settingsAppearanceTitle,
           SettingsPage.interface => _l10n.settingsInterfaceTitle,
           SettingsPage.haptics => _l10n.hapticsTitle,
+          SettingsPage.notifications => _l10n.notificationsSettingsTitle,
           SettingsPage.desktop => _l10n.desktopSettingsTitle,
           _ => page.name,
         },
@@ -48,6 +49,7 @@ const _phone = <SettingsPage>{
   SettingsPage.appearance,
   SettingsPage.interface,
   SettingsPage.haptics,
+  SettingsPage.notifications,
   SettingsPage.about,
 };
 final _desktop = <SettingsPage>{
@@ -298,6 +300,21 @@ void main() {
         reason: query,
       );
     }
+  });
+
+  test('Notifications page and each toggle are searchable', () {
+    expect(
+      _items('Download Failed', _phone),
+      contains(SettingsSearchItem.notificationsDownloadFailed),
+    );
+    expect(
+      _items('Back Online', _desktop),
+      contains(SettingsSearchItem.notificationsBackOnline),
+    );
+    expect(
+      _entries(_phone).any((e) => e.item?.page == SettingsPage.notifications),
+      isTrue,
+    );
   });
 
   test('rows follow the listed categories', () {

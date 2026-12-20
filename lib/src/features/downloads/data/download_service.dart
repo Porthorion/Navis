@@ -146,6 +146,16 @@ int expectedDownloadBytes(SongsTableData song, String? quality) {
       125;
 }
 
+/// One in-app download event: a drained batch ([completed] > 0) or a final
+/// background [failure].
+class DownloadNotice {
+  const new complete(this.completed) : failure = null;
+  const new failed(DownloadFailureReason this.failure) : completed = 0;
+
+  final int completed;
+  final DownloadFailureReason? failure;
+}
+
 /// Orchestrates permanent downloads of tracks from a Subsonic server.
 ///
 /// Up to [kMaxConcurrentDownloads] transfers run at once (the user's setting,
@@ -346,6 +356,8 @@ class DownloadService {
   final _folderChanges = StreamController<DownloadFolderProblem?>.broadcast();
   final _folderNotices = StreamController<DownloadFolderProblem>.broadcast();
   bool _folderNoticeSent = false;
+  final _downloadNotices = StreamController<DownloadNotice>.broadcast();
+  int _completedSinceNotice = 0;
   bool _folderActionRequired = false;
 
   @visibleForTesting
@@ -360,6 +372,20 @@ class DownloadService {
   });
 
   Stream<DownloadFolderProblem> get folderNotices => _folderNotices.stream;
+
+  /// In-app "Download Complete" (one per drained batch) and "Download Failed"
+  /// events; the shell turns them into categorised notices.
+  Stream<DownloadNotice> get downloadNotices => _downloadNotices.stream;
+
+  /// Emits the batch notice once nothing is queued or running and at least
+  /// one download finished since the last one.
+  Future<void> _noticeIfDrained() async {
+    if (_completedSinceNotice == 0 || _workers.isNotEmpty || _disposed) return;
+    if ((await _downloadQueueDao.getQueuedItems()).isNotEmpty) return;
+    if (_completedSinceNotice == 0 || _workers.isNotEmpty || _disposed) return;
+    _downloadNotices.add(DownloadNotice.complete(_completedSinceNotice));
+    _completedSinceNotice = 0;
+  }
 
   void _setFolderProblem(
     DownloadFolderProblem? problem, {
@@ -571,6 +597,7 @@ class DownloadService {
     await stopAndWait();
     await _folderChanges.close();
     await _folderNotices.close();
+    await _downloadNotices.close();
     await _backfillChanges.close();
   }
 
@@ -2174,6 +2201,7 @@ class DownloadService {
           _workers.removeWhere((id, _) => id == item.id);
           _cancelReasons.remove(item.id);
           if (!_stopped) unawaited(_processNext());
+          unawaited(_noticeIfDrained().catchError((_) {}));
         });
     _workers[item.id] = worker;
     if (_workers.length > _peakActiveDownloads) {
@@ -2538,6 +2566,7 @@ class DownloadService {
           // Keep cover art alongside the audio (best-effort).
           _trackBackgroundTask(_precacheCoverArt(song, api));
 
+          _completedSinceNotice++;
           _trackBackgroundTask(
             DownloadNotifier.showComplete(
               readLocalizations: _readLocalizations,
@@ -3237,6 +3266,7 @@ class DownloadService {
       await _downloadQueueDao.markForRetry(item.id);
     } else {
       await _downloadQueueDao.recordFailure(item.id, reason, detail: detail);
+      if (!_disposed) _downloadNotices.add(DownloadNotice.failed(reason));
       await DownloadNotifier.showFailed(
         readLocalizations: _readLocalizations,
         reason: (l10n) => downloadFailureMessage(l10n, reason),

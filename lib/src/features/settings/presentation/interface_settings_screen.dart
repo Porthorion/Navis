@@ -30,6 +30,7 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class InterfaceSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -334,6 +335,7 @@ class _InterfaceSettingsScreenState
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !isDesktop && !settingsInPane(context),
         leading: isDesktop && !settingsInPane(context)
             ? IconButton(

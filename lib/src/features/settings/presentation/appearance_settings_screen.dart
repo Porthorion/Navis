@@ -45,6 +45,7 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Settings > Appearance: [page] null is the root listing Colors, Layout and
 /// Shape; a page shows that page's controls. The page comes from the
@@ -73,6 +74,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
     final inPaneRoot = page == null && settingsInPane(context);
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !isDesktop && !inPaneRoot,
         leading: isDesktop && !inPaneRoot
             ? IconButton(

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:navis/src/features/settings/domain/app_notice_category.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -144,6 +145,7 @@ class AppSettingsModel {
     this.miniPlayerStyle = 'floating',
     this.navBarStyle = 'capsule',
     this.navHideOnScroll = false,
+    this.mutedNotices = const {AppNoticeCategory.downloadComplete},
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
     this.desktopSidePanelTab = 'queue',
@@ -265,6 +267,7 @@ class AppSettingsModel {
       miniPlayerStyle = 'floating',
       navBarStyle = 'capsule',
       navHideOnScroll = false,
+      mutedNotices = const {AppNoticeCategory.downloadComplete},
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
       desktopSidePanelTab = 'queue',
@@ -506,6 +509,20 @@ class AppSettingsModel {
   /// Hide the phone nav bar while scrolling down.
   final bool navHideOnScroll;
 
+  /// Notice categories that stay silent (Settings > Notifications).
+  final Set<AppNoticeCategory> mutedNotices;
+
+  /// The stored comma-separated names as categories; unknown names ignored.
+  static Set<AppNoticeCategory> mutedNoticesFromStored(String stored) => {
+    for (final category in AppNoticeCategory.values)
+      if (stored.split(',').contains(category.name)) category,
+  };
+
+  static String mutedNoticesToStored(Set<AppNoticeCategory> muted) => [
+    for (final c in AppNoticeCategory.values)
+      if (muted.contains(c)) c.name,
+  ].join(',');
+
   /// One of [miniPlayerProgressStyles].
   final String miniPlayerProgress;
 
@@ -685,6 +702,7 @@ class AppSettingsModel {
     String? miniPlayerStyle,
     String? navBarStyle,
     bool? navHideOnScroll,
+    Set<AppNoticeCategory>? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
@@ -864,6 +882,7 @@ class AppSettingsModel {
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+      mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,

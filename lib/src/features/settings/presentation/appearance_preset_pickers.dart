@@ -447,6 +447,7 @@ class _AppearanceLooksOptionState extends ConsumerState<AppearanceLooksOption> {
     }
     showAppNotice(
       context,
+      category: AppNoticeCategory.lookApplied,
       message: l10n.appearanceLooksApplied(name),
       duration: const Duration(seconds: 6),
       actionLabel: l10n.commonUndo,

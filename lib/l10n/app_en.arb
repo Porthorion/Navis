@@ -91,8 +91,21 @@
   "requiredSyncStageFinalizing": "Finalizing library",
   "initialSyncComplete": "Library ready",
   "initialSyncCompletedWithWarnings": "Your library is ready. A few items are still syncing in the background.",
-  "serverOfflineBanner": "Offline. Retrying…",
   "serverOfflineChip": "Offline",
+  "serverBackOnline": "Back Online",
+  "offlineGlyphRetry": "Retry Connection",
+  "offlineGlyphShowDetails": "Show Offline Details",
+  "offlineCardBody": "Showing downloads and saved music. Navis keeps retrying.",
+  "offlineCardLastOnline": "Last online {time}",
+  "@offlineCardLastOnline": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineCardRetry": "Retry",
+  "offlineCardViewDownloads": "View Downloads",
   "batteryOptimizationPromptTitle": "Keep Background Sync Alive",
   "batteryOptimizationPromptBody": "Battery optimization is still enabled for Navis. Disabling it helps background sync finish reliably without the system shutting the app down early.",
   "batteryOptimizationPromptRecommendation": "Recommended if you rely on automatic library scans.",
@@ -120,6 +133,33 @@
   "settingsInterfaceSubtitle": "Home sections, library pages and navigation.",
   "hapticsTitle": "Haptics",
   "hapticsSubtitle": "Vibration for taps and gestures.",
+  "notificationsSettingsTitle": "Notifications",
+  "notificationsSettingsSubtitle": "Choose which messages appear",
+  "notificationsGroupConnection": "Connection",
+  "notificationsGroupPlayback": "Playback",
+  "notificationsGroupLibraryDownloads": "Library And Downloads",
+  "notificationsGroupApp": "App",
+  "notificationsLoadError": "Notification settings could not be loaded.",
+  "notificationsSaveError": "Notification settings could not be saved.",
+  "settingsSearchKeywordsNotifications": "notifications messages toasts alerts mute pop-ups notices",
+  "notificationsBackOnlineTitle": "Back Online",
+  "notificationsBackOnlineSubtitle": "Brief message when the server is reachable again.",
+  "notificationsAddedToQueueTitle": "Added To Queue",
+  "notificationsAddedToQueueSubtitle": "Confirms Add To Queue and Play Next.",
+  "notificationsCastingTipsTitle": "Casting Tips",
+  "notificationsCastingTipsSubtitle": "Setup hints when you cast, such as Sonos proxy or keeping the app open.",
+  "notificationsDownloadQueuedTitle": "Download Queued",
+  "notificationsDownloadQueuedSubtitle": "Confirms a download or re-download was added.",
+  "notificationsDownloadCompleteTitle": "Download Complete",
+  "notificationsDownloadCompleteSubtitle": "One message when a batch of downloads finishes.",
+  "notificationsDownloadFailedTitle": "Download Failed",
+  "notificationsDownloadFailedSubtitle": "When a background download cannot finish.",
+  "notificationsPlaylistCreatedTitle": "Playlist Created",
+  "notificationsPlaylistCreatedSubtitle": "Confirms a new playlist.",
+  "notificationsLookAppliedTitle": "Look Applied",
+  "notificationsLookAppliedSubtitle": "Confirms an appearance preset was applied.",
+  "notificationsUpdateAvailableTitle": "Update Available",
+  "notificationsUpdateAvailableSubtitle": "When a new Navis version is ready.",
   "hapticsMasterTitle": "Haptics",
   "hapticsMasterOn": "Haptics On",
   "hapticsMasterOff": "Haptics Off",
@@ -3768,6 +3808,17 @@
   "notificationDownloadsChannelDescription": "Download queue and progress updates",
   "@notificationDownloadsChannelDescription": {
     "description": "System notification: description of the downloads channel in system settings."
+  },
+  "downloadsNoticeComplete": "{count, plural, =1{1 Song Downloaded} other{{count} Songs Downloaded}}",
+  "@downloadsNoticeComplete": {
+    "description": "In-app notice when a batch of downloads has finished.",
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "downloadsNoticeViewAction": "View",
+  "@downloadsNoticeViewAction": {
+    "description": "In-app download failed notice: opens the Downloads page."
   },
   "notificationDownloadFailedTitle": "Download Failed",
   "@notificationDownloadFailedTitle": {

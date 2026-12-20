@@ -34,6 +34,7 @@ import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -294,7 +295,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     constraints.maxHeight >= _kSearchFiltersMinHeight;
                 return Column(
                   children: <Widget>[
-                    _buildField(hasQuery),
+                    Row(
+                      children: <Widget>[
+                        Expanded(child: _buildField(hasQuery)),
+                        const OfflineGlyph(),
+                      ],
+                    ),
                     if (showFilters) const SizedBox(height: 10),
                     if (hasQuery && showFilters) ...<Widget>[
                       const _SearchFilterChips(),
@@ -316,7 +322,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     if (compactWideLandscapeMode) {
       return Scaffold(
-        appBar: AppBar(title: _buildField(hasQuery)),
+        appBar: AppBar(
+          title: _buildField(hasQuery),
+          actions: const <Widget>[OfflineGlyph()],
+        ),
         body: Column(
           children: <Widget>[
             if (hasQuery) const _SearchFilterChips(),
@@ -376,7 +385,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               Padding(
                 padding: EdgeInsets.fromLTRB(horizontal, 14, horizontal, 10),
-                child: _buildField(hasQuery, desktopMode: true),
+                // The desktop workspace has the sidebar glyph; touch tablets
+                // keep the 40 dp reserve beside the field.
+                child: showTitle
+                    ? _buildField(hasQuery, desktopMode: true)
+                    : Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _buildField(hasQuery, desktopMode: true),
+                          ),
+                          const OfflineGlyph(),
+                        ],
+                      ),
               ),
               if (hasQuery && showFilters)
                 Padding(
@@ -420,10 +440,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 if (showTitle)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text(
-                      l10n.navSearch,
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                    child: OfflineGlyphTitle(
+                      child: Text(
+                        l10n.navSearch,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 if (hasQuery && showChips) const _OfflineSearchBanner(),

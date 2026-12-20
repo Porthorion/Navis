@@ -30,6 +30,7 @@ Future<void> showCreatePlaylistDialog(
     if (!context.mounted || songIds.isEmpty) return;
     showAppNotice(
       context,
+      category: AppNoticeCategory.playlistCreated,
       message: l10n.playlistsCreateSuccess,
       level: AppNoticeLevel.success,
     );

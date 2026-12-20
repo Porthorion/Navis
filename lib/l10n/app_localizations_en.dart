@@ -293,10 +293,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your library is ready. A few items are still syncing in the background.';
 
   @override
-  String get serverOfflineBanner => 'Offline. Retrying…';
+  String get serverOfflineChip => 'Offline';
 
   @override
-  String get serverOfflineChip => 'Offline';
+  String get serverBackOnline => 'Back Online';
+
+  @override
+  String get offlineGlyphRetry => 'Retry Connection';
+
+  @override
+  String get offlineGlyphShowDetails => 'Show Offline Details';
+
+  @override
+  String get offlineCardBody =>
+      'Showing downloads and saved music. Navis keeps retrying.';
+
+  @override
+  String offlineCardLastOnline(String time) {
+    return 'Last online $time';
+  }
+
+  @override
+  String get offlineCardRetry => 'Retry';
+
+  @override
+  String get offlineCardViewDownloads => 'View Downloads';
 
   @override
   String get batteryOptimizationPromptTitle => 'Keep Background Sync Alive';
@@ -386,6 +407,98 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hapticsSubtitle => 'Vibration for taps and gestures.';
+
+  @override
+  String get notificationsSettingsTitle => 'Notifications';
+
+  @override
+  String get notificationsSettingsSubtitle => 'Choose which messages appear';
+
+  @override
+  String get notificationsGroupConnection => 'Connection';
+
+  @override
+  String get notificationsGroupPlayback => 'Playback';
+
+  @override
+  String get notificationsGroupLibraryDownloads => 'Library And Downloads';
+
+  @override
+  String get notificationsGroupApp => 'App';
+
+  @override
+  String get notificationsLoadError =>
+      'Notification settings could not be loaded.';
+
+  @override
+  String get notificationsSaveError =>
+      'Notification settings could not be saved.';
+
+  @override
+  String get settingsSearchKeywordsNotifications =>
+      'notifications messages toasts alerts mute pop-ups notices';
+
+  @override
+  String get notificationsBackOnlineTitle => 'Back Online';
+
+  @override
+  String get notificationsBackOnlineSubtitle =>
+      'Brief message when the server is reachable again.';
+
+  @override
+  String get notificationsAddedToQueueTitle => 'Added To Queue';
+
+  @override
+  String get notificationsAddedToQueueSubtitle =>
+      'Confirms Add To Queue and Play Next.';
+
+  @override
+  String get notificationsCastingTipsTitle => 'Casting Tips';
+
+  @override
+  String get notificationsCastingTipsSubtitle =>
+      'Setup hints when you cast, such as Sonos proxy or keeping the app open.';
+
+  @override
+  String get notificationsDownloadQueuedTitle => 'Download Queued';
+
+  @override
+  String get notificationsDownloadQueuedSubtitle =>
+      'Confirms a download or re-download was added.';
+
+  @override
+  String get notificationsDownloadCompleteTitle => 'Download Complete';
+
+  @override
+  String get notificationsDownloadCompleteSubtitle =>
+      'One message when a batch of downloads finishes.';
+
+  @override
+  String get notificationsDownloadFailedTitle => 'Download Failed';
+
+  @override
+  String get notificationsDownloadFailedSubtitle =>
+      'When a background download cannot finish.';
+
+  @override
+  String get notificationsPlaylistCreatedTitle => 'Playlist Created';
+
+  @override
+  String get notificationsPlaylistCreatedSubtitle => 'Confirms a new playlist.';
+
+  @override
+  String get notificationsLookAppliedTitle => 'Look Applied';
+
+  @override
+  String get notificationsLookAppliedSubtitle =>
+      'Confirms an appearance preset was applied.';
+
+  @override
+  String get notificationsUpdateAvailableTitle => 'Update Available';
+
+  @override
+  String get notificationsUpdateAvailableSubtitle =>
+      'When a new Navis version is ready.';
 
   @override
   String get hapticsMasterTitle => 'Haptics';
@@ -7930,6 +8043,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get notificationDownloadsChannelDescription =>
       'Download queue and progress updates';
+
+  @override
+  String downloadsNoticeComplete(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Songs Downloaded',
+      one: '1 Song Downloaded',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get downloadsNoticeViewAction => 'View';
 
   @override
   String get notificationDownloadFailedTitle => 'Download Failed';

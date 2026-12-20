@@ -19,6 +19,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Settings › Integrations: which online services Navis may contact besides
 /// the user's server. One row per service, with its switch; a tap opens the
@@ -43,6 +44,7 @@ class IntegrationsSettingsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

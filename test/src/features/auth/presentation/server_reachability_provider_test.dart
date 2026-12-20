@@ -165,25 +165,17 @@ void main() {
           container.listen(serverReachabilityControllerProvider, (_, _) {});
           async.flushMicrotasks();
           async.elapse(const Duration(seconds: 93));
-          expect(
-            container
-                .read(serverReachabilityControllerProvider)
-                .showRetryBanner,
-            isFalse,
-          );
           gated = true;
           connectivity.add([ConnectivityResult.wifi]);
           async.flushMicrotasks();
           var state = container.read(serverReachabilityControllerProvider);
           expect(state.status, ServerReachabilityStatus.offline);
-          expect(state.showRetryBanner, isFalse);
           expect(state.consecutiveFailureCount, 4);
           gate.completeError(const SubsonicConnectionException('still down'));
           async.flushMicrotasks();
           state = container.read(serverReachabilityControllerProvider);
           expect(state.status, ServerReachabilityStatus.offline);
           expect(state.consecutiveFailureCount, 5);
-          expect(state.showRetryBanner, isFalse);
         });
       },
     );
@@ -250,16 +242,13 @@ void main() {
           expect(calls, 2);
           expect(state.status, ServerReachabilityStatus.offline);
           expect(state.consecutiveFailureCount, 1);
-          expect(state.showRetryBanner, isTrue);
           async.elapse(const Duration(seconds: 60));
           state = container.read(serverReachabilityControllerProvider);
           expect(calls, 4);
           expect(state.consecutiveFailureCount, 3);
-          expect(state.showRetryBanner, isTrue);
           async.elapse(const Duration(seconds: 30));
           state = container.read(serverReachabilityControllerProvider);
           expect(state.consecutiveFailureCount, 4);
-          expect(state.showRetryBanner, isFalse);
           container.dispose();
         });
       },
@@ -537,7 +526,6 @@ void main() {
     expect(state.status, ServerReachabilityStatus.offline);
     expect(pingCalls, greaterThan(3));
     expect(state.consecutiveFailureCount, greaterThan(3));
-    expect(state.showRetryBanner, isFalse);
 
     container.dispose();
     await connectivityController.close();

@@ -29,6 +29,7 @@ import 'package:navis/src/features/settings/presentation/settings_choice_sheet.d
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 typedef _StatusLine = ({String text, Key? key});
 
@@ -233,6 +234,7 @@ class SyncSettingsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(
