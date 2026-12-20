@@ -3291,6 +3291,9 @@ void main() {
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
                 miniPlayerStyle: style,
+                // Floating + the capsule is ONE merged object (#1325); the
+                // dock card tests run the floating card over the slim bar.
+                navBarStyle: style == 'floating' ? 'slim' : 'capsule',
                 miniPlayerProgress: progress,
                 miniPlayerArtShape: shape,
                 nowPlayingArtShape: nowPlayingShape,
@@ -3344,7 +3347,12 @@ void main() {
         expect(tester.getSize(reserve()).height, t.$5);
         expect(
           snPageInset(tester),
-          t.$6 + (style == 'docked' ? 0 : snCapsuleSlot),
+          t.$6 +
+              switch (style) {
+                'docked' => 0,
+                'floating' => snSlimSlot,
+                _ => snCapsuleSlot,
+              },
         );
       });
 
@@ -4059,7 +4067,7 @@ void main() {
       final (container, _) = await pumpDock(tester);
       expect(tester.getRect(radioStrip()).left, 12);
       expect(tester.getSize(reserve()).height, 0);
-      expect(snPageInset(tester), 76 + snCapsuleSlot);
+      expect(snPageInset(tester), 76 + snSlimSlot);
       expect(
         tester.widget<AnimatedContainer>(reserve()).duration,
         Duration.zero,
@@ -5863,7 +5871,15 @@ void main() {
     });
 
     final container = snCreateContainerWithDatabase(
-      overrides: snAuthenticatedShellOverrides(),
+      overrides: <Override>[
+        ...snAuthenticatedShellOverrides(),
+        // Floating + the capsule merges (#1325): pin the split card here.
+        appSettingsProvider.overrideWithValue(
+          AsyncData(
+            const AppSettingsModel.defaults().copyWith(navBarStyle: 'slim'),
+          ),
+        ),
+      ],
     );
 
     await tester.pumpWidget(

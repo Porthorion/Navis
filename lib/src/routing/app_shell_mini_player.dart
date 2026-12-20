@@ -195,6 +195,7 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
     this.dockStyle = MiniDockStyle.docked,
     this.progressStyle = MiniProgressStyle.edgeLine,
     this.gestureFloor = 0,
+    this.merged = false,
     this.wide = false,
   });
 
@@ -234,6 +235,10 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
 
   /// Extra bottom clearance of a floating card (see [miniDockGeometry]).
   final double gestureFloor;
+
+  /// The player row of the merged nav + player object (#1325): no margin
+  /// above or below the card, the object's surface surrounds it.
+  final bool merged;
 
   @override
   ConsumerState<_MiniPlayerStrip> createState() => _MiniPlayerStripState();
@@ -604,6 +609,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
           widget.dockStyle,
           gestureFloor: widget.gestureFloor,
           paneWidth: widget.wide ? box.maxWidth : null,
+          merged: widget.merged,
         );
         return Padding(
           padding: EdgeInsets.fromLTRB(

@@ -540,6 +540,10 @@ void expectSidePanelLabelsUnclipped(WidgetTester tester) {
 /// + 8 dp clear. Pages read it as bottom padding on top of the dock slot.
 const snCapsuleSlot = 72.0;
 
+/// The slim bar's slot (64): the floating dock card tests run over it, the
+/// two-object split, because Floating + the capsule is one merged object.
+const snSlimSlot = 64.0;
+
 IconButton desktopActionButton(WidgetTester tester, String key) {
   return tester.widget<IconButton>(
     find.descendant(

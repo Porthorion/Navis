@@ -1,0 +1,42 @@
+// Goldens of the merged floating nav + mini player object (#1325 part 2):
+// three Player Separations x three Floating Shapes, and the nav bar alone
+// with nothing playing, at 360 and 412 dp, dark.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/dock_shell_harness.dart';
+
+void main() {
+  for (final width in <double>[360, 412]) {
+    final size = Size(width, 800);
+    const homeBar = EdgeInsets.only(bottom: 34);
+    for (final separation in <String>['none', 'divider', 'plate']) {
+      for (final shape in <String>['rounded', 'square', 'circle']) {
+        testDockApp('${width.toInt()} $separation $shape', (tester) async {
+          await pumpDockShell(
+            tester,
+            size,
+            padding: homeBar,
+            separation: separation,
+            shape: shape,
+          );
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile(
+              'goldens/merged_dock_${separation}_${shape}_${width.toInt()}.png',
+            ),
+          );
+        });
+      }
+    }
+    testDockApp('${width.toInt()} nothing playing: the nav bar alone', (
+      tester,
+    ) async {
+      await pumpDockShell(tester, size, padding: homeBar, playback: null);
+      await expectLater(
+        find.byKey(const ValueKey<String>('appShellScaffold')),
+        matchesGoldenFile('goldens/merged_dock_idle_${width.toInt()}.png'),
+      );
+    });
+  }
+}

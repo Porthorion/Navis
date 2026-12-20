@@ -368,6 +368,7 @@ class _ScrollUnderInset extends StatelessWidget {
     this.frame,
     this.radius = 0,
     this.merged = false,
+    this.lift = 0,
     this.docked = false,
     this.navInset = 0,
   });
@@ -384,6 +385,10 @@ class _ScrollUnderInset extends StatelessWidget {
   final double radius;
   final bool merged;
 
+  /// Extra height above the nav bar the page card clears: the merged object's
+  /// player row, when the page card has no player band of its own.
+  final double lift;
+
   /// The Docked styles: the page's field is one flat block ([DockFrame.docked]).
   final bool docked;
 
@@ -398,7 +403,7 @@ class _ScrollUnderInset extends StatelessWidget {
     if (frame case final g?) {
       page = DockFrame(
         side: g.side,
-        bottom: g.bottom + navInset,
+        bottom: g.bottom + navInset + (keyboardUp ? 0 : lift),
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
         docked: docked,
@@ -433,13 +438,19 @@ class _DockVeil extends StatelessWidget {
     required this.wide,
     required this.radius,
     this.bottomOffset = 0,
+    this.navRow = 0,
     this.progress,
     this.merged,
     super.key,
   });
 
-  /// The slot: the geometry's `slotHeight`.
+  /// The slot: the geometry's `slotHeight`. Only this band absorbs taps; the
+  /// nav row under it stays open beside the capsule.
   final double height;
+
+  /// The nav row the merged object adds under the card: the halo (paint only)
+  /// reaches down over it.
+  final double navRow;
 
   /// Where the slot starts above the window bottom: the bottom bar the page
   /// runs behind, 0 where the page ends above the bar.
@@ -470,6 +481,7 @@ class _DockVeil extends StatelessWidget {
             style,
             gestureFloor: gestureFloor,
             paneWidth: wide ? box.maxWidth : null,
+            merged: navRow > 0,
           );
           return Stack(
             clipBehavior: Clip.none,
@@ -478,7 +490,7 @@ class _DockVeil extends StatelessWidget {
                 left: g.side,
                 right: g.side + rightSystemInsetFor(context),
                 top: g.top,
-                height: g.cardHeight,
+                height: g.cardHeight + navRow,
                 child: DecoratedBox(
                   key: const ValueKey<String>('dockHalo'),
                   decoration: BoxDecoration(
@@ -537,6 +549,90 @@ class _DockVeil extends StatelessWidget {
                   ),
                   _ => veil,
                 },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The one surface of the merged nav + player object (#1325): [playerRow] over
+/// [navRow] dp, corners of the mini card rule capped at half the height. The
+/// strip and the bar draw on it chrome-less, so this card is the only fill,
+/// shadow and OLED ring. Player Separation: `divider` is a hairline between
+/// the rows, `plate` a tonal plate inset in the player row, `none` stays flat.
+/// It folds with the keyboard, like the bar.
+class _MergedDockSurface extends StatelessWidget {
+  const new({
+    required this.playerRow,
+    required this.navRow,
+    required this.bottom,
+    required this.side,
+    required this.radius,
+    required this.separation,
+    super.key,
+  });
+
+  final double playerRow;
+  final double navRow;
+
+  /// Gap under the object: the capsule's clear and the system inset.
+  final double bottom;
+  final double side;
+  final double radius;
+
+  /// One of `AppSettingsModel.playerSeparations`.
+  final String separation;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final height = playerRow + navRow;
+    final r = math.min(radius, height / 2);
+    return Positioned(
+      left: side,
+      right: side + rightSystemInsetFor(context),
+      bottom: bottom,
+      height: height,
+      child: ExcludeSemantics(
+        child: IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: _KeyboardUp.of(context) ? 0 : 1,
+            duration: MotionPolicy.of(context).tint,
+            child: MiniDockCard(
+              radius: r,
+              child: Stack(
+                children: <Widget>[
+                  if (separation == 'plate')
+                    Positioned(
+                      key: const ValueKey<String>('mergedDockPlate'),
+                      left: 4,
+                      right: 4,
+                      top: 4,
+                      height: playerRow - 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: cs.onSurface.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(
+                            math.max(r - 4, 0),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (separation == 'divider')
+                    Positioned(
+                      key: const ValueKey<String>('mergedDockDivider'),
+                      left: r,
+                      right: r,
+                      top: playerRow - 0.5,
+                      height: 1,
+                      child: ColoredBox(
+                        color: cs.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

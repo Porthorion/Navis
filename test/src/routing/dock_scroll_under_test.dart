@@ -1,42 +1,15 @@
 // Page content scrolls under the floating mini-player dock (S2d phase 1).
 import 'dart:async';
 
-import 'package:audio_service/audio_service.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
-import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/features/auth/domain/server_config.dart';
-import 'package:navis/src/features/auth/domain/server_reachability.dart';
-import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
-import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
-import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
-import 'package:navis/src/features/changelog/changelog_provider.dart';
-import 'package:navis/src/features/downloads/data/download_service.dart';
-import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
-import 'package:navis/src/features/home/presentation/home_providers.dart';
-import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
-import 'package:navis/src/features/library/domain/library_sync_state.dart';
-import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
-import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
-import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
-import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
-import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
-import 'package:navis/src/routing/desktop_commands.dart';
-import 'package:navis/src/routing/desktop_window_controller.dart';
-import 'package:navis/src/utils/connectivity.dart';
 
-import '../../helpers/reachability_fakes.dart';
-import '../../helpers/test_database.dart';
-import '../../helpers/test_theme.dart';
+import '../../helpers/dock_shell_harness.dart';
 
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
@@ -45,246 +18,15 @@ import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
-import 'package:navis/src/features/settings/domain/app_settings.dart';
 
-class _StaticLibrarySync extends LibrarySyncController {
-  @override
-  LibrarySyncState build() => const LibrarySyncState.idle();
-
-  @override
-  Future<LibrarySyncState> syncIfStale() async => const LibrarySyncState.idle();
-
-  @override
-  Future<LibrarySyncState> syncNow({
-    bool allowMeteredBroadOverride = false,
-  }) async => const LibrarySyncState.idle();
-}
-
-class _NoopScrobble extends ScrobbleDispatchController {
-  @override
-  int build() => 0;
-}
-
-class _IdleDownloads extends Fake implements DownloadService {
-  @override
-  Stream<DownloadFolderProblem?> get folderChanges => Stream.value(null);
-
-  @override
-  Stream<DownloadFolderProblem> get folderNotices => const Stream.empty();
-}
-
-/// Covers never load, and the real manager's database is never opened.
-class _NoCacheManager extends Fake implements CacheManager {
-  @override
-  Stream<FileResponse> getFileStream(
-    String url, {
-    String? key,
-    Map<String, String>? headers,
-    bool withProgress = false,
-  }) => StreamController<FileResponse>().stream;
-
-  @override
-  Future<FileInfo?> getFileFromCache(
-    String key, {
-    bool ignoreMemCache = false,
-  }) async => null;
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class _StaticBindings extends DesktopShortcutBindingsNotifier {
-  @override
-  Map<DesktopCommandAction, DesktopShortcutBinding?> build() =>
-      defaultDesktopShortcutBindings();
-}
-
-const _playing = PlaybackSnapshot(
-  queueSongIds: <String>['song-1', 'song-2', 'song-3'],
-  currentSongId: 'song-1',
-  currentIndex: 0,
-  playing: true,
-  processingState: AudioProcessingState.ready,
-  position: Duration(seconds: 42),
-  duration: Duration(minutes: 3, seconds: 30),
-  bufferedPosition: Duration(minutes: 1),
-  shuffleMode: AudioServiceShuffleMode.none,
-  repeatMode: AudioServiceRepeatMode.none,
-);
-
-List<Override> _overrides(
-  NavisDatabase db,
-  PlaybackSnapshot? playback, {
-  bool desktopRuntime = false,
-  String miniPlayerStyle = 'floating',
-  String navBarStyle = 'capsule',
-  bool navHideOnScroll = false,
-  Stream<PlaybackSnapshot>? playbackStream,
-}) => <Override>[
-  navisDatabaseProvider.overrideWithValue(db),
-  downloadServiceProvider.overrideWith((ref) => _IdleDownloads()),
-  coverArtCacheManagerProvider.overrideWithValue(_NoCacheManager()),
-  onboardingVersionProvider.overrideWithValue(
-    const AsyncData(currentOnboardingVersion),
-  ),
-  changelogToShowProvider.overrideWith((ref) async => null),
-  integrationsNoticeVisibleProvider.overrideWithValue(false),
-  initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
-  desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
-  networkTypeProvider.overrideWithValue(NetworkType.wifi),
-  desktopShortcutBindingsProvider.overrideWith(_StaticBindings.new),
-  serverConfigStateProvider.overrideWithValue(
-    const AsyncData(
-      ServerConfigModel(
-        url: 'https://example.com',
-        username: 'alice',
-        password: 'secret',
-        apiVersion: '1.16.1',
-      ),
-    ),
-  ),
-  serverReachabilityControllerProvider.overrideWith(
-    () => StaticReachabilityController(
-      const ServerReachabilityState(status: ServerReachabilityStatus.online),
-    ),
-  ),
-  librarySyncControllerProvider.overrideWith(_StaticLibrarySync.new),
-  homeRecentlyPlayedProvider.overrideWithValue(
-    const AsyncData(<SongsTableData>[]),
-  ),
-  homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
-  homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
-  homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
-  listenBrainzDiscoverStreamProvider.overrideWithValue(
-    const AsyncData(<ListenBrainzDiscoverPlaylist>[]),
-  ),
-  artistInfoProvider.overrideWith((ref, artistId) async => null),
-  scrobbleDispatchControllerProvider.overrideWith(_NoopScrobble.new),
-  playbackSnapshotProvider.overrideWith(
-    (ref) => playbackStream != null
-        ? playbackStream
-        : playback == null
-        ? Stream<PlaybackSnapshot>.value(const PlaybackSnapshot.idle())
-        : Stream.value(playback),
-  ),
-  lyricsProvider.overrideWith(
-    (ref, songId) async => const LyricsResolution(
-      lyrics: LyricsList(),
-      source: LyricsSource.serverPlain,
-      instrumental: false,
-    ),
-  ),
-  appSettingsProvider.overrideWithValue(
-    AsyncData(
-      const AppSettingsModel.defaults().copyWith(
-        miniPlayerStyle: miniPlayerStyle,
-        navBarStyle: navBarStyle,
-        navHideOnScroll: navHideOnScroll,
-      ),
-    ),
-  ),
-  showPlaylistsPageProvider.overrideWithValue(true),
-  showArtistsPageProvider.overrideWithValue(true),
-  showRadioPageProvider.overrideWithValue(true),
-];
-
-const _ratio = 3.0;
-const _veilKey = ValueKey<String>('dockScrollUnderVeil');
-
-/// Pumps the whole app; a null [playback] leaves the player idle.
-Future<ProviderContainer> _pump(
-  WidgetTester tester,
-  Size size, {
-  EdgeInsets padding = EdgeInsets.zero,
-  double gestureBottom = 0,
-  double keyboard = 0,
-  PlaybackSnapshot? playback = _playing,
-  String style = 'floating',
-  String navStyle = 'capsule',
-  bool desktopRuntime = false,
-  bool reduceMotion = false,
-  bool accessibleNavigation = false,
-  bool hideOnScroll = false,
-  Stream<PlaybackSnapshot>? playbackStream,
-}) async {
-  tester.view.devicePixelRatio = _ratio;
-  tester.view.physicalSize = size * _ratio;
-  _setInsets(tester, padding, keyboard);
-  tester.view.systemGestureInsets = FakeViewPadding(
-    bottom: gestureBottom * _ratio,
-  );
-  if (reduceMotion || accessibleNavigation) {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        FakeAccessibilityFeatures(
-          disableAnimations: reduceMotion,
-          accessibleNavigation: accessibleNavigation,
-        );
-  }
-  addTearDown(() {
-    tester.view.reset();
-    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
-  });
-  final db = createTestDatabase();
-  final container = ProviderContainer(
-    // Failed providers would otherwise leave a retry back-off timer.
-    retry: (_, _) => null,
-    overrides: <Override>[
-      ..._overrides(
-        db,
-        playback,
-        desktopRuntime: desktopRuntime,
-        miniPlayerStyle: style,
-        navBarStyle: navStyle,
-        navHideOnScroll: hideOnScroll,
-        playbackStream: playbackStream,
-      ),
-    ],
-  );
-  addTearDown(() async {
-    container.dispose();
-    await db.close();
-  });
-  await tester.pumpWidget(
-    UncontrolledProviderScope(container: container, child: testNavisApp),
-  );
-  await _settle(tester, 20);
-  GoRouter.of(tester.element(find.byType(Scaffold).first)).go(AppRoutes.home);
-  await _settle(tester, 15);
-  return container;
-}
-
-/// The keyboard zeroes `padding.bottom`; `viewPadding` stays.
-void _setInsets(WidgetTester tester, EdgeInsets padding, double keyboard) {
-  FakeViewPadding fake(EdgeInsets e) => FakeViewPadding(
-    left: e.left * _ratio,
-    top: e.top * _ratio,
-    right: e.right * _ratio,
-    bottom: e.bottom * _ratio,
-  );
-  tester.view.viewPadding = fake(padding);
-  tester.view.padding = fake(
-    keyboard > 0 ? padding.copyWith(bottom: 0) : padding,
-  );
-  tester.view.viewInsets = FakeViewPadding(bottom: keyboard * _ratio);
-}
-
-Future<void> _settle(WidgetTester tester, [int frames = 12]) async {
-  for (var i = 0; i < frames; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
-void _testApp(String name, Future<void> Function(WidgetTester tester) body) {
-  testWidgets(name, (tester) async {
-    try {
-      await body(tester);
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      // Lets the shell debounce timers run out.
-      await tester.pump(const Duration(seconds: 2));
-    }
-  });
-}
+// The shared harness, under the names this file has always used.
+const _playing = dockPlaying;
+const _ratio = dockRatio;
+const _veilKey = dockVeilKey;
+const _pump = pumpDockShell;
+const _setInsets = setDockInsets;
+const _settle = settleDock;
+const _testApp = testDockApp;
 
 BuildContext _page(WidgetTester tester) =>
     tester.element(find.byType(HomeScreen).first);
@@ -297,12 +39,21 @@ double _padBottom(WidgetTester tester) =>
 double _capsule(double gesture) =>
     navBarGeometry(NavBarStyle.capsule, gestureInset: gesture).slotHeight;
 
-double _slot(String style, {double floor = 0, double? paneWidth}) =>
-    miniDockGeometry(
-      MiniDockStyle.fromKey(style),
-      gestureFloor: floor,
-      paneWidth: paneWidth,
-    ).slotHeight;
+double _slot(
+  String style, {
+  double floor = 0,
+  double? paneWidth,
+  bool merged = false,
+}) => miniDockGeometry(
+  MiniDockStyle.fromKey(style),
+  gestureFloor: floor,
+  paneWidth: paneWidth,
+  merged: merged,
+).slotHeight;
+
+/// Floating + the capsule is ONE merged object (#1325): the tests about the
+/// floating card on its own run it over the slim bar, the two-object split.
+String _splitNav(String style) => style == 'floating' ? 'slim' : 'capsule';
 
 Matcher _near(Rect r) => isA<Rect>().having(
   (x) =>
@@ -387,7 +138,7 @@ void main() {
             'floating',
             false,
             true,
-            _capsule(34) + _slot('floating'),
+            _capsule(34) + _slot('floating', merged: true),
           ),
           (
             'compact 390x844',
@@ -418,7 +169,7 @@ void main() {
             'floating',
             false,
             true,
-            _capsule(0) + _slot('floating'),
+            _capsule(0) + _slot('floating', merged: true),
           ),
           ('docked 390x844', phone, homeBar, 0, 'docked', false, true, 0),
           (
@@ -641,7 +392,9 @@ void main() {
     const gesture = 34.0;
     double navSlot(WidgetTester t) =>
         t.getSize(find.byType(ShellNavBar)).height;
-    final dockSlot = _slot('floating');
+    // The capsule merges the floating card into its own object (#1325).
+    double dockSlot(NavBarStyle s) =>
+        _slot('floating', merged: s == NavBarStyle.capsule);
 
     for (final style in NavBarStyle.values) {
       _testApp('${style.name}: one bar of the geometry height, page reads '
@@ -652,7 +405,7 @@ void main() {
           navSlot(tester),
           navBarGeometry(style, gestureInset: gesture).slotHeight,
         );
-        expect(_padBottom(tester), navSlot(tester) + dockSlot);
+        expect(_padBottom(tester), navSlot(tester) + dockSlot(style));
         // The page runs behind the bar to the screen edge.
         expect(tester.getRect(find.byType(HomeScreen).first).bottom, 844);
       });
@@ -668,7 +421,7 @@ void main() {
         expect(
           last.bottom,
           lessThanOrEqualTo(
-            tester.getTopLeft(find.byType(ShellNavBar)).dy - dockSlot,
+            tester.getTopLeft(find.byType(ShellNavBar)).dy - dockSlot(style),
           ),
         );
       });
@@ -700,7 +453,13 @@ void main() {
           tester.element(find.byType(SearchScreen).first),
         )!;
         final g = miniDockGeometry(MiniDockStyle.floating);
-        expect(frame.bottom, g.bottom + navSlot(tester));
+        // The merged capsule object wins: the card clears it plus the gap.
+        expect(
+          frame.bottom,
+          style == NavBarStyle.capsule
+              ? navSlot(tester) + dockSlot(style) + 8
+              : g.bottom + navSlot(tester),
+        );
       });
     }
 
@@ -769,7 +528,13 @@ void main() {
     for (final style in NavBarStyle.values) {
       _testApp('${style.name}: keyboard up hides the bar and the pill, the '
           'Search field stays put', (tester) async {
-        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        await _pump(
+          style: 'compact',
+          tester,
+          phone,
+          padding: homeBar,
+          navStyle: style.name,
+        );
         GoRouter.of(_page(tester)).go(AppRoutes.search);
         await _settle(tester, 12);
         expect(shown(tester), isTrue);
@@ -799,7 +564,13 @@ void main() {
       });
 
       _testApp('${style.name}: Hide on Scroll off never hides', (tester) async {
-        await _pump(tester, phone, padding: homeBar, navStyle: style.name);
+        await _pump(
+          style: 'compact',
+          tester,
+          phone,
+          padding: homeBar,
+          navStyle: style.name,
+        );
         final list = await probe(tester);
         await scrollDown(tester, list);
         expect(shown(tester), isTrue);
@@ -808,6 +579,7 @@ void main() {
       _testApp('${style.name}: Hide on Scroll on: scroll down hides, up '
           'restores, layout untouched', (tester) async {
         await _pump(
+          style: 'compact',
           tester,
           phone,
           padding: homeBar,
@@ -839,6 +611,7 @@ void main() {
       tester,
     ) async {
       final container = await _pump(
+        style: 'compact',
         tester,
         phone,
         padding: homeBar,
@@ -857,7 +630,13 @@ void main() {
     });
 
     _testApp('a horizontal shelf drag does nothing', (tester) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       Navigator.of(_page(tester)).push(
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
@@ -886,7 +665,13 @@ void main() {
     });
 
     _testApp('a tab switch restores the bar', (tester) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       final router = GoRouter.of(_page(tester));
       final list = await probe(tester);
       await scrollDown(tester, list);
@@ -897,7 +682,13 @@ void main() {
     });
 
     _testApp('a route push and pop restore the bar', (tester) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       final router = GoRouter.of(_page(tester));
       final list = await probe(tester);
       await scrollDown(tester, list);
@@ -915,6 +706,7 @@ void main() {
 
     _testApp('expanding the player restores the bar', (tester) async {
       final container = await _pump(
+        style: 'compact',
         tester,
         phone,
         padding: homeBar,
@@ -931,7 +723,13 @@ void main() {
     });
 
     _testApp('reaching the top of the page restores the bar', (tester) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       final list = await probe(tester);
       await scrollDown(tester, list);
       expect(hidden(tester), isTrue);
@@ -944,6 +742,7 @@ void main() {
       tester,
     ) async {
       await _pump(
+        style: 'compact',
         tester,
         phone,
         padding: homeBar,
@@ -959,7 +758,13 @@ void main() {
     _testApp('motion on: the first frame of the hide is not hidden yet', (
       tester,
     ) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       final list = await probe(tester);
       await tester.drag(list, const Offset(0, -300));
       await tester.pump();
@@ -972,6 +777,7 @@ void main() {
       tester,
     ) async {
       await _pump(
+        style: 'compact',
         tester,
         phone,
         padding: homeBar,
@@ -989,7 +795,13 @@ void main() {
     double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
 
     _testApp('TalkBack turning on shows a hidden bar', (tester) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       await _pushProbe(tester);
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await _settle(tester, 6);
@@ -1003,7 +815,13 @@ void main() {
     _testApp('the tablet gate dropping the style shows the bar again', (
       tester,
     ) async {
-      await _pump(tester, phone, padding: homeBar, hideOnScroll: true);
+      await _pump(
+        style: 'compact',
+        tester,
+        phone,
+        padding: homeBar,
+        hideOnScroll: true,
+      );
       await _pushProbe(tester);
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await _settle(tester, 6);
@@ -1034,6 +852,7 @@ void main() {
         phone,
         padding: homeBar,
         style: style,
+        navStyle: _splitNav(style),
         reduceMotion: reduceMotion,
         playbackStream: controller.stream,
       );
@@ -1085,7 +904,12 @@ void main() {
     _testApp(
       'floating: veil is slot tall, opaque at rest, fades with the sheet',
       (tester) async {
-        final container = await _pump(tester, phone, padding: homeBar);
+        final container = await _pump(
+          tester,
+          phone,
+          padding: homeBar,
+          navStyle: 'slim',
+        );
         final veil = find.byKey(_veilKey);
         expect(veil, findsOneWidget);
         expect(tester.getSize(veil).height, _slot('floating'));
@@ -1136,7 +960,13 @@ void main() {
     for (final style in <String>['floating', 'compact']) {
       _testApp('$style: the halo hugs the card, the gap under it is solid, '
           'no gradient', (tester) async {
-        await _pump(tester, phone, padding: homeBar, style: style);
+        await _pump(
+          tester,
+          phone,
+          padding: homeBar,
+          style: style,
+          navStyle: _splitNav(style),
+        );
         final card = tester.getRect(find.byType(MiniDockCard).first);
         final box = tester.widget<DecoratedBox>(find.byKey(halo));
         expect(tester.getRect(find.byKey(halo)), _near(card));
@@ -1173,7 +1003,7 @@ void main() {
     _testApp('the slot absorbs, the halo above the card does not', (
       tester,
     ) async {
-      await _pump(tester, phone, padding: homeBar);
+      await _pump(tester, phone, padding: homeBar, navStyle: 'slim');
       final taps = <int>[];
       await _pushProbe(tester, taps: taps);
       final card = tester.getRect(find.byType(MiniDockCard).first);
@@ -1298,7 +1128,12 @@ void main() {
     _testApp(
       'a tap in the side and top gap misses the page row; a drag expands',
       (tester) async {
-        final container = await _pump(tester, phone, padding: homeBar);
+        final container = await _pump(
+          tester,
+          phone,
+          padding: homeBar,
+          navStyle: 'slim',
+        );
         final taps = <int>[];
         await _pushProbe(tester, taps: taps);
         final card = tester.getRect(_card());

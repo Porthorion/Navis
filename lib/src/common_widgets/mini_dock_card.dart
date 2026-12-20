@@ -49,11 +49,14 @@ const double kTabletDockMaxWidth = 760;
 /// floating card needs where no navigation bar covers the system gesture
 /// area; docked ignores it. A non-null [paneWidth] is a tablet (wide) card:
 /// taller, 16 px above the bar and at most [kTabletDockMaxWidth] wide,
-/// centred in the pane.
+/// centred in the pane. [merged] is the player row of the merged nav + player
+/// object (#1325): the same card with no margin above or below, because the
+/// object's own surface surrounds it.
 MiniDockGeometry miniDockGeometry(
   MiniDockStyle style, {
   double gestureFloor = 0,
   double? paneWidth,
+  bool merged = false,
 }) {
   final compact = style.isCompact;
   if (style.isDocked) {
@@ -68,8 +71,8 @@ MiniDockGeometry miniDockGeometry(
   }
   final wide = paneWidth != null;
   final card = compact ? 56.0 : (wide ? 72.0 : 64.0);
-  const top = 4.0;
-  final bottom = math.max<double>(wide ? 16 : 8, gestureFloor);
+  final top = merged ? 0.0 : 4.0;
+  final bottom = merged ? 0.0 : math.max<double>(wide ? 16 : 8, gestureFloor);
   return (
     cardHeight: card,
     coverExtent: compact ? 40 : (wide ? 56 : 48),
