@@ -1950,25 +1950,27 @@ target-selection rules.
     then the key-carrying `matchingAppearanceLookId` rules decide. Update, Rename, Apply, Save, Delete and Undo keep the baseline in
     step (Undo restores the one it replaced); Delete of the baseline's Look
     drops it, so no bar shows for a deleted Look.
-  - `AppearanceLookStatusBar` shows whenever the values are on no Look
-    (`selectedLookId` null), pinned under the page by `AppearanceLookBarHost`
-    on Colors, Layout and Shape, so it stays on screen however far the
-    options scroll (the host also takes the mini-player dock slot while the
-    bar shows). It spans the page content width: label at the start and
-    actions at the end on one row from 640 dp inner width, stacked below that. It stands in
-    for the Colors row's Save button, so the page
-    never has two. Modified from a Look: "{name}* Modified"
-    (`appearanceLooksModifiedStatus`), Save to Look (saved Looks only),
-    Revert (the existing confirmed Discard, wired to
+  - `AppearanceLookPill` shows whenever the values are on no Look
+    (`selectedLookId` null): a 44 dp pill that `AppearanceLookBarHost` floats,
+    centred, 8 dp above the bottom dock (the pane's bottom edge with none) on
+    Colors, Layout and Shape. It takes no layout height; the host adds the
+    pill's height to the page's bottom padding so the last row scrolls clear
+    of it. Dot, the Look's name (ellipsis) and "Unsaved", then Discard (an X,
+    confirmed with "Discard changes?", wired to
     `AppearanceLooksController.revert`: it re-applies the stored baseline
     snapshot, so keys the Look does not carry come back too, and keeps that
-    baseline; without a baseline for that Look it falls back to `apply`) and
-    Save as New Look. A starter is built in, so its "Save" is a named copy:
-    the name dialog opens prefilled "Paper 2" (`nextAppearanceLookName`, the
-    first free number) and saving selects the copy. With no Look to come
-    from (Custom, or the Look was deleted, with values off the install defaults):
-    "Custom Appearance" and Save as
-    New Look. Nothing shows when the values match a Look again, nor while
+    baseline; without a baseline for that Look it falls back to `apply`),
+    Save and, for a saved Look only, a ⋮ with "Save as New Look…" (name
+    prefilled "{name} 2", `nextAppearanceLookName`). The shared
+    `presetEditedButtons` draws X and Save (the playback preset picker uses
+    it too). A saved Look's Save writes it and shows a centred "Saved to
+    {name}" notice (the notice controller is taken before the write, because
+    the pill leaves with the edit). A starter is built in, so its Save is a
+    named copy: the name dialog opens prefilled "Paper 2" and saving selects
+    the copy. With no Look to come from (Custom, or the Look was deleted, with
+    values off the install defaults) the pill reads "Custom" with Save only,
+    which opens the name dialog. The Colors "Save Current as New Look" row
+    shows only while the pill does not. Nothing shows when the values match a Look again, nor while
     the whole appearance is still the fresh-install defaults with no Look to
     come from (`AppearanceLooksState.atInstallDefaults`, which
     `appearanceLookBarShown` checks): the defaults match no Look, but the

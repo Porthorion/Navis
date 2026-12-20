@@ -12,7 +12,6 @@ import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
-import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
@@ -48,7 +47,6 @@ PresetPickerLabels _labels(
   custom: custom,
   actions: actions,
   saveNew: saveNew,
-  update: l10n.appearancePresetUpdateNamed,
   rename: l10n.appearancePresetRenameNamed,
   delete: l10n.appearancePresetDeleteNamed,
   deleteConfirm: l10n.appearancePresetDeleteConfirm,
@@ -57,8 +55,8 @@ PresetPickerLabels _labels(
   cancel: l10n.commonCancel,
   save: l10n.commonSave,
   deleteAction: l10n.commonDelete,
-  discard: l10n.eqDiscardChanges,
-  discardShort: l10n.eqDiscard,
+  discard: l10n.eqDiscard,
+  discardTitle: l10n.presetDiscardTitle,
   discardConfirm: l10n.presetDiscardConfirm,
 );
 
@@ -150,7 +148,7 @@ void _lookNotice(BuildContext context, PresetFailure? failure) {
 }
 
 /// The Looks commands over [AppearanceLooksController], shared by the Looks
-/// row and [AppearanceLookStatusBar].
+/// row and [AppearanceLookPill].
 PresetActions _looksActions(BuildContext context, WidgetRef ref) {
   final l10n = AppLocalizations.of(context)!;
   final controller = ref.read(appearanceLooksControllerProvider.notifier);
@@ -166,7 +164,7 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
       custom: l10n.appearancePresetCustom,
       picker: l10n.appearanceLooksPicker,
       actions: l10n.appearanceLooksActions,
-      saveNew: l10n.appearanceLooksSaveNew,
+      saveNew: l10n.appearanceLooksSaveAsNew,
       nameField: l10n.appearanceLooksName,
     ),
     onSaveNew: (name) async {
@@ -192,43 +190,27 @@ PresetActions _looksActions(BuildContext context, WidgetRef ref) {
 }
 
 /// Whether the values are on no Look: modified from one, or Custom.
-/// [AppearanceLookStatusBar] shows exactly then, except while they are still
+/// [AppearanceLookPill] shows exactly then, except while they are still
 /// the fresh-install defaults (the user has changed nothing to save).
 bool appearanceLookBarShown(AppearanceLooksState state) =>
     state.selectedLookId == null &&
     !(state.atInstallDefaults && state.originLookId == null);
 
-/// How tall the Look bar under the page is right now (0 with none), read by
-/// the page so the preview band is decided as if the bar were absent.
-class AppearanceLookBarReserve extends InheritedWidget {
-  const new({required this.height, required super.child, super.key});
+/// Height of [AppearanceLookPill].
+const double _kLookPillHeight = 44;
 
-  final double height;
-
-  static double of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<AppearanceLookBarReserve>()
-          ?.height ??
-      0;
-
-  @override
-  bool updateShouldNotify(AppearanceLookBarReserve old) => height != old.height;
-}
-
-/// The inner width from which the Look bar puts its label and actions on one
-/// row.
-const double _kLookBarRowWidth = 640;
-
-/// What to do about values that are on no Look: "`Look`* Modified" with Save
-/// to Look (saved Looks), Save (a starter: a named copy), Save as New Look and
-/// Revert, or, with no Look to come from, "Custom Appearance" with Save as
-/// New Look.
+/// What to do about values that are on no Look: a floating pill with a dot,
+/// the Look's name and "Unsaved", then Discard (✕, confirmed), Save and a ⋮
+/// with "Save as New Look…". Save writes a saved Look; on a starter it opens
+/// the name dialog for a named copy ("Paper 2"); with no Look to come from
+/// ("Custom") it is the only button and opens the name dialog. A saved Look's
+/// Save shows "Saved to `Look`".
 ///
-/// It reads the Looks controller, so every Appearance page shows the same bar
+/// It reads the Looks controller, so every Appearance page shows the same pill
 /// while the values differ from the Look's baseline (see
 /// [AppearanceLookBaseline]) or match no Look, and nothing while they match
-/// one. [AppearanceLookBarHost] keeps it on screen under the page.
-class AppearanceLookStatusBar extends ConsumerWidget {
+/// one. [AppearanceLookBarHost] floats it over the page.
+class AppearanceLookPill extends ConsumerWidget {
   const new({super.key});
 
   @override
@@ -243,108 +225,84 @@ class AppearanceLookStatusBar extends ConsumerWidget {
     final theme = Theme.of(context);
     final name = look == null ? null : _lookName(l10n, look);
     final starter = look != null && isStarterAppearanceLookId(look.id);
+    final saved = look != null && !starter;
     final actions = _looksActions(context, ref);
     final controller = ref.read(appearanceLooksControllerProvider.notifier);
-    final label = Text(
-      name == null
-          ? l10n.appearanceLooksCustomStatus
-          : l10n.appearanceLooksModifiedStatus(name),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.titleSmall,
-    );
-    final buttons = <Widget>[
-      // Starters are built in: only a saved Look can be updated.
-      if (look != null && !starter)
-        FilledButton.tonal(
-          key: actions.key('Update'),
-          onPressed: () async {
-            final failure = await controller.update(look.id);
-            if (context.mounted) _lookNotice(context, failure);
-          },
-          child: Text(l10n.appearanceLooksSaveToLook),
-        ),
-      // A starter's Save is a named copy, "Paper 2" to start with.
-      if (starter)
-        FilledButton.tonal(
-          key: const ValueKey<String>('appearanceLookSaveNew'),
-          onPressed: () => unawaited(
-            actions.nameDialog(
-              context,
-              initialName: nextAppearanceLookName(
-                name!,
-                state.looks.map((look) => look.name),
-              ),
-            ),
-          ),
-          child: Text(l10n.appearanceLooksSave),
-        )
-      else
-        TextButton(
-          key: const ValueKey<String>('appearanceLookSaveNew'),
-          onPressed: () => unawaited(actions.nameDialog(context)),
-          child: Text(l10n.appearanceLooksSaveAsNew),
-        ),
-      if (look != null)
-        TextButton(
-          key: actions.key('Discard'),
-          onPressed: () => unawaited(
-            actions.confirmDiscard(
-              context,
-              PresetPickerEntry(id: look.id, label: name!),
-            ),
-          ),
-          child: Text(l10n.appearanceLooksRevert),
-        ),
-    ];
-    final actionWrap = Wrap(
-      alignment: WrapAlignment.end,
-      spacing: NavisSpace.xs,
-      runSpacing: NavisSpace.xxs,
-      children: buttons,
+    final nextName = name == null
+        ? ''
+        : nextAppearanceLookName(name, state.looks.map((look) => look.name));
+    final unsaved = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
     );
     return Semantics(
       container: true,
       liveRegion: true,
-      // The page's content width: the bar never shrinks to its text.
-      child: SizedBox(
-        width: double.infinity,
-        child: DecoratedBox(
-          key: const ValueKey<String>('appearanceLookStatusBar'),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(NavisRadius.md),
-          ),
+      child: Material(
+        key: const ValueKey<String>('appearanceLookPill'),
+        color: theme.colorScheme.surfaceContainerHigh,
+        elevation: 3,
+        shape: StadiumBorder(
+          side: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: _kLookPillHeight),
           child: Padding(
-            padding: const EdgeInsets.all(NavisSpace.sm),
-            // Room for the label and the actions side by side: the label at
-            // the start, the actions at the end. Narrower, the label has its
-            // own line and the actions end under it.
-            child: LayoutBuilder(
-              builder: (context, constraints) =>
-                  constraints.maxWidth >= _kLookBarRowWidth
-                  ? Row(
-                      children: <Widget>[
-                        Expanded(child: label),
-                        const SizedBox(width: NavisSpace.sm),
-                        // At most 60% of the bar, so a long label keeps room.
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: constraints.maxWidth * 0.6,
-                          ),
-                          child: actionWrap,
+            padding: const EdgeInsetsDirectional.only(
+              start: NavisSpace.md,
+              end: NavisSpace.xxs,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: theme.colorScheme.primary,
+                  ),
+                  child: const SizedBox.square(dimension: NavisSpace.xs),
+                ),
+                const SizedBox(width: NavisSpace.xs),
+                Flexible(
+                  child: Text(
+                    name ?? l10n.appearancePresetCustom,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(width: NavisSpace.xs),
+                Text(l10n.appearanceLooksUnsaved, maxLines: 1, style: unsaved),
+                const SizedBox(width: NavisSpace.xs),
+                ...presetEditedButtons(
+                  context,
+                  actions: actions,
+                  saveKey: saved
+                      ? actions.key('Update')
+                      : const ValueKey<String>('appearanceLookSaveNew'),
+                  discard: look == null
+                      ? null
+                      : PresetPickerEntry(id: look.id, label: name!),
+                  dense: true,
+                  onSave: saved
+                      ? () => unawaited(
+                          _save(context, controller, look.id, name!),
+                        )
+                      // A starter's Save is a named copy, "Paper 2" to start
+                      // with; Custom has no name to build on.
+                      : () => unawaited(
+                          actions.nameDialog(context, initialName: nextName),
                         ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        label,
-                        const SizedBox(height: NavisSpace.xs),
-                        actionWrap,
-                      ],
+                ),
+                if (saved)
+                  PresetActionsMenu(
+                    actions: actions,
+                    dense: true,
+                    buttonKey: const ValueKey<String>(
+                      'appearanceLookPillActions',
                     ),
+                    saveNewName: nextName,
+                  ),
+              ],
             ),
           ),
         ),
@@ -353,10 +311,32 @@ class AppearanceLookStatusBar extends ConsumerWidget {
   }
 }
 
-/// An Appearance page with [AppearanceLookStatusBar] pinned under it, so the
-/// way to save stays in reach however far the options scroll. Without the bar
-/// the page keeps the bottom padding itself (the mini-player dock slot); with
-/// it the bar takes that slot, and the page above it ends at the bar.
+/// Writes the values to the saved Look [id] and says "Saved to `name`", or why
+/// not. The pill leaves once the Look is saved, so the notice controller is
+/// taken before the write.
+Future<void> _save(
+  BuildContext context,
+  AppearanceLooksController controller,
+  String id,
+  String name,
+) async {
+  final l10n = AppLocalizations.of(context)!;
+  final notices = AppNoticeScope.maybeOf(context);
+  final failure = await controller.update(id);
+  if (failure == null) {
+    notices?.show(
+      message: l10n.appearanceLooksSaved(name),
+      duration: const Duration(seconds: 3),
+    );
+  } else if (context.mounted) {
+    _lookNotice(context, failure);
+  }
+}
+
+/// An Appearance page with [AppearanceLookPill] floating over it, centred
+/// [NavisSpace.xs] above the bottom dock (or the pane's bottom edge with
+/// none). The pill takes no layout height; the page gets room under its last
+/// row through the bottom padding instead, so it can scroll clear of the pill.
 class AppearanceLookBarHost extends ConsumerWidget {
   const new({required this.child, super.key});
 
@@ -369,48 +349,35 @@ class AppearanceLookBarHost extends ConsumerWidget {
     );
     final media = MediaQuery.of(context);
     final gutter = AppearanceLayout.gutterOf(context);
-    return LayoutBuilder(
-      builder: (context, outer) => Column(
-        children: <Widget>[
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, inner) => AppearanceLookBarReserve(
-                height: shown && outer.hasBoundedHeight
-                    ? outer.maxHeight - inner.maxHeight
-                    : 0,
-                child: MediaQuery(
-                  data: shown
-                      ? media.copyWith(
-                          padding: media.padding.copyWith(bottom: 0),
-                        )
-                      : media,
-                  child: child,
-                ),
-              ),
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: MediaQuery(
+            data: shown
+                ? media.copyWith(
+                    padding: media.padding.copyWith(
+                      bottom:
+                          media.padding.bottom +
+                          _kLookPillHeight +
+                          2 * NavisSpace.xs,
+                    ),
+                  )
+                : media,
+            child: child,
+          ),
+        ),
+        if (shown)
+          Positioned(
+            left: gutter,
+            right: gutter,
+            bottom: media.padding.bottom + NavisSpace.xs,
+            child: const Align(
+              alignment: Alignment.bottomCenter,
+              heightFactor: 1,
+              child: AppearanceLookPill(),
             ),
           ),
-          if (shown)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: settingsInPane(context)
-                      ? kSettingsPageMeasure
-                      : double.infinity,
-                ),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    NavisSpace.xs,
-                    gutter,
-                    NavisSpace.xs + media.padding.bottom,
-                  ),
-                  child: const AppearanceLookStatusBar(),
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -423,11 +390,10 @@ class AppearanceLookBarHost extends ConsumerWidget {
 /// "Save Current as New Look" at the start and, at the end, a ⋮ menu with
 /// Rename and Delete for the shown saved Look (no menu for a starter or with
 /// nothing shown). A changed appearance reads "`Look`*" on the Look it came
-/// from. [AppearanceLookStatusBar], pinned under the page by
-/// [AppearanceLookBarHost], then stands in for the row's Save button; Save to
-/// Look writes that Look,
-/// which is the stored selection, so it survives leaving the page and restarts,
-/// and Revert re-applies it.
+/// from. [AppearanceLookPill], floated over the page by
+/// [AppearanceLookBarHost], then stands in for the row's Save button; its Save
+/// writes that Look, which is the stored selection, so it survives leaving the
+/// page and restarts, and its ✕ re-applies the Look.
 class AppearanceLooksOption extends ConsumerStatefulWidget {
   const new({super.key});
 

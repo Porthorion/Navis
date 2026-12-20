@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Saving a Look or a speed preset is simpler. Changes now show a small Save pill with a cross to discard them, a Save button and a menu for Save as New Look. Saving over a Look says "Saved to" its name, and a new copy starts with a name like "Paper 2". Speed & Pitch presets get the same cross and Save next to their menu.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Two new Modern player options, both off by default (Settings > Look & Feel > Appearance > Layout > Now Playing). Show Full Cover shows the whole cover as a centred card with rounded corners instead of the cropped banner; once it is on, Card Effect appears and gives the card a soft Shadow or a Glow in the cover\'s colour. On a very short phone the card shrinks, and below a small size the banner comes back. Push Status Bar Down starts the cover below the clock and battery, over a darkened strip in the cover\'s top colour. The title, seek bar and buttons stay exactly where they are.',
         type: ChangelogEntryType.newFeature,
       ),

@@ -2343,17 +2343,14 @@
   "appearanceLooksPicker": "Look",
   "appearanceLooksActions": "Look Actions",
   "appearanceLooksSaveNew": "Save Current as New Look",
-  "appearanceLooksModifiedStatus": "{name}* Modified",
-  "@appearanceLooksModifiedStatus": {
+  "appearanceLooksUnsaved": "Unsaved",
+  "appearanceLooksSaved": "Saved to {name}",
+  "@appearanceLooksSaved": {
     "placeholders": {
       "name": {"type": "String"}
     }
   },
-  "appearanceLooksCustomStatus": "Custom Appearance",
-  "appearanceLooksSave": "Save",
-  "appearanceLooksSaveToLook": "Save to Look",
   "appearanceLooksSaveAsNew": "Save as New Look",
-  "appearanceLooksRevert": "Revert",
   "appearanceLooksName": "Look Name",
   "appearanceLooksMissing": "That Look no longer exists.",
   "appearanceLooksApplied": "Applied {name}",
@@ -2362,6 +2359,7 @@
       "name": {"type": "String"}
     }
   },
+  "presetDiscardTitle": "Discard changes?",
   "presetDiscardConfirm": "Discard your changes and go back to “{name}”?",
   "@presetDiscardConfirm": {
     "placeholders": {
@@ -2369,12 +2367,6 @@
     }
   },
   "appearancePresetCustom": "Custom",
-  "appearancePresetUpdateNamed": "Update “{name}”",
-  "@appearancePresetUpdateNamed": {
-    "placeholders": {
-      "name": {"type": "String"}
-    }
-  },
   "appearancePresetRenameNamed": "Rename “{name}”…",
   "@appearancePresetRenameNamed": {
     "placeholders": {
@@ -3268,12 +3260,6 @@
   "playbackAdjustmentPrecision": "Enter a number with no more than two decimal places.",
   "playbackPresetUnsupported": "Unavailable on this audio backend",
   "playbackPresetActions": "Preset actions",
-  "playbackPresetUpdateNamed": "Update “{name}”",
-  "@playbackPresetUpdateNamed": {
-    "placeholders": {
-      "name": {"type": "String"}
-    }
-  },
   "playbackPresetRenameNamed": "Rename “{name}”…",
   "@playbackPresetRenameNamed": {
     "placeholders": {

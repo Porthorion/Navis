@@ -7887,41 +7887,23 @@ abstract class AppLocalizations {
   /// **'Save Current as New Look'**
   String get appearanceLooksSaveNew;
 
-  /// No description provided for @appearanceLooksModifiedStatus.
+  /// No description provided for @appearanceLooksUnsaved.
   ///
   /// In en, this message translates to:
-  /// **'{name}* Modified'**
-  String appearanceLooksModifiedStatus(String name);
+  /// **'Unsaved'**
+  String get appearanceLooksUnsaved;
 
-  /// No description provided for @appearanceLooksCustomStatus.
+  /// No description provided for @appearanceLooksSaved.
   ///
   /// In en, this message translates to:
-  /// **'Custom Appearance'**
-  String get appearanceLooksCustomStatus;
-
-  /// No description provided for @appearanceLooksSave.
-  ///
-  /// In en, this message translates to:
-  /// **'Save'**
-  String get appearanceLooksSave;
-
-  /// No description provided for @appearanceLooksSaveToLook.
-  ///
-  /// In en, this message translates to:
-  /// **'Save to Look'**
-  String get appearanceLooksSaveToLook;
+  /// **'Saved to {name}'**
+  String appearanceLooksSaved(String name);
 
   /// No description provided for @appearanceLooksSaveAsNew.
   ///
   /// In en, this message translates to:
   /// **'Save as New Look'**
   String get appearanceLooksSaveAsNew;
-
-  /// No description provided for @appearanceLooksRevert.
-  ///
-  /// In en, this message translates to:
-  /// **'Revert'**
-  String get appearanceLooksRevert;
 
   /// No description provided for @appearanceLooksName.
   ///
@@ -7941,6 +7923,12 @@ abstract class AppLocalizations {
   /// **'Applied {name}'**
   String appearanceLooksApplied(String name);
 
+  /// No description provided for @presetDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get presetDiscardTitle;
+
   /// No description provided for @presetDiscardConfirm.
   ///
   /// In en, this message translates to:
@@ -7952,12 +7940,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Custom'**
   String get appearancePresetCustom;
-
-  /// No description provided for @appearancePresetUpdateNamed.
-  ///
-  /// In en, this message translates to:
-  /// **'Update “{name}”'**
-  String appearancePresetUpdateNamed(String name);
 
   /// No description provided for @appearancePresetRenameNamed.
   ///
@@ -11276,12 +11258,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Preset actions'**
   String get playbackPresetActions;
-
-  /// No description provided for @playbackPresetUpdateNamed.
-  ///
-  /// In en, this message translates to:
-  /// **'Update “{name}”'**
-  String playbackPresetUpdateNamed(String name);
 
   /// No description provided for @playbackPresetRenameNamed.
   ///

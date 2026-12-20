@@ -142,9 +142,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final bar = find.byKey(const ValueKey<String>('appearanceLookStatusBar'));
+    final bar = find.byKey(const ValueKey<String>('appearanceLookPill'));
     expect(bar, findsOneWidget);
-    expect(tester.getRect(bar).bottom, lessThanOrEqualTo(844 - 76));
+    // Floats 8 dp above the dock slot.
+    expect(tester.getRect(bar).bottom, closeTo(844 - 76 - 8, 1));
     await unmount(tester);
   });
 

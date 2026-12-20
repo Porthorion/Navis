@@ -5035,24 +5035,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceLooksSaveNew => 'Save Current as New Look';
 
   @override
-  String appearanceLooksModifiedStatus(String name) {
-    return '$name* Modified';
+  String get appearanceLooksUnsaved => 'Unsaved';
+
+  @override
+  String appearanceLooksSaved(String name) {
+    return 'Saved to $name';
   }
 
   @override
-  String get appearanceLooksCustomStatus => 'Custom Appearance';
-
-  @override
-  String get appearanceLooksSave => 'Save';
-
-  @override
-  String get appearanceLooksSaveToLook => 'Save to Look';
-
-  @override
   String get appearanceLooksSaveAsNew => 'Save as New Look';
-
-  @override
-  String get appearanceLooksRevert => 'Revert';
 
   @override
   String get appearanceLooksName => 'Look Name';
@@ -5066,17 +5057,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get presetDiscardTitle => 'Discard changes?';
+
+  @override
   String presetDiscardConfirm(String name) {
     return 'Discard your changes and go back to “$name”?';
   }
 
   @override
   String get appearancePresetCustom => 'Custom';
-
-  @override
-  String appearancePresetUpdateNamed(String name) {
-    return 'Update “$name”';
-  }
 
   @override
   String appearancePresetRenameNamed(String name) {
@@ -7088,11 +7077,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackPresetActions => 'Preset actions';
-
-  @override
-  String playbackPresetUpdateNamed(String name) {
-    return 'Update “$name”';
-  }
 
   @override
   String playbackPresetRenameNamed(String name) {

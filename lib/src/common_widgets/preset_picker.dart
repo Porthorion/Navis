@@ -35,7 +35,6 @@ class PresetPickerLabels {
     required this.custom,
     required this.actions,
     required this.saveNew,
-    required this.update,
     required this.rename,
     required this.delete,
     required this.deleteConfirm,
@@ -45,7 +44,7 @@ class PresetPickerLabels {
     required this.save,
     required this.deleteAction,
     required this.discard,
-    required this.discardShort,
+    required this.discardTitle,
     required this.discardConfirm,
   });
 
@@ -62,7 +61,6 @@ class PresetPickerLabels {
   final String nameField;
 
   /// Menu items that act on a named preset.
-  final String Function(String name) update;
   final String Function(String name) rename;
   final String Function(String name) delete;
 
@@ -74,12 +72,12 @@ class PresetPickerLabels {
   /// The confirmation's destructive button.
   final String deleteAction;
 
-  /// The icon button's tooltip, the confirmation's title and its confirm
-  /// button: drop the edits made to a preset and re-apply it.
+  /// The discard button's tooltip and the confirmation's confirm button: drop
+  /// the edits made to a preset and re-apply it.
   final String discard;
 
-  /// The same action as the visible button's text when there is room.
-  final String discardShort;
+  /// The discard confirmation's title ("Discard changes?").
+  final String discardTitle;
 
   /// The discard confirmation's message.
   final String Function(String name) discardConfirm;
@@ -141,7 +139,7 @@ class PresetActions {
   ) async {
     final discard = await showConfirmDialog(
       context,
-      title: labels.discard,
+      title: labels.discardTitle,
       message: labels.discardConfirm(preset.label),
       confirmLabel: labels.discard,
       cancelLabel: labels.cancel,
@@ -179,18 +177,55 @@ class PresetActions {
   }
 }
 
-/// The ⋮ menu of [PresetActions]. Each command shows only for the preset it
-/// is given: a null [update], [manage] or [discard] hides its items, so a
-/// built-in preset can offer Discard but never Update, Rename or Delete. With
-/// nothing to offer the button is disabled.
+/// Shrinks an icon button to 36 dp, for a 44 dp control.
+final ButtonStyle _denseIconButton = IconButton.styleFrom(
+  minimumSize: const Size.square(36),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+/// The buttons of a preset whose values were edited: ✕ Discard (confirmed;
+/// only with a [discard] preset to go back to) and Save, which runs [onSave].
+/// [dense] makes both 36 dp tall, for a 44 dp control.
+List<Widget> presetEditedButtons(
+  BuildContext context, {
+  required PresetActions actions,
+  required VoidCallback onSave,
+  required Key saveKey,
+  PresetPickerEntry? discard,
+  bool dense = false,
+}) => <Widget>[
+  if (discard != null && actions.onDiscard != null)
+    IconButton(
+      key: actions.key('Discard'),
+      tooltip: actions.labels.discard,
+      style: dense ? _denseIconButton : null,
+      onPressed: () => unawaited(actions.confirmDiscard(context, discard)),
+      icon: const Icon(Icons.close),
+    ),
+  FilledButton.tonal(
+    key: saveKey,
+    style: FilledButton.styleFrom(
+      minimumSize: dense ? const Size(0, 36) : null,
+      tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
+    ),
+    onPressed: onSave,
+    child: Text(actions.labels.save),
+  ),
+];
+
+/// The ⋮ menu of [PresetActions]: "Save as New…" (named [saveNewName] to start
+/// with), then Rename and Delete for [manage] and Delete for [extraDelete]. A
+/// null [manage] hides Rename and Delete, so a built-in preset can be saved
+/// as new but never renamed. With nothing to offer the button is disabled.
 class PresetActionsMenu extends StatelessWidget {
   const new({
     required this.actions,
     this.enabled = true,
     this.showSaveNew = true,
-    this.update,
+    this.saveNewName = '',
+    this.dense = false,
+    this.buttonKey,
     this.manage,
-    this.discard,
     this.extraDelete = const <PresetPickerEntry>[],
     super.key,
   });
@@ -202,14 +237,17 @@ class PresetActionsMenu extends StatelessWidget {
   /// button for it).
   final bool showSaveNew;
 
-  /// The preset Update overwrites.
-  final PresetPickerEntry? update;
+  /// The name "Save as New…" offers to start with.
+  final String saveNewName;
+
+  /// The ⋮ button's key; `<prefix>Actions` without one.
+  final Key? buttonKey;
+
+  /// A 36 dp button, for a control that is 44 dp tall (the Looks pill).
+  final bool dense;
 
   /// The preset Rename and Delete act on.
   final PresetPickerEntry? manage;
-
-  /// The preset Discard re-applies, in the menu.
-  final PresetPickerEntry? discard;
 
   /// More presets that can only be deleted.
   final List<PresetPickerEntry> extraDelete;
@@ -217,22 +255,16 @@ class PresetActionsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = actions.labels;
-    final canUpdate = update != null && actions.onUpdate != null;
-    final canDiscard = discard != null && actions.onDiscard != null;
-    final hasItems =
-        showSaveNew ||
-        canUpdate ||
-        canDiscard ||
-        manage != null ||
-        extraDelete.isNotEmpty;
+    final hasItems = showSaveNew || manage != null || extraDelete.isNotEmpty;
     Widget menuLabel(String text) => ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 260),
       child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
     return MenuAnchor(
       builder: (context, menu, _) => IconButton(
-        key: actions.key('Actions'),
+        key: buttonKey ?? actions.key('Actions'),
         tooltip: labels.actions,
+        style: dense ? _denseIconButton : null,
         onPressed: enabled && hasItems
             ? () => menu.isOpen ? menu.close() : menu.open()
             : null,
@@ -243,15 +275,10 @@ class PresetActionsMenu extends StatelessWidget {
           MenuItemButton(
             key: actions.key('SaveNew'),
             leadingIcon: const Icon(Icons.add),
-            onPressed: () => unawaited(actions.nameDialog(context)),
-            child: Text(labels.saveNew),
-          ),
-        if (canUpdate)
-          MenuItemButton(
-            key: actions.key('Update'),
-            leadingIcon: const Icon(Icons.save_outlined),
-            onPressed: () => unawaited(actions.onUpdate!(update!.id)),
-            child: menuLabel(labels.update(update!.label)),
+            onPressed: () => unawaited(
+              actions.nameDialog(context, initialName: saveNewName),
+            ),
+            child: Text('${labels.saveNew}…'),
           ),
         for (final entry in extraDelete)
           MenuItemButton(
@@ -274,14 +301,6 @@ class PresetActionsMenu extends StatelessWidget {
             child: menuLabel(labels.delete(manage.label)),
           ),
         ],
-        if (canDiscard)
-          MenuItemButton(
-            key: actions.key('Discard'),
-            leadingIcon: const Icon(Icons.restore),
-            onPressed: () =>
-                unawaited(actions.confirmDiscard(context, discard!)),
-            child: menuLabel(labels.discard),
-          ),
       ],
     );
   }
@@ -294,8 +313,9 @@ class PresetActionsMenu extends StatelessWidget {
 /// null). The menu acts on [updateId] (Update) and [manageId] (Rename and
 /// Delete); a null id hides its item. While [selectedId] is null and
 /// [updateId] names the preset being edited, the entry reads `<name>*`, like
-/// the equalizer's unsaved changes, and [onDiscard] (when given) adds a
-/// confirmed Discard item that re-applies that preset. Name validation belongs to the callers:
+/// the equalizer's unsaved changes, and the row shows ✕ (a confirmed discard
+/// that re-applies that preset, with [onDiscard]) and Save ([onUpdate]) before
+/// the ⋮. Name validation belongs to the callers:
 /// [onSaveNew] and [onRename] return an error shown inline in the name dialog,
 /// or null once saved.
 ///
@@ -375,9 +395,6 @@ class _PresetPickerState extends State<PresetPicker> {
     final selected = widget.selectedId;
     final update = _entry(widget.updateId);
     final edited = selected == null ? update : null;
-    // An unavailable origin (say, unsupported here) cannot be re-applied.
-    final canDiscard =
-        edited != null && edited.enabled && widget.onDiscard != null;
     final options = <NavisMenuOption<String>>[
       if (selected == null)
         NavisMenuOption(
@@ -396,62 +413,46 @@ class _PresetPickerState extends State<PresetPicker> {
     ];
     final shown = selected ?? _customId;
     final manage = _entry(widget.manageId);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
-        final labelled = constraints.maxWidth >= 420 * scale;
-        return Row(
-          children: [
-            Expanded(
-              child: NavisMenuPicker<String>(
-                key: _key('Dropdown'),
-                enabled: widget.enabled,
-                expand: true,
-                label: labels.picker,
-                value: shown,
-                options: options,
-                onSelected: (id) {
-                  if (id == _customId || id == selected) return;
-                  unawaited(widget.onSelect(id));
-                },
-              ),
-            ),
-            if (canDiscard)
-              // Like the equalizer: text when there is room, else an icon.
-              if (labelled)
-                TextButton(
-                  key: _key('Discard'),
-                  onPressed: () =>
-                      unawaited(_actions.confirmDiscard(context, edited)),
-                  child: Text(
-                    labels.discardShort,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                )
-              else
-                IconButton(
-                  key: _key('Discard'),
-                  tooltip: labels.discard,
-                  onPressed: () =>
-                      unawaited(_actions.confirmDiscard(context, edited)),
-                  icon: const Icon(Icons.restore),
-                ),
-            const SizedBox(width: 4),
-            PresetActionsMenu(
-              actions: _actions,
-              enabled: widget.enabled,
-              update: update,
-              manage: manage,
-              // Entries that are unavailable here stay deletable.
-              extraDelete: [
-                for (final entry in widget.entries)
-                  if (!entry.enabled && entry.id != manage?.id) entry,
-              ],
-            ),
+    return Row(
+      children: [
+        Expanded(
+          child: NavisMenuPicker<String>(
+            key: _key('Dropdown'),
+            enabled: widget.enabled,
+            expand: true,
+            label: labels.picker,
+            value: shown,
+            options: options,
+            onSelected: (id) {
+              if (id == _customId || id == selected) return;
+              unawaited(widget.onSelect(id));
+            },
+          ),
+        ),
+        if (edited != null && widget.onUpdate != null) ...[
+          const SizedBox(width: 4),
+          ...presetEditedButtons(
+            context,
+            actions: _actions,
+            saveKey: _key('Update'),
+            // An unavailable origin (say, unsupported here) cannot be
+            // re-applied.
+            discard: edited.enabled ? edited : null,
+            onSave: () => unawaited(widget.onUpdate!(edited.id)),
+          ),
+        ],
+        const SizedBox(width: 4),
+        PresetActionsMenu(
+          actions: _actions,
+          enabled: widget.enabled,
+          manage: manage,
+          // Entries that are unavailable here stay deletable.
+          extraDelete: [
+            for (final entry in widget.entries)
+              if (!entry.enabled && entry.id != manage?.id) entry,
           ],
-        );
-      },
+        ),
+      ],
     );
   }
 }

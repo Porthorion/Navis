@@ -302,7 +302,9 @@ void main() {
           .speed,
       1.1,
     );
-    await presetAction(tester, 'playbackPresetUpdate');
+    // The edited row's Save overwrites the preset.
+    await tester.tap(find.byKey(const ValueKey('playbackPresetUpdate')));
+    await tester.pumpAndSettle();
     expect(
       container
           .read(playbackAdjustmentsProvider)
@@ -604,8 +606,18 @@ void main() {
     expect(presetText(tester), 'Fast*');
     final discard = find.byKey(const ValueKey('playbackPresetDiscard'));
     expect(discard, findsOneWidget);
+    // [X] [Save] [⋮]: Save is on the row, the menu keeps the rest.
+    expect(find.byKey(const ValueKey('playbackPresetUpdate')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('playbackPresetActions')));
+    await tester.pumpAndSettle();
+    expect(find.text('Save as New…'), findsOneWidget);
+    expect(find.widgetWithText(MenuItemButton, 'Save'), findsNothing);
+    expect(find.widgetWithText(MenuItemButton, 'Discard'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
     await tester.tap(discard);
     await tester.pumpAndSettle();
+    expect(find.text('Discard changes?'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('playbackPresetDiscardConfirm')),
     );
