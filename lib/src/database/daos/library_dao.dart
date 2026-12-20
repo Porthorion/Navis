@@ -4011,7 +4011,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final rows = await customSelect(
       songs
           ? 'SELECT id FROM songs WHERE artist_id IN ($marks) '
-                'AND server_deleted_at IS NULL '
+                'AND server_deleted_at IS NULL AND $_searchableSongSql '
                 'ORDER BY COALESCE(play_count, 0) DESC, '
                 '(starred IS NOT NULL) DESC, title, id'
           : 'SELECT id FROM albums WHERE artist_id IN ($marks) '
@@ -4030,6 +4030,29 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// least half of it, so the total stays within [limit].
   static int _initialsRoom(int limit, int found) =>
       math.max(limit - found, limit ~/ 2);
+
+  /// [found] name-match ids cut to leave [_initialsRoom], then the initials
+  /// rows of [artistIds] not already kept, then any cut name matches that
+  /// still fit. Excluding only the kept ids means a cut name match that is
+  /// also one of the artist's top rows comes back in its popularity slot.
+  Future<List<String>> _withInitialsRows(
+    List<String> found,
+    List<String> artistIds,
+    int limit, {
+    required bool songs,
+  }) async {
+    final room = _initialsRoom(limit, found.length);
+    final kept = found.take(math.max(0, limit - room)).toList();
+    final extra = await _idsOfArtists(artistIds, room, kept, songs: songs);
+    return [
+      ...kept,
+      ...extra,
+      ...found
+          .skip(kept.length)
+          .where((id) => !extra.contains(id))
+          .take(math.max(0, limit - kept.length - extra.length)),
+    ];
+  }
 
   /// Up to [kMaxInitialsMatches] artists whose initials include [query] (see
   /// [initialsQuery]), not in [found], by name. They go after the name
@@ -4089,17 +4112,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       albumsTable,
     );
     if (initialsArtistIds.isNotEmpty) {
-      final extra = await _idsOfArtists(
-        initialsArtistIds,
-        _initialsRoom(limit, ids.length),
+      final merged = await _withInitialsRows(
         ids,
+        initialsArtistIds,
+        limit,
         songs: false,
       );
-      ids.replaceRange(
-        math.min(ids.length, limit - extra.length),
-        ids.length,
-        extra,
-      );
+      ids
+        ..clear()
+        ..addAll(merged);
     }
     if (ids.isEmpty) return const <AlbumsTableData>[];
     final rows = {
@@ -4157,18 +4178,25 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
   }) async {
     final found = await searchCachedSongs(query, limit: limit);
     if (initialsArtistIds.isEmpty) return found;
-    final extra = await _idsOfArtists(
-      initialsArtistIds,
-      _initialsRoom(limit, found.length),
+    final ids = await _withInitialsRows(
       [for (final song in found) song.id],
+      initialsArtistIds,
+      limit,
       songs: true,
     );
-    if (extra.isEmpty) return found;
-    return [
-      ...found.take(limit - extra.length),
-      ...await (select(songsTable)..where((t) => t.id.isIn(extra))).get()
-        ..sort((a, b) => extra.indexOf(a.id).compareTo(extra.indexOf(b.id))),
+    final byId = {for (final song in found) song.id: song};
+    final missing = [
+      for (final id in ids)
+        if (!byId.containsKey(id)) id,
     ];
+    if (missing.isNotEmpty) {
+      for (final row in await (select(
+        songsTable,
+      )..where((t) => t.id.isIn(missing))).get()) {
+        byId[row.id] = row;
+      }
+    }
+    return [for (final id in ids) byId[id]!];
   }
 
   /// Search cached songs with ranked substring, token, and fuzzy matching.

@@ -203,6 +203,74 @@ void main() {
       expect([for (final r in rows) r.id], contains('s11'));
     });
 
+    test('a cut name match that is a top initials song is kept', () async {
+      await artists(['Red Hot Chili Peppers', 'Other Band Name']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      await database.libraryDao.upsertSongs([
+        for (var i = 0; i < 6; i++)
+          SongsTableCompanion.insert(
+            id: 'n$i',
+            title: 'rhcp song $i',
+            artistId: const Value('a1-Other Band Name'),
+            artistName: const Value('Other Band Name'),
+          ),
+        for (var i = 0; i < 6; i++)
+          SongsTableCompanion.insert(
+            id: 'y$i',
+            title: 'Track $i',
+            artistId: const Value(rhcpId),
+            artistName: const Value('Red Hot Chili Peppers'),
+            playCount: Value(100 - i),
+          ),
+      ]);
+      final ids = [
+        for (final s in await database.libraryDao.searchSongsLocal(
+          'rhcp',
+          limit: 7,
+          initialsArtistIds: [rhcpId],
+        ))
+          s.id,
+      ];
+      expect(ids.length, 7);
+      expect(ids.toSet().length, 7);
+      expect(ids, contains('y0'));
+    });
+
+    test('initials songs skip unsearchable provisional rows', () async {
+      await artists(['Red Hot Chili Peppers']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      // upsertSongs stores server rows as non-provisional: insert directly.
+      await database
+          .into(database.songsTable)
+          .insert(
+            SongsTableCompanion.insert(
+              id: 'prov',
+              title: 'Ghost',
+              artistId: const Value(rhcpId),
+              artistName: const Value('Red Hot Chili Peppers'),
+              isProvisional: const Value(true),
+              catalogAvailability: const Value('pendingRebuild'),
+            ),
+          );
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'real',
+          title: 'Snow',
+          artistId: const Value(rhcpId),
+          artistName: const Value('Red Hot Chili Peppers'),
+        ),
+      ]);
+      final ids = [
+        for (final s in await database.libraryDao.searchSongsLocal(
+          'rhcp',
+          initialsArtistIds: [rhcpId],
+        ))
+          s.id,
+      ];
+      expect(ids, isNot(contains('prov')));
+      expect(ids, contains('real'));
+    });
+
     test('finds an artist by its initials, below name matches', () async {
       await artists([
         'Cigarettes After Sex',
