@@ -3204,7 +3204,7 @@ actions keep today's rects. **Show Full Cover** (`nowPlayingFullCover`) swaps th
 bleed art for a centred square card on the usual backdrop (`_FullCoverCard`:
 `buildCurrentArt` with `ignoreArtShape`, 14 dp corners, no fade and no top
 scrim). `nowPlayingFullCoverSide` picks the side, `min(band width - 32, space
-above the title - top reserve - 24)`, where the reserve is the status bar
+above the title - top reserve - 48, 520)` (24 dp clear above and below), where the reserve is the status bar
 inset plus 28 dp (56 for radio and the tablet, whose top bar holds cast and
 chevron); the card is centred in that room, below 150 dp it returns null and the
 banner is drawn. **Card Effect** (`nowPlayingCardEffect`): Shadow is black 35 %,
@@ -3212,7 +3212,7 @@ blur 24, y 8; Glow is a no-offset halo in the cover's average colour from the
 colour field (`backgroundCoverColourFieldProvider`), alpha
 `nowPlayingGlowAlpha(luminance)` falling from 0.55 to 0.15 as the cover
 lightens, blur `nowPlayingGlowBlur` capped at 32 and at the air under the card
-so it cannot reach the title; no halo until the cover is sampled.
+so it cannot reach the title; until the cover is sampled Glow draws the Shadow.
 **Push Status Bar Down** (`nowPlayingPushStatusBar`, banner and card): the band
 widget keeps its rect and puts `MediaQuery.paddingOf(context).top` of strip
 (`nowPlayingStatusStrip`) above its content (`nowPlayingCoverFirstContent`);

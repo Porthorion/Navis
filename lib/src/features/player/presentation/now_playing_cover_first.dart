@@ -192,7 +192,7 @@ class _FullCoverCard extends ConsumerWidget {
           ]
         : const <BoxShadow>[
             BoxShadow(
-              color: Color(0x59000000),
+              color: Color.fromARGB(0x59, 0, 0, 0),
               blurRadius: 24,
               offset: Offset(0, 8),
             ),

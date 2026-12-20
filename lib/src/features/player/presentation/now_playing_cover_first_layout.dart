@@ -80,4 +80,4 @@ double nowPlayingGlowBlur(double airBelow) => airBelow.clamp(0.0, 32.0);
 Color nowPlayingStatusStripColour(CoverColourField? field, Color surface) =>
     field == null
     ? surface
-    : Color.lerp(field.topRowAverage, const Color(0xFF000000), 0.6)!;
+    : Color.lerp(field.topRowAverage, const Color.fromARGB(255, 0, 0, 0), 0.6)!;
