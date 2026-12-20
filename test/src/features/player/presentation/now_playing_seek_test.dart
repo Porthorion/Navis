@@ -115,6 +115,7 @@ Future<_Rig> _pump(
   bool castingEnabled = false,
   bool desktop = false,
   String layout = 'classic',
+  String waveform = 'off',
 }) async {
   setAdaptiveTestViewport(tester, size);
   final handler = _Handler();
@@ -151,6 +152,7 @@ Future<_Rig> _pump(
         AsyncData(
           AppSettingsModel.defaults().copyWith(
             nowPlayingLayout: layout,
+            waveformSeekBar: waveform,
             nowPlayingBackground: NowPlayingBackground.tinted,
           ),
         ),
@@ -399,6 +401,23 @@ void main() {
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
+
+    testWidgets('the waveform row is 36 dp on a phone, from the gate alone', (
+      tester,
+    ) async {
+      await _pump(tester, waveform: 'always');
+      expect(tester.getSize(_sliderKey).height, 36);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the waveform row is 44 dp on desktop', (tester) async {
+      await _pump(
+        tester,
+        waveform: 'always',
+        desktop: true,
+        size: const Size(1440, 900),
+      );
+      expect(tester.getSize(_sliderKey).height, 44);
+    }, skip: !sqliteAvailable);
 
     testWidgets('the slider thickens while dragging', (tester) async {
       await _pump(tester);

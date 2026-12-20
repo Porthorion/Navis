@@ -384,6 +384,7 @@ List<Override> snAuthenticatedShellOverrides({
     initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
     desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
     networkTypeProvider.overrideWithValue(NetworkType.wifi),
+    nativeNetworkMeteredProvider.overrideWith((ref) async => true),
     desktopShortcutBindingsProvider.overrideWith(
       SnStaticDesktopShortcutBindingsNotifier.new,
     ),

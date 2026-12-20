@@ -89,12 +89,34 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     super.dispose();
   }
 
+  /// 36 dp on phones, 44 dp on tablets and desktop; null keeps the line.
+  NowPlayingWaveform? _waveform() {
+    if (!ref.watch(waveformGateProvider.select((g) => g.showWaveform))) {
+      return null;
+    }
+    final settings = ref.watch(
+      appSettingsProvider.select(
+        (s) => (
+          style: s.asData?.value.waveformStyle ?? 'bars',
+          handle: s.asData?.value.waveformShowHandle ?? false,
+        ),
+      ),
+    );
+    return NowPlayingWaveform(
+      height: resolveAdaptiveContextFor(context).isPhoneFormFactor ? 36 : 44,
+      peaks: ref.watch(currentWaveformProvider.select((s) => s.peaks)),
+      style: settings.style,
+      showHandle: settings.handle,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => NowPlayingSeekBar(
     vm: widget.vm,
     inlineTimes: widget.inlineTimes,
     showRemaining: widget.remaining,
     scrub: widget.scrub,
+    waveform: _waveform(),
     unavailableReason: !widget.vm.canSeek && !widget.vm.isRadio
         ? AppLocalizations.of(context)!.castSeekUnsupported
         : null,

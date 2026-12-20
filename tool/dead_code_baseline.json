@@ -93,12 +93,6 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
-      "name": "WaveformPeaks.downsample",
-      "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/player/data/waveform/waveform_peaks.dart",
       "name": "bucketPcm16",
       "reason": "deliberate: #1359 phase 1 API, wired by the engine and controller phases of the same PR"
     },

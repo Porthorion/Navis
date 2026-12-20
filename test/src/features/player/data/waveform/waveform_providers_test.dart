@@ -131,6 +131,7 @@ void main() {
   /// `AppShell` listens to) keeps the controller alive, as in the real app.
   ProviderContainer build({String mode = 'always', bool appWiring = false}) {
     final container = createNowPlayingContainer(
+      stubNetwork: false,
       overrides: [
         waveformStoreProvider.overrideWithValue(store),
         waveformStartDelayProvider.overrideWithValue(
