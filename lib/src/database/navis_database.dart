@@ -868,13 +868,20 @@ class NavisDatabase extends _$NavisDatabase {
     }
   }
 
-  /// Player Separation (#1325): one `app_settings` column, no backfill (the
-  /// default is the upgrade value). Re-running changes nothing.
+  /// Player Separation and Floating Nav Labels (#1325): two `app_settings`
+  /// columns, no backfill (the default is the upgrade value). Re-running
+  /// changes nothing.
   Future<void> from133To134(Migrator migrator) async {
     if (!await _columnExists('app_settings', 'player_separation')) {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.playerSeparation,
+      );
+    }
+    if (!await _columnExists('app_settings', 'floating_nav_labels')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.floatingNavLabels,
       );
     }
   }

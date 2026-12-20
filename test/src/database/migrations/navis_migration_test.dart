@@ -4577,7 +4577,7 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
-  group('133 to 134 player separation', () {
+  group('133 to 134 player separation and nav labels', () {
     Future<File> fixture133({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v134_');
       addTearDown(() => directory.delete(recursive: true));
@@ -4589,6 +4589,9 @@ CREATE TABLE scrobble_queue (
       try {
         if (dropColumn) {
           raw.execute('ALTER TABLE app_settings DROP COLUMN player_separation');
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN floating_nav_labels',
+          );
         }
         raw.execute('PRAGMA user_version = 133');
       } finally {
@@ -4597,10 +4600,12 @@ CREATE TABLE scrobble_queue (
       return file;
     }
 
-    test('fresh profiles get None', () async {
+    test('fresh profiles get None and With Labels', () async {
       final db = createTestDatabase();
       addTearDown(db.close);
-      expect((await db.appSettingsDao.getSettings())!.playerSeparation, 'none');
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'none');
+      expect(settings.floatingNavLabels, 'labels');
     });
 
     test('upgrading adds the column as None, keeps values', () async {
@@ -4608,6 +4613,7 @@ CREATE TABLE scrobble_queue (
       addTearDown(db.close);
       final settings = (await db.appSettingsDao.getSettings())!;
       expect(settings.playerSeparation, 'none');
+      expect(settings.floatingNavLabels, 'labels');
       expect(settings.hapticsEnabled, isFalse);
       expect(
         (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
@@ -4622,11 +4628,11 @@ CREATE TABLE scrobble_queue (
       final db = createTestDatabase(file: await fixture133(dropColumn: false));
       addTearDown(db.close);
       await db.appSettingsDao.updatePlayerSeparation('plate');
+      await db.appSettingsDao.updateFloatingNavLabels('icons');
       await db.from133To134(Migrator(db));
-      expect(
-        (await db.appSettingsDao.getSettings())!.playerSeparation,
-        'plate',
-      );
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'plate');
+      expect(settings.floatingNavLabels, 'icons');
     });
   }, skip: !sqliteAvailable);
 

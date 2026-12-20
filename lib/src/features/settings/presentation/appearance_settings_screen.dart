@@ -271,6 +271,35 @@ class _NavBarStyleOption extends StatelessWidget {
   }
 }
 
+/// Floating Nav Labels: the capsule's tabs with labels, or icons only.
+class _FloatingNavLabelsOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceFloatingNavLabelsLabel,
+      description: l10n.appearanceFloatingNavLabelsSub,
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('floatingNavLabelsSelector'),
+        value: AppSettingsModel.floatingNavLabelModes.contains(value)
+            ? value
+            : 'labels',
+        segments: <(String, String, Widget?)>[
+          ('labels', l10n.appearanceFloatingNavLabelsLabels, null),
+          ('icons', l10n.appearanceFloatingNavLabelsIcons, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 /// Player Separation: how the merged nav bar and mini player rows divide.
 class _PlayerSeparationOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
@@ -1037,6 +1066,25 @@ class _AppearancePageBody extends ConsumerWidget {
                 onChanged: dao.updateNavBarStyle,
               ),
             ),
+            if (showsFloatingNavLabelsRow(
+              context,
+              navBarStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                ),
+              ),
+            ))
+              SettingsSearchTarget(
+                item: SettingsSearchItem.floatingNavLabels,
+                child: _FloatingNavLabelsOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+                    ),
+                  ),
+                  onChanged: dao.updateFloatingNavLabels,
+                ),
+              ),
             if (showsPlayerSeparationRow(
               context,
               navBarStyle: ref.watch(

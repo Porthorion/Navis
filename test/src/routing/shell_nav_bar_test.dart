@@ -13,6 +13,8 @@ Future<void> _pump(
   WidgetTester tester, {
   required NavBarStyle? style,
   String shape = 'rounded',
+  bool iconsOnly = false,
+  bool merged = false,
   double textScale = 1.0,
   TextDirection direction = TextDirection.ltr,
   Size size = const Size(360, 800),
@@ -37,6 +39,8 @@ Future<void> _pump(
         bottomNavigationBar: ShellNavBar(
           style: style,
           shape: shape,
+          iconsOnly: iconsOnly,
+          merged: merged,
           selectedIndex: 1,
           onSelected: (_) {},
           destinations: <NavigationDestination>[
@@ -51,6 +55,32 @@ Future<void> _pump(
 }
 
 void main() {
+  for (final (merged, height) in <(bool, double)>[(false, 52), (true, 48)]) {
+    testWidgets('capsule Icons Only (merged: $merged): $height dp bar, dot, '
+        'no labels, labels kept as semantics', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        style: NavBarStyle.capsule,
+        iconsOnly: true,
+        merged: merged,
+      );
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysHide);
+      expect(bar.height, height);
+      expect(tester.getSize(find.byType(NavigationBar)).height, height);
+      // The selected tab carries the dot.
+      expect(
+        find.byKey(const ValueKey<String>('navIconOnlyDot')),
+        findsOneWidget,
+      );
+      for (final l in _labels) {
+        expect(find.bySemanticsLabel(RegExp(l)), findsWidgets);
+      }
+      handle.dispose();
+    });
+  }
+
   for (final (style, behavior, height)
       in <(NavBarStyle, NavigationDestinationLabelBehavior, double)>[
         (

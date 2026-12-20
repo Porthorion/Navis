@@ -566,6 +566,14 @@ FocusNode _searchResultsFocusNode() => FocusNode(
                 ),
               ),
             ),
+            capsuleNav: showsFloatingNavLabelsRow(
+              context,
+              navBarStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                ),
+              ),
+            ),
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),

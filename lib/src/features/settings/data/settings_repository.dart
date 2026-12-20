@@ -510,6 +510,10 @@ class SettingsRepository {
         row.playerSeparation,
         AppSettingsModel.playerSeparations,
       ),
+      floatingNavLabels: _choice(
+        row.floatingNavLabels,
+        AppSettingsModel.floatingNavLabelModes,
+      ),
       navHideOnScroll: row.navHideOnScroll,
       showRemoteSearchResults: row.showRemoteSearchResults,
       mutedNotices: AppSettingsModel.mutedNoticesFromStored(row.mutedNotices),

@@ -1627,8 +1627,22 @@ class _AppShellState extends ConsumerState<AppShell>
           miniPlayerStyle: dockStyle.name,
         );
     final pageCardWithPlayer = mergedDock && !mergedObject;
+    // Floating Nav Labels: Icons Only drops the label row (52 dp alone, 48 dp
+    // as the merged nav row).
+    final navIconsOnly =
+        navStyle == NavBarStyle.capsule &&
+        ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+              ),
+            ) ==
+            'icons';
     final mergedNavRow = mergedObject
-        ? navBarGeometry(NavBarStyle.capsule).barHeight
+        ? navBarGeometry(
+            NavBarStyle.capsule,
+            iconsOnly: navIconsOnly,
+            merged: true,
+          ).barHeight
         : 0.0;
     // Hide on Scroll rides the phone bar only, and never with a screen reader.
     final hideOnScroll = ref.watch(
@@ -3466,6 +3480,8 @@ class _AppShellState extends ConsumerState<AppShell>
                             child: ShellNavBar(
                               style: navStyle,
                               shape: ref.watch(miniPlayerArtShapeProvider),
+                              iconsOnly: navIconsOnly,
+                              merged: mergedObject,
                               selectedIndex: selectedIndex,
                               onSelected: onDestinationSelected,
                               destinations: <NavigationDestination>[

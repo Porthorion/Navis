@@ -129,6 +129,7 @@ void main() {
     String? navBarStyle,
     bool? navHideOnScroll,
     String? playerSeparation,
+    String? floatingNavLabels,
     String? waveformSeekBar,
     String? waveformStyle,
     bool performanceActive = false,
@@ -164,6 +165,7 @@ void main() {
       navBarStyle: navBarStyle,
       navHideOnScroll: navHideOnScroll,
       playerSeparation: playerSeparation,
+      floatingNavLabels: floatingNavLabels,
       waveformSeekBar: waveformSeekBar,
       waveformStyle: waveformStyle,
       nowPlayingLayout: nowPlayingLayout ?? 'classic',
@@ -2989,6 +2991,9 @@ void main() {
     final separation = find.byKey(
       const ValueKey<String>('playerSeparationSelector'),
     );
+    final navLabels = find.byKey(
+      const ValueKey<String>('floatingNavLabelsSelector'),
+    );
 
     Future<dynamic> stored(WidgetTester tester, ProviderContainer c) async {
       await tester.runAsync(
@@ -3083,6 +3088,7 @@ void main() {
         expect(selector, findsNothing);
         expect(hideSwitch, findsNothing);
         expect(separation, findsNothing);
+        expect(navLabels, findsNothing);
         expect(
           find.text(l10n.appearanceNavBarStyleLabel, skipOffstage: false),
           findsNothing,
@@ -3117,6 +3123,45 @@ void main() {
         expect(separation, findsNothing);
       });
     }
+
+    testWidgets('capsule: Floating Nav Labels is With Labels, Icons Only with '
+        'With Labels selected, and Compact mini player keeps it', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        miniPlayerStyle: 'compact',
+      );
+      expect(find.text(l10n.appearanceFloatingNavLabelsLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(navLabels);
+      expect(button.segments.map((s) => s.value), ['labels', 'icons']);
+      expect(button.selected, {'labels'});
+    });
+
+    for (final nav in <String>['slim', 'iconOnly']) {
+      testWidgets('$nav: Floating Nav Labels is absent', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          navBarStyle: nav,
+        );
+        expect(selector, findsOneWidget);
+        expect(navLabels, findsNothing);
+      });
+    }
+
+    testWidgets('tapping Icons Only writes icons', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      final c = await pumpAppearance(tester, page: AppearancePage.layout);
+      await tester.tap(
+        find.descendant(of: navLabels, matching: find.text('Icons Only')),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.floatingNavLabels, 'icons');
+    });
 
     testWidgets('tapping Plate writes plate', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 2800));

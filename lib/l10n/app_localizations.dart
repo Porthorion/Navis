@@ -1324,6 +1324,12 @@ abstract class AppLocalizations {
   /// **'merged mini player nav bar divider plate none line separator floating capsule'**
   String get settingsSearchKeywordsPlayerSeparation;
 
+  /// No description provided for @settingsSearchKeywordsFloatingNavLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'floating capsule navigation bar labels icons only text tabs dot'**
+  String get settingsSearchKeywordsFloatingNavLabels;
+
   /// No description provided for @settingsSearchKeywordsNavBarStyle.
   ///
   /// In en, this message translates to:
@@ -9632,6 +9638,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'None'**
   String get appearancePlayerSeparationNone;
+
+  /// No description provided for @appearanceFloatingNavLabelsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating Nav Labels'**
+  String get appearanceFloatingNavLabelsLabel;
+
+  /// No description provided for @appearanceFloatingNavLabelsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a label under every tab, or only the icons with a dot under the current one.'**
+  String get appearanceFloatingNavLabelsSub;
+
+  /// No description provided for @appearanceFloatingNavLabelsLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'With Labels'**
+  String get appearanceFloatingNavLabelsLabels;
+
+  /// No description provided for @appearanceFloatingNavLabelsIcons.
+  ///
+  /// In en, this message translates to:
+  /// **'Icons Only'**
+  String get appearanceFloatingNavLabelsIcons;
 
   /// No description provided for @appearanceWaveformSeekBarLabel.
   ///

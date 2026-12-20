@@ -714,6 +714,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'merged mini player nav bar divider plate none line separator floating capsule';
 
   @override
+  String get settingsSearchKeywordsFloatingNavLabels =>
+      'floating capsule navigation bar labels icons only text tabs dot';
+
+  @override
   String get settingsSearchKeywordsNavBarStyle =>
       'navigation bar tabs bottom icon only slim capsule floating docked';
 
@@ -6102,6 +6106,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearancePlayerSeparationNone => 'None';
+
+  @override
+  String get appearanceFloatingNavLabelsLabel => 'Floating Nav Labels';
+
+  @override
+  String get appearanceFloatingNavLabelsSub =>
+      'Show a label under every tab, or only the icons with a dot under the current one.';
+
+  @override
+  String get appearanceFloatingNavLabelsLabels => 'With Labels';
+
+  @override
+  String get appearanceFloatingNavLabelsIcons => 'Icons Only';
 
   @override
   String get appearanceWaveformSeekBarLabel => 'Waveform Seek Bar';

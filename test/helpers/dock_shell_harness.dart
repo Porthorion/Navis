@@ -112,6 +112,7 @@ List<Override> dockOverrides(
   String navBarStyle = 'capsule',
   bool navHideOnScroll = false,
   String playerSeparation = 'none',
+  String navLabels = 'labels',
   String shape = 'rounded',
   Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
@@ -176,6 +177,7 @@ List<Override> dockOverrides(
         navBarStyle: navBarStyle,
         navHideOnScroll: navHideOnScroll,
         playerSeparation: playerSeparation,
+        floatingNavLabels: navLabels,
         miniPlayerArtShape: shape,
       ),
     ),
@@ -203,6 +205,7 @@ Future<ProviderContainer> pumpDockShell(
   bool accessibleNavigation = false,
   bool hideOnScroll = false,
   String separation = 'none',
+  String navLabels = 'labels',
   String shape = 'rounded',
   Stream<PlaybackSnapshot>? playbackStream,
 }) async {
@@ -236,6 +239,7 @@ Future<ProviderContainer> pumpDockShell(
         navBarStyle: navStyle,
         navHideOnScroll: hideOnScroll,
         playerSeparation: separation,
+        navLabels: navLabels,
         shape: shape,
         playbackStream: playbackStream,
       ),

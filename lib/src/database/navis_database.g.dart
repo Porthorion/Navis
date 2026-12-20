@@ -2572,6 +2572,19 @@ class $AppSettingsTableTable extends AppSettingsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('none'),
   );
+  static const VerificationMeta _floatingNavLabelsMeta = const VerificationMeta(
+    'floatingNavLabels',
+  );
+  @override
+  late final GeneratedColumn<String> floatingNavLabels =
+      GeneratedColumn<String>(
+        'floating_nav_labels',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('labels'),
+      );
   static const VerificationMeta _navHideOnScrollMeta = const VerificationMeta(
     'navHideOnScroll',
   );
@@ -2905,6 +2918,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     miniPlayerStyle,
     navBarStyle,
     playerSeparation,
+    floatingNavLabels,
     navHideOnScroll,
     showRemoteSearchResults,
     waveformSeekBar,
@@ -4139,6 +4153,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('floating_nav_labels')) {
+      context.handle(
+        _floatingNavLabelsMeta,
+        floatingNavLabels.isAcceptableOrUnknown(
+          data['floating_nav_labels']!,
+          _floatingNavLabelsMeta,
+        ),
+      );
+    }
     if (data.containsKey('nav_hide_on_scroll')) {
       context.handle(
         _navHideOnScrollMeta,
@@ -4830,6 +4853,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}player_separation'],
       )!,
+      floatingNavLabels: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}floating_nav_labels'],
+      )!,
       navHideOnScroll: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}nav_hide_on_scroll'],
@@ -5311,6 +5338,9 @@ class AppSettingsTableData extends DataClass
   /// 'divider' or 'plate'. Default 'none' for everyone, upgraders too.
   final String playerSeparation;
 
+  /// Floating Capsule nav labels: 'labels' (default) or 'icons' (Icons Only).
+  final String floatingNavLabels;
+
   /// Hide the phone nav bar while scrolling down. Default off.
   final bool navHideOnScroll;
 
@@ -5500,6 +5530,7 @@ class AppSettingsTableData extends DataClass
     required this.miniPlayerStyle,
     required this.navBarStyle,
     required this.playerSeparation,
+    required this.floatingNavLabels,
     required this.navHideOnScroll,
     required this.showRemoteSearchResults,
     required this.waveformSeekBar,
@@ -5752,6 +5783,7 @@ class AppSettingsTableData extends DataClass
     map['mini_player_style'] = Variable<String>(miniPlayerStyle);
     map['nav_bar_style'] = Variable<String>(navBarStyle);
     map['player_separation'] = Variable<String>(playerSeparation);
+    map['floating_nav_labels'] = Variable<String>(floatingNavLabels);
     map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll);
     map['show_remote_search_results'] = Variable<bool>(showRemoteSearchResults);
     map['waveform_seek_bar'] = Variable<String>(waveformSeekBar);
@@ -5967,6 +5999,7 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: Value(miniPlayerStyle),
       navBarStyle: Value(navBarStyle),
       playerSeparation: Value(playerSeparation),
+      floatingNavLabels: Value(floatingNavLabels),
       navHideOnScroll: Value(navHideOnScroll),
       showRemoteSearchResults: Value(showRemoteSearchResults),
       waveformSeekBar: Value(waveformSeekBar),
@@ -6250,6 +6283,7 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
       navBarStyle: serializer.fromJson<String>(json['navBarStyle']),
       playerSeparation: serializer.fromJson<String>(json['playerSeparation']),
+      floatingNavLabels: serializer.fromJson<String>(json['floatingNavLabels']),
       navHideOnScroll: serializer.fromJson<bool>(json['navHideOnScroll']),
       showRemoteSearchResults: serializer.fromJson<bool>(
         json['showRemoteSearchResults'],
@@ -6480,6 +6514,7 @@ class AppSettingsTableData extends DataClass
       'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
       'navBarStyle': serializer.toJson<String>(navBarStyle),
       'playerSeparation': serializer.toJson<String>(playerSeparation),
+      'floatingNavLabels': serializer.toJson<String>(floatingNavLabels),
       'navHideOnScroll': serializer.toJson<bool>(navHideOnScroll),
       'showRemoteSearchResults': serializer.toJson<bool>(
         showRemoteSearchResults,
@@ -6638,6 +6673,7 @@ class AppSettingsTableData extends DataClass
     String? miniPlayerStyle,
     String? navBarStyle,
     String? playerSeparation,
+    String? floatingNavLabels,
     bool? navHideOnScroll,
     bool? showRemoteSearchResults,
     String? waveformSeekBar,
@@ -6868,6 +6904,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
     navBarStyle: navBarStyle ?? this.navBarStyle,
     playerSeparation: playerSeparation ?? this.playerSeparation,
+    floatingNavLabels: floatingNavLabels ?? this.floatingNavLabels,
     navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
     showRemoteSearchResults:
         showRemoteSearchResults ?? this.showRemoteSearchResults,
@@ -7291,6 +7328,9 @@ class AppSettingsTableData extends DataClass
       playerSeparation: data.playerSeparation.present
           ? data.playerSeparation.value
           : this.playerSeparation,
+      floatingNavLabels: data.floatingNavLabels.present
+          ? data.floatingNavLabels.value
+          : this.floatingNavLabels,
       navHideOnScroll: data.navHideOnScroll.present
           ? data.navHideOnScroll.value
           : this.navHideOnScroll,
@@ -7487,6 +7527,7 @@ class AppSettingsTableData extends DataClass
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('navBarStyle: $navBarStyle, ')
           ..write('playerSeparation: $playerSeparation, ')
+          ..write('floatingNavLabels: $floatingNavLabels, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
           ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
           ..write('waveformSeekBar: $waveformSeekBar, ')
@@ -7645,6 +7686,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerStyle,
     navBarStyle,
     playerSeparation,
+    floatingNavLabels,
     navHideOnScroll,
     showRemoteSearchResults,
     waveformSeekBar,
@@ -7811,6 +7853,7 @@ class AppSettingsTableData extends DataClass
           other.miniPlayerStyle == this.miniPlayerStyle &&
           other.navBarStyle == this.navBarStyle &&
           other.playerSeparation == this.playerSeparation &&
+          other.floatingNavLabels == this.floatingNavLabels &&
           other.navHideOnScroll == this.navHideOnScroll &&
           other.showRemoteSearchResults == this.showRemoteSearchResults &&
           other.waveformSeekBar == this.waveformSeekBar &&
@@ -7966,6 +8009,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String> miniPlayerStyle;
   final Value<String> navBarStyle;
   final Value<String> playerSeparation;
+  final Value<String> floatingNavLabels;
   final Value<bool> navHideOnScroll;
   final Value<bool> showRemoteSearchResults;
   final Value<String> waveformSeekBar;
@@ -8119,6 +8163,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerStyle = const Value.absent(),
     this.navBarStyle = const Value.absent(),
     this.playerSeparation = const Value.absent(),
+    this.floatingNavLabels = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
     this.showRemoteSearchResults = const Value.absent(),
     this.waveformSeekBar = const Value.absent(),
@@ -8273,6 +8318,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerStyle = const Value.absent(),
     this.navBarStyle = const Value.absent(),
     this.playerSeparation = const Value.absent(),
+    this.floatingNavLabels = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
     this.showRemoteSearchResults = const Value.absent(),
     this.waveformSeekBar = const Value.absent(),
@@ -8427,6 +8473,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? miniPlayerStyle,
     Expression<String>? navBarStyle,
     Expression<String>? playerSeparation,
+    Expression<String>? floatingNavLabels,
     Expression<bool>? navHideOnScroll,
     Expression<bool>? showRemoteSearchResults,
     Expression<String>? waveformSeekBar,
@@ -8650,6 +8697,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
       if (navBarStyle != null) 'nav_bar_style': navBarStyle,
       if (playerSeparation != null) 'player_separation': playerSeparation,
+      if (floatingNavLabels != null) 'floating_nav_labels': floatingNavLabels,
       if (navHideOnScroll != null) 'nav_hide_on_scroll': navHideOnScroll,
       if (showRemoteSearchResults != null)
         'show_remote_search_results': showRemoteSearchResults,
@@ -8815,6 +8863,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String>? miniPlayerStyle,
     Value<String>? navBarStyle,
     Value<String>? playerSeparation,
+    Value<String>? floatingNavLabels,
     Value<bool>? navHideOnScroll,
     Value<bool>? showRemoteSearchResults,
     Value<String>? waveformSeekBar,
@@ -9006,6 +9055,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
       playerSeparation: playerSeparation ?? this.playerSeparation,
+      floatingNavLabels: floatingNavLabels ?? this.floatingNavLabels,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
       showRemoteSearchResults:
           showRemoteSearchResults ?? this.showRemoteSearchResults,
@@ -9539,6 +9589,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (playerSeparation.present) {
       map['player_separation'] = Variable<String>(playerSeparation.value);
     }
+    if (floatingNavLabels.present) {
+      map['floating_nav_labels'] = Variable<String>(floatingNavLabels.value);
+    }
     if (navHideOnScroll.present) {
       map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll.value);
     }
@@ -9749,6 +9802,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('navBarStyle: $navBarStyle, ')
           ..write('playerSeparation: $playerSeparation, ')
+          ..write('floatingNavLabels: $floatingNavLabels, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
           ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
           ..write('waveformSeekBar: $waveformSeekBar, ')
@@ -39741,6 +39795,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String> miniPlayerStyle,
       Value<String> navBarStyle,
       Value<String> playerSeparation,
+      Value<String> floatingNavLabels,
       Value<bool> navHideOnScroll,
       Value<bool> showRemoteSearchResults,
       Value<String> waveformSeekBar,
@@ -39896,6 +39951,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String> miniPlayerStyle,
       Value<String> navBarStyle,
       Value<String> playerSeparation,
+      Value<String> floatingNavLabels,
       Value<bool> navHideOnScroll,
       Value<bool> showRemoteSearchResults,
       Value<String> waveformSeekBar,
@@ -40606,6 +40662,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get playerSeparation => $composableBuilder(
     column: $table.playerSeparation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get floatingNavLabels => $composableBuilder(
+    column: $table.floatingNavLabels,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -41382,6 +41443,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get floatingNavLabels => $composableBuilder(
+    column: $table.floatingNavLabels,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get navHideOnScroll => $composableBuilder(
     column: $table.navHideOnScroll,
     builder: (column) => ColumnOrderings(column),
@@ -42145,6 +42211,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get floatingNavLabels => $composableBuilder(
+    column: $table.floatingNavLabels,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get navHideOnScroll => $composableBuilder(
     column: $table.navHideOnScroll,
     builder: (column) => column,
@@ -42399,6 +42470,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> navBarStyle = const Value.absent(),
                 Value<String> playerSeparation = const Value.absent(),
+                Value<String> floatingNavLabels = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
                 Value<bool> showRemoteSearchResults = const Value.absent(),
                 Value<String> waveformSeekBar = const Value.absent(),
@@ -42554,6 +42626,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerStyle: miniPlayerStyle,
                 navBarStyle: navBarStyle,
                 playerSeparation: playerSeparation,
+                floatingNavLabels: floatingNavLabels,
                 navHideOnScroll: navHideOnScroll,
                 showRemoteSearchResults: showRemoteSearchResults,
                 waveformSeekBar: waveformSeekBar,
@@ -42715,6 +42788,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> navBarStyle = const Value.absent(),
                 Value<String> playerSeparation = const Value.absent(),
+                Value<String> floatingNavLabels = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
                 Value<bool> showRemoteSearchResults = const Value.absent(),
                 Value<String> waveformSeekBar = const Value.absent(),
@@ -42870,6 +42944,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerStyle: miniPlayerStyle,
                 navBarStyle: navBarStyle,
                 playerSeparation: playerSeparation,
+                floatingNavLabels: floatingNavLabels,
                 navHideOnScroll: navHideOnScroll,
                 showRemoteSearchResults: showRemoteSearchResults,
                 waveformSeekBar: waveformSeekBar,

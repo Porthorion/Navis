@@ -2977,6 +2977,13 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   and Floating mini player (`showsPlayerSeparationRow`, one gate next to
   `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
   Looks. The shell does not read it yet (the merged object lands in a later phase).
+- **Floating Nav Labels (#1325, schema 134).** `floatingNavLabels` (`labels` default,
+  `icons`; column `floating_nav_labels`, added by the same `from133To134`) drops the
+  Floating Capsule's labels for the Icon Only dot. `navBarGeometry(capsule,
+  iconsOnly:, merged:)`: bar 64 dp with labels, 52 dp Icons Only alone, 48 dp as the
+  merged nav row (object 64 + 48 = 112, tabs keep 48 dp targets). Row only with the
+  capsule nav on a phone (`showsFloatingNavLabelsRow`; search availability
+  `capsuleNav`). Layout only, not in Looks.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure

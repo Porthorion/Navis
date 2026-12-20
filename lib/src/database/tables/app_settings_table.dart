@@ -524,6 +524,10 @@ class AppSettingsTable extends Table {
   TextColumn get playerSeparation =>
       text().withDefault(const Constant('none'))();
 
+  /// Floating Capsule nav labels: 'labels' (default) or 'icons' (Icons Only).
+  TextColumn get floatingNavLabels =>
+      text().withDefault(const Constant('labels'))();
+
   /// Hide the phone nav bar while scrolling down. Default off.
   BoolColumn get navHideOnScroll =>
       boolean().withDefault(const Constant(false))();
