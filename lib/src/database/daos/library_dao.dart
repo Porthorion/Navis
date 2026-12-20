@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
@@ -3996,6 +3997,63 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     return [for (final id in ids) rows[id]!];
   }
 
+  /// The ids of the albums (or songs, [songs]) of [artistIds], not in
+  /// [found], at most [limit]. Albums newest first, songs most played (then
+  /// starred) first, then by title.
+  Future<List<String>> _idsOfArtists(
+    List<String> artistIds,
+    int limit,
+    List<String> found, {
+    required bool songs,
+  }) async {
+    if (artistIds.isEmpty || limit < 1) return const <String>[];
+    final marks = List.filled(artistIds.length, '?').join(',');
+    final rows = await customSelect(
+      songs
+          ? 'SELECT id FROM songs WHERE artist_id IN ($marks) '
+                'AND server_deleted_at IS NULL AND $_searchableSongSql '
+                'ORDER BY COALESCE(play_count, 0) DESC, '
+                '(starred IS NOT NULL) DESC, title, id'
+          : 'SELECT id FROM albums WHERE artist_id IN ($marks) '
+                'AND is_provisional = 0 '
+                'ORDER BY COALESCE(play_count, 0) DESC, year DESC, name',
+      variables: [for (final id in artistIds) Variable<String>(id)],
+      readsFrom: {songs ? songsTable : albumsTable},
+    ).get();
+    return [
+      for (final row in rows)
+        if (!found.contains(row.read<String>('id'))) row.read<String>('id'),
+    ].take(limit).toList();
+  }
+
+  /// How many initials rows fit beside [found] name matches in [limit]: at
+  /// least half of it, so the total stays within [limit].
+  static int _initialsRoom(int limit, int found) =>
+      math.max(limit - found, limit ~/ 2);
+
+  /// [found] name-match ids cut to leave [_initialsRoom], then the initials
+  /// rows of [artistIds] not already kept, then any cut name matches that
+  /// still fit. Excluding only the kept ids means a cut name match that is
+  /// also one of the artist's top rows comes back in its popularity slot.
+  Future<List<String>> _withInitialsRows(
+    List<String> found,
+    List<String> artistIds,
+    int limit, {
+    required bool songs,
+  }) async {
+    final room = _initialsRoom(limit, found.length);
+    final kept = found.take(math.max(0, limit - room)).toList();
+    final extra = await _idsOfArtists(artistIds, room, kept, songs: songs);
+    return [
+      ...kept,
+      ...extra,
+      ...found
+          .skip(kept.length)
+          .where((id) => !extra.contains(id))
+          .take(math.max(0, limit - kept.length - extra.length)),
+    ];
+  }
+
   /// Up to [kMaxInitialsMatches] artists whose initials include [query] (see
   /// [initialsQuery]), not in [found], by name. They go after the name
   /// matches whatever [searchArtistsLocal]'s limit. Derived at query time, no
@@ -4025,9 +4083,14 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// [searchArtistsLocal]. Decision: every album-name match (exact, prefix,
   /// substring) ranks ahead of every artist-name-only match; ties keep year
   /// descending, then name.
+  ///
+  /// [initialsArtistIds] are artists the query abbreviates (they must be in
+  /// the artist results): their albums are appended, the total staying within
+  /// [limit].
   Future<List<AlbumsTableData>> searchAlbumsLocal(
     String query, {
     int limit = 20,
+    List<String> initialsArtistIds = const <String>[],
   }) async {
     final folded = foldSearchLetters(query.trim().toLowerCase());
     if (folded.isEmpty || limit < 1) return const <AlbumsTableData>[];
@@ -4048,6 +4111,17 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       limit,
       albumsTable,
     );
+    if (initialsArtistIds.isNotEmpty) {
+      final merged = await _withInitialsRows(
+        ids,
+        initialsArtistIds,
+        limit,
+        songs: false,
+      );
+      ids
+        ..clear()
+        ..addAll(merged);
+    }
     if (ids.isEmpty) return const <AlbumsTableData>[];
     final rows = {
       for (final row in await (select(
@@ -4093,11 +4167,36 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
   }
 
   /// Search songs by title, artist name, or album name using cached metadata.
+  ///
+  /// [initialsArtistIds] are artists the query abbreviates (they must be in
+  /// the artist results): their most played songs are appended, the total
+  /// staying within [limit].
   Future<List<SongsTableData>> searchSongsLocal(
     String query, {
     int limit = 20,
-  }) {
-    return searchCachedSongs(query, limit: limit);
+    List<String> initialsArtistIds = const <String>[],
+  }) async {
+    final found = await searchCachedSongs(query, limit: limit);
+    if (initialsArtistIds.isEmpty) return found;
+    final ids = await _withInitialsRows(
+      [for (final song in found) song.id],
+      initialsArtistIds,
+      limit,
+      songs: true,
+    );
+    final byId = {for (final song in found) song.id: song};
+    final missing = [
+      for (final id in ids)
+        if (!byId.containsKey(id)) id,
+    ];
+    if (missing.isNotEmpty) {
+      for (final row in await (select(
+        songsTable,
+      )..where((t) => t.id.isIn(missing))).get()) {
+        byId[row.id] = row;
+      }
+    }
+    return [for (final id in ids) byId[id]!];
   }
 
   /// Search cached songs with ranked substring, token, and fuzzy matching.

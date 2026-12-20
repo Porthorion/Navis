@@ -2,9 +2,10 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/search_text.dart';
 
-/// [initials] (artists only) labels an abbreviation match ("ratm" for "Rage
-/// Against the Machine"). It ranks in [prefix]'s tier, ahead of a plain prefix
-/// match once popularity ties (see [rankSearchResult]).
+/// [initials] labels an abbreviation match ("ratm" for "Rage Against the
+/// Machine"): an artist by its name, an album or song by its artist's. It
+/// ranks right after [exact] and above every other tier, popularity ordering
+/// within it (see [rankSearchResult]).
 enum SearchRelevanceTier { exact, initials, prefix, substring, tokens, other }
 
 SearchRelevanceTier searchRelevanceTier(String field, String query) {
@@ -37,6 +38,31 @@ SearchRelevanceTier artistRelevanceTier(String name, String query) {
       : tier;
 }
 
+/// The ids of the [artists] [query] abbreviates (not exact name matches).
+Set<String> initialsArtistIds(List<Artist> artists, String query) => {
+  for (final artist in artists)
+    if (artistRelevanceTier(artist.name, query) == SearchRelevanceTier.initials)
+      artist.id,
+};
+
+/// [searchRelevanceTier] for an album or song: [label] is its title,
+/// [artistId] its artist's id. A title that is not an exact match but whose
+/// artist is in [initialsArtists] (see [initialsArtistIds]: the abbreviated
+/// artist must itself be in the results) is [SearchRelevanceTier.initials].
+SearchRelevanceTier titleRelevanceTier(
+  String label,
+  String? artistId,
+  String query,
+  Set<String> initialsArtists,
+) {
+  final tier = searchRelevanceTier(label, query);
+  if (tier == SearchRelevanceTier.exact ||
+      !initialsArtists.contains(artistId)) {
+    return tier;
+  }
+  return SearchRelevanceTier.initials;
+}
+
 /// How popular Deezer finds the items of a search, by item id and type: 0 is
 /// the most popular. An item missing here is unranked.
 class SearchPopularity {
@@ -54,29 +80,24 @@ class SearchPopularity {
 /// Orders unranked items after every ranked one.
 const int _unranked = 1 << 30;
 
-/// The tier [tier] sorts in: an initials match shares [prefix]'s tier.
-int _sortTier(SearchRelevanceTier tier) =>
-    (tier == SearchRelevanceTier.initials ? SearchRelevanceTier.prefix : tier)
-        .index;
-
 /// Ranks [result] by text relevance, then source and server order. With
 /// [popularity], Deezer's rank breaks ties inside a relevance tier, ahead of
 /// source: ranked items first by rank, unranked after. An initials match
-/// ("ratm") shares the prefix tier and leads plain prefix matches once
-/// popularity ties. Without it, or with
-/// nothing ranked, the order is exactly the one without popularity.
+/// ("rhcp") has its own tier after exact and before prefix. Without
+/// popularity, or with nothing ranked, the order is exactly the one without
+/// it.
 SearchResult3 rankSearchResult(
   SearchResult3 result,
   String query, {
   SearchPopularity? popularity,
 }) {
+  final initialsArtists = initialsArtistIds(result.artists, query);
   List<T> rank<T>(
     List<T> items,
     Map<String, int>? ranks, {
     required String Function(T) id,
-    required String Function(T) label,
+    required SearchRelevanceTier Function(T) tier,
     required bool? Function(T) isExternal,
-    SearchRelevanceTier Function(String, String) tier = searchRelevanceTier,
   }) {
     final indexed = List<(int, T)>.generate(
       items.length,
@@ -85,21 +106,14 @@ SearchResult3 rankSearchResult(
     indexed.sort((left, right) {
       final leftItem = left.$2;
       final rightItem = right.$2;
-      final leftTier = tier(label(leftItem), query);
-      final rightTier = tier(label(rightItem), query);
-      final relevanceDifference = _sortTier(leftTier)
-          .compareTo(_sortTier(rightTier));
+      final relevanceDifference = tier(leftItem).index
+          .compareTo(tier(rightItem).index);
       if (relevanceDifference != 0) return relevanceDifference;
 
       if (ranks != null && ranks.isNotEmpty) {
         final popularityDifference = (ranks[id(leftItem)] ?? _unranked)
             .compareTo(ranks[id(rightItem)] ?? _unranked);
         if (popularityDifference != 0) return popularityDifference;
-      }
-
-      if (leftTier != rightTier) {
-        if (leftTier == SearchRelevanceTier.initials) return -1;
-        if (rightTier == SearchRelevanceTier.initials) return 1;
       }
 
       final sourceDifference =
@@ -123,22 +137,27 @@ SearchResult3 rankSearchResult(
       result.artists,
       popularity?.artists,
       id: (artist) => artist.id,
-      label: (artist) => artist.name,
+      tier: (artist) => artistRelevanceTier(artist.name, query),
       isExternal: (artist) => artist.isExternal,
-      tier: artistRelevanceTier,
     ),
     albums: rank(
       result.albums,
       popularity?.albums,
       id: (album) => album.id,
-      label: (album) => album.name,
+      tier: (album) => titleRelevanceTier(
+        album.name,
+        album.artistId,
+        query,
+        initialsArtists,
+      ),
       isExternal: (album) => album.isExternal,
     ),
     songs: rank(
       result.songs,
       popularity?.songs,
       id: (song) => song.id,
-      label: (song) => song.title,
+      tier: (song) =>
+          titleRelevanceTier(song.title, song.artistId, query, initialsArtists),
       isExternal: (song) => song.isExternal,
     ),
   );

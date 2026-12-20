@@ -6246,8 +6246,13 @@ search missed (`addLibraryArtistsDeezerFound`) adds that artist. Independently o
 Deezer, `searchArtistsLocal(includeInitials: true)` appends up to 5 library
 artists whose initials equal a one-word query of 3 to 10 characters
 (`artistInitials`, "cas" finds Cigarettes After Sex), derived at query time and
-ranked below name matches; the server's `search3` is name-only, so initials are
-a library-DB match that the merged result keeps. `search.deezer`
+ranked right after exact name matches and above prefix matches and
+popularity (the ranker's `initials` tier; popularity only orders inside it).
+The same query also appends that artist's albums and songs
+(`searchAlbumsLocal`/`searchSongsLocal` with `includeInitials`), and the
+ranker puts any album or song whose artist name the query abbreviates in the
+same tier, below an exact title match. The server's `search3` is name-only, so
+initials are a library-DB match that the merged result keeps. `search.deezer`
 (Deezer's own time and hit counts) and `search.deezerRank` (how long Search
 waited and whether the answer was in time) spans on `IntegrationCallRecorder`
 measure the cap. The Search screen draws Top Results in

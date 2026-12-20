@@ -5155,6 +5155,7 @@ class SyncDiagnosticsServer {
     try {
       final state = await completer.future.timeout(const Duration(seconds: 15));
       final result = state.result;
+      final initialsArtists = initialsArtistIds(result.artists, query);
       _presentationSearchSongs = <String, Song>{
         for (final song in result.songs) song.id: song,
       };
@@ -5180,6 +5181,12 @@ class SyncDiagnosticsServer {
               label: album.name,
               apiIsExternal: album.isExternal,
               query: query,
+              tier: (label, query) => titleRelevanceTier(
+                label,
+                album.artistId,
+                query,
+                initialsArtists,
+              ),
             ),
         ],
         'songs': <Map<String, Object?>>[
@@ -5189,6 +5196,12 @@ class SyncDiagnosticsServer {
               label: song.title,
               apiIsExternal: song.isExternal,
               query: query,
+              tier: (label, query) => titleRelevanceTier(
+                label,
+                song.artistId,
+                query,
+                initialsArtists,
+              ),
             ),
         ],
         'playlists': <Map<String, Object?>>[
@@ -5238,7 +5251,7 @@ class SyncDiagnosticsServer {
     required String label,
     required bool? apiIsExternal,
     required String query,
-    SearchRelevanceTier Function(String, String) tier = searchRelevanceTier,
+    required SearchRelevanceTier Function(String, String) tier,
   }) {
     final source = classifyCatalogSource(id: id, apiIsExternal: apiIsExternal);
     return <String, Object?>{
