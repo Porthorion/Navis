@@ -129,6 +129,7 @@ List<Override> _overrides(
   initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
   desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
   networkTypeProvider.overrideWithValue(NetworkType.wifi),
+  nativeNetworkMeteredProvider.overrideWith((ref) async => true),
   desktopShortcutBindingsProvider.overrideWith(_StaticBindings.new),
   serverConfigStateProvider.overrideWithValue(
     const AsyncData(
