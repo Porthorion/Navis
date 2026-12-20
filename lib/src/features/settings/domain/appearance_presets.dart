@@ -528,12 +528,13 @@ AppearanceLookBaseline? activeAppearanceLookBaseline(
       : null;
 }
 
-/// Look keys added after baselines were first stored (NPL1): a baseline that
+/// Look keys added after baselines were first stored (NPL1, #1359): a baseline that
 /// predates them cannot see edits to these.
 const _nowPlayingLookKeys = <String>[
   'nowPlayingLayout',
   'nowPlayingTitleAlign',
   'lyricsModeStyle',
+  'waveformStyle',
 ];
 
 /// The active baseline with the Now Playing keys it lacks filled in from the
