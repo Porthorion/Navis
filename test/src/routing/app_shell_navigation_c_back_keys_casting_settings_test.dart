@@ -61,6 +61,8 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
+import 'package:navis/src/routing/desktop_layout.dart'
+    show debugDesktopRuntimeOverride;
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -3289,6 +3291,9 @@ void main() {
       String navbarStyle = 'compact',
       TextDirection? direction,
     }) async {
+      // The Linux host is a desktop runtime: pin what this call simulates.
+      debugDesktopRuntimeOverride = desktop;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(() {
@@ -4009,9 +4014,9 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       // The same page is open: the second result still scrolls and tints.
-      await openResult(tester, 'lyrics', 'Lyrics');
+      await openResult(tester, 'cached', 'Play Cached Copies');
       expect(playbacks(), findsOneWidget);
-      expectRevealedInPane(tester, SettingsSearchItem.lyrics);
+      expectRevealedInPane(tester, SettingsSearchItem.cachedPlayback);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     });
@@ -4023,9 +4028,9 @@ void main() {
       await openResult(tester, 'replay', 'ReplayGain');
       expect(isTinted(tester, SettingsSearchItem.replayGain), isTrue);
       // Well inside the 2.5 s tint of the first row.
-      await openResult(tester, 'lyrics', 'Lyrics');
+      await openResult(tester, 'cached', 'Play Cached Copies');
       expect(isTinted(tester, SettingsSearchItem.replayGain), isFalse);
-      expect(isTinted(tester, SettingsSearchItem.lyrics), isTrue);
+      expect(isTinted(tester, SettingsSearchItem.cachedPlayback), isTrue);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     });
@@ -4539,7 +4544,8 @@ void main() {
                 if (col.contains(tester.getTopLeft(find.byWidget(h))))
                   (tester.getRect(find.byWidget(h)), h),
             ]..sort((a, b) => a.$1.top.compareTo(b.$1.top));
-            expect(inCol.length, greaterThan(1));
+            // Desktop has no Lyrics section, so a column can hold one header.
+            expect(inCol, isNotEmpty);
             for (final (i, (rect, h)) in inCol.indexed) {
               final top = h.topPadding ?? kAppearanceHeadingTop;
               expect(

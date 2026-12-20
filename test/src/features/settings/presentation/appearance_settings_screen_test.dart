@@ -2851,6 +2851,7 @@ void main() {
     testWidgets('desktop shows two segments under Now Playing Layout', (
       tester,
     ) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3426,6 +3427,7 @@ void main() {
     });
 
     testWidgets('desktop Layout has no Mini Player rows', (tester) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3520,6 +3522,7 @@ void main() {
     testWidgets('desktop has four sections and the Lyrics Style row', (
       tester,
     ) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
