@@ -1170,8 +1170,8 @@ void main() {
       ),
     ),
 
-    // Only the style is a Look field; mode, handle and the two stored/desktop
-    // switches are not.
+    // Only the style is a Look field; mode, handle and the desktop switch are
+    // not.
     _Control(
       search: SettingsSearchItem.waveformSeekBar,
       'Waveform Seek Bar: Off',
@@ -1219,21 +1219,6 @@ void main() {
       effect: (c) => expect(
         c.read(appSettingsProvider).asData?.value.waveformShowHandle,
         isTrue,
-      ),
-    ),
-    _Control(
-      search: SettingsSearchItem.waveformStoredOffWifi,
-      'Keep Saved Waveforms Off Wi-Fi',
-      page: _Page.layout,
-      writers: {'updateWaveformStoredOffWifi'},
-      columns: {'waveformStoredOffWifi'},
-      act: (t) => tap(
-        t,
-        find.byKey(const ValueKey<String>('waveformStoredOffWifiSwitch')),
-      ),
-      effect: (c) => expect(
-        c.read(appSettingsProvider).asData?.value.waveformStoredOffWifi,
-        isFalse,
       ),
     ),
     _Control(

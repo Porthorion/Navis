@@ -27,6 +27,8 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/domain/instant_mix_state.dart';
@@ -368,6 +370,9 @@ List<Override> snAuthenticatedShellOverrides({
   ValueNotifier<PlaybackSnapshot>? playing,
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
+
+  /// The waveform is on by default; the shell suites keep the plain seek line.
+  bool plainSeekLine = true,
   LibrarySyncState sync = const LibrarySyncState.idle(),
   bool instrumental = false,
   LyricsList lyrics = const LyricsList(),
@@ -384,6 +389,10 @@ List<Override> snAuthenticatedShellOverrides({
     initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
     desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
     networkTypeProvider.overrideWithValue(NetworkType.wifi),
+    if (plainSeekLine)
+      waveformGateProvider.overrideWithValue(
+        const WaveformGate(eligible: false, casting: false),
+      ),
     nativeNetworkMeteredProvider.overrideWith((ref) async => true),
     desktopShortcutBindingsProvider.overrideWith(
       SnStaticDesktopShortcutBindingsNotifier.new,

@@ -293,8 +293,7 @@ List<double> _values(WaveformPeaks peaks, int bars, {required bool smooth}) {
       smooth == _cachedSmooth) {
     return _cachedValues;
   }
-  final raw = peaks.downsample(bars);
-  var v = [for (final b in raw) b / 255];
+  var v = peaks.barHeights(bars);
   if (smooth) {
     for (var pass = 0; pass < 2; pass++) {
       final src = v;

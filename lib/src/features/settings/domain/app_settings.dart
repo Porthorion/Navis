@@ -155,10 +155,9 @@ class AppSettingsModel {
     this.desktopSidePanelTab = 'queue',
     this.desktopSidePanelStyle = 'docked',
     this.lyricsModeStyle = 'coverStays',
-    this.waveformSeekBar = 'wifi',
+    this.waveformSeekBar = 'always',
     this.waveformStyle = 'bars',
     this.waveformShowHandle = false,
-    this.waveformStoredOffWifi = true,
     this.waveformDesktopBar = false,
     this.nowPlayingTitleAlign = 'center',
     this.nowPlayingFullCover = false,
@@ -288,10 +287,9 @@ class AppSettingsModel {
       desktopSidePanelTab = 'queue',
       desktopSidePanelStyle = 'docked',
       lyricsModeStyle = 'coverStays',
-      waveformSeekBar = 'wifi',
+      waveformSeekBar = 'always',
       waveformStyle = 'bars',
       waveformShowHandle = false,
-      waveformStoredOffWifi = true,
       waveformDesktopBar = false,
       nowPlayingTitleAlign = 'center',
       nowPlayingFullCover = false,
@@ -522,7 +520,7 @@ class AppSettingsModel {
   /// Lyrics mode styles on desktop, default first: the cover stays beside the
   /// lyrics, or the lyrics fill the stage over the artwork.
   static const lyricsModeStyles = ['coverStays', 'immersive'];
-  static const waveformSeekBarModes = ['wifi', 'always', 'off'];
+  static const waveformSeekBarModes = ['always', 'off'];
   static const waveformStyles = ['bars', 'mirrored', 'smooth'];
 
   /// Phone Now Playing title alignment, default first: centred, or 'start'
@@ -585,9 +583,6 @@ class AppSettingsModel {
   /// One of [waveformStyles]. The only waveform setting a Look carries.
   final String waveformStyle;
   final bool waveformShowHandle;
-
-  /// In `wifi` mode, peaks already stored still show off Wi-Fi.
-  final bool waveformStoredOffWifi;
 
   /// The waveform in the desktop bottom player bar.
   final bool waveformDesktopBar;
@@ -777,7 +772,6 @@ class AppSettingsModel {
     String? waveformSeekBar,
     String? waveformStyle,
     bool? waveformShowHandle,
-    bool? waveformStoredOffWifi,
     bool? waveformDesktopBar,
     String? nowPlayingTitleAlign,
     bool? nowPlayingFullCover,
@@ -970,8 +964,6 @@ class AppSettingsModel {
       waveformSeekBar: waveformSeekBar ?? this.waveformSeekBar,
       waveformStyle: waveformStyle ?? this.waveformStyle,
       waveformShowHandle: waveformShowHandle ?? this.waveformShowHandle,
-      waveformStoredOffWifi:
-          waveformStoredOffWifi ?? this.waveformStoredOffWifi,
       waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
       nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
       nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,

@@ -134,6 +134,7 @@ Future<_Rig> _pump(
   final fake = cast ?? FakeCastController();
   addTearDown(fake.dispose);
   final container = createNowPlayingContainer(
+    plainSeekLine: false,
     overrides: [
       audioHandlerProvider.overrideWithValue(handler),
       playbackPositionProvider.overrideWith((ref) => position.stream),

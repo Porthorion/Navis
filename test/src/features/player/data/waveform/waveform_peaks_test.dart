@@ -200,48 +200,65 @@ void main() {
     });
   });
 
-  group('downsample', () {
-    test('one bar is the RMS of its buckets, in power, not the max', () {
-      final p = WaveformPeaks(
-        rms: Uint8List.fromList([100, 100, 100, 100, 255, 0]),
-        peak: Uint8List(6),
-        durationMs: 600,
-      );
-      // A run of equal buckets stays as it is.
-      expect(p.downsample(6), [100, 100, 100, 100, 255, 0]);
-      expect(p.downsample(3), [100, 100, closeTo(242, 1)]);
-      // Loud bucket among quiet ones: above the mean byte, below the max.
-      final one = p.downsample(1).single;
-      expect(one, greaterThan((100 * 4 + 255) ~/ 6));
-      expect(one, lessThan(255));
-      // Reducing 180 buckets to 32 keeps quiet passages quiet.
-      final long = WaveformPeaks(
-        rms: Uint8List.fromList([
-          for (var i = 0; i < 180; i++) i < 90 ? 60 : 220,
-        ]),
-        peak: Uint8List(180),
-        durationMs: 18000,
-      );
-      final bars = long.downsample(32);
-      expect(bars.first, 60);
-      expect(bars.last, 220);
-      expect(bars[15], lessThan(150));
+  group('barHeights', () {
+    WaveformPeaks peaksOf(List<int> rms) => WaveformPeaks(
+      rms: Uint8List.fromList(rms),
+      peak: Uint8List(rms.length),
+      durationMs: rms.length * 100,
+    );
+    // dB below full scale as a stored byte (0 dB = 255, -60 dB = 0).
+    int db(double d) => ((d + 60) / 60 * 255).round();
+
+    test('a bar takes the loudest bucket of its span', () {
+      final p = peaksOf([
+        for (var i = 0; i < 40; i++) i == 5 ? db(-6) : db(-30),
+        // A few louder buckets so the p95 is not this one spike.
+        for (var i = 0; i < 40; i++) db(-6),
+      ]);
+      final bars = p.barHeights(2);
+      // Bar 0 spans the spike and the quiet run; it equals the loud bar.
+      expect(bars[0], closeTo(bars[1], 0.001));
+    });
+
+    test('a quiet intro reads lower than the chorus, wide spread', () {
+      final p = peaksOf([
+        for (var i = 0; i < 100; i++) i < 30 ? db(-36) : db(-8),
+      ]);
+      final bars = p.barHeights(32);
+      expect(bars.first, lessThan(0.4));
+      expect(bars.last, closeTo(1.0, 0.001));
+      expect(bars.every((b) => b >= 0 && b <= 1), isTrue);
+    });
+
+    test('a small spread is stretched (J) but a tiny one is capped', () {
+      // 4 dB between the quiet and loud half: stretched to the full range.
+      final small = peaksOf([
+        for (var i = 0; i < 100; i++) i.isEven ? db(-10) : db(-14),
+      ]).barHeights(100);
+      expect(small.reduce(math.min), lessThan(0.3));
+      expect(small.reduce(math.max), closeTo(1.0, 0.001));
+      // Wide spread (I): 20 dB apart keeps its true ratio (0.1 linear).
+      final wide = peaksOf([
+        for (var i = 0; i < 100; i++) i.isEven ? db(-10) : db(-30),
+      ]).barHeights(100);
+      expect(wide[1], closeTo(math.pow(0.1, 0.7), 0.02));
+      // A near-flat master (0.5 dB) stays near the top, not a stretched comb.
+      final flat = peaksOf([
+        for (var i = 0; i < 100; i++) i.isEven ? db(-6) : db(-6.5),
+      ]).barHeights(100);
+      expect(flat.reduce(math.min), greaterThan(0.6));
+      expect(flat.reduce(math.max), closeTo(1.0, 0.001));
     });
 
     test('more bars than buckets repeats, zero bars and zero buckets', () {
-      final p = WaveformPeaks(
-        rms: Uint8List.fromList([10, 20]),
-        peak: Uint8List(2),
-        durationMs: 200,
-      );
-      expect(p.downsample(4), [10, 10, 20, 20]);
-      expect(p.downsample(0), isEmpty);
-      final empty = WaveformPeaks(
-        rms: Uint8List(0),
-        peak: Uint8List(0),
-        durationMs: 0,
-      );
-      expect(empty.downsample(5), [0, 0, 0, 0, 0]);
+      final p = peaksOf([db(-20), db(-20)]);
+      expect(p.barHeights(4).length, 4);
+      expect(p.barHeights(0), isEmpty);
+      expect(peaksOf([]).barHeights(5), [0, 0, 0, 0, 0]);
+    });
+
+    test('all silence is zeros, no NaN', () {
+      expect(peaksOf(List.filled(50, 0)).barHeights(8), everyElement(0.0));
     });
   });
 

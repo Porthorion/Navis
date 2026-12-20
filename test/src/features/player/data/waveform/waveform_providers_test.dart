@@ -172,7 +172,7 @@ void main() {
   /// `AppShell` listens to) keeps the controller alive, as in the real app.
   ProviderContainer build({String mode = 'always', bool appWiring = false}) {
     final container = createNowPlayingContainer(
-      stubNetwork: false,
+      plainSeekLine: false,
       overrides: [
         waveformStoreProvider.overrideWithValue(store),
         waveformStartDelayProvider.overrideWithValue(
@@ -224,23 +224,14 @@ void main() {
   group('gate truth table', () {
     Future<WaveformGate> gateFor({
       String mode = 'always',
-      bool storedOffWifi = true,
       NetworkType net = NetworkType.wifi,
       bool perf = false,
-      bool storedPeaks = false,
       bool radio = false,
       Duration duration = const Duration(seconds: 3),
     }) async {
       c = build(mode: mode);
-      await db.appSettingsDao.updateWaveformStoredOffWifi(
-        enabled: storedOffWifi,
-      );
       c.read(_net.notifier).state = net;
       c.read(_perf.notifier).state = perf;
-      if (storedPeaks) {
-        await store.write(key, _peaks());
-        await row('s1');
-      }
       play(_snap(radio: radio, duration: duration));
       await settle();
       return gateNow();
@@ -252,35 +243,10 @@ void main() {
       expect(g.decodeAllowed, isTrue);
     });
 
-    test('wifi mode: Wi-Fi shows, cellular and offline do not', () async {
-      expect((await gateFor(mode: 'wifi')).showWaveform, isTrue);
-      c.dispose();
-      for (final net in [NetworkType.cellular, NetworkType.offline]) {
-        final g = await gateFor(mode: 'wifi', net: net);
-        expect(g.showWaveform, isFalse, reason: '$net');
-        expect(g.decodeAllowed, isFalse, reason: '$net');
-        c.dispose();
-      }
-    });
-
-    test('stored off Wi-Fi: shown only when peaks are stored', () async {
-      final g = await gateFor(
-        mode: 'wifi',
-        net: NetworkType.cellular,
-        storedPeaks: true,
-      );
+    test('a legacy wifi row reads as on, whatever the network', () async {
+      final g = await gateFor(mode: 'wifi', net: NetworkType.offline);
       expect(g.showWaveform, isTrue);
-      expect(g.decodeAllowed, isFalse, reason: 'new decodes still wait');
-    });
-
-    test('stored off Wi-Fi switched off hides stored peaks', () async {
-      final g = await gateFor(
-        mode: 'wifi',
-        net: NetworkType.cellular,
-        storedPeaks: true,
-        storedOffWifi: false,
-      );
-      expect(g.showWaveform, isFalse);
+      expect(g.decodeAllowed, isTrue);
     });
 
     test('off, Performance Mode, radio, zero duration: never', () async {
@@ -579,9 +545,6 @@ void main() {
           'effective': true,
           'state': 'ready',
           'eligible': true,
-          'always': true,
-          'unmetered': true,
-          'storedOffWifi': true,
           'casting': false,
           'decodeAllowed': true,
           'songId': 's1',

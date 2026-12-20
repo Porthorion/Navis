@@ -898,7 +898,6 @@ class SyncDiagnosticsServer {
           final waveformSeekBar = body['waveformSeekBar'];
           final waveformStyle = body['waveformStyle'];
           final waveformShowHandle = body['waveformShowHandle'];
-          final waveformStoredOffWifi = body['waveformStoredOffWifi'];
           final waveformDesktopBar = body['waveformDesktopBar'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
@@ -944,7 +943,6 @@ class SyncDiagnosticsServer {
             'navHideOnScroll',
             'showRemoteSearchResults',
             'waveformShowHandle',
-            'waveformStoredOffWifi',
             'waveformDesktopBar',
             'nowPlayingFullCover',
             'nowPlayingPushStatusBar',
@@ -1084,7 +1082,6 @@ class SyncDiagnosticsServer {
                   'waveformSeekBar',
                   'waveformStyle',
                   'waveformShowHandle',
-                  'waveformStoredOffWifi',
                   'waveformDesktopBar',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
@@ -1220,11 +1217,6 @@ class SyncDiagnosticsServer {
           }
           if (waveformShowHandle is bool) {
             await dao.updateWaveformShowHandle(enabled: waveformShowHandle);
-          }
-          if (waveformStoredOffWifi is bool) {
-            await dao.updateWaveformStoredOffWifi(
-              enabled: waveformStoredOffWifi,
-            );
           }
           if (waveformDesktopBar is bool) {
             await dao.updateWaveformDesktopBar(enabled: waveformDesktopBar);
@@ -1382,7 +1374,6 @@ class SyncDiagnosticsServer {
           'waveformSeekBar': model.waveformSeekBar,
           'waveformStyle': model.waveformStyle,
           'waveformShowHandle': model.waveformShowHandle,
-          'waveformStoredOffWifi': model.waveformStoredOffWifi,
           'waveformDesktopBar': model.waveformDesktopBar,
         });
         return;

@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The waveform seek bar now shows loudness: quiet intros read low and choruses tall, instead of every song looking like a flat wall. Waveform Seek Bar is simply On or Off now (it never used data), and the style and handle options hide when it is Off.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Shorter option names in Settings > Appearance: Floating, Slim and Icon Only for the Nav Bar Style, Up Next for the Now Playing layout, Tinted for the Now Playing background, Play Ring, Edge, Fill and Cover for the Mini Player progress, Cover for Lyrics Style, and Bars and Smooth for the Waveform Style. Searching the old names still finds them.',
         type: ChangelogEntryType.improvement,
       ),
@@ -262,7 +266,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'The seek bar can now draw the song as a waveform. Songs that are downloaded or cached get it automatically on Wi-Fi (or always, or never, in Settings > Look & Feel > Appearance > Layout > Now Playing), in Rounded Bars, Mirrored or Smooth RMS, with an optional seek handle. The style travels with your Looks. Performance Mode turns it off, and on desktop the bottom player bar can show it too (Settings > Desktop). Downloaded songs get their waveform in the background, even when you are offline.',
+        'The seek bar can now draw the song as a waveform. Songs that are downloaded or cached get it automatically (or never, with Waveform Seek Bar set to Off in Settings > Look & Feel > Appearance > Layout > Now Playing), in Rounded Bars, Mirrored or Smooth RMS, with an optional seek handle. The style travels with your Looks. Performance Mode turns it off, and on desktop the bottom player bar can show it too (Settings > Desktop). Downloaded songs get their waveform in the background, even when you are offline.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(

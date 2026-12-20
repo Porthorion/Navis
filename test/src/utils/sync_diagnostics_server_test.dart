@@ -639,10 +639,9 @@ void main() {
         'nowPlayingFullCover': false,
         'nowPlayingCardEffect': 'shadow',
         'nowPlayingPushStatusBar': false,
-        'waveformSeekBar': 'wifi',
+        'waveformSeekBar': 'always',
         'waveformStyle': 'bars',
         'waveformShowHandle': false,
-        'waveformStoredOffWifi': true,
         'waveformDesktopBar': false,
       });
       final observed = await fixture.get('/v1/presentation/appearance');
@@ -1060,10 +1059,9 @@ void main() {
       'nowPlayingFullCover': false,
       'nowPlayingCardEffect': 'shadow',
       'nowPlayingPushStatusBar': false,
-      'waveformSeekBar': 'wifi',
+      'waveformSeekBar': 'always',
       'waveformStyle': 'bars',
       'waveformShowHandle': false,
-      'waveformStoredOffWifi': true,
       'waveformDesktopBar': false,
     };
     Future<void> expectLayout(Map<String, Object?> expected) async {
@@ -1104,13 +1102,11 @@ void main() {
     }
     final bools = await fixture.post(path, {
       'waveformShowHandle': true,
-      'waveformStoredOffWifi': false,
       'waveformDesktopBar': true,
     });
     expect(bools.statusCode, HttpStatus.ok);
     await expectLayout({
       'waveformShowHandle': true,
-      'waveformStoredOffWifi': false,
       'waveformDesktopBar': true,
     });
     final both = await fixture.post(path, {
@@ -1169,7 +1165,6 @@ void main() {
       {'waveformSeekBar': 'sometimes'},
       {'waveformStyle': 'zigzag'},
       {'waveformShowHandle': 'true'},
-      {'waveformStoredOffWifi': 1},
       {'waveformDesktopBar': null},
       {'desktopSidePanelOpen': 'true'},
       {'desktopSidePanelOpen': null},

@@ -1189,11 +1189,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         AppSettingsTableCompanion(waveformShowHandle: Value(enabled)),
       );
 
-  Future<void> updateWaveformStoredOffWifi({required bool enabled}) =>
-      _writeSettings(
-        AppSettingsTableCompanion(waveformStoredOffWifi: Value(enabled)),
-      );
-
   Future<void> updateWaveformDesktopBar({required bool enabled}) =>
       _writeSettings(
         AppSettingsTableCompanion(waveformDesktopBar: Value(enabled)),

@@ -1,3 +1,5 @@
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
@@ -139,6 +141,10 @@ Future<ProviderContainer> _pumpShell(
       initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
       desktopPresentationRuntimeProvider.overrideWithValue(desktop),
       networkTypeProvider.overrideWithValue(NetworkType.wifi),
+      // The waveform seek bar is covered by its own tests: keep the plain line.
+      waveformGateProvider.overrideWithValue(
+        const WaveformGate(eligible: false, casting: false),
+      ),
       desktopShortcutBindingsProvider.overrideWith(_StaticShortcutBindings.new),
       serverConfigStateProvider.overrideWithValue(
         const AsyncData(

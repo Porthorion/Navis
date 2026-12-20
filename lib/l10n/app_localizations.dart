@@ -9723,41 +9723,17 @@ abstract class AppLocalizations {
   /// **'Draw the song\'s waveform on the seek bar once it is downloaded or cached.'**
   String get appearanceWaveformSeekBarSub;
 
-  /// No description provided for @appearanceWaveformModeWifi.
+  /// No description provided for @appearanceWaveformModeOn.
   ///
   /// In en, this message translates to:
-  /// **'On Wi-Fi'**
-  String get appearanceWaveformModeWifi;
-
-  /// No description provided for @appearanceWaveformModeAlways.
-  ///
-  /// In en, this message translates to:
-  /// **'Always'**
-  String get appearanceWaveformModeAlways;
+  /// **'On'**
+  String get appearanceWaveformModeOn;
 
   /// No description provided for @appearanceWaveformModeOff.
   ///
   /// In en, this message translates to:
   /// **'Off'**
   String get appearanceWaveformModeOff;
-
-  /// No description provided for @appearanceWaveformAlwaysTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Use the Waveform on Mobile Data?'**
-  String get appearanceWaveformAlwaysTitle;
-
-  /// No description provided for @appearanceWaveformAlwaysMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'The waveform is built from songs already on your device, so it needs no extra download, but it does use some battery. Songs you stream still use data as usual.'**
-  String get appearanceWaveformAlwaysMessage;
-
-  /// No description provided for @appearanceWaveformAlwaysConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow'**
-  String get appearanceWaveformAlwaysConfirm;
 
   /// No description provided for @appearanceWaveformStyleLabel.
   ///
@@ -9795,18 +9771,6 @@ abstract class AppLocalizations {
   /// **'Draw a playhead on the waveform. Off shows the played part only.'**
   String get appearanceWaveformShowHandleSub;
 
-  /// No description provided for @appearanceWaveformStoredOffWifiLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep Saved Waveforms Off Wi-Fi'**
-  String get appearanceWaveformStoredOffWifiLabel;
-
-  /// No description provided for @appearanceWaveformStoredOffWifiSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Songs whose waveform is already saved keep it on mobile data; new ones wait for Wi-Fi.'**
-  String get appearanceWaveformStoredOffWifiSub;
-
   /// No description provided for @desktopPlayerBarSectionLabel.
   ///
   /// In en, this message translates to:
@@ -9822,7 +9786,7 @@ abstract class AppLocalizations {
   /// No description provided for @desktopWaveformBarSub.
   ///
   /// In en, this message translates to:
-  /// **'Draw the waveform on the bottom bar\'s seek line.'**
+  /// **'Draw the waveform on the bottom bar\'s seek line. Follows Waveform Seek Bar in Appearance.'**
   String get desktopWaveformBarSub;
 
   /// No description provided for @appearanceNavHideOnScrollLabel.

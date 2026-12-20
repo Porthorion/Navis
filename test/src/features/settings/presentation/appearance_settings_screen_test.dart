@@ -1,6 +1,8 @@
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:flutter/services.dart'
@@ -2928,9 +2930,6 @@ void main() {
     final handleSwitch = find.byKey(
       const ValueKey<String>('waveformShowHandleSwitch'),
     );
-    final storedSwitch = find.byKey(
-      const ValueKey<String>('waveformStoredOffWifiSwitch'),
-    );
 
     Future<dynamic> stored(WidgetTester tester, ProviderContainer c) async {
       await tester.runAsync(
@@ -2956,12 +2955,10 @@ void main() {
       );
     }
 
-    testWidgets('defaults: On Wi-Fi, Bars, handle off, saved on', (
-      tester,
-    ) async {
+    testWidgets('defaults: On, Bars, handle off', (tester) async {
       await pump(tester);
       expect(tester.widget<SegmentedButton<String>>(modeSelector).selected, {
-        'wifi',
+        'always',
       });
       expect(tester.widget<SegmentedButton<String>>(styleSelector).selected, {
         'bars',
@@ -2970,7 +2967,6 @@ void main() {
           .widget<Switch>(find.descendant(of: f, matching: find.byType(Switch)))
           .value;
       expect(on(handleSwitch), isFalse);
-      expect(on(storedSwitch), isTrue);
     });
 
     testWidgets('Off writes off without a dialog', (tester) async {
@@ -2986,35 +2982,36 @@ void main() {
       expect((await stored(tester, c))!.waveformSeekBar, 'off');
     });
 
-    testWidgets('Always asks first; Cancel keeps the old value', (
-      tester,
-    ) async {
-      final c = await pump(tester);
+    testWidgets('On writes always without a dialog', (tester) async {
+      final c = await pump(tester, mode: 'off');
       await tester.tap(
         find.descendant(
           of: modeSelector,
-          matching: find.text(l10n.appearanceWaveformModeAlways),
+          matching: find.text(l10n.appearanceWaveformModeOn),
         ),
       );
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.appearanceWaveformAlwaysMessage), findsOneWidget);
-      await tester.tap(find.text(l10n.commonCancel));
-      await tester.pumpAndSettle();
-      expect((await stored(tester, c))!.waveformSeekBar, 'wifi');
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect((await stored(tester, c))!.waveformSeekBar, 'always');
     });
 
-    testWidgets('Always -> Allow writes always', (tester) async {
-      final c = await pump(tester);
-      await tester.tap(
-        find.descendant(
-          of: modeSelector,
-          matching: find.text(l10n.appearanceWaveformModeAlways),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.appearanceWaveformAlwaysConfirm));
-      await tester.pumpAndSettle();
-      expect((await stored(tester, c))!.waveformSeekBar, 'always');
+    testWidgets('Off hides the style and handle rows', (tester) async {
+      await pump(tester, mode: 'off');
+      expect(modeSelector, findsOneWidget);
+      expect(styleSelector, findsNothing);
+      expect(handleSwitch, findsNothing);
+    });
+
+    testWidgets('iOS has no waveform rows', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        await pump(tester);
+        expect(modeSelector, findsNothing);
+        expect(styleSelector, findsNothing);
+        expect(handleSwitch, findsNothing);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('Mirrored writes the style', (tester) async {
@@ -3029,15 +3026,11 @@ void main() {
       expect((await stored(tester, c))!.waveformStyle, 'mirrored');
     });
 
-    testWidgets('the two switches write', (tester) async {
+    testWidgets('the handle switch writes', (tester) async {
       final c = await pump(tester);
       await tester.tap(handleSwitch);
       await tester.pump();
-      await tester.tap(storedSwitch);
-      await tester.pump();
-      final s = (await stored(tester, c))!;
-      expect(s.waveformShowHandle, isTrue);
-      expect(s.waveformStoredOffWifi, isFalse);
+      expect((await stored(tester, c))!.waveformShowHandle, isTrue);
     });
 
     testWidgets('Performance Mode says so and keeps the stored choice', (

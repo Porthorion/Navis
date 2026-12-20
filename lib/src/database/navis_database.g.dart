@@ -2625,7 +2625,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('wifi'),
+    defaultValue: const Constant('always'),
   );
   static const VerificationMeta _waveformStyleMeta = const VerificationMeta(
     'waveformStyle',
@@ -5431,8 +5431,9 @@ class AppSettingsTableData extends DataClass
   /// `ext-` rows). Default on; only offered once the server has returned one.
   final bool showRemoteSearchResults;
 
-  /// Waveform seek bar: `wifi` (decode only on an unmetered link), `always`
-  /// or `off`.
+  /// Waveform seek bar: `always` (shown as On) or `off`. Rows saved as the
+  /// retired `wifi` read as `always` (the repository falls back to the first
+  /// mode), so the SQL default of older databases needs no migration.
   final String waveformSeekBar;
 
   /// `bars`, `mirrored` or `smooth`. Travels with a Look.
@@ -5441,7 +5442,8 @@ class AppSettingsTableData extends DataClass
   /// Playhead on the waveform seek bar. Default off.
   final bool waveformShowHandle;
 
-  /// In `wifi` mode, still show peaks already stored when off Wi-Fi.
+  /// Retired (#1391): nothing reads or writes it. Kept so no migration is
+  /// needed to drop it.
   final bool waveformStoredOffWifi;
 
   /// Show the waveform in the desktop bottom player bar. Default off.

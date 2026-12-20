@@ -540,7 +540,6 @@ class SettingsRepository {
         AppSettingsModel.waveformStyles,
       ),
       waveformShowHandle: row.waveformShowHandle,
-      waveformStoredOffWifi: row.waveformStoredOffWifi,
       waveformDesktopBar: row.waveformDesktopBar,
       lyricsModeStyle: _choice(
         row.lyricsModeStyle,

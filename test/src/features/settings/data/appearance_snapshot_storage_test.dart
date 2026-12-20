@@ -247,7 +247,6 @@ void main() {
     for (final key in [
       'waveformSeekBar',
       'waveformShowHandle',
-      'waveformStoredOffWifi',
       'waveformDesktopBar',
     ]) {
       expect(captured.containsKey(key), isFalse, reason: key);

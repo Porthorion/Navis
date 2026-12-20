@@ -168,34 +168,32 @@ void main() {
         await dao.updateFloatingNavLabels('words');
         expect((await repository.getSettings()).floatingNavLabels, 'labels');
         // Waveform seek bar: defaults, stored, unknown keys read as defaults.
-        expect(nav.waveformSeekBar, 'wifi');
+        expect(nav.waveformSeekBar, 'always');
         expect(nav.waveformStyle, 'bars');
         expect(nav.waveformShowHandle, isFalse);
-        expect(nav.waveformStoredOffWifi, isTrue);
         expect(nav.waveformDesktopBar, isFalse);
-        expect(AppSettingsModel.waveformSeekBarModes, [
-          'wifi',
-          'always',
-          'off',
-        ]);
+        expect(AppSettingsModel.waveformSeekBarModes, ['always', 'off']);
         expect(AppSettingsModel.waveformStyles, ['bars', 'mirrored', 'smooth']);
         await dao.updateWaveformSeekBar('off');
         await dao.updateWaveformStyle('smooth');
         await dao.updateWaveformShowHandle(enabled: true);
-        await dao.updateWaveformStoredOffWifi(enabled: false);
         await dao.updateWaveformDesktopBar(enabled: true);
         final waveform = await repository.getSettings();
         expect(waveform.waveformSeekBar, 'off');
         expect(waveform.waveformStyle, 'smooth');
         expect(waveform.waveformShowHandle, isTrue);
-        expect(waveform.waveformStoredOffWifi, isFalse);
         expect(waveform.waveformDesktopBar, isTrue);
         await database.customStatement(
           "UPDATE app_settings SET waveform_seek_bar = 'sometimes', "
           "waveform_style = 'zigzag'",
         );
         final waveformUnknown = await repository.getSettings();
-        expect(waveformUnknown.waveformSeekBar, 'wifi');
+        expect(waveformUnknown.waveformSeekBar, 'always');
+        // The retired Wi-Fi-only mode reads as on.
+        await database.customStatement(
+          "UPDATE app_settings SET waveform_seek_bar = 'wifi'",
+        );
+        expect((await repository.getSettings()).waveformSeekBar, 'always');
         expect(waveformUnknown.waveformStyle, 'bars');
         // Values only a newer build writes read as the defaults.
         await database.customStatement(

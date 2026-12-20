@@ -75,25 +75,57 @@ class WaveformPeaks {
     return (durationMs - songDurationMs).abs() <= tolerance;
   }
 
-  /// [bars] values, each the RMS of the buckets it spans (at least one, so
-  /// more bars than buckets repeat). The bytes are dB, so the buckets are
-  /// averaged as power and converted back: one loud bucket lifts a bar but
-  /// does not flatten the song into a wall at 32 bars. No buckets: zeros.
-  Uint8List downsample(int bars) {
-    final out = Uint8List(bars < 0 ? 0 : bars);
-    if (count == 0) return out;
+  /// [bars] display heights in 0..1, each the loudest bucket of the buckets
+  /// it spans (at least one, so more bars than buckets repeat). The bytes are
+  /// dB, so each is converted to linear amplitude first; a dB scale would draw
+  /// every song as a flat wall.
+  ///
+  /// Contrast, from the track's own spread: normally the bars are divided by
+  /// the track's 95th percentile and curved (`^0.7`), so a quiet intro reads
+  /// lower than a chorus. When the p10..p98 range is under 6 dB (a limited
+  /// master) it is stretched to 0.15..1 instead, but a span under 3 dB counts
+  /// as 3 dB so a flat track does not show fake structure. Silence (byte 0)
+  /// and no buckets give zeros.
+  List<double> barHeights(int bars) {
+    final out = List<double>.filled(bars < 0 ? 0 : bars, 0);
+    if (count == 0 || out.isEmpty) return out;
+    final lin = List<double>.filled(out.length, 0);
     for (var i = 0; i < out.length; i++) {
       final start = i * count ~/ out.length;
       final end = math.min(
         math.max((i + 1) * count ~/ out.length, start + 1),
         count,
       );
-      var power = 0.0;
+      var max = 0;
       for (var j = start; j < end; j++) {
-        power += math.pow(10, (rms[j] / 255 * 60 - 60) / 10);
+        if (rms[j] > max) max = rms[j];
       }
-      final db = 10 * math.log(power / (end - start)) / math.ln10;
-      out[i] = ((db + 60) / 60 * 255).round().clamp(0, 255);
+      // Byte 0 is "-60 dB or quieter": true silence, not a quiet note.
+      lin[i] = max == 0
+          ? 0
+          : math.pow(10, (max / 255 * 60 - 60) / 20) as double;
+    }
+    final sorted = [...lin]..sort();
+    double at(double q) => sorted[(q * (sorted.length - 1)).round()];
+    final p10 = at(0.10);
+    final p98 = at(0.98);
+    if (p98 <= 0) return out;
+    // A silent p10 is an infinite spread: always the plain contrast path.
+    final spreadDb = p10 <= 0
+        ? double.infinity
+        : 20 * math.log(p98 / p10) / math.ln10;
+    if (spreadDb < 6) {
+      final lo = spreadDb < 3 ? p98 / math.pow(10, 3 / 20) : p10;
+      for (var i = 0; i < out.length; i++) {
+        final t = ((lin[i] - lo) / (p98 - lo)).clamp(0.0, 1.0);
+        out[i] = math.pow(0.15 + 0.85 * t, 0.7) as double;
+      }
+    } else {
+      // The floor keeps a near-silent track from being scaled up to full.
+      final ref = math.max(at(0.95), 0.003);
+      for (var i = 0; i < out.length; i++) {
+        out[i] = math.pow((lin[i] / ref).clamp(0.0, 1.0), 0.7) as double;
+      }
     }
     return out;
   }

@@ -537,10 +537,11 @@ class AppSettingsTable extends Table {
   BoolColumn get showRemoteSearchResults =>
       boolean().withDefault(const Constant(true))();
 
-  /// Waveform seek bar: `wifi` (decode only on an unmetered link), `always`
-  /// or `off`.
+  /// Waveform seek bar: `always` (shown as On) or `off`. Rows saved as the
+  /// retired `wifi` read as `always` (the repository falls back to the first
+  /// mode), so the SQL default of older databases needs no migration.
   TextColumn get waveformSeekBar =>
-      text().withDefault(const Constant('wifi'))();
+      text().withDefault(const Constant('always'))();
 
   /// `bars`, `mirrored` or `smooth`. Travels with a Look.
   TextColumn get waveformStyle => text().withDefault(const Constant('bars'))();
@@ -549,7 +550,8 @@ class AppSettingsTable extends Table {
   BoolColumn get waveformShowHandle =>
       boolean().withDefault(const Constant(false))();
 
-  /// In `wifi` mode, still show peaks already stored when off Wi-Fi.
+  /// Retired (#1391): nothing reads or writes it. Kept so no migration is
+  /// needed to drop it.
   BoolColumn get waveformStoredOffWifi =>
       boolean().withDefault(const Constant(true))();
 

@@ -17,7 +17,6 @@ import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_store.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
-import 'package:navis/src/utils/connectivity.dart';
 
 final waveformStoreProvider = Provider<WaveformStore>((ref) => WaveformStore());
 
@@ -39,7 +38,7 @@ final waveformStartDelayProvider = Provider<Duration>(
 );
 
 /// Android and desktop only until the iOS reader lands (Phase 3).
-bool get _platformSupported => switch (defaultTargetPlatform) {
+bool get waveformPlatformSupported => switch (defaultTargetPlatform) {
   TargetPlatform.android ||
   TargetPlatform.linux ||
   TargetPlatform.windows ||
@@ -52,71 +51,37 @@ bool get _mobile =>
     defaultTargetPlatform == TargetPlatform.iOS;
 
 /// Whether the seek bar row shows a waveform and whether a new decode may
-/// run. [peaksStored] is "this song's peaks are already on disk", which keeps
-/// the waveform off Wi-Fi when the setting allows it.
+/// run. A decode reads the file on disk, so the network never gates it.
 @immutable
 class WaveformGate {
-  const new({
-    required this.eligible,
-    required this.always,
-    required this.unmetered,
-    required this.storedOffWifi,
-    required this.casting,
-    this.peaksStored = false,
-  });
+  const new({required this.eligible, required this.casting});
 
-  /// Every term except the network: not Performance Mode, mode not off,
-  /// platform supported, not radio, seekable, known duration.
+  /// Not Performance Mode, mode not off, platform supported, not radio,
+  /// seekable, known duration.
   final bool eligible;
-  final bool always;
-  final bool unmetered;
-  final bool storedOffWifi;
   final bool casting;
-  final bool peaksStored;
 
-  bool get showWaveform =>
-      eligible && (always || unmetered || (storedOffWifi && peaksStored));
+  bool get showWaveform => eligible;
 
-  /// New decodes wait for Wi-Fi (or Always) and never run while casting.
-  bool get decodeAllowed => eligible && !casting && (always || unmetered);
-
-  WaveformGate withPeaksStored({required bool stored}) => WaveformGate(
-    eligible: eligible,
-    always: always,
-    unmetered: unmetered,
-    storedOffWifi: storedOffWifi,
-    casting: casting,
-    peaksStored: stored,
-  );
+  /// New decodes never run while casting.
+  bool get decodeAllowed => eligible && !casting;
 
   @override
   bool operator ==(Object other) =>
       other is WaveformGate &&
       other.eligible == eligible &&
-      other.always == always &&
-      other.unmetered == unmetered &&
-      other.storedOffWifi == storedOffWifi &&
-      other.casting == casting &&
-      other.peaksStored == peaksStored;
+      other.casting == casting;
 
   @override
-  int get hashCode => Object.hash(
-    eligible,
-    always,
-    unmetered,
-    storedOffWifi,
-    casting,
-    peaksStored,
-  );
+  int get hashCode => Object.hash(eligible, casting);
 }
 
-final _gateInputsProvider = Provider<WaveformGate>((ref) {
-  final settings = ref.watch(
+/// What the seek bar needs: [WaveformGate.showWaveform] decides the row
+/// height, the controller's peaks decide what is drawn.
+final waveformGateProvider = Provider<WaveformGate>((ref) {
+  final mode = ref.watch(
     appSettingsProvider.select(
-      (s) => (
-        mode: s.asData?.value.waveformSeekBar ?? 'wifi',
-        stored: s.asData?.value.waveformStoredOffWifi ?? true,
-      ),
+      (s) => s.asData?.value.waveformSeekBar ?? 'always',
     ),
   );
   final (:songId, :radio, :hasDuration) = ref.watch(
@@ -133,33 +98,14 @@ final _gateInputsProvider = Provider<WaveformGate>((ref) {
   return WaveformGate(
     eligible:
         !ref.watch(performanceModeActiveProvider) &&
-        settings.mode != 'off' &&
-        _platformSupported &&
+        mode != 'off' &&
+        waveformPlatformSupported &&
         songId != null &&
         canSeek &&
         hasDuration,
-    always: settings.mode == 'always',
-    unmetered: nextSongPrefetchAllowed(
-      setting: false,
-      networkType: ref.watch(networkTypeProvider),
-      nativeMetered: ref.watch(nativeNetworkMeteredProvider).asData?.value,
-    ),
-    storedOffWifi: settings.stored,
     casting: ref.watch(castActiveProvider),
   );
 });
-
-/// What the seek bar needs: [WaveformGate.showWaveform] decides the row
-/// height, the controller's peaks decide what is drawn.
-final waveformGateProvider = Provider<WaveformGate>(
-  (ref) => ref
-      .watch(_gateInputsProvider)
-      .withPeaksStored(
-        stored: ref.watch(
-          currentWaveformProvider.select((s) => s.peaks != null),
-        ),
-      ),
-);
 
 enum WaveformStatus { none, waiting, decoding, ready, failed, skipped }
 
@@ -203,7 +149,7 @@ typedef _Situation = ({
 });
 
 final _situationProvider = Provider<_Situation>((ref) {
-  final gate = ref.watch(_gateInputsProvider);
+  final gate = ref.watch(waveformGateProvider);
   final (:songId, :playing, :seekPending) = ref.watch(
     playerStateProvider.select(
       (s) => (
@@ -431,9 +377,6 @@ final waveformDiagnosticsProvider = Provider<Map<String, Object?>>((ref) {
     'effective': gate.showWaveform,
     'state': ref.watch(currentWaveformProvider.select((s) => s.status.name)),
     'eligible': gate.eligible,
-    'always': gate.always,
-    'unmetered': gate.unmetered,
-    'storedOffWifi': gate.storedOffWifi,
     'casting': gate.casting,
     'decodeAllowed': gate.decodeAllowed,
     'songId': situation.songId,
@@ -528,11 +471,11 @@ final _backfillAllowedProvider = Provider<bool>((ref) {
   if (!ref.watch(_sessionActiveProvider)) return false;
   final mode = ref.watch(
     appSettingsProvider.select(
-      (s) => s.asData?.value.waveformSeekBar ?? 'wifi',
+      (s) => s.asData?.value.waveformSeekBar ?? 'always',
     ),
   );
   return mode != 'off' &&
-      _platformSupported &&
+      waveformPlatformSupported &&
       !ref.watch(performanceModeActiveProvider) &&
       !ref.watch(castActiveProvider) &&
       ref.watch(cacheSystemUpgradeRequiredProvider) == false;

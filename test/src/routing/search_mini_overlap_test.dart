@@ -2,6 +2,8 @@
 // Harness copied from dock_scroll_under_test.dart (private there).
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -129,6 +131,10 @@ List<Override> _overrides(
   initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
   desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
   networkTypeProvider.overrideWithValue(NetworkType.wifi),
+  // The waveform seek bar is covered by its own tests: keep the plain line.
+  waveformGateProvider.overrideWithValue(
+    const WaveformGate(eligible: false, casting: false),
+  ),
   nativeNetworkMeteredProvider.overrideWith((ref) async => true),
   desktopShortcutBindingsProvider.overrideWith(_StaticBindings.new),
   serverConfigStateProvider.overrideWithValue(

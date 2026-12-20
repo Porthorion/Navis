@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -11,7 +13,6 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
-import 'package:navis/src/utils/connectivity.dart';
 
 import 'adaptive_test_harness.dart';
 import 'test_database.dart';
@@ -34,7 +35,9 @@ final nowPlayingTestPlaybackProvider =
 /// when the test ends.
 ProviderContainer createNowPlayingContainer({
   List<Override> overrides = const <Override>[],
-  bool stubNetwork = true,
+
+  /// The waveform is on by default; these suites keep the plain seek line.
+  bool plainSeekLine = true,
 }) {
   final database = createTestDatabase();
   // These suites predate the 1.6 Cover First + Artwork defaults (TI1-a): pin
@@ -49,13 +52,10 @@ ProviderContainer createNowPlayingContainer({
         playerStateProvider.overrideWith(
           (ref) => ref.watch(nowPlayingTestPlaybackProvider),
         ),
-        // The seek bar's waveform gate reads the network; the plugin stream is
-        // missing in tests. Cellular keeps the plain line, so the layouts and
-        // goldens these suites pin stay as they were.
-        if (stubNetwork) ...<Override>[
-          networkTypeProvider.overrideWithValue(NetworkType.cellular),
-          nativeNetworkMeteredProvider.overrideWith((ref) async => true),
-        ],
+        if (plainSeekLine)
+          waveformGateProvider.overrideWithValue(
+            const WaveformGate(eligible: false, casting: false),
+          ),
         ...overrides,
       ],
     ),
