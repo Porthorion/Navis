@@ -2768,6 +2768,47 @@ class $AppSettingsTableTable extends AppSettingsTable
         requiredDuringInsert: false,
         defaultValue: const Constant('center'),
       );
+  static const VerificationMeta _nowPlayingFullCoverMeta =
+      const VerificationMeta('nowPlayingFullCover');
+  @override
+  late final GeneratedColumn<bool> nowPlayingFullCover = GeneratedColumn<bool>(
+    'now_playing_full_cover',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("now_playing_full_cover" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _nowPlayingCardEffectMeta =
+      const VerificationMeta('nowPlayingCardEffect');
+  @override
+  late final GeneratedColumn<String> nowPlayingCardEffect =
+      GeneratedColumn<String>(
+        'now_playing_card_effect',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('shadow'),
+      );
+  static const VerificationMeta _nowPlayingPushStatusBarMeta =
+      const VerificationMeta('nowPlayingPushStatusBar');
+  @override
+  late final GeneratedColumn<bool> nowPlayingPushStatusBar =
+      GeneratedColumn<bool>(
+        'now_playing_push_status_bar',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("now_playing_push_status_bar" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2933,6 +2974,9 @@ class $AppSettingsTableTable extends AppSettingsTable
     desktopSidePanelStyle,
     lyricsModeStyle,
     nowPlayingTitleAlign,
+    nowPlayingFullCover,
+    nowPlayingCardEffect,
+    nowPlayingPushStatusBar,
     updatedAt,
   ];
   @override
@@ -4288,6 +4332,33 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('now_playing_full_cover')) {
+      context.handle(
+        _nowPlayingFullCoverMeta,
+        nowPlayingFullCover.isAcceptableOrUnknown(
+          data['now_playing_full_cover']!,
+          _nowPlayingFullCoverMeta,
+        ),
+      );
+    }
+    if (data.containsKey('now_playing_card_effect')) {
+      context.handle(
+        _nowPlayingCardEffectMeta,
+        nowPlayingCardEffect.isAcceptableOrUnknown(
+          data['now_playing_card_effect']!,
+          _nowPlayingCardEffectMeta,
+        ),
+      );
+    }
+    if (data.containsKey('now_playing_push_status_bar')) {
+      context.handle(
+        _nowPlayingPushStatusBarMeta,
+        nowPlayingPushStatusBar.isAcceptableOrUnknown(
+          data['now_playing_push_status_bar']!,
+          _nowPlayingPushStatusBarMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4913,6 +4984,18 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}now_playing_title_align'],
       )!,
+      nowPlayingFullCover: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}now_playing_full_cover'],
+      )!,
+      nowPlayingCardEffect: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}now_playing_card_effect'],
+      )!,
+      nowPlayingPushStatusBar: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}now_playing_push_status_bar'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -5391,6 +5474,17 @@ class AppSettingsTableData extends DataClass
 
   /// Phone Now Playing title alignment: 'center' or 'start' (Aligned).
   final String nowPlayingTitleAlign;
+
+  /// Modern Now Playing: the cover as a full square card in the band
+  /// instead of the bleed artwork (#1380). Off by default.
+  final bool nowPlayingFullCover;
+
+  /// What the Full Cover card casts: 'shadow' or 'glow' (#1380).
+  final String nowPlayingCardEffect;
+
+  /// Modern Now Playing: the band starts below the status bar, whose strip is
+  /// filled from the cover (#1380). Off by default.
+  final bool nowPlayingPushStatusBar;
   final DateTime updatedAt;
   const AppSettingsTableData({
     required this.id,
@@ -5545,6 +5639,9 @@ class AppSettingsTableData extends DataClass
     required this.desktopSidePanelStyle,
     required this.lyricsModeStyle,
     required this.nowPlayingTitleAlign,
+    required this.nowPlayingFullCover,
+    required this.nowPlayingCardEffect,
+    required this.nowPlayingPushStatusBar,
     required this.updatedAt,
   });
   @override
@@ -5798,6 +5895,11 @@ class AppSettingsTableData extends DataClass
     map['desktop_side_panel_style'] = Variable<String>(desktopSidePanelStyle);
     map['lyrics_mode_style'] = Variable<String>(lyricsModeStyle);
     map['now_playing_title_align'] = Variable<String>(nowPlayingTitleAlign);
+    map['now_playing_full_cover'] = Variable<bool>(nowPlayingFullCover);
+    map['now_playing_card_effect'] = Variable<String>(nowPlayingCardEffect);
+    map['now_playing_push_status_bar'] = Variable<bool>(
+      nowPlayingPushStatusBar,
+    );
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -6014,6 +6116,9 @@ class AppSettingsTableData extends DataClass
       desktopSidePanelStyle: Value(desktopSidePanelStyle),
       lyricsModeStyle: Value(lyricsModeStyle),
       nowPlayingTitleAlign: Value(nowPlayingTitleAlign),
+      nowPlayingFullCover: Value(nowPlayingFullCover),
+      nowPlayingCardEffect: Value(nowPlayingCardEffect),
+      nowPlayingPushStatusBar: Value(nowPlayingPushStatusBar),
       updatedAt: Value(updatedAt),
     );
   }
@@ -6312,6 +6417,15 @@ class AppSettingsTableData extends DataClass
       nowPlayingTitleAlign: serializer.fromJson<String>(
         json['nowPlayingTitleAlign'],
       ),
+      nowPlayingFullCover: serializer.fromJson<bool>(
+        json['nowPlayingFullCover'],
+      ),
+      nowPlayingCardEffect: serializer.fromJson<String>(
+        json['nowPlayingCardEffect'],
+      ),
+      nowPlayingPushStatusBar: serializer.fromJson<bool>(
+        json['nowPlayingPushStatusBar'],
+      ),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -6531,6 +6645,11 @@ class AppSettingsTableData extends DataClass
       'desktopSidePanelStyle': serializer.toJson<String>(desktopSidePanelStyle),
       'lyricsModeStyle': serializer.toJson<String>(lyricsModeStyle),
       'nowPlayingTitleAlign': serializer.toJson<String>(nowPlayingTitleAlign),
+      'nowPlayingFullCover': serializer.toJson<bool>(nowPlayingFullCover),
+      'nowPlayingCardEffect': serializer.toJson<String>(nowPlayingCardEffect),
+      'nowPlayingPushStatusBar': serializer.toJson<bool>(
+        nowPlayingPushStatusBar,
+      ),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -6688,6 +6807,9 @@ class AppSettingsTableData extends DataClass
     String? desktopSidePanelStyle,
     String? lyricsModeStyle,
     String? nowPlayingTitleAlign,
+    bool? nowPlayingFullCover,
+    String? nowPlayingCardEffect,
+    bool? nowPlayingPushStatusBar,
     DateTime? updatedAt,
   }) => AppSettingsTableData(
     id: id ?? this.id,
@@ -6920,6 +7042,10 @@ class AppSettingsTableData extends DataClass
     desktopSidePanelStyle: desktopSidePanelStyle ?? this.desktopSidePanelStyle,
     lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
     nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
+    nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,
+    nowPlayingCardEffect: nowPlayingCardEffect ?? this.nowPlayingCardEffect,
+    nowPlayingPushStatusBar:
+        nowPlayingPushStatusBar ?? this.nowPlayingPushStatusBar,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AppSettingsTableData copyWithCompanion(AppSettingsTableCompanion data) {
@@ -7373,6 +7499,15 @@ class AppSettingsTableData extends DataClass
       nowPlayingTitleAlign: data.nowPlayingTitleAlign.present
           ? data.nowPlayingTitleAlign.value
           : this.nowPlayingTitleAlign,
+      nowPlayingFullCover: data.nowPlayingFullCover.present
+          ? data.nowPlayingFullCover.value
+          : this.nowPlayingFullCover,
+      nowPlayingCardEffect: data.nowPlayingCardEffect.present
+          ? data.nowPlayingCardEffect.value
+          : this.nowPlayingCardEffect,
+      nowPlayingPushStatusBar: data.nowPlayingPushStatusBar.present
+          ? data.nowPlayingPushStatusBar.value
+          : this.nowPlayingPushStatusBar,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -7542,6 +7677,9 @@ class AppSettingsTableData extends DataClass
           ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
           ..write('lyricsModeStyle: $lyricsModeStyle, ')
           ..write('nowPlayingTitleAlign: $nowPlayingTitleAlign, ')
+          ..write('nowPlayingFullCover: $nowPlayingFullCover, ')
+          ..write('nowPlayingCardEffect: $nowPlayingCardEffect, ')
+          ..write('nowPlayingPushStatusBar: $nowPlayingPushStatusBar, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -7701,6 +7839,9 @@ class AppSettingsTableData extends DataClass
     desktopSidePanelStyle,
     lyricsModeStyle,
     nowPlayingTitleAlign,
+    nowPlayingFullCover,
+    nowPlayingCardEffect,
+    nowPlayingPushStatusBar,
     updatedAt,
   ]);
   @override
@@ -7868,6 +8009,9 @@ class AppSettingsTableData extends DataClass
           other.desktopSidePanelStyle == this.desktopSidePanelStyle &&
           other.lyricsModeStyle == this.lyricsModeStyle &&
           other.nowPlayingTitleAlign == this.nowPlayingTitleAlign &&
+          other.nowPlayingFullCover == this.nowPlayingFullCover &&
+          other.nowPlayingCardEffect == this.nowPlayingCardEffect &&
+          other.nowPlayingPushStatusBar == this.nowPlayingPushStatusBar &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -8024,6 +8168,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String> desktopSidePanelStyle;
   final Value<String> lyricsModeStyle;
   final Value<String> nowPlayingTitleAlign;
+  final Value<bool> nowPlayingFullCover;
+  final Value<String> nowPlayingCardEffect;
+  final Value<bool> nowPlayingPushStatusBar;
   final Value<DateTime> updatedAt;
   const AppSettingsTableCompanion({
     this.id = const Value.absent(),
@@ -8178,6 +8325,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.desktopSidePanelStyle = const Value.absent(),
     this.lyricsModeStyle = const Value.absent(),
     this.nowPlayingTitleAlign = const Value.absent(),
+    this.nowPlayingFullCover = const Value.absent(),
+    this.nowPlayingCardEffect = const Value.absent(),
+    this.nowPlayingPushStatusBar = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   AppSettingsTableCompanion.insert({
@@ -8333,6 +8483,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.desktopSidePanelStyle = const Value.absent(),
     this.lyricsModeStyle = const Value.absent(),
     this.nowPlayingTitleAlign = const Value.absent(),
+    this.nowPlayingFullCover = const Value.absent(),
+    this.nowPlayingCardEffect = const Value.absent(),
+    this.nowPlayingPushStatusBar = const Value.absent(),
     required DateTime updatedAt,
   }) : updatedAt = Value(updatedAt);
   static Insertable<AppSettingsTableData> custom({
@@ -8488,6 +8641,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? desktopSidePanelStyle,
     Expression<String>? lyricsModeStyle,
     Expression<String>? nowPlayingTitleAlign,
+    Expression<bool>? nowPlayingFullCover,
+    Expression<String>? nowPlayingCardEffect,
+    Expression<bool>? nowPlayingPushStatusBar,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -8721,6 +8877,12 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (lyricsModeStyle != null) 'lyrics_mode_style': lyricsModeStyle,
       if (nowPlayingTitleAlign != null)
         'now_playing_title_align': nowPlayingTitleAlign,
+      if (nowPlayingFullCover != null)
+        'now_playing_full_cover': nowPlayingFullCover,
+      if (nowPlayingCardEffect != null)
+        'now_playing_card_effect': nowPlayingCardEffect,
+      if (nowPlayingPushStatusBar != null)
+        'now_playing_push_status_bar': nowPlayingPushStatusBar,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -8878,6 +9040,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String>? desktopSidePanelStyle,
     Value<String>? lyricsModeStyle,
     Value<String>? nowPlayingTitleAlign,
+    Value<bool>? nowPlayingFullCover,
+    Value<String>? nowPlayingCardEffect,
+    Value<bool>? nowPlayingPushStatusBar,
     Value<DateTime>? updatedAt,
   }) {
     return AppSettingsTableCompanion(
@@ -9073,6 +9238,10 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           desktopSidePanelStyle ?? this.desktopSidePanelStyle,
       lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
       nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
+      nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,
+      nowPlayingCardEffect: nowPlayingCardEffect ?? this.nowPlayingCardEffect,
+      nowPlayingPushStatusBar:
+          nowPlayingPushStatusBar ?? this.nowPlayingPushStatusBar,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -9646,6 +9815,19 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         nowPlayingTitleAlign.value,
       );
     }
+    if (nowPlayingFullCover.present) {
+      map['now_playing_full_cover'] = Variable<bool>(nowPlayingFullCover.value);
+    }
+    if (nowPlayingCardEffect.present) {
+      map['now_playing_card_effect'] = Variable<String>(
+        nowPlayingCardEffect.value,
+      );
+    }
+    if (nowPlayingPushStatusBar.present) {
+      map['now_playing_push_status_bar'] = Variable<bool>(
+        nowPlayingPushStatusBar.value,
+      );
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -9817,6 +9999,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
           ..write('lyricsModeStyle: $lyricsModeStyle, ')
           ..write('nowPlayingTitleAlign: $nowPlayingTitleAlign, ')
+          ..write('nowPlayingFullCover: $nowPlayingFullCover, ')
+          ..write('nowPlayingCardEffect: $nowPlayingCardEffect, ')
+          ..write('nowPlayingPushStatusBar: $nowPlayingPushStatusBar, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -39810,6 +39995,9 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String> desktopSidePanelStyle,
       Value<String> lyricsModeStyle,
       Value<String> nowPlayingTitleAlign,
+      Value<bool> nowPlayingFullCover,
+      Value<String> nowPlayingCardEffect,
+      Value<bool> nowPlayingPushStatusBar,
       required DateTime updatedAt,
     });
 typedef $$AppSettingsTableTableUpdateCompanionBuilder =
@@ -39966,6 +40154,9 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String> desktopSidePanelStyle,
       Value<String> lyricsModeStyle,
       Value<String> nowPlayingTitleAlign,
+      Value<bool> nowPlayingFullCover,
+      Value<String> nowPlayingCardEffect,
+      Value<bool> nowPlayingPushStatusBar,
       Value<DateTime> updatedAt,
     });
 
@@ -40737,6 +40928,21 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get nowPlayingTitleAlign => $composableBuilder(
     column: $table.nowPlayingTitleAlign,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get nowPlayingFullCover => $composableBuilder(
+    column: $table.nowPlayingFullCover,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nowPlayingCardEffect => $composableBuilder(
+    column: $table.nowPlayingCardEffect,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get nowPlayingPushStatusBar => $composableBuilder(
+    column: $table.nowPlayingPushStatusBar,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -41518,6 +41724,21 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get nowPlayingFullCover => $composableBuilder(
+    column: $table.nowPlayingFullCover,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nowPlayingCardEffect => $composableBuilder(
+    column: $table.nowPlayingCardEffect,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get nowPlayingPushStatusBar => $composableBuilder(
+    column: $table.nowPlayingPushStatusBar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -42286,6 +42507,21 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get nowPlayingFullCover => $composableBuilder(
+    column: $table.nowPlayingFullCover,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nowPlayingCardEffect => $composableBuilder(
+    column: $table.nowPlayingCardEffect,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get nowPlayingPushStatusBar => $composableBuilder(
+    column: $table.nowPlayingPushStatusBar,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -42485,6 +42721,9 @@ class $$AppSettingsTableTableTableManager
                 Value<String> desktopSidePanelStyle = const Value.absent(),
                 Value<String> lyricsModeStyle = const Value.absent(),
                 Value<String> nowPlayingTitleAlign = const Value.absent(),
+                Value<bool> nowPlayingFullCover = const Value.absent(),
+                Value<String> nowPlayingCardEffect = const Value.absent(),
+                Value<bool> nowPlayingPushStatusBar = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => AppSettingsTableCompanion(
                 id: id,
@@ -42641,6 +42880,9 @@ class $$AppSettingsTableTableTableManager
                 desktopSidePanelStyle: desktopSidePanelStyle,
                 lyricsModeStyle: lyricsModeStyle,
                 nowPlayingTitleAlign: nowPlayingTitleAlign,
+                nowPlayingFullCover: nowPlayingFullCover,
+                nowPlayingCardEffect: nowPlayingCardEffect,
+                nowPlayingPushStatusBar: nowPlayingPushStatusBar,
                 updatedAt: updatedAt,
               ),
           createCompanionCallback:
@@ -42803,6 +43045,9 @@ class $$AppSettingsTableTableTableManager
                 Value<String> desktopSidePanelStyle = const Value.absent(),
                 Value<String> lyricsModeStyle = const Value.absent(),
                 Value<String> nowPlayingTitleAlign = const Value.absent(),
+                Value<bool> nowPlayingFullCover = const Value.absent(),
+                Value<String> nowPlayingCardEffect = const Value.absent(),
+                Value<bool> nowPlayingPushStatusBar = const Value.absent(),
                 required DateTime updatedAt,
               }) => AppSettingsTableCompanion.insert(
                 id: id,
@@ -42959,6 +43204,9 @@ class $$AppSettingsTableTableTableManager
                 desktopSidePanelStyle: desktopSidePanelStyle,
                 lyricsModeStyle: lyricsModeStyle,
                 nowPlayingTitleAlign: nowPlayingTitleAlign,
+                nowPlayingFullCover: nowPlayingFullCover,
+                nowPlayingCardEffect: nowPlayingCardEffect,
+                nowPlayingPushStatusBar: nowPlayingPushStatusBar,
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0

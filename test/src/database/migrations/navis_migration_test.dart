@@ -4577,6 +4577,73 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('135 to 136 Full Cover settings (#1380)', () {
+    const columns = [
+      'now_playing_full_cover',
+      'now_playing_card_effect',
+      'now_playing_push_status_bar',
+    ];
+    Future<File> fixture135({bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v136_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          for (final column in columns) {
+            raw.execute('ALTER TABLE app_settings DROP COLUMN $column');
+          }
+        }
+        raw.execute('PRAGMA user_version = 135');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get Shadow, Full Cover off, no push-down', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingFullCover, isFalse);
+      expect(settings.nowPlayingCardEffect, 'shadow');
+      expect(settings.nowPlayingPushStatusBar, isFalse);
+    });
+
+    test('upgrading adds the columns with defaults, keeps values', () async {
+      final db = createTestDatabase(file: await fixture135());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingFullCover, isFalse);
+      expect(settings.nowPlayingCardEffect, 'shadow');
+      expect(settings.nowPlayingPushStatusBar, isFalse);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, 136);
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture135(dropColumns: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateNowPlayingFullCover(enabled: true);
+      await db.appSettingsDao.updateNowPlayingCardEffect('glow');
+      await db.appSettingsDao.updateNowPlayingPushStatusBar(enabled: true);
+      await db.from135To136(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingFullCover, isTrue);
+      expect(settings.nowPlayingCardEffect, 'glow');
+      expect(settings.nowPlayingPushStatusBar, isTrue);
+    });
+  }, skip: !sqliteAvailable);
+
   group('134 to 135 white controls by default (#1374)', () {
     Future<File> fixture134(String controlColor) async {
       final directory = await Directory.systemTemp.createTemp('navis_v135_');
@@ -4663,7 +4730,7 @@ CREATE TABLE scrobble_queue (
         ),
         NavisDatabase.currentSchemaVersion,
       );
-      expect(NavisDatabase.currentSchemaVersion, 135);
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(135));
     });
 
     test('re-running keeps a later choice', () async {

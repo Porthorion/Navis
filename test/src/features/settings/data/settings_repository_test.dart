@@ -7,6 +7,7 @@ import 'package:navis/src/features/home/domain/home_section_ids.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/integrations/domain/update_source.dart';
@@ -203,7 +204,8 @@ void main() {
           "desktop_side_panel_tab = 'lyrics', "
           "desktop_side_panel_style = 'sideways', "
           "lyrics_mode_style = 'sideways', "
-          "now_playing_title_align = 'left'",
+          "now_playing_title_align = 'left', "
+          "now_playing_card_effect = 'neon'",
         );
         final unknown = await repository.getSettings();
         expect(unknown.nowPlayingLayout, 'coverFirst');
@@ -214,6 +216,17 @@ void main() {
         expect(unknown.desktopSidePanelStyle, 'docked');
         expect(unknown.lyricsModeStyle, 'coverStays');
         expect(unknown.nowPlayingTitleAlign, 'center');
+        expect(unknown.nowPlayingCardEffect, NowPlayingCardEffect.shadow);
+        expect(unknown.nowPlayingFullCover, isFalse);
+        expect(unknown.nowPlayingPushStatusBar, isFalse);
+        await database.customStatement(
+          "UPDATE app_settings SET now_playing_card_effect = 'glow', "
+          'now_playing_full_cover = 1, now_playing_push_status_bar = 1',
+        );
+        final cover = await repository.getSettings();
+        expect(cover.nowPlayingCardEffect, NowPlayingCardEffect.glow);
+        expect(cover.nowPlayingFullCover, isTrue);
+        expect(cover.nowPlayingPushStatusBar, isTrue);
         await database.customStatement(
           "UPDATE app_settings SET now_playing_title_align = 'start'",
         );

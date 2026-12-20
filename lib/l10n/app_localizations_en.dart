@@ -702,6 +702,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'title left aligned centred center song name artist player now playing';
 
   @override
+  String get settingsSearchKeywordsNowPlayingFullCover =>
+      'full cover card whole artwork square player now playing modern';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingCardEffect =>
+      'card effect shadow glow cover artwork drop shadow player now playing';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingPushStatusBar =>
+      'push status bar down notch top inset safe area player now playing modern';
+
+  @override
   String get settingsSearchKeywordsLyricsModeStyle =>
       'lyrics style cover stays immersive karaoke full screen';
 
@@ -5973,6 +5985,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNowPlayingTitleAlignStart => 'Aligned';
+
+  @override
+  String get appearanceNowPlayingFullCoverLabel => 'Show Full Cover';
+
+  @override
+  String get appearanceNowPlayingFullCoverSub =>
+      'The whole cover as a card instead of filling the top of the screen.';
+
+  @override
+  String get appearanceNowPlayingCardEffect => 'Card Effect';
+
+  @override
+  String get appearanceNowPlayingCardEffectShadow => 'Shadow';
+
+  @override
+  String get appearanceNowPlayingCardEffectGlow => 'Glow';
+
+  @override
+  String get appearanceNowPlayingPushStatusBarLabel => 'Push Status Bar Down';
+
+  @override
+  String get appearanceNowPlayingPushStatusBarSub =>
+      'Starts the player below the status bar.';
 
   @override
   String get appearanceLyricsModeStyleLabel => 'Lyrics Style';

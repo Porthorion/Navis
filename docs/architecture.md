@@ -1664,6 +1664,8 @@ target-selection rules.
     grid-column override, density, artist list/grid view, Now Playing
     background, and (NPL1) the Now Playing layout, Title Alignment and Lyrics
     Style (`nowPlayingLayout`, `nowPlayingTitleAlign`, `lyricsModeStyle`;
+    #1380 adds `nowPlayingFullCover`, `nowPlayingCardEffect` and
+    `nowPlayingPushStatusBar` the same way, so 37 keys in all;
     starters leave them null, so applying a starter never changes them).
     Looks saved before NPL1 lack the three keys and leave them untouched. A
     baseline stored before NPL1 lacks them too, so the controller fills them
@@ -1993,7 +1995,9 @@ target-selection rules.
     which has no mini player rows): Now Playing (Now Playing Layout, Lyrics
     Style on desktop, Now Playing Background; `NowPlayingLayoutPreviewStage`
     draws a phone schematic of the selected layout over the selected
-    background), Mini Player (style and progress; `MiniPlayerPreviewStage`
+    background; with the Modern layout stored (`coverFirst`) on touch shells,
+    Show Full Cover, Card Effect (Shadow / Glow, only while Full Cover is on)
+    and Push Status Bar Down follow Title Alignment, #1380), Mini Player (style and progress; `MiniPlayerPreviewStage`
     reuses the dock's own progress painters from `mini_dock_card.dart`),
     Density (`DensityRowsPreviewStage`, rows at `NavisDensityData`) and
     Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
@@ -7128,6 +7132,17 @@ It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
 leaves the current value alone), written by `updateMiniPlayerArtShape`; the
 Appearance › Layout Floating Shape row and the diagnostics
 `miniPlayerArtShape` key are its writers.
+
+Schema 136 (`from135To136`, guarded by `_columnExists`) adds the Modern Now
+Playing settings of #1380 to `app_settings`: `now_playing_full_cover` (false),
+`now_playing_card_effect` (`shadow`; `NowPlayingCardEffect`, `glow` is the other
+value, unknown values read as `shadow`) and `now_playing_push_status_bar`
+(false). No backfill. All three are Look keys. Written by
+`updateNowPlayingFullCover`, `updateNowPlayingCardEffect` and
+`updateNowPlayingPushStatusBar`; the Appearance › Layout rows (Modern layout
+and touch shells only; Card Effect only while Full Cover is on) are their
+writers, and each row is a Settings search item gated on the layout (Card
+Effect on Full Cover). Phase 1 stores them; Now Playing does not read them yet.
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds
 `app_settings.now_playing_title_align` (`center`; `start` is the other value,

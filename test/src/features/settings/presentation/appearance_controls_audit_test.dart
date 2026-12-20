@@ -15,6 +15,7 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
@@ -1006,6 +1007,59 @@ void main() {
       effect: (c) => expect(
         c.read(appSettingsProvider).asData?.value.nowPlayingTitleAlign,
         'start',
+      ),
+    ),
+
+    _Control(
+      search: SettingsSearchItem.nowPlayingFullCover,
+      'Show Full Cover',
+      page: _Page.layout,
+      writers: {'updateNowPlayingFullCover'},
+      columns: {'nowPlayingFullCover'},
+      fields: {'nowPlayingFullCover'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('nowPlayingFullCoverSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingFullCover,
+        isTrue,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.nowPlayingCardEffect,
+      'Card Effect: Glow',
+      page: _Page.layout,
+      writers: {'updateNowPlayingCardEffect'},
+      columns: {'nowPlayingCardEffect'},
+      fields: {'nowPlayingCardEffect'},
+      seed: (db) => db.appSettingsDao.updateNowPlayingFullCover(enabled: true),
+      act: (t) => tap(
+        t,
+        inSelector(
+          'nowPlayingCardEffectSelector',
+          l10n.appearanceNowPlayingCardEffectGlow,
+        ),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingCardEffect,
+        NowPlayingCardEffect.glow,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.nowPlayingPushStatusBar,
+      'Push Status Bar Down',
+      page: _Page.layout,
+      writers: {'updateNowPlayingPushStatusBar'},
+      columns: {'nowPlayingPushStatusBar'},
+      fields: {'nowPlayingPushStatusBar'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('nowPlayingPushStatusBarSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingPushStatusBar,
+        isTrue,
       ),
     ),
 

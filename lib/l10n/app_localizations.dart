@@ -1306,6 +1306,24 @@ abstract class AppLocalizations {
   /// **'title left aligned centred center song name artist player now playing'**
   String get settingsSearchKeywordsNowPlayingTitleAlign;
 
+  /// No description provided for @settingsSearchKeywordsNowPlayingFullCover.
+  ///
+  /// In en, this message translates to:
+  /// **'full cover card whole artwork square player now playing modern'**
+  String get settingsSearchKeywordsNowPlayingFullCover;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingCardEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'card effect shadow glow cover artwork drop shadow player now playing'**
+  String get settingsSearchKeywordsNowPlayingCardEffect;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingPushStatusBar.
+  ///
+  /// In en, this message translates to:
+  /// **'push status bar down notch top inset safe area player now playing modern'**
+  String get settingsSearchKeywordsNowPlayingPushStatusBar;
+
   /// No description provided for @settingsSearchKeywordsLyricsModeStyle.
   ///
   /// In en, this message translates to:
@@ -9404,6 +9422,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Aligned'**
   String get appearanceNowPlayingTitleAlignStart;
+
+  /// No description provided for @appearanceNowPlayingFullCoverLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Full Cover'**
+  String get appearanceNowPlayingFullCoverLabel;
+
+  /// No description provided for @appearanceNowPlayingFullCoverSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The whole cover as a card instead of filling the top of the screen.'**
+  String get appearanceNowPlayingFullCoverSub;
+
+  /// No description provided for @appearanceNowPlayingCardEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'Card Effect'**
+  String get appearanceNowPlayingCardEffect;
+
+  /// No description provided for @appearanceNowPlayingCardEffectShadow.
+  ///
+  /// In en, this message translates to:
+  /// **'Shadow'**
+  String get appearanceNowPlayingCardEffectShadow;
+
+  /// No description provided for @appearanceNowPlayingCardEffectGlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Glow'**
+  String get appearanceNowPlayingCardEffectGlow;
+
+  /// No description provided for @appearanceNowPlayingPushStatusBarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Push Status Bar Down'**
+  String get appearanceNowPlayingPushStatusBarLabel;
+
+  /// No description provided for @appearanceNowPlayingPushStatusBarSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Starts the player below the status bar.'**
+  String get appearanceNowPlayingPushStatusBarSub;
 
   /// No description provided for @appearanceLyricsModeStyleLabel.
   ///

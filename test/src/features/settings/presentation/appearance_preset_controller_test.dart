@@ -457,7 +457,7 @@ void main() {
       expect(await controller.update('partial'), isNull);
       final saved =
           (await repository.getSettings()).appearanceLooks.single.snapshot;
-      expect(saved.toJson(), hasLength(34));
+      expect(saved.toJson(), hasLength(37));
       await dao.updateDensity(NavisDensity.comfortable);
       final restarted = ProviderContainer(
         overrides: withTestDatabase(database),
@@ -537,6 +537,9 @@ void main() {
           'miniPlayerProgress': 'fill',
           'nowPlayingLayout': 'coverFirst',
           'nowPlayingTitleAlign': 'start',
+          'nowPlayingFullCover': true,
+          'nowPlayingCardEffect': 'glow',
+          'nowPlayingPushStatusBar': true,
           'lyricsModeStyle': 'immersive',
           'waveformStyle': 'smooth',
           // Legacy 1.5.2 dev keys are ignored (G4).
@@ -544,7 +547,7 @@ void main() {
           'queueBackground': 'plain',
           'menuBackground': 'artwork',
         });
-        expect(before.toJson(), hasLength(34));
+        expect(before.toJson(), hasLength(37));
         expect(before.toJson(), isNot(contains('queueBackground')));
         await database.appSettingsDao.applyAppearanceSnapshot(before);
         String? previousLookId;

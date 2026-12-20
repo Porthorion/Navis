@@ -42,6 +42,9 @@ class AppearanceSnapshot {
     this.miniPlayerProgress,
     this.nowPlayingLayout,
     this.nowPlayingTitleAlign,
+    this.nowPlayingFullCover,
+    this.nowPlayingCardEffect,
+    this.nowPlayingPushStatusBar,
     this.lyricsModeStyle,
     this.waveformStyle,
     this.clearColorSchemeSeed = false,
@@ -81,6 +84,9 @@ class AppearanceSnapshot {
     miniPlayerProgress: s.miniPlayerProgress,
     nowPlayingLayout: s.nowPlayingLayout,
     nowPlayingTitleAlign: s.nowPlayingTitleAlign,
+    nowPlayingFullCover: s.nowPlayingFullCover,
+    nowPlayingCardEffect: s.nowPlayingCardEffect.storageKey,
+    nowPlayingPushStatusBar: s.nowPlayingPushStatusBar,
     lyricsModeStyle: s.lyricsModeStyle,
     waveformStyle: s.waveformStyle,
     clearColorSchemeSeed: s.colorSchemeSeed == null,
@@ -186,6 +192,12 @@ class AppearanceSnapshot {
         raw['nowPlayingTitleAlign'],
         AppSettingsModel.nowPlayingTitleAligns,
       ),
+      nowPlayingFullCover: _boolean(raw['nowPlayingFullCover']),
+      nowPlayingCardEffect: _choice(raw['nowPlayingCardEffect'], const [
+        'shadow',
+        'glow',
+      ]),
+      nowPlayingPushStatusBar: _boolean(raw['nowPlayingPushStatusBar']),
       lyricsModeStyle: _choice(
         raw['lyricsModeStyle'],
         AppSettingsModel.lyricsModeStyles,
@@ -234,6 +246,9 @@ class AppearanceSnapshot {
   final String? miniPlayerProgress;
   final String? nowPlayingLayout;
   final String? nowPlayingTitleAlign;
+  final bool? nowPlayingFullCover;
+  final String? nowPlayingCardEffect;
+  final bool? nowPlayingPushStatusBar;
   final String? lyricsModeStyle;
   final String? waveformStyle;
   final bool clearColorSchemeSeed;
@@ -281,6 +296,11 @@ class AppearanceSnapshot {
     if (nowPlayingLayout != null) 'nowPlayingLayout': nowPlayingLayout,
     if (nowPlayingTitleAlign != null)
       'nowPlayingTitleAlign': nowPlayingTitleAlign,
+    if (nowPlayingFullCover != null) 'nowPlayingFullCover': nowPlayingFullCover,
+    if (nowPlayingCardEffect != null)
+      'nowPlayingCardEffect': nowPlayingCardEffect,
+    if (nowPlayingPushStatusBar != null)
+      'nowPlayingPushStatusBar': nowPlayingPushStatusBar,
     if (lyricsModeStyle != null) 'lyricsModeStyle': lyricsModeStyle,
     if (waveformStyle != null) 'waveformStyle': waveformStyle,
   };

@@ -11,6 +11,7 @@ import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
@@ -56,6 +57,9 @@ void main() {
       miniPlayerProgress: 'fill',
       nowPlayingLayout: 'upNext',
       nowPlayingTitleAlign: 'start',
+      nowPlayingFullCover: true,
+      nowPlayingCardEffect: NowPlayingCardEffect.glow,
+      nowPlayingPushStatusBar: true,
       lyricsModeStyle: 'immersive',
       waveformStyle: 'smooth',
       keepTitleVersionVisible: false,
@@ -70,7 +74,7 @@ void main() {
     final original = AppearanceSnapshot.capture(await repository.getSettings());
     expect(
       original.toJson().length,
-      34,
+      37,
     ); // Every Look setting; tuning is Custom.
     await dao.applyAppearanceSnapshot(
       AppearanceSnapshot.capture(const AppSettingsModel.defaults()),
@@ -87,6 +91,9 @@ void main() {
     expect(AppearanceSnapshot.capture(restored), original);
     expect(restored.nowPlayingLayout, 'upNext');
     expect(restored.nowPlayingTitleAlign, 'start');
+    expect(restored.nowPlayingFullCover, isTrue);
+    expect(restored.nowPlayingCardEffect, NowPlayingCardEffect.glow);
+    expect(restored.nowPlayingPushStatusBar, isTrue);
     expect(restored.lyricsModeStyle, 'immersive');
     expect(restored.waveformStyle, 'smooth');
     // Song Titles lives on the Interface page, not in a Look.
@@ -175,10 +182,16 @@ void main() {
       ...AppearanceSnapshot.capture(before).toJson(),
       'nowPlayingLayout': 'classic',
       'nowPlayingTitleAlign': 'start',
+      'nowPlayingFullCover': true,
+      'nowPlayingCardEffect': 'glow',
+      'nowPlayingPushStatusBar': true,
       'lyricsModeStyle': 'coverStays',
     });
     expect(after.nowPlayingLayout, 'classic');
     expect(after.nowPlayingTitleAlign, 'start');
+    expect(after.nowPlayingFullCover, isTrue);
+    expect(after.nowPlayingCardEffect, NowPlayingCardEffect.glow);
+    expect(after.nowPlayingPushStatusBar, isTrue);
     expect(after.lyricsModeStyle, 'coverStays');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);

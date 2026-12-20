@@ -10,6 +10,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 
@@ -160,6 +161,9 @@ class AppSettingsModel {
     this.waveformStoredOffWifi = true,
     this.waveformDesktopBar = false,
     this.nowPlayingTitleAlign = 'center',
+    this.nowPlayingFullCover = false,
+    this.nowPlayingCardEffect = NowPlayingCardEffect.shadow,
+    this.nowPlayingPushStatusBar = false,
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
     this.matchFlowEnabled = false,
@@ -290,6 +294,9 @@ class AppSettingsModel {
       waveformStoredOffWifi = true,
       waveformDesktopBar = false,
       nowPlayingTitleAlign = 'center',
+      nowPlayingFullCover = false,
+      nowPlayingCardEffect = NowPlayingCardEffect.shadow,
+      nowPlayingPushStatusBar = false,
       queueEndStartAgain = true,
       albumQueueEnabled = true,
       matchFlowEnabled = false,
@@ -588,6 +595,15 @@ class AppSettingsModel {
   /// One of [nowPlayingTitleAligns].
   final String nowPlayingTitleAlign;
 
+  /// Modern layout: the cover as a full square card in the band (#1380).
+  final bool nowPlayingFullCover;
+
+  /// What the Full Cover card casts behind itself.
+  final NowPlayingCardEffect nowPlayingCardEffect;
+
+  /// Modern layout: the band starts below the status bar (#1380).
+  final bool nowPlayingPushStatusBar;
+
   /// "When the queue ends": true starts new queues on Repeat All, false on
   /// Repeat Off.
   final bool queueEndStartAgain;
@@ -764,6 +780,9 @@ class AppSettingsModel {
     bool? waveformStoredOffWifi,
     bool? waveformDesktopBar,
     String? nowPlayingTitleAlign,
+    bool? nowPlayingFullCover,
+    NowPlayingCardEffect? nowPlayingCardEffect,
+    bool? nowPlayingPushStatusBar,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
     bool? matchFlowEnabled,
@@ -955,6 +974,10 @@ class AppSettingsModel {
           waveformStoredOffWifi ?? this.waveformStoredOffWifi,
       waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
       nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
+      nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,
+      nowPlayingCardEffect: nowPlayingCardEffect ?? this.nowPlayingCardEffect,
+      nowPlayingPushStatusBar:
+          nowPlayingPushStatusBar ?? this.nowPlayingPushStatusBar,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,
       matchFlowEnabled: matchFlowEnabled ?? this.matchFlowEnabled,
