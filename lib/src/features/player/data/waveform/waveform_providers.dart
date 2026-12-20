@@ -364,25 +364,39 @@ class CurrentWaveform extends Notifier<WaveformState> {
   }
 }
 
-/// Diagnostics `waveform` entry: whether the row shows a waveform and the
-/// controller's state.
-final waveformDiagnosticsProvider = Provider<Map<String, Object?>>(
-  (ref) => {
-    'effective': ref.watch(waveformGateProvider).showWaveform,
+/// Diagnostics `waveform` entry: whether the row shows a waveform, the
+/// controller's state and the gate inputs behind `effective`.
+final waveformDiagnosticsProvider = Provider<Map<String, Object?>>((ref) {
+  final gate = ref.watch(waveformGateProvider);
+  final situation = ref.watch(_situationProvider);
+  return {
+    'effective': gate.showWaveform,
     'state': ref.watch(currentWaveformProvider.select((s) => s.status.name)),
-  },
-);
+    'eligible': gate.eligible,
+    'always': gate.always,
+    'unmetered': gate.unmetered,
+    'storedOffWifi': gate.storedOffWifi,
+    'casting': gate.casting,
+    'decodeAllowed': gate.decodeAllowed,
+    'songId': situation.songId,
+    'downloadStatus': situation.row?.downloadStatus.name,
+  };
+});
 
 /// Deletes peaks no `complete` row names: once after the first frame (and
 /// whenever a reset or cache upgrade finishes) and after any `cached_tracks`
 /// delete (cache clear, library reset, download delete, rolling eviction), so
 /// no caller threads keys. Sweeps never overlap: deletes arriving mid-sweep
-/// queue one more run. Watched by the app shell.
+/// queue one more run. Also keeps [currentWaveformProvider] alive while signed
+/// in: its only other readers are one-shot, and Riverpod 3 pauses a notifier
+/// nobody listens to, so the controller would never see the song change.
+/// Watched by the app shell.
 final waveformSweepProvider = Provider<void>((ref) {
   // Signed out: no downloads, and no reason to open the database.
   if (ref.watch(serverConfigStateProvider.select((c) => c.value == null))) {
     return;
   }
+  ref.listen(currentWaveformProvider, (_, _) {});
   final database = ref.watch(navisDatabaseProvider);
   var running = false;
   var again = false;

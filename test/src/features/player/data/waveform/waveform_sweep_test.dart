@@ -26,6 +26,11 @@ class _Recording extends WaveformStore {
   }
 }
 
+class _IdleWaveform extends CurrentWaveform {
+  @override
+  WaveformState build() => const WaveformState(WaveformStatus.none);
+}
+
 void main() {
   late NavisDatabase db;
   late _Recording store;
@@ -38,6 +43,8 @@ void main() {
         db,
         overrides: [
           waveformStoreProvider.overrideWithValue(store),
+          // The sweep also keeps the controller alive; stub it out here.
+          currentWaveformProvider.overrideWith(_IdleWaveform.new),
           cacheSystemUpgradeRequiredProvider.overrideWithValue(upgrade),
           serverConfigStateProvider.overrideWithValue(
             const AsyncData(

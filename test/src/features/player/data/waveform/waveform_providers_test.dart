@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
@@ -112,7 +114,9 @@ void main() {
     ),
   );
 
-  ProviderContainer build({String mode = 'always'}) {
+  /// [appWiring]: nothing but the app shell's own listener (the sweep provider
+  /// `AppShell` listens to) keeps the controller alive, as in the real app.
+  ProviderContainer build({String mode = 'always', bool appWiring = false}) {
     final container = createNowPlayingContainer(
       overrides: [
         waveformStoreProvider.overrideWithValue(store),
@@ -141,11 +145,26 @@ void main() {
         castActiveProvider.overrideWith((ref) => ref.watch(_cast)),
         networkTypeProvider.overrideWith((ref) => ref.watch(_net)),
         nativeNetworkMeteredProvider.overrideWith((ref) async => false),
+        if (appWiring)
+          serverConfigStateProvider.overrideWithValue(
+            const AsyncData(
+              ServerConfigModel(
+                url: 'https://x.test',
+                username: 'u',
+                password: 'p',
+                apiVersion: '1.16.1',
+              ),
+            ),
+          ),
       ],
     );
     db = container.read(navisDatabaseProvider);
-    container.listen(currentWaveformProvider, (_, _) {});
-    container.listen(waveformGateProvider, (_, _) {});
+    if (appWiring) {
+      container.listen(waveformSweepProvider, (_, _) {});
+    } else {
+      container.listen(currentWaveformProvider, (_, _) {});
+      container.listen(waveformGateProvider, (_, _) {});
+    }
     container.listen(appSettingsProvider, (_, _) {});
     unawaited(db.appSettingsDao.updateWaveformSeekBar(mode));
     return container;
@@ -398,15 +417,42 @@ void main() {
           .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     });
 
-    test('diagnostics report effective and state only', () async {
-      c = build();
-      await row('s1');
-      play(_snap());
-      await settle(600);
-      expect(c.read(waveformDiagnosticsProvider), {
-        'effective': true,
-        'state': 'ready',
-      });
-    });
+    test(
+      'runs with only the app-level listener (no seek bar on screen)',
+      () async {
+        c = build(appWiring: true);
+        await row('s1', status: DownloadStatus.downloading);
+        play(_snap());
+        await settle(100);
+        await row('s1');
+        await settle(100);
+        expect(status(), WaveformStatus.waiting);
+        await settle(600);
+        expect(decodes, 1);
+        expect(status(), WaveformStatus.ready);
+      },
+    );
+
+    test(
+      'diagnostics report the gate inputs beside effective and state',
+      () async {
+        c = build();
+        await row('s1');
+        play(_snap());
+        await settle(600);
+        expect(c.read(waveformDiagnosticsProvider), {
+          'effective': true,
+          'state': 'ready',
+          'eligible': true,
+          'always': true,
+          'unmetered': true,
+          'storedOffWifi': true,
+          'casting': false,
+          'decodeAllowed': true,
+          'songId': 's1',
+          'downloadStatus': 'complete',
+        });
+      },
+    );
   });
 }

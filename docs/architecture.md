@@ -6017,7 +6017,11 @@ appearance endpoint. Peaks are 100 ms RMS and peak bytes (-60..0 dB mapped to 0.
 version, bucket ms, count, duration, song id, file size, format, byte pairs), written via
 `.tmp` and rename. `WaveformStore.reconcile` deletes files with no `complete`
 `cached_tracks` row; it does nothing when `cached_tracks` is empty or while a library
-reset or cache upgrade runs.
+reset or cache upgrade runs. `waveformSweepProvider` (listened by `AppShell`, signed in
+only) also keeps `currentWaveformProvider` alive, so the controller runs without a seek
+bar on screen. The diagnostics `waveform` entry reports `effective` and `state` plus the
+gate inputs (`eligible`, `always`, `unmetered`, `storedOffWifi`, `casting`,
+`decodeAllowed`, `songId`, `downloadStatus`).
 
 Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
 (`app_notice.dart`); errors and action-needed notices stay uncategorised and
