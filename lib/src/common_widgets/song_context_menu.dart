@@ -548,5 +548,10 @@ Future<void> _showDesktopSongContextMenu(
 
 void _showQueueActionToast(BuildContext context, String message) {
   AppNoticeMessenger.of(context).clearSnackBars();
-  showAppNotice(context, message: message, level: AppNoticeLevel.success);
+  showAppNotice(
+    context,
+    message: message,
+    level: AppNoticeLevel.success,
+    category: AppNoticeCategory.addedToQueue,
+  );
 }

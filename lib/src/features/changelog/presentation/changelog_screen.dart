@@ -13,6 +13,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Every app release, accessible from Settings > About.
 ///
@@ -88,6 +89,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

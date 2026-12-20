@@ -87,6 +87,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 export 'package:navis/src/features/home/domain/home_section_ids.dart';
 
@@ -826,6 +827,7 @@ class _ListenBrainzWeeklyDetailContentState
     if (!mounted) return;
     showAppNotice(
       context,
+      category: AppNoticeCategory.downloadQueued,
       message: downloadQueuedNotice(
         AppLocalizations.of(context)!,
         AppLocalizations.of(context)!.downloadAlbumQueued(count),
@@ -1365,11 +1367,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                   ] else
                     const SizedBox(width: 12),
-                  if (wideHeader)
+                  // The 40 dp offline glyph reserve: laid out online too, so
+                  // the title and the actions never move. On phones it leads
+                  // the (end-aligned) action row itself.
+                  if (wideHeader) ...<Widget>[
+                    const OfflineGlyph(),
                     const _HomeActionRow(
                       variant: _HomeActionRowVariant.compactWide,
-                    )
-                  else
+                    ),
+                  ] else
                     const Expanded(
                       child: _HomeActionRow(
                         variant: _HomeActionRowVariant.mobile,
@@ -4899,6 +4905,7 @@ class _HomeActionRow extends ConsumerWidget {
       key: const ValueKey<String>('homeMobileActionRow'),
       mainAxisAlignment: MainAxisAlignment.end,
       children: <Widget>[
+        const OfflineGlyph(),
         radioButton(iconConstraints),
         likedButton(iconConstraints),
         downloadedButton(iconConstraints),

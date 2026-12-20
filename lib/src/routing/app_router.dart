@@ -31,6 +31,7 @@ import 'package:navis/src/features/playlists/presentation/playlist_detail_screen
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/notifications_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
@@ -758,6 +759,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         ),
                       ),
                     ],
+                  ),
+                  GoRoute(
+                    path: AppRoutes.settingsNotificationsSegment,
+                    pageBuilder: (context, state) => buildSlideFadePage(
+                      context: context,
+                      key: state.pageKey,
+                      child: NotificationsSettingsScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
+                    ),
                   ),
                   GoRoute(
                     path: AppRoutes.settingsHapticsSegment,

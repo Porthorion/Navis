@@ -32,6 +32,7 @@ import 'package:navis/src/routing/desktop_commands.dart' show EscapeClearsText;
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -100,7 +101,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           MediaQuery.orientationOf(context) == Orientation.portrait;
       final docked = DockFrame.maybeOf(context)?.docked ?? false;
       return Scaffold(
-        appBar: portraitPhone ? null : AppBar(title: Text(l10n.settingsTitle)),
+        appBar: portraitPhone
+            ? null
+            : AppBar(
+                title: Text(l10n.settingsTitle),
+                actions: const <Widget>[OfflineGlyph()],
+              ),
         body: SafeArea(
           top: portraitPhone,
           // Portrait: the dock card sits at the very bottom, so the shell's
@@ -123,12 +129,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (portraitPhone)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            l10n.settingsTitle,
-                            style: Theme.of(context).textTheme.headlineMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                        child: OfflineGlyphTitle(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              l10n.settingsTitle,
+                              style: Theme.of(context).textTheme.headlineMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
                       )
@@ -243,7 +251,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       );
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.settingsTitle)),
+        appBar: AppBar(
+          title: Text(l10n.settingsTitle),
+          actions: const <Widget>[OfflineGlyph()],
+        ),
         body: SafeArea(
           top: false,
           bottom: false,
@@ -449,6 +460,12 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         subtitle: l10n.settingsInterfaceSubtitle,
         page: SettingsPage.interface,
         adornment: interfaceHasNewOptions ? newOptionsTag : null,
+      ),
+      _SettingsEntry(
+        icon: Icons.notifications_none_rounded,
+        title: l10n.notificationsSettingsTitle,
+        subtitle: l10n.notificationsSettingsSubtitle,
+        page: SettingsPage.notifications,
       ),
       // Desktop haptics are silent, so there is nothing to set there.
       if (adaptiveContext.desktopRuntime)

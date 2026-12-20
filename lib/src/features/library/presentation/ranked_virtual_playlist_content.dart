@@ -296,6 +296,7 @@ class RankedVirtualPlaylistContent extends ConsumerWidget {
     if (!context.mounted) return;
     showAppNotice(
       context,
+      category: AppNoticeCategory.downloadQueued,
       message: downloadQueuedNotice(
         AppLocalizations.of(context)!,
         AppLocalizations.of(context)!.downloadPlaylistQueued(songs.length),

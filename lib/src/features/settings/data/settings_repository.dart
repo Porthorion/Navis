@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/integrations/domain/update_source.dart';
 
@@ -338,6 +339,12 @@ class SettingsRepository {
   Future<void> setHapticsEnabled({required bool enabled}) =>
       _dao.setHapticsEnabled(enabled: enabled);
 
+  /// Mutes or unmutes one notice category without touching the others.
+  Future<void> setNoticeMuted(
+    AppNoticeCategory category, {
+    required bool muted,
+  }) => _dao.setNoticeMuted(category.name, muted: muted);
+
   /// Switches one haptic category on or off.
   Future<void> setHapticCategoryEnabled(
     HapticCategory category, {
@@ -500,6 +507,7 @@ class SettingsRepository {
       ),
       navBarStyle: _choice(row.navBarStyle, AppSettingsModel.navBarStyles),
       navHideOnScroll: row.navHideOnScroll,
+      mutedNotices: AppSettingsModel.mutedNoticesFromStored(row.mutedNotices),
       miniPlayerProgress: _choice(
         row.miniPlayerProgress,
         AppSettingsModel.miniPlayerProgressStyles,

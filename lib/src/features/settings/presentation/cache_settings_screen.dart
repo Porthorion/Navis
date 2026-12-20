@@ -29,6 +29,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class CacheSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -352,6 +353,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

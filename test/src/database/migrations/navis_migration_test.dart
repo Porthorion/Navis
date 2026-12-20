@@ -4577,6 +4577,62 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('130 to 131 muted notices', () {
+    Future<File> fixture130({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v131_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN muted_notices');
+        }
+        raw.execute('PRAGMA user_version = 130');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles mute only Download Complete', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.mutedNotices,
+        'downloadComplete',
+      );
+    });
+
+    test('upgrading adds the column with the default, keeps values', () async {
+      final db = createTestDatabase(file: await fixture130());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.mutedNotices, 'downloadComplete');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, 131);
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture130(dropColumn: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateMutedNotices('backOnline,castingTips');
+      await db.from130To131(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.mutedNotices,
+        'backOnline,castingTips',
+      );
+    });
+  }, skip: !sqliteAvailable);
+
   group('129 to 130 nav bar style and docked styles', () {
     Future<File> fixture129(String miniStyle, {bool dropColumns = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v130_');

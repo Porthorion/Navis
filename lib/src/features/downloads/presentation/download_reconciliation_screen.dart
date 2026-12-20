@@ -9,6 +9,7 @@ import 'package:navis/src/features/downloads/data/permanent_download_import_serv
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Reviews files Navis could not safely associate with one local song.
 /// Mappings only live for this route; leaving it cannot adopt source files.
@@ -50,6 +51,7 @@ class _DownloadReconciliationScreenState
       appBar: AppBar(
         title: const Text('Review Download Matches'),
         actions: <Widget>[
+          const OfflineGlyph(),
           TextButton(
             onPressed: () => Navigator.of(context).pop(_mappings),
             child: Text('Import ${_mappings.length}'),
@@ -169,7 +171,10 @@ class _DownloadMatchPickerState extends ConsumerState<_DownloadMatchPicker> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Choose Library Song')),
+    appBar: AppBar(
+      actions: const <Widget>[OfflineGlyph()],
+      title: const Text('Choose Library Song'),
+    ),
     body: Column(
       children: <Widget>[
         Padding(

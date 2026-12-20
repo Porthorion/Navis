@@ -12,6 +12,7 @@ import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwo
 import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/presentation/ranked_virtual_playlist_content.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Trending Now, opened from the You Might Like hero or Library › Playlists:
 /// every Deezer chart song, numbered by chart position, in the "This Is"
@@ -85,7 +86,10 @@ class _TrendingDetailScreenState extends ConsumerState<TrendingDetailScreen> {
           ),
         );
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.homeTrendingTitle)),
+      appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
+        title: Text(l10n.homeTrendingTitle),
+      ),
       body: desktopMode
           ? DesktopFrame(
               layoutClass: resolveDesktopLayoutClass(

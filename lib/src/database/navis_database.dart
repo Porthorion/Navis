@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 130;
+  static const currentSchemaVersion = 131;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -491,6 +491,7 @@ class NavisDatabase extends _$NavisDatabase {
       from127To128,
       from128To129,
       from129To130,
+      from130To131,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -822,6 +823,14 @@ class NavisDatabase extends _$NavisDatabase {
       "ELSE mini_player_style END "
       "WHERE mini_player_style IN ('docked', 'dockedCompact')",
     );
+  }
+
+  /// Notifications settings: one `muted_notices` column; the default mutes
+  /// only Download Complete for everyone. Re-running changes nothing.
+  Future<void> from130To131(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'muted_notices')) {
+      await migrator.addColumn(appSettingsTable, appSettingsTable.mutedNotices);
+    }
   }
 
   /// Search ranking by Deezer popularity (`deezer.searchRanking`) is on by

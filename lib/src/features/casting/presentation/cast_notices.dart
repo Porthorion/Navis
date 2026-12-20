@@ -67,6 +67,7 @@ void showCastNotice({
       );
     case FirstDirectTokenCast():
       notices.show(
+        category: AppNoticeCategory.castingTips,
         message: l10n.castNoticeDirectToken,
         duration: const Duration(seconds: 8),
         actionLabel: l10n.navSettings,
@@ -90,6 +91,7 @@ void showCastNotice({
       );
     case DirectTokenRefused(:final deviceName):
       notices.show(
+        category: AppNoticeCategory.castingTips,
         message: l10n.castNoticeTokenProxy(deviceName),
         duration: const Duration(seconds: 6),
       );
@@ -98,11 +100,13 @@ void showCastNotice({
       // stops when Navis closes, which matters more than why it is proxied.
       // DirectTokenRefused is never emitted on iOS.
       notices.show(
+        category: AppNoticeCategory.castingTips,
         message: l10n.castNoticeKeepAppOpen(deviceName),
         duration: const Duration(seconds: 8),
       );
     case FirstCastKeyDirect(:final deviceName):
       notices.show(
+        category: AppNoticeCategory.castingTips,
         message: l10n.castNoticeFirstCastKey(deviceName),
         duration: const Duration(seconds: 10),
         actionLabel: l10n.navSettings,

@@ -28,6 +28,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/external_url.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// The service a detail route shows.
 IntegrationService integrationServiceOf(IntegrationsPage page) =>
@@ -155,6 +156,7 @@ class _IntegrationServiceScreenState
     // A second-level page: it keeps its back arrow in the Settings pane too.
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode,
         leading: desktopMode
             ? IconButton(

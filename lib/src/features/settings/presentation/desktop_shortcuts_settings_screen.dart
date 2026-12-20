@@ -14,6 +14,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class DesktopShortcutsSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -227,6 +228,7 @@ class _DesktopShortcutsSettingsScreenState
       onKeyEvent: (node, event) => _handleCaptureKey(node, event, platform),
       child: Scaffold(
         appBar: AppBar(
+          actions: const <Widget>[OfflineGlyph()],
           automaticallyImplyLeading: !desktopMode,
           leading: desktopMode
               ? IconButton(

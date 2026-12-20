@@ -9,6 +9,9 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
+import 'package:navis/src/features/settings/domain/app_notice_category.dart';
+export 'package:navis/src/features/settings/domain/app_notice_category.dart';
+
 enum AppNoticeLevel { info, success, error }
 
 /// Clone-diagnostics command for exercising the mounted global notice host.
@@ -67,6 +70,9 @@ class AppNoticeController extends ChangeNotifier {
   bool _paused = false;
   bool _disposed = false;
 
+  /// Categories whose notices are dropped; the shell sets it from settings.
+  Set<AppNoticeCategory> muted = const {};
+
   // The remaining time is spent in short steps so a pause keeps it without a
   // wall clock (which the widget tests cannot fake); it loses at most a step.
   static const _step = Duration(milliseconds: 100);
@@ -79,8 +85,11 @@ class AppNoticeController extends ChangeNotifier {
     bool replaceCurrent = true,
     String? actionLabel,
     VoidCallback? onAction,
+    AppNoticeCategory? category,
   }) {
-    if (_disposed || message.trim().isEmpty) {
+    if (_disposed ||
+        message.trim().isEmpty ||
+        (category != null && muted.contains(category))) {
       return;
     }
     final activeNotice = _notice;
@@ -180,6 +189,7 @@ void showAppNotice(
   bool replaceCurrent = true,
   String? actionLabel,
   VoidCallback? onAction,
+  AppNoticeCategory? category,
 }) {
   final controller = AppNoticeScope.maybeOf(context);
   if (controller == null) {
@@ -192,6 +202,7 @@ void showAppNotice(
     replaceCurrent: replaceCurrent,
     actionLabel: actionLabel,
     onAction: onAction,
+    category: category,
   );
 }
 

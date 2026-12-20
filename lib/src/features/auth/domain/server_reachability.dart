@@ -7,7 +7,6 @@ class ServerReachabilityState {
     this.lastOnlineAt,
     this.lastErrorMessage,
     this.consecutiveFailureCount = 0,
-    this.showRetryBanner = true,
   });
 
   final ServerReachabilityStatus status;
@@ -15,7 +14,6 @@ class ServerReachabilityState {
   final DateTime? lastOnlineAt;
   final String? lastErrorMessage;
   final int consecutiveFailureCount;
-  final bool showRetryBanner;
 
   ServerReachabilityState copyWith({
     ServerReachabilityStatus? status,
@@ -23,7 +21,6 @@ class ServerReachabilityState {
     DateTime? lastOnlineAt,
     String? lastErrorMessage,
     int? consecutiveFailureCount,
-    bool? showRetryBanner,
     bool clearErrorMessage = false,
   }) {
     return ServerReachabilityState(
@@ -35,7 +32,6 @@ class ServerReachabilityState {
           : lastErrorMessage ?? this.lastErrorMessage,
       consecutiveFailureCount:
           consecutiveFailureCount ?? this.consecutiveFailureCount,
-      showRetryBanner: showRetryBanner ?? this.showRetryBanner,
     );
   }
 }

@@ -122,6 +122,7 @@ Future<void> downloadSongWithQualityPrompt(
   final l10n = AppLocalizations.of(context)!;
   showAppNotice(
     context,
+    category: AppNoticeCategory.downloadQueued,
     message: downloadQueuedNotice(l10n, l10n.downloadSongQueued, choice),
     level: AppNoticeLevel.success,
   );
