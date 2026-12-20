@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'The Compact mini player now joins the Floating Capsule bar the same way the Floating one does: one piece with the player row above the tabs, and Player Separation applies to it too.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The waveform seek bar now shows loudness: quiet intros read low and choruses tall, instead of every song looking like a flat wall. Waveform Seek Bar is simply On or Off now (it never used data), and the style and handle options hide when it is Off.',
         type: ChangelogEntryType.improvement,
       ),

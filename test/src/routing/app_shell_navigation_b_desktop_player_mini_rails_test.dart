@@ -3291,9 +3291,10 @@ void main() {
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
                 miniPlayerStyle: style,
-                // Floating + the capsule is ONE merged object (#1325); the
-                // dock card tests run the floating card over the slim bar.
-                navBarStyle: style == 'floating' ? 'slim' : 'capsule',
+                // Floating or Compact + the capsule is ONE merged object
+                // (#1325, #1389); the dock card tests run those cards over
+                // the slim bar.
+                navBarStyle: style == 'docked' ? 'capsule' : 'slim',
                 miniPlayerProgress: progress,
                 miniPlayerArtShape: shape,
                 nowPlayingArtShape: nowPlayingShape,
@@ -3350,8 +3351,7 @@ void main() {
           t.$6 +
               switch (style) {
                 'docked' => 0,
-                'floating' => snSlimSlot,
-                _ => snCapsuleSlot,
+                _ => snSlimSlot,
               },
         );
       });
