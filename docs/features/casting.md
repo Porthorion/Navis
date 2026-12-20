@@ -184,9 +184,10 @@ is unproven and not claimed. A fixed-volume renderer publishes no route, and
 Android 10 and older keep the generic label. iOS hardware volume keys do not drive a cast
 renderer (no public API; not planned).
 
-On the phone info chip, tapping cycles pages and holding "Playing on {device}"
-opens the picker; when casting starts the chip jumps to that page. In the wide
-grid a click or hold on the cell opens the picker.
+On phone, the glowing cast button is the only casting indicator and opens the
+picker. In the wide grid the info chip has a "Playing on {device}" page; when
+casting starts it jumps to that page, and a click or hold on the cell opens the
+picker.
 
 ## API keys
 
