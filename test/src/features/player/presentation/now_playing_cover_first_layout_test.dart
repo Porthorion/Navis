@@ -75,14 +75,35 @@ void main() {
     });
 
     test('shrinks to the space above the title on a short phone', () {
-      // 271 - 52 - 2 * 12 = 195.
+      // 271 - 52 - 2 * 24 = 171.
       expect(
         nowPlayingFullCoverSide(
           bandWidth: 360,
           spaceAboveTitle: 271,
           topReserve: 52,
         ),
-        195,
+        171,
+      );
+    });
+
+    test('caps at 520 dp on a tablet and keeps 24 dp above the title', () {
+      // 834 wide, 800 of room: the cap, centred, leaves (800 - 520) / 2.
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 834,
+          spaceAboveTitle: 852,
+          topReserve: 52,
+        ),
+        520,
+      );
+      // Uncapped, the card still ends 24 dp short of the title.
+      expect(
+        nowPlayingFullCoverSide(
+          bandWidth: 600,
+          spaceAboveTitle: 400,
+          topReserve: 52,
+        ),
+        300,
       );
     });
 
@@ -90,7 +111,7 @@ void main() {
       expect(
         nowPlayingFullCoverSide(
           bandWidth: 320,
-          spaceAboveTitle: 200,
+          spaceAboveTitle: 249,
           topReserve: 52,
         ),
         isNull,
@@ -98,7 +119,7 @@ void main() {
       expect(
         nowPlayingFullCoverSide(
           bandWidth: 320,
-          spaceAboveTitle: 226,
+          spaceAboveTitle: 250,
           topReserve: 52,
         ),
         150,

@@ -1232,7 +1232,10 @@ can flip it), `navBarStyle` (iconOnly/slim/capsule; the phone bottom nav bar)
 (docked/floating; floating makes the desktop queue and info panel an overlay at
 every width), `lyricsModeStyle` (coverStays/immersive; the desktop stage's
 lyrics mode, desktop only), `nowPlayingTitleAlign` (center/start; the phone
-Now Playing title alignment). Colour tuning uses
+Now Playing title alignment), `nowPlayingFullCover` and
+`nowPlayingPushStatusBar` (booleans; the Modern phone player's Full Cover card
+and Push Status Bar Down strip) and `nowPlayingCardEffect` (shadow/glow; the
+Full Cover card's halo). Colour tuning uses
 `colorVividness`, `surfaceDepthLight` and `surfaceDepthDark` (integers
 −5…+5, default 0), `surfaceTintLight` / `surfaceTintDark` (integers
 0…5, default 0), and `controlColor` (`accent` or `white`, default `white` from schema 135).

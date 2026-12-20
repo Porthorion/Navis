@@ -124,12 +124,20 @@ class _StatusBarStrip extends ConsumerWidget {
   final int revision;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
-    color: nowPlayingStatusStripColour(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colour = nowPlayingStatusStripColour(
       _watchCoverField(ref, coverArtId, revision),
-      Theme.of(context).colorScheme.surface,
-    ),
-  );
+      theme.colorScheme.surface,
+    );
+    // The app-wide style follows the theme; the strip follows its own colour.
+    final dark =
+        ThemeData.estimateBrightnessForColor(colour) == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: navisSystemBarStyle(dark ? Brightness.dark : Brightness.light),
+      child: ColoredBox(color: colour),
+    );
+  }
 }
 
 CoverColourField? _watchCoverField(WidgetRef ref, String? id, int revision) {
@@ -172,15 +180,15 @@ class _FullCoverCard extends ConsumerWidget {
     final glow = effect == NowPlayingCardEffect.glow
         ? _watchCoverField(ref, coverArtId, revision)?.average
         : null;
-    final shadow = effect == NowPlayingCardEffect.glow
+    // Glow needs a sampled cover colour; without one it is the Shadow.
+    final shadow = glow != null
         ? <BoxShadow>[
-            if (glow != null)
-              BoxShadow(
-                color: glow.withValues(
-                  alpha: nowPlayingGlowAlpha(glow.computeLuminance()),
-                ),
-                blurRadius: nowPlayingGlowBlur((room - side) / 2),
+            BoxShadow(
+              color: glow.withValues(
+                alpha: nowPlayingGlowAlpha(glow.computeLuminance()),
               ),
+              blurRadius: nowPlayingGlowBlur((room - side) / 2),
+            ),
           ]
         : const <BoxShadow>[
             BoxShadow(

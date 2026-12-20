@@ -555,6 +555,9 @@ const _nowPlayingLookKeys = <String>[
   'nowPlayingTitleAlign',
   'lyricsModeStyle',
   'waveformStyle',
+  'nowPlayingFullCover',
+  'nowPlayingCardEffect',
+  'nowPlayingPushStatusBar',
 ];
 
 /// The active baseline with the Now Playing keys it lacks filled in from the

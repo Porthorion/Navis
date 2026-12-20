@@ -1076,6 +1076,55 @@ void main() {
       expect((await repository.getSettings()).nowPlayingLayout, 'classic');
     }, skip: !sqliteAvailable);
 
+    test('a baseline from before Full Cover is completed, so turning it on '
+        'reads as modified and Revert turns it off', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final paper = starterAppearanceLooks.firstWhere(
+        (l) => l.id == 'starter.paper',
+      );
+      await database.appSettingsDao.applyAppearanceSnapshot(paper.snapshot);
+      final stored =
+          AppearanceSnapshot.capture(
+              await SettingsRepository(database.appSettingsDao).getSettings(),
+            ).toJson()
+            ..remove('nowPlayingFullCover')
+            ..remove('nowPlayingCardEffect')
+            ..remove('nowPlayingPushStatusBar');
+      await database.appSettingsDao.updateAppearanceLooks(
+        selectedLookId: 'starter.paper',
+        looksJson: encodeAppearanceLooks(
+          const [],
+          AppearanceLookBaseline(
+            lookId: 'starter.paper',
+            snapshot: AppearanceSnapshot.fromJson(stored),
+          ),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: withTestDatabase(database),
+      );
+      addTearDown(container.dispose);
+      container.listen(appearanceLooksControllerProvider, (_, _) {});
+      final repository = container.read(settingsRepositoryProvider);
+      await container.read(appSettingsProvider.future);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await database.appSettingsDao.updateNowPlayingFullCover(enabled: true);
+      await container.read(appSettingsProvider.future);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final state = container.read(appearanceLooksControllerProvider);
+      expect(state.selectedLookId, isNull);
+      expect(state.originLookId, 'starter.paper');
+      expect(appearanceLookBarShown(state), isTrue);
+
+      final controller = container.read(
+        appearanceLooksControllerProvider.notifier,
+      );
+      expect(await controller.revert('starter.paper'), isNotNull);
+      expect((await repository.getSettings()).nowPlayingFullCover, isFalse);
+    }, skip: !sqliteAvailable);
+
     test('the Look bar waits for a change from the install defaults', () {
       const defaults = AppSettingsModel.defaults();
       bool shown(AppSettingsModel s) =>

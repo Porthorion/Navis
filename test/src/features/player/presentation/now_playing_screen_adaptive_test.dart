@@ -3484,6 +3484,7 @@ void main() {
       String cardEffect = 'shadow',
       bool pushDown = false,
       Brightness brightness = Brightness.light,
+      ThemeData? theme,
       bool withCoverArt = false,
       List<Override> extra = const <Override>[],
     }) async {
@@ -3562,6 +3563,7 @@ void main() {
         onShowQueue: onShowQueue,
         onCollapse: onCollapse ?? _noopCollapse,
         brightness: brightness,
+        theme: theme,
       );
       expect(tester.takeException(), isNull);
       return container;
@@ -4110,6 +4112,7 @@ void main() {
       bool pushDown = false,
       double topPadding = 0,
       Brightness brightness = Brightness.light,
+      ThemeData? theme,
       bool withCoverArt = false,
       List<Override> extra = const <Override>[],
     }) async {
@@ -4125,6 +4128,7 @@ void main() {
         pushDown: pushDown,
         topPadding: topPadding,
         brightness: brightness,
+        theme: theme,
         withCoverArt: withCoverArt,
         extra: extra,
       );
@@ -4260,10 +4264,10 @@ void main() {
               closeTo((size.width - cardRect.width) / 2, 0.5),
             );
             expect(cardRect.width, lessThanOrEqualTo(size.width - 32 + 0.5));
-            expect(cardRect.top, greaterThanOrEqualTo(24 + 28 + 12 - 0.5));
+            expect(cardRect.top, greaterThanOrEqualTo(24 + 28 + 24 - 0.5));
             expect(
               cardRect.bottom,
-              lessThanOrEqualTo(before.first.top - 12 + 0.5),
+              lessThanOrEqualTo(before.first.top - 24 + 0.5),
             );
             expect(
               find.descendant(of: band, matching: find.byType(ShaderMask)),
@@ -4341,7 +4345,7 @@ void main() {
             if (fullCover) {
               expect(
                 tester.getRect(card).top,
-                greaterThanOrEqualTo(inset + 28 + 12 - 0.5),
+                greaterThanOrEqualTo(inset + 28 + 24 - 0.5),
               );
             }
             expect(tester.takeException(), isNull);
@@ -4355,6 +4359,171 @@ void main() {
       ) async {
         await pump(tester, const Size(390, 844), pushDown: true);
         expect(strip, findsNothing);
+      }, skip: !sqliteAvailable);
+
+      BoxDecoration cardDecoration(WidgetTester tester) =>
+          tester.widget<DecoratedBox>(card).decoration as BoxDecoration;
+
+      testWidgets('Shadow draws a black drop shadow behind the card', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final shadow = cardDecoration(tester).boxShadow!.single;
+        expect(shadow.color, const Color(0x59000000));
+        expect(shadow.blurRadius, 24);
+        expect(shadow.offset, const Offset(0, 8));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow draws a halo in the cover colour, not the shadow', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final glow = cardDecoration(tester).boxShadow!.single;
+        expect(glow.color, isNot(const Color(0x59000000)));
+        // The cover's reddish average, not black, at the glow's own alpha.
+        expect(glow.color.r, greaterThan(glow.color.b));
+        expect(glow.color.a, lessThan(0.56));
+        expect(glow.color.a, greaterThan(0.14));
+        expect(glow.blurRadius, inInclusiveRange(0, 32));
+        expect(glow.offset, Offset.zero);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow without a sampled colour falls back to the Shadow', (
+        tester,
+      ) async {
+        // No cover art, so no colour field to take a glow from.
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+        );
+        final shadows = cardDecoration(tester).boxShadow!;
+        expect(shadows, hasLength(1));
+        expect(shadows.single.color, const Color(0x59000000));
+        expect(shadows.single.blurRadius, 24);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('the status strip is the cover top row darkened 60 percent', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final colour = tester
+            .widget<ColoredBox>(
+              find
+                  .descendant(of: strip, matching: find.byType(ColoredBox))
+                  .first,
+            )
+            .color;
+        // The top row of the sampled field is 0xC03030; 40 percent of it.
+        expect(colour.r, closeTo(0xC0 / 255 * 0.4, 0.01));
+        expect(colour.g, closeTo(0x30 / 255 * 0.4, 0.01));
+        expect(colour.b, closeTo(0x30 / 255 * 0.4, 0.01));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('the status bar icons follow the strip, not the theme', (
+        tester,
+      ) async {
+        AnnotatedRegion<SystemUiOverlayStyle> region() =>
+            tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.descendant(
+                of: strip,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              ),
+            );
+        // Light theme, dark strip: light icons (the app-wide style says dark).
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        expect(region().value.statusBarIconBrightness, Brightness.light);
+        expect(region().value.statusBarBrightness, Brightness.dark);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('an unsampled strip is the theme surface, dark icons', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+        );
+        final style = tester
+            .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.descendant(
+                of: strip,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              ),
+            )
+            .value;
+        expect(style.statusBarIconBrightness, Brightness.dark);
+        expect(style.statusBarBrightness, Brightness.light);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('radio: the card sits below the 56 dp top row', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          playback: radio,
+          cast: true,
+          topPadding: 24,
+          fullCover: true,
+        );
+        expect(card, findsOneWidget);
+        final rect = tester.getRect(card);
+        expect(rect.width, rect.height);
+        expect(rect.top, greaterThanOrEqualTo(24 + 56 + 24 - 0.5));
+        expect(
+          rect.bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.text('Night Drive FM').first).top - 24 + 0.5,
+          ),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover oled', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_oled',
+          const Size(390, 844),
+          fullCover: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+          // The OLED colours only: the app theme's fonts would depend on what
+          // an earlier test loaded.
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            colorScheme: buildOledTheme(const Color(0xFF6750A4)).colorScheme,
+          ),
+        );
       }, skip: !sqliteAvailable);
 
       testWidgets('golden phone 390x844 full cover', (tester) async {

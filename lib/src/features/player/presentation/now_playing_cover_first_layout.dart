@@ -45,19 +45,23 @@ const double kFullCoverRadius = 14;
 const double kFullCoverMinSide = 150;
 
 /// Least air between the card and the top bar, and between it and the title.
-const double kFullCoverGap = 12;
+const double kFullCoverGap = 24;
+
+/// The card never grows past this, so a tablet band keeps room around it.
+const double kFullCoverMaxSide = 520;
 
 /// The card's side: the band's width less the margins, shrunk to the room
 /// between [topReserve] (status bar and handle row) and the title
 /// ([spaceAboveTitle], from the band's top). Null below
-/// [kFullCoverMinSide]: the caller shows today's banner.
+/// [kFullCoverMinSide]: the caller shows today's banner. Capped at
+/// [kFullCoverMaxSide].
 double? nowPlayingFullCoverSide({
   required double bandWidth,
   required double spaceAboveTitle,
   required double topReserve,
 }) {
   final side = math.min(
-    bandWidth - 2 * kFullCoverMargin,
+    math.min(bandWidth - 2 * kFullCoverMargin, kFullCoverMaxSide),
     spaceAboveTitle - topReserve - 2 * kFullCoverGap,
   );
   return side < kFullCoverMinSide ? null : side;

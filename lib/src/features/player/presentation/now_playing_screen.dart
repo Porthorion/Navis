@@ -50,6 +50,7 @@ import 'package:navis/src/features/player/presentation/playback_surface_presenta
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/services.dart';
+import 'package:navis/src/theme/navis_theme.dart' show navisSystemBarStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:navis/l10n/app_localizations.dart';
