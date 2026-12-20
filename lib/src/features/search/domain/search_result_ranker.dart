@@ -38,19 +38,29 @@ SearchRelevanceTier artistRelevanceTier(String name, String query) {
       : tier;
 }
 
-/// [searchRelevanceTier] for an album or song: [label] is its title, [artist]
-/// its artist's name. A title that is not an exact match but whose artist is
-/// abbreviated by the query is [SearchRelevanceTier.initials].
+/// The ids of the [artists] [query] abbreviates (not exact name matches).
+Set<String> initialsArtistIds(List<Artist> artists, String query) => {
+  for (final artist in artists)
+    if (artistRelevanceTier(artist.name, query) == SearchRelevanceTier.initials)
+      artist.id,
+};
+
+/// [searchRelevanceTier] for an album or song: [label] is its title,
+/// [artistId] its artist's id. A title that is not an exact match but whose
+/// artist is in [initialsArtists] (see [initialsArtistIds]: the abbreviated
+/// artist must itself be in the results) is [SearchRelevanceTier.initials].
 SearchRelevanceTier titleRelevanceTier(
   String label,
-  String? artist,
+  String? artistId,
   String query,
+  Set<String> initialsArtists,
 ) {
   final tier = searchRelevanceTier(label, query);
-  if (tier == SearchRelevanceTier.exact || artist == null) return tier;
-  return artistRelevanceTier(artist, query) == SearchRelevanceTier.initials
-      ? SearchRelevanceTier.initials
-      : tier;
+  if (tier == SearchRelevanceTier.exact ||
+      !initialsArtists.contains(artistId)) {
+    return tier;
+  }
+  return SearchRelevanceTier.initials;
 }
 
 /// How popular Deezer finds the items of a search, by item id and type: 0 is
@@ -81,6 +91,7 @@ SearchResult3 rankSearchResult(
   String query, {
   SearchPopularity? popularity,
 }) {
+  final initialsArtists = initialsArtistIds(result.artists, query);
   List<T> rank<T>(
     List<T> items,
     Map<String, int>? ranks, {
@@ -133,14 +144,20 @@ SearchResult3 rankSearchResult(
       result.albums,
       popularity?.albums,
       id: (album) => album.id,
-      tier: (album) => titleRelevanceTier(album.name, album.artist, query),
+      tier: (album) => titleRelevanceTier(
+        album.name,
+        album.artistId,
+        query,
+        initialsArtists,
+      ),
       isExternal: (album) => album.isExternal,
     ),
     songs: rank(
       result.songs,
       popularity?.songs,
       id: (song) => song.id,
-      tier: (song) => titleRelevanceTier(song.title, song.artist, query),
+      tier: (song) =>
+          titleRelevanceTier(song.title, song.artistId, query, initialsArtists),
       isExternal: (song) => song.isExternal,
     ),
   );

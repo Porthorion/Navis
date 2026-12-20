@@ -79,32 +79,60 @@ void main() {
       expect(ids(result), ['bad', 'bunny']);
     });
 
-    test('albums and songs by an abbreviated artist lead other hits', () {
-      const rhcp = 'Red Hot Chili Peppers';
+    const rhcp = 'Red Hot Chili Peppers';
+    const rhcpArtist = Artist(id: 'rhcp', name: rhcp);
+    SearchResult3 rhcpResult({required bool withArtist}) => SearchResult3(
+      artists: [if (withArtist) rhcpArtist],
+      albums: const [
+        Album(id: 'fuzzy', name: 'Rhcp Tribute'),
+        Album(
+          id: 'a2',
+          name: 'Californication',
+          artist: rhcp,
+          artistId: 'rhcp',
+        ),
+        Album(
+          id: 'a1',
+          name: 'Stadium Arcadium',
+          artist: rhcp,
+          artistId: 'rhcp',
+        ),
+      ],
+      songs: const [
+        Song(id: 'fuzzy', title: 'Rhcp Tribute'),
+        Song(id: 's2', title: 'Snow', artist: rhcp, artistId: 'rhcp'),
+        Song(id: 's1', title: 'Otherside', artist: rhcp, artistId: 'rhcp'),
+        Song(id: 'exact', title: 'rhcp'),
+      ],
+    );
+    const rhcpPopularity = SearchPopularity(
+      albums: {'a1': 0, 'a2': 1},
+      songs: {'s1': 0, 's2': 1},
+    );
+
+    test('albums and songs of an abbreviated artist in the results lead', () {
       final result = rankSearchResult(
-        const SearchResult3(
-          albums: [
-            Album(id: 'fuzzy', name: 'Rhcp Tribute'),
-            Album(id: 'a2', name: 'Californication', artist: rhcp),
-            Album(id: 'a1', name: 'Stadium Arcadium', artist: rhcp),
-          ],
-          songs: [
-            Song(id: 'fuzzy', title: 'Rhcp Tribute'),
-            Song(id: 's2', title: 'Snow', artist: rhcp),
-            Song(id: 's1', title: 'Otherside', artist: rhcp),
-            Song(id: 'exact', title: 'rhcp'),
-          ],
-        ),
+        rhcpResult(withArtist: true),
         'rhcp',
-        popularity: const SearchPopularity(
-          albums: {'a1': 0, 'a2': 1},
-          songs: {'s1': 0, 's2': 1},
-        ),
+        popularity: rhcpPopularity,
       );
       expect([for (final a in result.albums) a.id], ['a1', 'a2', 'fuzzy']);
       expect(
         [for (final s in result.songs) s.id],
         ['exact', 's1', 's2', 'fuzzy'],
+      );
+    });
+
+    test('no lift when the abbreviated artist is not in the results', () {
+      final result = rankSearchResult(
+        rhcpResult(withArtist: false),
+        'rhcp',
+        popularity: rhcpPopularity,
+      );
+      expect([for (final a in result.albums) a.id], ['fuzzy', 'a1', 'a2']);
+      expect(
+        [for (final s in result.songs) s.id],
+        ['exact', 'fuzzy', 's1', 's2'],
       );
     });
 

@@ -486,12 +486,21 @@ Future<SearchResult3> _searchLocal(
       ? await dao.searchArtistsLocal(query, includeInitials: true)
       : <ArtistsTableData>[];
 
+  // Albums and songs of an abbreviated artist come along only when that
+  // artist is in the results; the artist scan above runs once.
+  final initialsArtistIds = [
+    for (final artist in artistRows)
+      if (artistRelevanceTier(artist.name, query) ==
+          SearchRelevanceTier.initials)
+        artist.id,
+  ];
+
   final albumRows = filter == null || filter == SearchResultType.albums
-      ? await dao.searchAlbumsLocal(query, includeInitials: true)
+      ? await dao.searchAlbumsLocal(query, initialsArtistIds: initialsArtistIds)
       : <AlbumsTableData>[];
 
   final songRows = filter == null || filter == SearchResultType.songs
-      ? await dao.searchSongsLocal(query, includeInitials: true)
+      ? await dao.searchSongsLocal(query, initialsArtistIds: initialsArtistIds)
       : <SongsTableData>[];
 
   return SearchResult3(

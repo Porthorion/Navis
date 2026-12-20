@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
@@ -3996,24 +3997,26 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     return [for (final id in ids) rows[id]!];
   }
 
-  /// The ids of the albums (or songs, [songs]) of the artists [query]
-  /// abbreviates (see [_artistIdsByInitials]), at most [limit], not in
-  /// [found]. Albums newest first, songs by title.
-  Future<List<String>> _idsOfInitialsArtists(
-    String query,
+  /// The ids of the albums (or songs, [songs]) of [artistIds], not in
+  /// [found], at most [limit]. Albums newest first, songs most played (then
+  /// starred) first, then by title.
+  Future<List<String>> _idsOfArtists(
+    List<String> artistIds,
     int limit,
     List<String> found, {
     required bool songs,
   }) async {
-    final artistIds = await _artistIdsByInitials(query, const <String>[]);
     if (artistIds.isEmpty || limit < 1) return const <String>[];
     final marks = List.filled(artistIds.length, '?').join(',');
     final rows = await customSelect(
       songs
           ? 'SELECT id FROM songs WHERE artist_id IN ($marks) '
-                'AND server_deleted_at IS NULL ORDER BY title, id'
+                'AND server_deleted_at IS NULL '
+                'ORDER BY COALESCE(play_count, 0) DESC, '
+                '(starred IS NOT NULL) DESC, title, id'
           : 'SELECT id FROM albums WHERE artist_id IN ($marks) '
-                'AND is_provisional = 0 ORDER BY year DESC, name',
+                'AND is_provisional = 0 '
+                'ORDER BY COALESCE(play_count, 0) DESC, year DESC, name',
       variables: [for (final id in artistIds) Variable<String>(id)],
       readsFrom: {songs ? songsTable : albumsTable},
     ).get();
@@ -4022,6 +4025,11 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         if (!found.contains(row.read<String>('id'))) row.read<String>('id'),
     ].take(limit).toList();
   }
+
+  /// How many initials rows fit beside [found] name matches in [limit]: at
+  /// least half of it, so the total stays within [limit].
+  static int _initialsRoom(int limit, int found) =>
+      math.max(limit - found, limit ~/ 2);
 
   /// Up to [kMaxInitialsMatches] artists whose initials include [query] (see
   /// [initialsQuery]), not in [found], by name. They go after the name
@@ -4053,12 +4061,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// substring) ranks ahead of every artist-name-only match; ties keep year
   /// descending, then name.
   ///
-  /// With [includeInitials], a query that abbreviates an artist ([initialsQuery])
-  /// appends that artist's albums.
+  /// [initialsArtistIds] are artists the query abbreviates (they must be in
+  /// the artist results): their albums are appended, the total staying within
+  /// [limit].
   Future<List<AlbumsTableData>> searchAlbumsLocal(
     String query, {
     int limit = 20,
-    bool includeInitials = false,
+    List<String> initialsArtistIds = const <String>[],
   }) async {
     final folded = foldSearchLetters(query.trim().toLowerCase());
     if (folded.isEmpty || limit < 1) return const <AlbumsTableData>[];
@@ -4079,8 +4088,18 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       limit,
       albumsTable,
     );
-    if (includeInitials) {
-      ids.addAll(await _idsOfInitialsArtists(query, limit, ids, songs: false));
+    if (initialsArtistIds.isNotEmpty) {
+      final extra = await _idsOfArtists(
+        initialsArtistIds,
+        _initialsRoom(limit, ids.length),
+        ids,
+        songs: false,
+      );
+      ids.replaceRange(
+        math.min(ids.length, limit - extra.length),
+        ids.length,
+        extra,
+      );
     }
     if (ids.isEmpty) return const <AlbumsTableData>[];
     final rows = {
@@ -4128,21 +4147,25 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
 
   /// Search songs by title, artist name, or album name using cached metadata.
   ///
-  /// With [includeInitials], a query that abbreviates an artist
-  /// ([initialsQuery]) appends that artist's songs.
+  /// [initialsArtistIds] are artists the query abbreviates (they must be in
+  /// the artist results): their most played songs are appended, the total
+  /// staying within [limit].
   Future<List<SongsTableData>> searchSongsLocal(
     String query, {
     int limit = 20,
-    bool includeInitials = false,
+    List<String> initialsArtistIds = const <String>[],
   }) async {
     final found = await searchCachedSongs(query, limit: limit);
-    if (!includeInitials) return found;
-    final extra = await _idsOfInitialsArtists(query, limit, [
-      for (final song in found) song.id,
-    ], songs: true);
+    if (initialsArtistIds.isEmpty) return found;
+    final extra = await _idsOfArtists(
+      initialsArtistIds,
+      _initialsRoom(limit, found.length),
+      [for (final song in found) song.id],
+      songs: true,
+    );
     if (extra.isEmpty) return found;
     return [
-      ...found,
+      ...found.take(limit - extra.length),
       ...await (select(songsTable)..where((t) => t.id.isIn(extra))).get()
         ..sort((a, b) => extra.indexOf(a.id).compareTo(extra.indexOf(b.id))),
     ];

@@ -150,7 +150,7 @@ void main() {
         [
           for (final a in await dao.searchAlbumsLocal(
             'rhcp',
-            includeInitials: true,
+            initialsArtistIds: [rhcpId],
           ))
             a.id,
         ],
@@ -160,26 +160,47 @@ void main() {
         [
           for (final s in await dao.searchSongsLocal(
             'rhcp',
-            includeInitials: true,
+            initialsArtistIds: [rhcpId],
           ))
             s.id,
         ],
         ['s1'],
       );
-      // Off by default, and a common word or 2 letters add nothing.
+      // Off without artist ids.
       expect(await dao.searchAlbumsLocal('rhcp'), isEmpty);
       // (Songs also match fuzzily on the artist name; no duplicates.)
       expect(
         [
           for (final s in await dao.searchSongsLocal(
             'rhcp',
-            includeInitials: true,
+            initialsArtistIds: [rhcpId],
           ))
             s.id,
         ].toSet().length,
         1,
       );
-      expect(await dao.searchAlbumsLocal('rh', includeInitials: true), isEmpty);
+    });
+
+    test('initials songs: most played first, total within the limit', () async {
+      await artists(['Red Hot Chili Peppers']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      await database.libraryDao.upsertSongs([
+        for (var i = 0; i < 12; i++)
+          SongsTableCompanion.insert(
+            id: 's$i',
+            title: 'Song ${String.fromCharCode(97 + i)}',
+            artistId: const Value(rhcpId),
+            artistName: const Value('Red Hot Chili Peppers'),
+            playCount: Value(i == 11 ? 500 : null),
+          ),
+      ]);
+      final rows = await database.libraryDao.searchSongsLocal(
+        'rhcp',
+        limit: 4,
+        initialsArtistIds: [rhcpId],
+      );
+      expect(rows.length, lessThanOrEqualTo(4));
+      expect([for (final r in rows) r.id], contains('s11'));
     });
 
     test('finds an artist by its initials, below name matches', () async {
