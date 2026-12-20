@@ -470,6 +470,17 @@ void main() {
       );
     });
 
+    test('Crossfade helper says metered connection on desktop only', () {
+      expect(
+        entry(desktopEntries(), SettingsSearchItem.crossfadeEnable)!.helper,
+        contains('On a metered connection it only'),
+      );
+      expect(
+        entry(_entries(_phone), SettingsSearchItem.crossfadeEnable)!.helper,
+        contains('On mobile data it only'),
+      );
+    });
+
     test('phones keep the cellular wording', () {
       final all = _entries(_phone);
       expect(

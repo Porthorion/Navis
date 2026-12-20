@@ -581,7 +581,7 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final adaptive = resolveAdaptiveContextFor(context);
-    final desktop = adaptive.desktopRuntime;
+    final desktop = isDesktopRuntime;
     // Cover with What's Next is retired where the phone-style body runs (QU1): three layouts there.
     final layouts = <String>[
       for (final key in _builtNowPlayingLayouts)
@@ -1378,7 +1378,9 @@ class _AppearancePageBody extends ConsumerWidget {
       artSection(
         item: SettingsSearchItem.nowPlayingArtShape,
         label: l10n.appearanceNpArtShapeLabel,
-        sub: l10n.appearanceNpArtShapeSub,
+        sub: isDesktopRuntime
+            ? l10n.appearanceNpArtShapeDesktopSub
+            : l10n.appearanceNpArtShapeSub,
         stage: const NowPlayingArtPreviewStage(),
         value: ref.watch(nowPlayingArtShapeProvider),
         onChanged: dao.updateNowPlayingArtShape,

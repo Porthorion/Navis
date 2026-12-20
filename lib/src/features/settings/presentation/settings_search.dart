@@ -1302,7 +1302,9 @@ enum SettingsSearchItem {
       ),
       crossfadeEnable => (
         title: l.playbackSettingsCrossfadeEnableTitle,
-        helper: l.playbackSettingsCrossfadeEnableSubtitle,
+        helper: desktop
+            ? l.playbackSettingsCrossfadeEnableMeteredSubtitle
+            : l.playbackSettingsCrossfadeEnableSubtitle,
         intents: l.settingsSearchKeywordsCrossfadeEnable,
         options: null,
         section: null,

@@ -83,7 +83,10 @@ void main() {
   setUp(() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     seenOptions.clear();
+    // Phone wording unless a test opts into the desktop runtime.
+    debugDesktopRuntimeOverride = false;
   });
+  tearDown(() => debugDesktopRuntimeOverride = null);
 
   // Two-pane Settings with room hands the page a preview column.
   Widget screen(
@@ -2693,6 +2696,7 @@ void main() {
     testWidgets(
       'desktop Layout shows the Now Playing Layout row with desktop subs',
       (tester) async {
+        debugDesktopRuntimeOverride = true;
         setAdaptiveTestViewport(tester, const Size(1280, 1400));
         await pumpAppearance(
           tester,
@@ -3459,6 +3463,18 @@ void main() {
       await pumpAppearance(tester, page: AppearancePage.shape);
       expect(find.text('Cover Shape'), findsOneWidget);
       expect(find.text(l10n.appearanceNpArtShapeSub), findsOneWidget);
+      expect(find.textContaining('Mini Player Shape'), findsNothing);
+    });
+
+    testWidgets('desktop Shape sub points at Mini Player Shape', (
+      tester,
+    ) async {
+      debugDesktopRuntimeOverride = true;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      expect(find.text(l10n.appearanceNpArtShapeDesktopSub), findsOneWidget);
+      expect(find.textContaining('Floating Shape'), findsNothing);
     });
   });
 
@@ -3818,6 +3834,7 @@ void main() {
     });
 
     testWidgets('golden: desktop preview column, dark', (tester) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 800));
       await pumpAppearance(
         tester,

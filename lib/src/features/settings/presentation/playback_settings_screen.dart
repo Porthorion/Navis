@@ -294,6 +294,8 @@ class _PlaybackSettingsScreenState
                                   subtitle: Text(
                                     castNoCrossfade
                                         ? l10n.castNotAvailableWhileCasting
+                                        : isDesktopRuntime
+                                        ? l10n.playbackSettingsCrossfadeEnableMeteredSubtitle
                                         : l10n.playbackSettingsCrossfadeEnableSubtitle,
                                   ),
                                 ),
@@ -555,7 +557,9 @@ class _PlaybackSettingsScreenState
                                 ),
                           title: Text(l10n.playbackSettingsCachedFirstTitle),
                           subtitle: Text(
-                            l10n.playbackSettingsCachedFirstSubtitle,
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsCachedFirstMeteredSubtitle
+                                : l10n.playbackSettingsCachedFirstSubtitle,
                           ),
                         ),
                       ),

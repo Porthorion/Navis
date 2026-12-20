@@ -152,6 +152,7 @@ void main() {
       expect(find.text('Wi-Fi Streaming'), findsOneWidget);
       expect(find.text('Cellular Streaming'), findsOneWidget);
       expect(find.text('Play Cached Copies at Any Quality'), findsOneWidget);
+      expect(find.textContaining('On mobile data a cached copy'), findsOne);
       // Scrobbling moved to Integrations; Playback keeps a link row.
       expect(find.text('Enable Scrobbling'), findsNothing);
       expect(find.text('Managed in Integrations'), findsOneWidget);
@@ -202,6 +203,9 @@ void main() {
       );
       expect(find.text('Fullscreen Mode Lyrics'), findsNothing);
       expect(find.text('Lyrics'), findsNothing);
+      expect(find.textContaining('On a metered connection a cached'), findsOne);
+      expect(find.textContaining('On a metered connection it only'), findsOne);
+      expect(find.textContaining('mobile data'), findsNothing);
     });
 
     group('sections', () {

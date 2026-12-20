@@ -1693,6 +1693,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.';
 
   @override
+  String get playbackSettingsCachedFirstMeteredSubtitle =>
+      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On a metered connection a cached copy is always preferred.';
+
+  @override
   String get playbackSettingsScrobbleTitle => 'Enable Scrobbling';
 
   @override
@@ -1771,6 +1775,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get playbackSettingsCrossfadeEnableSubtitle =>
       'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.';
+
+  @override
+  String get playbackSettingsCrossfadeEnableMeteredSubtitle =>
+      'Smoothly blend the end of one track into the start of the next. On a metered connection it only blends into downloaded or cached songs.';
 
   @override
   String playbackSettingsCrossfadeDurationLabel(int seconds) {
@@ -5924,6 +5932,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceNpArtShapeSub =>
       'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.';
+
+  @override
+  String get appearanceNpArtShapeDesktopSub =>
+      'Changes the cover on Now Playing. The separate Mini Player window has its own Mini Player Shape in Layout.';
 
   @override
   String get appearanceMiniPlayerArtShapeLabel => 'Floating Shape';

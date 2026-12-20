@@ -2586,6 +2586,12 @@ abstract class AppLocalizations {
   /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.'**
   String get playbackSettingsCachedFirstSubtitle;
 
+  /// No description provided for @playbackSettingsCachedFirstMeteredSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On a metered connection a cached copy is always preferred.'**
+  String get playbackSettingsCachedFirstMeteredSubtitle;
+
   /// No description provided for @playbackSettingsScrobbleTitle.
   ///
   /// In en, this message translates to:
@@ -2717,6 +2723,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.'**
   String get playbackSettingsCrossfadeEnableSubtitle;
+
+  /// No description provided for @playbackSettingsCrossfadeEnableMeteredSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Smoothly blend the end of one track into the start of the next. On a metered connection it only blends into downloaded or cached songs.'**
+  String get playbackSettingsCrossfadeEnableMeteredSubtitle;
 
   /// No description provided for @playbackSettingsCrossfadeDurationLabel.
   ///
@@ -9314,6 +9326,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.'**
   String get appearanceNpArtShapeSub;
+
+  /// No description provided for @appearanceNpArtShapeDesktopSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes the cover on Now Playing. The separate Mini Player window has its own Mini Player Shape in Layout.'**
+  String get appearanceNpArtShapeDesktopSub;
 
   /// No description provided for @appearanceMiniPlayerArtShapeLabel.
   ///
