@@ -1,0 +1,431 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableUpdateQuery, UpdateKind;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_decoder.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_store.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/connectivity.dart';
+
+final waveformStoreProvider = Provider<WaveformStore>((ref) => WaveformStore());
+
+/// [decodeWaveform]'s shape; tests inject a fake.
+typedef WaveformDecoder = Future<WaveformPeaks?> Function({
+  required String input,
+  required Duration duration,
+  required Future<void> cancel,
+});
+
+final waveformDecoderProvider = Provider<WaveformDecoder>(
+  (ref) => decodeWaveform,
+);
+
+/// How long a song must have been playing, with no seek pending, before a
+/// decode starts: playback start is never delayed or glitched by it.
+final waveformStartDelayProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 2),
+);
+
+/// Android and desktop only until the iOS reader lands (Phase 3).
+bool get _platformSupported => switch (defaultTargetPlatform) {
+  TargetPlatform.android ||
+  TargetPlatform.linux ||
+  TargetPlatform.windows ||
+  TargetPlatform.macOS => true,
+  _ => false,
+};
+
+bool get _mobile =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
+
+/// Whether the seek bar row shows a waveform and whether a new decode may
+/// run. [peaksStored] is "this song's peaks are already on disk", which keeps
+/// the waveform off Wi-Fi when the setting allows it.
+@immutable
+class WaveformGate {
+  const new({
+    required this.eligible,
+    required this.always,
+    required this.unmetered,
+    required this.storedOffWifi,
+    required this.casting,
+    this.peaksStored = false,
+  });
+
+  /// Every term except the network: not Performance Mode, mode not off,
+  /// platform supported, not radio, seekable, known duration.
+  final bool eligible;
+  final bool always;
+  final bool unmetered;
+  final bool storedOffWifi;
+  final bool casting;
+  final bool peaksStored;
+
+  bool get showWaveform =>
+      eligible && (always || unmetered || (storedOffWifi && peaksStored));
+
+  /// New decodes wait for Wi-Fi (or Always) and never run while casting.
+  bool get decodeAllowed => eligible && !casting && (always || unmetered);
+
+  WaveformGate withPeaksStored({required bool stored}) => WaveformGate(
+    eligible: eligible,
+    always: always,
+    unmetered: unmetered,
+    storedOffWifi: storedOffWifi,
+    casting: casting,
+    peaksStored: stored,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is WaveformGate &&
+      other.eligible == eligible &&
+      other.always == always &&
+      other.unmetered == unmetered &&
+      other.storedOffWifi == storedOffWifi &&
+      other.casting == casting &&
+      other.peaksStored == peaksStored;
+
+  @override
+  int get hashCode => Object.hash(
+    eligible,
+    always,
+    unmetered,
+    storedOffWifi,
+    casting,
+    peaksStored,
+  );
+}
+
+final _gateInputsProvider = Provider<WaveformGate>((ref) {
+  final settings = ref.watch(
+    appSettingsProvider.select(
+      (s) => (
+        mode: s.asData?.value.waveformSeekBar ?? 'wifi',
+        stored: s.asData?.value.waveformStoredOffWifi ?? true,
+      ),
+    ),
+  );
+  final (:songId, :radio, :hasDuration) = ref.watch(
+    playerStateProvider.select(
+      (s) => (
+        songId: s.currentSongId,
+        radio: s.isRadioMode,
+        hasDuration: s.duration > Duration.zero,
+      ),
+    ),
+  );
+  final canSeek =
+      !radio && !ref.watch(castFeatureUnavailableProvider(CastFeature.seek));
+  return WaveformGate(
+    eligible:
+        !ref.watch(performanceModeActiveProvider) &&
+        settings.mode != 'off' &&
+        _platformSupported &&
+        songId != null &&
+        canSeek &&
+        hasDuration,
+    always: settings.mode == 'always',
+    unmetered: nextSongPrefetchAllowed(
+      setting: false,
+      networkType: ref.watch(networkTypeProvider),
+      nativeMetered: ref.watch(nativeNetworkMeteredProvider).asData?.value,
+    ),
+    storedOffWifi: settings.stored,
+    casting: ref.watch(castActiveProvider),
+  );
+});
+
+/// What the seek bar needs: [WaveformGate.showWaveform] decides the row
+/// height, the controller's peaks decide what is drawn.
+final waveformGateProvider = Provider<WaveformGate>(
+  (ref) => ref
+      .watch(_gateInputsProvider)
+      .withPeaksStored(
+        stored: ref.watch(
+          currentWaveformProvider.select((s) => s.peaks != null),
+        ),
+      ),
+);
+
+enum WaveformStatus { none, waiting, decoding, ready, failed, skipped }
+
+@immutable
+class WaveformState {
+  const new(this.status, [this.peaks]);
+
+  final WaveformStatus status;
+
+  /// Set exactly when [status] is [WaveformStatus.ready].
+  final WaveformPeaks? peaks;
+}
+
+/// The playing song's `cached_tracks` row, live, by the canonical id rows
+/// are stored under.
+final _cachedRowProvider = StreamProvider.autoDispose
+    .family<CachedTracksTableData?, String>((ref, songId) async* {
+      final database = ref.watch(navisDatabaseProvider);
+      final id = await database.songIdentityDao.resolveCanonicalId(songId);
+      yield* database.cacheDao.watchCachedTrack(id);
+    });
+
+typedef _Situation = ({
+  String? songId,
+  CachedTracksTableData? row,
+  bool eligible,
+  bool decodeAllowed,
+  bool playing,
+  bool seekPending,
+});
+
+final _situationProvider = Provider<_Situation>((ref) {
+  final gate = ref.watch(_gateInputsProvider);
+  final (:songId, :playing, :seekPending) = ref.watch(
+    playerStateProvider.select(
+      (s) => (
+        songId: s.currentSongId,
+        playing: s.playing,
+        seekPending: s.pendingSeekPosition != null,
+      ),
+    ),
+  );
+  return (
+    songId: songId,
+    row: songId == null
+        ? null
+        : ref.watch(_cachedRowProvider(songId)).asData?.value,
+    eligible: gate.eligible,
+    decodeAllowed: gate.decodeAllowed,
+    playing: playing,
+    seekPending: seekPending,
+  );
+});
+
+final currentWaveformProvider =
+    NotifierProvider<CurrentWaveform, WaveformState>(CurrentWaveform.new);
+
+/// Peaks for the playing song: a stored file, else one app-wide decode job
+/// once the song has played for [waveformStartDelayProvider] with no seek
+/// pending. Never reads or writes in `build`; every change funnels through
+/// [_evaluate], which is idempotent.
+class CurrentWaveform extends Notifier<WaveformState> {
+  String? _songId;
+  WaveformKey? _key;
+  var _looked = false;
+  var _gen = 0;
+  var _background = false;
+  Timer? _timer;
+  Completer<void>? _cancel;
+  final _failed = <WaveformKey>{};
+
+  @override
+  WaveformState build() {
+    final lifecycle = AppLifecycleListener(
+      onStateChange: (next) {
+        final away =
+            _mobile &&
+            (next == AppLifecycleState.paused ||
+                next == AppLifecycleState.hidden);
+        if (away == _background) return;
+        _background = away;
+        _evaluate();
+      },
+    );
+    ref
+      ..onDispose(lifecycle.dispose)
+      ..onDispose(_stopJob)
+      ..listen(_situationProvider, (_, _) => _evaluate());
+    scheduleMicrotask(_evaluate);
+    return const WaveformState(WaveformStatus.none);
+  }
+
+  /// Cancels the timer and a running decode. A cancel never marks a key
+  /// failed: stale results are dropped by [_gen].
+  void _stopJob() {
+    _gen++;
+    _timer?.cancel();
+    _timer = null;
+    final cancel = _cancel;
+    _cancel = null;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+  }
+
+  void _set(WaveformState next) {
+    if (ref.mounted) state = next;
+  }
+
+  void _evaluate() {
+    if (!ref.mounted) return;
+    final s = ref.read(_situationProvider);
+    final row = s.row;
+    final key = row != null && row.downloadStatus == DownloadStatus.complete
+        ? WaveformKey(
+            songId: row.songId,
+            fileSize: row.fileSize,
+            format: row.format,
+          )
+        : null;
+    if (s.songId != _songId || key != _key || !s.eligible) {
+      _stopJob();
+      _looked = false;
+      if (state.status != WaveformStatus.none) {
+        _set(const WaveformState(WaveformStatus.none));
+      }
+      _songId = s.songId;
+      _key = key;
+    }
+    if (key == null || !s.eligible || state.status == WaveformStatus.ready) {
+      return;
+    }
+    if (!_looked) {
+      _looked = true;
+      unawaited(_read(key, _gen));
+      return;
+    }
+    if (_failed.contains(key)) {
+      if (state.status != WaveformStatus.failed) {
+        _set(const WaveformState(WaveformStatus.failed));
+      }
+      return;
+    }
+    final blocked = !s.decodeAllowed || _background;
+    if (_cancel != null) {
+      // A running decode only stops for a blocker, not for a pause or seek.
+      if (blocked) {
+        _stopJob();
+        _set(const WaveformState(WaveformStatus.none));
+      }
+      return;
+    }
+    if (blocked || !s.playing || s.seekPending) {
+      _stopJob();
+      if (state.status != WaveformStatus.none) {
+        _set(const WaveformState(WaveformStatus.none));
+      }
+      return;
+    }
+    if (_timer != null) return;
+    final input = waveformInputFor(row!);
+    if (input == null) {
+      _failed.add(key);
+      _set(const WaveformState(WaveformStatus.skipped));
+      return;
+    }
+    _set(const WaveformState(WaveformStatus.waiting));
+    final gen = _gen;
+    _timer = Timer(
+      ref.read(waveformStartDelayProvider),
+      () => unawaited(_decode(key, input, gen)),
+    );
+  }
+
+  Future<void> _read(WaveformKey key, int gen) async {
+    final peaks = await ref.read(waveformStoreProvider).read(key);
+    if (!ref.mounted || gen != _gen) return;
+    if (peaks != null) {
+      _set(WaveformState(WaveformStatus.ready, peaks));
+    } else {
+      _evaluate();
+    }
+  }
+
+  Future<void> _decode(WaveformKey key, String input, int gen) async {
+    if (!ref.mounted || gen != _gen) return;
+    _timer = null;
+    final cancel = Completer<void>();
+    _cancel = cancel;
+    _set(const WaveformState(WaveformStatus.decoding));
+    final peaks = await ref.read(waveformDecoderProvider)(
+      input: input,
+      duration: ref.read(playerStateProvider).duration,
+      cancel: cancel.future,
+    );
+    if (!ref.mounted || gen != _gen) return;
+    _cancel = null;
+    if (peaks == null) {
+      _failed.add(key);
+      _set(const WaveformState(WaveformStatus.failed));
+      return;
+    }
+    await ref.read(waveformStoreProvider).write(key, peaks);
+    if (!ref.mounted || gen != _gen) return;
+    _set(WaveformState(WaveformStatus.ready, peaks));
+  }
+}
+
+/// Diagnostics `waveform` entry: whether the row shows a waveform and the
+/// controller's state.
+final waveformDiagnosticsProvider = Provider<Map<String, Object?>>(
+  (ref) => {
+    'effective': ref.watch(waveformGateProvider).showWaveform,
+    'state': ref.watch(currentWaveformProvider.select((s) => s.status.name)),
+  },
+);
+
+/// Deletes peaks no `complete` row names: once after the first frame (and
+/// whenever a reset or cache upgrade finishes) and after any `cached_tracks`
+/// delete (cache clear, library reset, download delete, rolling eviction), so
+/// no caller threads keys. Sweeps never overlap: deletes arriving mid-sweep
+/// queue one more run. Watched by the app shell.
+final waveformSweepProvider = Provider<void>((ref) {
+  // Signed out: no downloads, and no reason to open the database.
+  if (ref.watch(serverConfigStateProvider.select((c) => c.value == null))) {
+    return;
+  }
+  final database = ref.watch(navisDatabaseProvider);
+  var running = false;
+  var again = false;
+  Future<void> sweep() async {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        if (!ref.mounted) return;
+        await ref
+            .read(waveformStoreProvider)
+            .reconcile(
+              database.cacheDao,
+              resetRunning:
+                  ref.read(cacheSystemUpgradeRequiredProvider) != false,
+            );
+      } while (again);
+    } on Object catch (error) {
+      AppLogger.debug('Waveform sweep failed: ${error.runtimeType}.');
+    } finally {
+      running = false;
+    }
+  }
+
+  // Off the startup path: after the first frame.
+  void afterFrame() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(sweep()));
+
+  final deletes = database
+      .tableUpdates(
+        TableUpdateQuery.onTable(
+          database.cachedTracksTable,
+          limitUpdateKind: UpdateKind.delete,
+        ),
+      )
+      .listen((_) => unawaited(sweep()));
+  ref
+    ..onDispose(deletes.cancel)
+    ..listen(cacheSystemUpgradeRequiredProvider, (_, upgrade) {
+      if (upgrade == false) afterFrame();
+    }, fireImmediately: true);
+});

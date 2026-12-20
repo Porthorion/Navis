@@ -67,6 +67,16 @@ class WaveformStore {
     }
   }
 
+  /// Sign-out with a wipe: removes the whole folder.
+  Future<void> deleteAll() async {
+    try {
+      final root = await _root();
+      if (await root.exists()) await root.delete(recursive: true);
+    } on FileSystemException catch (error) {
+      AppLogger.debug('Waveform wipe failed: ${error.runtimeType}.');
+    }
+  }
+
   /// Deletes every peaks file with no `complete` row in `cached_tracks` (and
   /// crashed `.tmp` leftovers); returns how many files it removed.
   ///

@@ -1,3 +1,4 @@
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/settings/data/recent_logs_report.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
@@ -5623,6 +5624,7 @@ class SyncDiagnosticsServer {
         'songId': playback?.currentSongId,
         'loadFailures': _playbackFailureCount,
       },
+      'waveform': _container.read(waveformDiagnosticsProvider),
     };
   }
 

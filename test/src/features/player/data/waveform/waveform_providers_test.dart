@@ -1,0 +1,412 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_store.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/connectivity.dart';
+
+import '../../../../../helpers/now_playing_harness.dart';
+
+WaveformPeaks _peaks([int count = 30]) => WaveformPeaks(
+  rms: Uint8List.fromList(List.filled(count, 7)),
+  peak: Uint8List.fromList(List.filled(count, 9)),
+  durationMs: count * 100,
+);
+
+PlaybackSnapshot _snap({
+  String? id = 's1',
+  bool playing = true,
+  Duration? seek,
+  bool radio = false,
+  Duration duration = const Duration(seconds: 3),
+}) => PlaybackSnapshot(
+  queueSongIds: id == null ? const [] : [id],
+  currentSongId: id,
+  currentIndex: id == null ? null : 0,
+  playing: playing,
+  processingState: AudioProcessingState.ready,
+  position: Duration.zero,
+  duration: duration,
+  bufferedPosition: Duration.zero,
+  shuffleMode: AudioServiceShuffleMode.none,
+  repeatMode: AudioServiceRepeatMode.none,
+  pendingSeekPosition: seek,
+  radioStation: radio
+      ? const RadioStationMetadata(
+          stationId: 'r',
+          stationName: 'R',
+          streamUrl: 'http://x',
+        )
+      : null,
+);
+
+final _perf = NotifierProvider<_Flag, bool>(_Flag.new);
+final _cast = NotifierProvider<_Flag, bool>(_Flag.new);
+final _net = NotifierProvider<_Net, NetworkType>(_Net.new);
+
+class _Flag extends Notifier<bool> {
+  @override
+  bool build() => false;
+}
+
+class _Net extends Notifier<NetworkType> {
+  @override
+  NetworkType build() => NetworkType.wifi;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory support;
+  late WaveformStore store;
+  late int decodes;
+  late List<Completer<void>> cancels;
+  late Completer<WaveformPeaks?>? gate;
+  late WaveformPeaks? result;
+  late ProviderContainer c;
+  late NavisDatabase db;
+
+  setUp(() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    support = Directory.systemTemp.createTempSync('navis_wfp_');
+    store = WaveformStore(readApplicationSupportDirectory: () async => support);
+    decodes = 0;
+    cancels = [];
+    gate = null;
+    result = _peaks();
+  });
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    support.deleteSync(recursive: true);
+  });
+
+  Future<void> settle([int ms = 50]) async {
+    await Future<void>.delayed(Duration(milliseconds: ms));
+  }
+
+  Future<void> row(
+    String id, {
+    DownloadStatus status = DownloadStatus.complete,
+    int size = 100,
+  }) => db.cacheDao.upsertRollingCachedTrack(
+    CachedTracksTableCompanion.insert(
+      songId: id,
+      filePath: '/x/$id',
+      fileSize: size,
+      format: 'mp3',
+      lastAccessedAt: DateTime(2026),
+      cacheType: CacheType.rolling,
+      downloadStatus: status,
+    ),
+  );
+
+  ProviderContainer build({String mode = 'always'}) {
+    final container = createNowPlayingContainer(
+      overrides: [
+        waveformStoreProvider.overrideWithValue(store),
+        waveformStartDelayProvider.overrideWithValue(
+          const Duration(milliseconds: 300),
+        ),
+        waveformDecoderProvider.overrideWithValue(({
+          required input,
+          required duration,
+          required cancel,
+        }) async {
+          decodes++;
+          final done = Completer<void>();
+          cancels.add(done);
+          unawaited(cancel.then((_) => done.complete()));
+          final g = gate;
+          if (g != null) {
+            return Future.any<WaveformPeaks?>([
+              g.future,
+              cancel.then((_) => null),
+            ]);
+          }
+          return result;
+        }),
+        performanceModeActiveProvider.overrideWith((ref) => ref.watch(_perf)),
+        castActiveProvider.overrideWith((ref) => ref.watch(_cast)),
+        networkTypeProvider.overrideWith((ref) => ref.watch(_net)),
+        nativeNetworkMeteredProvider.overrideWith((ref) async => false),
+      ],
+    );
+    db = container.read(navisDatabaseProvider);
+    container.listen(currentWaveformProvider, (_, _) {});
+    container.listen(waveformGateProvider, (_, _) {});
+    container.listen(appSettingsProvider, (_, _) {});
+    unawaited(db.appSettingsDao.updateWaveformSeekBar(mode));
+    return container;
+  }
+
+  WaveformStatus status() => c.read(currentWaveformProvider).status;
+  WaveformGate gateNow() => c.read(waveformGateProvider);
+  void play(PlaybackSnapshot s) => emitNowPlayingPlayback(c, s);
+
+  const key = WaveformKey(songId: 's1', fileSize: 100, format: 'mp3');
+
+  group('gate truth table', () {
+    Future<WaveformGate> gateFor({
+      String mode = 'always',
+      bool storedOffWifi = true,
+      NetworkType net = NetworkType.wifi,
+      bool perf = false,
+      bool storedPeaks = false,
+      bool radio = false,
+      Duration duration = const Duration(seconds: 3),
+    }) async {
+      c = build(mode: mode);
+      await db.appSettingsDao.updateWaveformStoredOffWifi(
+        enabled: storedOffWifi,
+      );
+      c.read(_net.notifier).state = net;
+      c.read(_perf.notifier).state = perf;
+      if (storedPeaks) {
+        await store.write(key, _peaks());
+        await row('s1');
+      }
+      play(_snap(radio: radio, duration: duration));
+      await settle();
+      return gateNow();
+    }
+
+    test('always: shown and decodable off Wi-Fi', () async {
+      final g = await gateFor(net: NetworkType.cellular);
+      expect(g.showWaveform, isTrue);
+      expect(g.decodeAllowed, isTrue);
+    });
+
+    test('wifi mode: Wi-Fi shows, cellular and offline do not', () async {
+      expect((await gateFor(mode: 'wifi')).showWaveform, isTrue);
+      c.dispose();
+      for (final net in [NetworkType.cellular, NetworkType.offline]) {
+        final g = await gateFor(mode: 'wifi', net: net);
+        expect(g.showWaveform, isFalse, reason: '$net');
+        expect(g.decodeAllowed, isFalse, reason: '$net');
+        c.dispose();
+      }
+    });
+
+    test('stored off Wi-Fi: shown only when peaks are stored', () async {
+      final g = await gateFor(
+        mode: 'wifi',
+        net: NetworkType.cellular,
+        storedPeaks: true,
+      );
+      expect(g.showWaveform, isTrue);
+      expect(g.decodeAllowed, isFalse, reason: 'new decodes still wait');
+    });
+
+    test('stored off Wi-Fi switched off hides stored peaks', () async {
+      final g = await gateFor(
+        mode: 'wifi',
+        net: NetworkType.cellular,
+        storedPeaks: true,
+        storedOffWifi: false,
+      );
+      expect(g.showWaveform, isFalse);
+    });
+
+    test('off, Performance Mode, radio, zero duration: never', () async {
+      expect((await gateFor(mode: 'off')).showWaveform, isFalse);
+      c.dispose();
+      expect((await gateFor(perf: true)).showWaveform, isFalse);
+      c.dispose();
+      expect((await gateFor(radio: true)).showWaveform, isFalse);
+      c.dispose();
+      expect((await gateFor(duration: Duration.zero)).showWaveform, isFalse);
+    });
+
+    test('casting: shown but decode not allowed', () async {
+      c = build();
+      c.read(_cast.notifier).state = true;
+      play(_snap());
+      await settle();
+      expect(gateNow().decodeAllowed, isFalse);
+    });
+
+    test('iOS is not supported until the iOS engine lands', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final g = await gateFor();
+      expect(g.showWaveform, isFalse);
+      expect(g.decodeAllowed, isFalse);
+    });
+  });
+
+  group('controller', () {
+    test('store hit gives ready peaks and no decode', () async {
+      c = build();
+      await store.write(key, _peaks());
+      await row('s1');
+      play(_snap());
+      await settle();
+      expect(status(), WaveformStatus.ready);
+      expect(c.read(currentWaveformProvider).peaks?.count, 30);
+      await settle(500);
+      expect(decodes, 0);
+    });
+
+    test('no job before the start delay of playing', () async {
+      c = build();
+      await row('s1');
+      play(_snap());
+      await settle(100);
+      expect(decodes, 0);
+      expect(status(), WaveformStatus.waiting);
+      await settle(500);
+      expect(decodes, 1);
+      expect(status(), WaveformStatus.ready);
+      expect(await store.exists(key), isTrue, reason: 'written via the store');
+    });
+
+    test('paused or a pending seek never starts the timer', () async {
+      c = build();
+      await row('s1');
+      play(_snap(playing: false));
+      await settle(500);
+      expect(decodes, 0);
+      play(_snap(seek: const Duration(seconds: 1)));
+      await settle(500);
+      expect(decodes, 0);
+      play(_snap());
+      await settle(500);
+      expect(decodes, 1);
+    });
+
+    test('song change cancels the job and drops peaks', () async {
+      c = build();
+      gate = Completer();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      expect(status(), WaveformStatus.decoding);
+      play(_snap(id: 's2'));
+      await settle();
+      expect(cancels.single.isCompleted, isTrue);
+      expect(status(), isNot(WaveformStatus.decoding));
+      expect(c.read(currentWaveformProvider).peaks, isNull);
+      expect(await store.exists(key), isFalse, reason: 'nothing written');
+    });
+
+    test('a rolling row completing mid-song starts a job', () async {
+      c = build();
+      await row('s1', status: DownloadStatus.downloading);
+      play(_snap());
+      await settle(500);
+      expect(decodes, 0);
+      await row('s1');
+      await settle(600);
+      expect(decodes, 1);
+      expect(status(), WaveformStatus.ready);
+    });
+
+    test('missing row: no job', () async {
+      c = build();
+      play(_snap());
+      await settle(500);
+      expect(decodes, 0);
+      expect(status(), WaveformStatus.none);
+    });
+
+    test('failure is not retried this session and does not write', () async {
+      result = null;
+      c = build();
+      await row('s1');
+      play(_snap());
+      await settle(600);
+      expect(status(), WaveformStatus.failed);
+      expect(decodes, 1);
+      play(_snap(playing: false));
+      await settle();
+      play(_snap());
+      await settle(600);
+      expect(decodes, 1);
+      expect(status(), WaveformStatus.failed);
+      expect(await store.exists(key), isFalse);
+    });
+
+    test('cancel does not mark the key failed', () async {
+      c = build();
+      gate = Completer();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      expect(status(), WaveformStatus.decoding);
+      c.read(_perf.notifier).state = true;
+      await settle();
+      expect(cancels.single.isCompleted, isTrue);
+      expect(status(), WaveformStatus.none);
+      gate = null;
+      c.read(_perf.notifier).state = false;
+      await settle(600);
+      expect(decodes, 2, reason: 'the key was not marked failed');
+      expect(status(), WaveformStatus.ready);
+    });
+
+    test('casting cancels and blocks decoding', () async {
+      c = build();
+      gate = Completer();
+      await row('s1');
+      c.read(_cast.notifier).state = true;
+      play(_snap());
+      await settle(600);
+      expect(decodes, 0);
+      gate = null;
+    });
+
+    test('app background cancels on mobile', () async {
+      c = build();
+      gate = Completer();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      expect(status(), WaveformStatus.decoding);
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await settle();
+      expect(cancels.single.isCompleted, isTrue);
+      expect(status(), isNot(WaveformStatus.failed));
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+
+    test('desktop does not cancel on background', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      c = build();
+      gate = Completer();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await settle();
+      expect(status(), WaveformStatus.decoding);
+      expect(cancels.single.isCompleted, isFalse);
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+
+    test('diagnostics report effective and state only', () async {
+      c = build();
+      await row('s1');
+      play(_snap());
+      await settle(600);
+      expect(c.read(waveformDiagnosticsProvider), {
+        'effective': true,
+        'state': 'ready',
+      });
+    });
+  });
+}

@@ -178,4 +178,12 @@ void main() {
       expect(await store.reconcile(db.cacheDao), 0);
     });
   }, skip: !sqliteAvailable);
+
+  test('deleteAll (wipe sign-out) removes the whole folder', () async {
+    await store.write(key, _peaks(3));
+    Directory('${support.path}/waveforms/tmp').createSync();
+    await store.deleteAll();
+    expect(Directory('${support.path}/waveforms').existsSync(), isFalse);
+    await store.deleteAll(); // already gone is fine
+  });
 }
