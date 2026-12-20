@@ -138,7 +138,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 SettingsChoiceRow<String>(
-                  searchItem: null,
+                  searchItem: SettingsSearchItem.desktopNavbarStyle,
                   key: const ValueKey<String>('desktop-navbar-style'),
                   keyPrefix: 'desktop-navbar-style',
                   leading: const Icon(Icons.view_sidebar_outlined),
@@ -158,12 +158,15 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ],
                   onChanged: dao.updateDesktopNavbarStyle,
                 ),
-                NavisSwitchListTile(
-                  secondary: const Icon(Icons.menu_open_rounded),
-                  title: Text(l10n.desktopNavbarAutohideLabel),
-                  subtitle: Text(l10n.desktopNavbarAutohideSub),
-                  value: ref.watch(desktopNavbarAutohideProvider),
-                  onChanged: dao.updateDesktopNavbarAutohide,
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.desktopNavbarAutohide,
+                  child: NavisSwitchListTile(
+                    secondary: const Icon(Icons.menu_open_rounded),
+                    title: Text(l10n.desktopNavbarAutohideLabel),
+                    subtitle: Text(l10n.desktopNavbarAutohideSub),
+                    value: ref.watch(desktopNavbarAutohideProvider),
+                    onChanged: dao.updateDesktopNavbarAutohide,
+                  ),
                 ),
                 SettingsSearchTarget(
                   item: SettingsSearchItem.sidePanelStyle,
@@ -173,7 +176,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 SettingsChoiceRow<String>(
-                  searchItem: null,
+                  searchItem: SettingsSearchItem.desktopPanelStyle,
                   key: const ValueKey<String>('desktop-side-panel-style'),
                   keyPrefix: 'desktop-side-panel-style',
                   leading: const Icon(Icons.vertical_split_outlined),

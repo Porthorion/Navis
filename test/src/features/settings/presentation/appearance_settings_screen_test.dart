@@ -83,7 +83,10 @@ void main() {
   setUp(() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     seenOptions.clear();
+    // Phone wording unless a test opts into the desktop runtime.
+    debugDesktopRuntimeOverride = false;
   });
+  tearDown(() => debugDesktopRuntimeOverride = null);
 
   // Two-pane Settings with room hands the page a preview column.
   Widget screen(
@@ -2463,6 +2466,41 @@ void main() {
       });
     });
   });
+  group('desktop wording on the Layout page (#1397)', () {
+    const note = 'Applies to Now Playing in a wide window.';
+    for (final desktop in [true, false]) {
+      testWidgets('${desktop ? 'desktop' : 'phone'}: notes and Mini Player '
+          'Shape name', (tester) async {
+        debugDesktopRuntimeOverride = desktop;
+        addTearDown(() => debugDesktopRuntimeOverride = null);
+        final size = desktop ? const Size(1280, 4000) : const Size(390, 4000);
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: desktop,
+            viewportSize: size,
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        // One note on Now Playing Layout, one on Lyrics Style (desktop only).
+        expect(
+          find.textContaining(note, findRichText: true),
+          desktop ? findsNWidgets(2) : findsNothing,
+        );
+        expect(
+          find.text('Mini Player Shape'),
+          desktop ? findsWidgets : findsNothing,
+        );
+        expect(
+          find.text('Floating Shape'),
+          desktop ? findsNothing : findsWidgets,
+        );
+      });
+    }
+  });
+
   group('Now Playing Layout row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(
@@ -2658,6 +2696,7 @@ void main() {
     testWidgets(
       'desktop Layout shows the Now Playing Layout row with desktop subs',
       (tester) async {
+        debugDesktopRuntimeOverride = true;
         setAdaptiveTestViewport(tester, const Size(1280, 1400));
         await pumpAppearance(
           tester,
@@ -2812,6 +2851,7 @@ void main() {
     testWidgets('desktop shows two segments under Now Playing Layout', (
       tester,
     ) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3387,6 +3427,7 @@ void main() {
     });
 
     testWidgets('desktop Layout has no Mini Player rows', (tester) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3424,6 +3465,18 @@ void main() {
       await pumpAppearance(tester, page: AppearancePage.shape);
       expect(find.text('Cover Shape'), findsOneWidget);
       expect(find.text(l10n.appearanceNpArtShapeSub), findsOneWidget);
+      expect(find.textContaining('Mini Player Shape'), findsNothing);
+    });
+
+    testWidgets('desktop Shape sub points at Mini Player Shape', (
+      tester,
+    ) async {
+      debugDesktopRuntimeOverride = true;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      expect(find.text(l10n.appearanceNpArtShapeDesktopSub), findsOneWidget);
+      expect(find.textContaining('Floating Shape'), findsNothing);
     });
   });
 
@@ -3469,6 +3522,7 @@ void main() {
     testWidgets('desktop has four sections and the Lyrics Style row', (
       tester,
     ) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3783,6 +3837,7 @@ void main() {
     });
 
     testWidgets('golden: desktop preview column, dark', (tester) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 800));
       await pumpAppearance(
         tester,

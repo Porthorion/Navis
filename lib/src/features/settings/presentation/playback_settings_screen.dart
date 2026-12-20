@@ -294,6 +294,8 @@ class _PlaybackSettingsScreenState
                                   subtitle: Text(
                                     castNoCrossfade
                                         ? l10n.castNotAvailableWhileCasting
+                                        : isDesktopRuntime
+                                        ? l10n.playbackSettingsCrossfadeEnableMeteredSubtitle
                                         : l10n.playbackSettingsCrossfadeEnableSubtitle,
                                   ),
                                 ),
@@ -521,7 +523,11 @@ class _PlaybackSettingsScreenState
                         _wifiFormat,
                         (value) => _wifiFormat = value,
                       ),
-                      _subheading(l10n.playbackSettingsCellularSectionTitle),
+                      _subheading(
+                        isDesktopRuntime
+                            ? l10n.playbackSettingsMeteredSectionTitle
+                            : l10n.playbackSettingsCellularSectionTitle,
+                      ),
                       _bitrateRow(
                         l10n,
                         SettingsSearchItem.cellularBitrate,
@@ -551,7 +557,9 @@ class _PlaybackSettingsScreenState
                                 ),
                           title: Text(l10n.playbackSettingsCachedFirstTitle),
                           subtitle: Text(
-                            l10n.playbackSettingsCachedFirstSubtitle,
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsCachedFirstMeteredSubtitle
+                                : l10n.playbackSettingsCachedFirstSubtitle,
                           ),
                         ),
                       ),
@@ -563,9 +571,15 @@ class _PlaybackSettingsScreenState
                           onChanged: _isSaving
                               ? null
                               : _setPrefetchNextOnMobileData,
-                          title: Text(l10n.playbackSettingsPrefetchNextTitle),
+                          title: Text(
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsPrefetchNextMeteredTitle
+                                : l10n.playbackSettingsPrefetchNextTitle,
+                          ),
                           subtitle: Text(
-                            l10n.playbackSettingsPrefetchNextSubtitle,
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsPrefetchNextMeteredSubtitle
+                                : l10n.playbackSettingsPrefetchNextSubtitle,
                           ),
                         ),
                       ),
@@ -590,25 +604,28 @@ class _PlaybackSettingsScreenState
                         padding: _rowPadding,
                         child: CastKnownDevicesSection(),
                       ),
-                      _heading(l10n.playbackSettingsLyricsSectionTitle),
-                      SettingsSearchTarget(
-                        item: SettingsSearchItem.lyrics,
-                        child: NavisSwitchListTile(
-                          contentPadding: _rowPadding,
-                          value: _fullscreenModeLyrics,
-                          onChanged: _isSaving
-                              ? null
-                              : (value) => setState(
-                                  () => _fullscreenModeLyrics = value,
-                                ),
-                          title: Text(
-                            l10n.playbackSettingsFullscreenLyricsTitle,
-                          ),
-                          subtitle: Text(
-                            l10n.playbackSettingsFullscreenLyricsSubtitle,
+                      // The desktop stage and Mini Player ignore the toggle.
+                      if (!isDesktopRuntime) ...[
+                        _heading(l10n.playbackSettingsLyricsSectionTitle),
+                        SettingsSearchTarget(
+                          item: SettingsSearchItem.lyrics,
+                          child: NavisSwitchListTile(
+                            contentPadding: _rowPadding,
+                            value: _fullscreenModeLyrics,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) => setState(
+                                    () => _fullscreenModeLyrics = value,
+                                  ),
+                            title: Text(
+                              l10n.playbackSettingsFullscreenLyricsTitle,
+                            ),
+                            subtitle: Text(
+                              l10n.playbackSettingsFullscreenLyricsSubtitle,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                       // Scrobbling lives in Integrations: Playback's autosave
                       // writes the whole row, so it must not hold the value.
                       ListTile(
@@ -1172,7 +1189,9 @@ class _PlaybackSettingsScreenState
       final confirmed = await showConfirmDialog(
         context,
         title: l10n.playbackSettingsPrefetchNextOffTitle,
-        message: l10n.playbackSettingsPrefetchNextOffMessage,
+        message: isDesktopRuntime
+            ? l10n.playbackSettingsPrefetchNextOffMeteredMessage
+            : l10n.playbackSettingsPrefetchNextOffMessage,
         confirmLabel: l10n.playbackSettingsPrefetchNextOffConfirm,
       );
       if (!confirmed || !mounted) return;

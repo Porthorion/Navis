@@ -143,12 +143,7 @@ final _unindexed = <String, Map<String, String>>{
     'Online Services': 'unmigrated control, becomes an entry in SS1 P5d',
     'Open Integrations': 'unmigrated control, becomes an entry in SS1 P5d',
   },
-  'desktop': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5d',
-    'Collapse Sidebar': 'option or heading under an indexed Desktop row',
-    'Navigation Style': 'option or heading under an indexed Desktop row',
-    'Panel Style': 'option or heading under an indexed Desktop row',
-  },
+  'desktop': {},
   'shortcuts': {
     'Alt+Arrow Left': 'unmigrated control, becomes an entry in SS1 P5d',
     'Alt+Arrow Right': 'unmigrated control, becomes an entry in SS1 P5d',
@@ -362,8 +357,12 @@ Set<String> _shownTexts(Element root) {
 /// it wraps, or (Haptics master) its on/off state.
 Set<String> _acceptableTitles(SettingsSearchItem item) {
   final strings = item.strings(_l10n);
+  // The desktop runtime words a few rows differently (the guard may run on
+  // either, whatever the page case's platform override says).
+  final desktop = item.strings(_l10n, desktop: true);
   return {
     strings.title,
+    desktop.title,
     ?strings.section,
     if (item == SettingsSearchItem.hapticsMaster) ...[
       _l10n.hapticsMasterOn,
@@ -682,6 +681,8 @@ void main() {
               i != SettingsSearchItem.fastSeeking &&
               // Wi-Fi Only Downloads is built off the desktop runtime only.
               i != SettingsSearchItem.wifiOnlyDownloads &&
+              // Full-Screen Lyrics is likewise built off the desktop runtime only.
+              i != SettingsSearchItem.lyrics &&
               // Advanced is built open only for a focus on one of its rows
               // (the test below).
               i.parent != SettingsSearchItem.downloadsAdvanced,

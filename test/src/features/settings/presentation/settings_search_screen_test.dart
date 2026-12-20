@@ -56,6 +56,8 @@ Future<GoRouter> _pump(
   bool glyphScope = false,
 }) async {
   setAdaptiveTestViewport(tester, size);
+  debugDesktopRuntimeOverride = desktop;
+  addTearDown(() => debugDesktopRuntimeOverride = null);
   final router = GoRouter(
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (_, _) => const SettingsScreen()),

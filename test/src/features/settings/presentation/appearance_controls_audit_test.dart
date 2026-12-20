@@ -189,6 +189,8 @@ void main() {
       tester,
       desktop ? const Size(1280, 7000) : const Size(390, 7000),
     );
+    debugDesktopRuntimeOverride = desktop;
+    addTearDown(() => debugDesktopRuntimeOverride = null);
     database = createTestDatabase();
     await tester.runAsync(() async {
       await database.appSettingsDao.getSettings();

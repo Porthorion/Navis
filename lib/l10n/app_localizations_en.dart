@@ -775,6 +775,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSearchKeywordsNavbar => 'sidebar rail autohide navigation';
 
   @override
+  String get settingsSearchKeywordsNavbarAutohide =>
+      'autohide auto hide collapse sidebar rail navigation nav bar icons';
+
+  @override
   String get settingsSearchKeywordsSidePanelStyle =>
       'side panel queue info dock docked float floating overlay';
 
@@ -1678,12 +1682,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackSettingsCellularFormatLabel => 'Preferred Format';
 
   @override
+  String get playbackSettingsMeteredSectionTitle => 'Metered Connection';
+
+  @override
   String get playbackSettingsCachedFirstTitle =>
       'Play Cached Copies at Any Quality';
 
   @override
   String get playbackSettingsCachedFirstSubtitle =>
       'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.';
+
+  @override
+  String get playbackSettingsCachedFirstMeteredSubtitle =>
+      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On a metered connection a cached copy is always preferred.';
 
   @override
   String get playbackSettingsScrobbleTitle => 'Enable Scrobbling';
@@ -1708,11 +1719,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Download the next song ahead of time even on mobile data or a metered connection, so the song change is seamless.';
 
   @override
+  String get playbackSettingsPrefetchNextMeteredTitle =>
+      'Prefetch the next song on a metered connection';
+
+  @override
+  String get playbackSettingsPrefetchNextMeteredSubtitle =>
+      'Download the next song ahead of time even on a metered connection, so the song change is seamless.';
+
+  @override
   String get playbackSettingsPrefetchNextOffTitle => 'Turn off prefetching?';
 
   @override
   String get playbackSettingsPrefetchNextOffMessage =>
       'Playback will feel worse on mobile data: the next song starts slower, and seeking right after a song change may wait on the network.';
+
+  @override
+  String get playbackSettingsPrefetchNextOffMeteredMessage =>
+      'Playback will feel worse on a metered connection: the next song starts slower, and seeking right after a song change may wait on the network.';
 
   @override
   String get playbackSettingsPrefetchNextOffConfirm => 'Turn off';
@@ -1752,6 +1775,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get playbackSettingsCrossfadeEnableSubtitle =>
       'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.';
+
+  @override
+  String get playbackSettingsCrossfadeEnableMeteredSubtitle =>
+      'Smoothly blend the end of one track into the start of the next. On a metered connection it only blends into downloaded or cached songs.';
 
   @override
   String playbackSettingsCrossfadeDurationLabel(int seconds) {
@@ -5907,11 +5934,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.';
 
   @override
+  String get appearanceNpArtShapeDesktopSub =>
+      'Changes the cover on Now Playing. The separate Mini Player window has its own Mini Player Shape in Layout.';
+
+  @override
   String get appearanceMiniPlayerArtShapeLabel => 'Floating Shape';
 
   @override
   String get appearanceMiniPlayerArtShapeSub =>
       'Shape of the floating nav and player.';
+
+  @override
+  String get appearanceMiniPlayerArtShapeDesktopLabel => 'Mini Player Shape';
+
+  @override
+  String get appearanceMiniPlayerArtShapeDesktopSub =>
+      'Shape of the cover in the separate Mini Player window.';
+
+  @override
+  String get appearanceDesktopWideNote =>
+      'Applies to Now Playing in a wide window.';
 
   @override
   String get appearanceCoverArtShapeSub =>
