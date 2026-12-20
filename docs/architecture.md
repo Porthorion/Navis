@@ -4381,19 +4381,6 @@ headers adopt it page by page).
 
 ### Notice categories and muting
 
-Search can hide the server's remote-catalogue results (#1362). Schema 132 adds
-`app_settings.show_remote_search_results` (default on, `showRemoteSearchResultsProvider`,
-Settings > Home & Library > Search, searchable as `SettingsSearchItem.showRemoteResults`)
-and the per-server `server_config.remote_catalogue_seen` (never reset; set by
-`ServerDao.markRemoteCatalogueSeen` when any unfiltered `search3` answer holds a
-remote item, read by `remoteCatalogueSeenProvider`; the row shows only once it is
-true). `debouncedSearchProvider` and `searchLocalLibrary` (also the quick-search
-preview) drop remote items with `isExternalCatalogSource` before ranking, so
-`addLibraryArtistsDeezerFound` sees no remote catalogue and synthesises no
-`ext-deezer-artist-*`; with the switch off `search3` is asked for 3x the page
-(60) and the first 20 per type are kept. Diagnostics: `showRemoteSearchResults`
-in the settings endpoint.
-
 Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
 (`app_notice.dart`); errors and action-needed notices stay uncategorised and
 always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
@@ -6001,6 +5988,43 @@ long press, right click or its menu button. A remote song not stored yet is
 stored as a provisional row first, as playing it would, so the menu's
 queue actions work and its album and artist open as remote pages through
 the server.
+
+### Show Remote Results
+
+Search can hide the server's remote-catalogue results (#1362). Schema 132 adds
+`app_settings.show_remote_search_results` (default on, `showRemoteSearchResultsProvider`,
+Settings > Home & Library > Search, searchable as `SettingsSearchItem.showRemoteResults`)
+and the per-server `server_config.remote_catalogue_seen` (never reset; set by
+`ServerDao.markRemoteCatalogueSeen` when any unfiltered `search3` answer holds a
+remote item, read by `remoteCatalogueSeenProvider`; the row shows only once it is
+true). `debouncedSearchProvider` and `searchLocalLibrary` (also the quick-search
+preview) drop remote items with `isExternalCatalogSource` before ranking, so
+`addLibraryArtistsDeezerFound` synthesises no `ext-deezer-artist-*`, and its
+output is filtered again for cached remote artist rows; with the switch off `search3` is asked for 3x the page
+(60) and the first 20 per type are kept. Diagnostics: `showRemoteSearchResults`
+in the settings endpoint (`remoteCatalogueSeen` read-only beside it).
+
+Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
+(`app_notice.dart`); errors and action-needed notices stay uncategorised and
+always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
+category names, default `downloadComplete`, unknown names ignored on read;
+`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setNoticeMuted`).
+The shell copies the set into `AppNoticeController.muted`, the one place a
+muted notice is dropped.
+Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
+Look & Feel row, searchable per toggle) has one switch per category, grouped
+Connection, Playback, Library And Downloads, App; each switch writes only its
+one category through `setNoticeMuted` (atomic, so quick toggles never overwrite).
+
+In-app download notices come from `DownloadService.downloadNotices`
+(`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like
+`folderNotices`). A "N Songs Downloaded" notice (`downloadComplete`, muted by
+default) is emitted once per drained batch: when the last worker finishes, no
+item is still queued and at least one download finished since the last event.
+A final background failure (retries exhausted) emits a `downloadFailed` notice
+with the plain-language reason and a View action to the Downloads page; folder
+holds keep their own uncategorised folder notice. Android system notifications
+are unchanged and ignore the mute switches.
 
 ### Deezer in Search
 

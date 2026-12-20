@@ -1228,6 +1228,13 @@ class SyncDiagnosticsServer {
         final model = await _container
             .read(settingsRepositoryProvider)
             .getSettings();
+        final remoteCatalogueSeen =
+            (await _container
+                    .read(navisDatabaseProvider)
+                    .serverDao
+                    .getActiveServer())
+                ?.remoteCatalogueSeen ??
+            false;
         await _respond(request, HttpStatus.ok, <String, Object?>{
           'themeMode': settings?.themeMode ?? 'dark',
           'colorStyle': settings?.colorStyle ?? 'neutral',
@@ -1294,6 +1301,7 @@ class SyncDiagnosticsServer {
           'navBarStyle': model.navBarStyle,
           'navHideOnScroll': model.navHideOnScroll,
           'showRemoteSearchResults': model.showRemoteSearchResults,
+          'remoteCatalogueSeen': remoteCatalogueSeen,
           'mutedNotices': [for (final c in model.mutedNotices) c.name],
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,

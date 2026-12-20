@@ -232,9 +232,18 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
         cancelToken: cancelToken,
       );
       // Seen from the unfiltered answer, so hiding never hides the setting.
-      if (_hasRemote(raw)) {
+      // Skipped once Settings already knows the flag is set.
+      if (_hasRemote(raw) &&
+          ref.read(remoteCatalogueSeenProvider).value != true) {
         unawaited(
-          ref.read(navisDatabaseProvider).serverDao.markRemoteCatalogueSeen(),
+          ref
+              .read(navisDatabaseProvider)
+              .serverDao
+              .markRemoteCatalogueSeen()
+              .catchError(
+                (Object error) =>
+                    AppLogger.debug('Search: seen flag write failed: $error'),
+              ),
         );
       }
       final apiResult = _filterResultByType(
@@ -270,6 +279,8 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
               hits,
               query,
             );
+            // The library artist lookup can re-add cached remote rows.
+            if (!showRemote) merged = _withoutRemote(merged);
             final boost = matchDeezerSearchHits(
               result: merged,
               hits: hits,

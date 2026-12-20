@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
-    show DatabaseConnection, Value, driftRuntimeOptions;
+    show DatabaseConnection, TableUpdateQuery, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1164,6 +1164,9 @@ void main() {
         );
       }
 
+      bool _hasRemoteIn(SearchResult3 r) =>
+          r.songs.any((s) => s.id.startsWith('remote-'));
+
       List<String> ids(SearchResult3 r) => [
         ...r.artists.map((a) => a.id),
         ...r.albums.map((a) => a.id),
@@ -1283,6 +1286,56 @@ void main() {
           expect(run.emissions.last.topResults, isEmpty);
         },
       );
+
+      test(
+        'off hides a cached remote artist that a Deezer hit would re-add',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(
+            show: false,
+            server: const SearchResult3(
+              songs: <Song>[Song(id: 'so-local', title: 'Zzq Song')],
+            ),
+            query: 'zzq',
+            policy: const IntegrationPolicy(),
+            catalog: _FakeDeezerCatalog(
+              artists: const [DeezerArtist(id: 77, name: 'Zzyzx Remote Band')],
+            ),
+            seed: (db) => db
+                .into(db.artistsTable)
+                .insert(
+                  ArtistsTableCompanion.insert(
+                    id: 'ext-deezer-artist-77',
+                    name: 'Zzyzx Remote Band',
+                    isExternal: const Value(true),
+                  ),
+                ),
+          );
+          expect(run.emissions.last.result.artists, isEmpty);
+          expect(run.emissions.last.topResults, isEmpty);
+        },
+      );
+
+      test('a known seen flag makes no further write', () async {
+        if (!sqliteAvailable) return;
+        var writes = 0;
+        StreamSubscription<Object?>? sub;
+        addTearDown(() => sub?.cancel());
+        final run = await start(
+          show: true,
+          seed: (db) async {
+            await db.customStatement(
+              'UPDATE server_config SET remote_catalogue_seen = 1',
+            );
+            sub = db
+                .tableUpdates(TableUpdateQuery.onTable(db.serverConfigTable))
+                .listen((_) => writes++);
+          },
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(_hasRemoteIn(run.emissions.last.result), isTrue);
+        expect(writes, 0);
+      });
 
       test('Artists filter is filtered as well', () async {
         if (!sqliteAvailable) return;
