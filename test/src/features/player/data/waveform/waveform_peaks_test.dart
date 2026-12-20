@@ -201,15 +201,31 @@ void main() {
   });
 
   group('downsample', () {
-    test('max across each bar span', () {
+    test('one bar is the RMS of its buckets, in power, not the max', () {
       final p = WaveformPeaks(
-        rms: Uint8List.fromList([1, 9, 3, 4, 5, 6]),
+        rms: Uint8List.fromList([100, 100, 100, 100, 255, 0]),
         peak: Uint8List(6),
         durationMs: 600,
       );
-      expect(p.downsample(3), [9, 4, 6]);
-      expect(p.downsample(1), [9]);
-      expect(p.downsample(6), [1, 9, 3, 4, 5, 6]);
+      // A run of equal buckets stays as it is.
+      expect(p.downsample(6), [100, 100, 100, 100, 255, 0]);
+      expect(p.downsample(3), [100, 100, closeTo(242, 1)]);
+      // Loud bucket among quiet ones: above the mean byte, below the max.
+      final one = p.downsample(1).single;
+      expect(one, greaterThan((100 * 4 + 255) ~/ 6));
+      expect(one, lessThan(255));
+      // Reducing 180 buckets to 32 keeps quiet passages quiet.
+      final long = WaveformPeaks(
+        rms: Uint8List.fromList([
+          for (var i = 0; i < 180; i++) i < 90 ? 60 : 220,
+        ]),
+        peak: Uint8List(180),
+        durationMs: 18000,
+      );
+      final bars = long.downsample(32);
+      expect(bars.first, 60);
+      expect(bars.last, 220);
+      expect(bars[15], lessThan(150));
     });
 
     test('more bars than buckets repeats, zero bars and zero buckets', () {

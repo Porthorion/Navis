@@ -21,8 +21,8 @@ import 'package:navis/src/utils/format_utils.dart';
 typedef NowPlayingProgress = ({Duration position, PlaybackBufferState buffer});
 
 /// A seek drag in progress, published for the art's scrub overlay (#1323):
-/// where the drag is now and where it began.
-typedef NowPlayingScrub = ({Duration target, Duration start});
+/// where the drag is now.
+typedef NowPlayingScrub = ({Duration target});
 
 const _kSeekSemanticsStepMs = 10000;
 
@@ -36,9 +36,13 @@ class NowPlayingWaveform {
     this.peaks,
     this.style = 'bars',
     this.showHandle = false,
+    this.bars = kWaveformBarsPhone,
   });
 
   final double height;
+
+  /// How many bars the row draws, whatever its width.
+  final int bars;
   final WaveformPeaks? peaks;
 
   /// `bars`, `mirrored` or `smooth`.
@@ -103,7 +107,6 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
   );
   Timer? _fresh;
   double? _draggingValue;
-  Duration? _dragStart;
 
   /// The end the drag sits on: -1 at 0:00, 1 at the end, 0 between.
   int _edge = 0;
@@ -120,8 +123,8 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
     _fresh = Timer(_kStoredPeaksWindow, () => _fresh = null);
   }
 
-  /// Peaks null to set on the same song sweep in, unless the song just
-  /// started (they were stored); under reduced motion the swap is instant.
+  /// Peaks null to set on the same song appear, unless the song just started
+  /// (they were stored); under reduced motion the appear is a short fade.
   void _syncReveal(NowPlayingSeekBar old) {
     final had = old.waveform?.peaks != null;
     final has = widget.waveform?.peaks != null;
@@ -131,10 +134,10 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
       _reveal.value = 0;
     } else if (!had || songChanged) {
       final motion = MotionPolicy.of(context);
-      if (songChanged || _fresh != null || motion.reduceMotion) {
+      if (songChanged || _fresh != null) {
         _reveal.value = 1;
       } else {
-        _reveal.duration = motion.waveformSweep;
+        _reveal.duration = motion.waveformAppear;
         unawaited(_reveal.forward(from: 0));
       }
     }
@@ -153,7 +156,6 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
   /// didUpdateWidget, where notifying the overlay would mark it dirty mid-build.
   void _clearScrub() {
     final scrub = widget.scrub;
-    _dragStart = null;
     _edge = 0;
     if (scrub == null || scrub.value == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -212,6 +214,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
     );
 
     final wave = widget.waveform;
+    final motion = MotionPolicy.of(context);
     final ahead = resolveAheadTrackShape(
       context,
       currentSongId: vm.songId,
@@ -233,7 +236,9 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
                     const RoundedRectSliderTrackShape(),
                 peaks: wave.peaks,
                 style: wave.style,
+                bars: wave.bars,
                 reveal: _reveal.value,
+                stagger: !motion.reduceMotion,
               ),
         thumbShape: wave == null
             ? RoundSliderThumbShape(
@@ -243,6 +248,9 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
             ? PlayheadThumbShape(
                 height: wave.height,
                 outline: Theme.of(context).colorScheme.surface,
+                appear: motion.reduceMotion
+                    ? _reveal.value
+                    : (_reveal.value / 0.4).clamp(0.0, 1.0),
               )
             : SliderComponentShape.noThumb,
         overlayShape: wave == null
@@ -308,12 +316,8 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
                 ? null
                 : (value) {
                     _seekDrag.changed(value);
-                    final start = _dragStart ??= Duration(
-                      milliseconds: sliderValue.round(),
-                    );
                     widget.scrub?.value = (
                       target: Duration(milliseconds: value.round()),
-                      start: start,
                     );
                     // One tick per arrival at either end, not one per frame.
                     final edge = value <= 0
@@ -329,7 +333,6 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
                   },
             onChangeEnd: (value) {
               _seekDrag.finish();
-              _dragStart = null;
               _edge = 0;
               widget.scrub?.value = null;
               setState(() => _draggingValue = null);

@@ -564,6 +564,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                               const RoundedRectSliderTrackShape(),
                                           peaks: peaks,
                                           style: waveSettings.style,
+                                          bars: kWaveformBarsWide,
                                         )
                                       : resolveAheadTrackShape(
                                           context,

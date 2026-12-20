@@ -102,8 +102,10 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
         ),
       ),
     );
+    final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
     return NowPlayingWaveform(
-      height: resolveAdaptiveContextFor(context).isPhoneFormFactor ? 36 : 44,
+      height: phone ? 36 : 44,
+      bars: phone ? kWaveformBarsPhone : kWaveformBarsWide,
       peaks: ref.watch(currentWaveformProvider.select((s) => s.peaks)),
       style: settings.style,
       showHandle: settings.handle,

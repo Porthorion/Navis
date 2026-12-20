@@ -17,6 +17,7 @@ import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
+import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
@@ -106,6 +107,11 @@ class _Rig {
   void emit(PlaybackSnapshot snapshot) =>
       emitNowPlayingPlayback(container, snapshot);
 }
+
+int _bars(WidgetTester tester) =>
+    (SliderTheme.of(tester.element(_sliderKey)).trackShape!
+            as WaveformTrackShape)
+        .bars;
 
 Future<_Rig> _pump(
   WidgetTester tester, {
@@ -369,10 +375,9 @@ void main() {
   group('scrub overlay (#1323)', () {
     final veil = find.byKey(const ValueKey<String>('nowPlayingScrubVeil'));
     final time = find.byKey(const ValueKey<String>('nowPlayingScrubTime'));
-    final delta = find.byKey(const ValueKey<String>('nowPlayingScrubDelta'));
 
     for (final layout in const <String>['classic', 'coverFirst']) {
-      testWidgets('$layout: dragging shows the target time and the delta, '
+      testWidgets('$layout: dragging shows the target time large, no delta, '
           'release fades them out', (tester) async {
         await _pump(tester, layout: layout);
         expect(veil, findsNothing);
@@ -384,15 +389,24 @@ void main() {
         expect(target, greaterThan(const Duration(seconds: 42)));
         expect(veil, findsOneWidget);
         expect(tester.widget<Text>(time).data, formatDuration(target));
-        final secs = target.inSeconds - 42;
+        // 112 sp (2.5x of 45), scaled to fit; the +/- pill is gone.
+        expect(tester.widget<Text>(time).style?.fontSize, 112);
         expect(
-          tester.widget<Text>(delta).data,
-          '+${formatDuration(Duration(seconds: secs))}',
+          find.ancestor(of: time, matching: find.byType(FittedBox)),
+          findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey<String>('nowPlayingScrubDelta')),
+          findsNothing,
+        );
+        // The painted text (FittedBox-scaled) stays inside the veil.
+        final shown =
+            tester.getBottomRight(time).dx - tester.getTopLeft(time).dx;
+        expect(shown, lessThanOrEqualTo(tester.getSize(veil).width));
 
         await drag.moveBy(const Offset(-200, 0));
         await tester.pump();
-        expect(tester.widget<Text>(delta).data, startsWith('\u2212'));
+        expect(tester.widget<Text>(time).data, isNot(formatDuration(target)));
 
         await drag.up();
         await tester.pumpAndSettle();
@@ -407,6 +421,7 @@ void main() {
     ) async {
       await _pump(tester, waveform: 'always');
       expect(tester.getSize(_sliderKey).height, 36);
+      expect(_bars(tester), 32);
     }, skip: !sqliteAvailable);
 
     testWidgets('the waveform row is 44 dp on desktop', (tester) async {
@@ -417,6 +432,13 @@ void main() {
         size: const Size(1440, 900),
       );
       expect(tester.getSize(_sliderKey).height, 44);
+      expect(_bars(tester), 48);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a tablet row is 44 dp with 48 bars', (tester) async {
+      await _pump(tester, waveform: 'always', size: const Size(820, 1180));
+      expect(tester.getSize(_sliderKey).height, 44);
+      expect(_bars(tester), 48);
     }, skip: !sqliteAvailable);
 
     testWidgets('the slider thickens while dragging', (tester) async {
