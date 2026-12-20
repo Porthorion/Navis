@@ -73,6 +73,10 @@ enum SettingsRowAvailability {
   /// Cast Devices and its options: only while casting is enabled.
   casting,
 
+  /// Update Available notification: not where the update UI is hidden
+  /// (App Store and TestFlight iOS builds).
+  updateUi,
+
   /// Show Remote Results: only once a search on this server returned a
   /// remote item.
   remoteCatalogue;
@@ -88,6 +92,7 @@ enum SettingsRowAvailability {
     bool waveform = true,
     bool mobileData = true,
     bool customFolder = true,
+    bool updateUi = true,
     bool remoteCatalogue = false,
   }) => switch (this) {
     always => true,
@@ -101,6 +106,7 @@ enum SettingsRowAvailability {
     SettingsRowAvailability.waveform => waveform,
     SettingsRowAvailability.mobileData => mobileData,
     SettingsRowAvailability.customFolder => customFolder,
+    SettingsRowAvailability.updateUi => updateUi,
     SettingsRowAvailability.remoteCatalogue => remoteCatalogue,
   };
 }
@@ -355,13 +361,19 @@ enum SettingsSearchItem {
   hapticsLikes(SettingsPage.haptics),
   notificationsBackOnline(SettingsPage.notifications),
   notificationsAddedToQueue(SettingsPage.notifications),
-  notificationsCastingTips(SettingsPage.notifications),
+  notificationsCastingTips(
+    SettingsPage.notifications,
+    availability: SettingsRowAvailability.casting,
+  ),
   notificationsDownloadQueued(SettingsPage.notifications),
   notificationsDownloadComplete(SettingsPage.notifications),
   notificationsDownloadFailed(SettingsPage.notifications),
   notificationsPlaylistCreated(SettingsPage.notifications),
   notificationsLookApplied(SettingsPage.notifications),
-  notificationsUpdateAvailable(SettingsPage.notifications),
+  notificationsUpdateAvailable(
+    SettingsPage.notifications,
+    availability: SettingsRowAvailability.updateUi,
+  ),
   miniPlayer(SettingsPage.desktop),
   keepOnTop(SettingsPage.desktop),
   navbar(SettingsPage.desktop, kind: SettingsSearchKind.section),
@@ -1430,6 +1442,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   bool waveform = true,
   bool mobileData = true,
   bool customFolder = true,
+  bool updateUi = true,
   bool remoteCatalogue = false,
   List<EqPreset> savedEqPresets = const <EqPreset>[],
 }) {
@@ -1445,6 +1458,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
     waveform,
     mobileData,
     customFolder,
+    updateUi,
     remoteCatalogue,
     for (final p in savedEqPresets) ...<Object?>[p.id, p.name],
     for (final c in categories) ...<Object?>[
@@ -1471,6 +1485,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
         waveform: waveform,
         mobileData: mobileData,
         customFolder: customFolder,
+        updateUi: updateUi,
         remoteCatalogue: remoteCatalogue,
       ))
         if (categories.where((c) => c.page == item.category).firstOrNull

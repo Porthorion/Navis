@@ -1703,7 +1703,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           equalizer:
               ref.read(equalizerProvider).asData?.value.configuration ??
               hydratedEq,
-          gaplessEnabled: settings.gaplessEnabled && !onCellular,
+          gaplessEnabled: settings.gaplessEnabled,
           fastSeekingEnabled: settings.fastSeekingEnabled,
           nextSongPrefetchAllowed: nextSongPrefetchAllowed(
             setting: settings.prefetchNextOnMobileData,

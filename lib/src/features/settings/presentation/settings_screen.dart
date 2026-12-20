@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/equalizer/data/eq_platform_support.dart';
+import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
@@ -582,6 +583,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             waveform: waveformPlatformSupported,
             mobileData: !isDesktopRuntime,
             customFolder: !ref.watch(downloadsInFilesAppProvider),
+            updateUi: updateUiAvailable,
             remoteCatalogue:
                 ref.watch(remoteCatalogueSeenProvider).asData?.value ?? false,
             // Saved presets come from the controller the EQ screen reads;

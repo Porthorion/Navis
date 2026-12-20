@@ -2571,7 +2571,7 @@ abstract class AppLocalizations {
   /// No description provided for @playbackSettingsCachedFirstSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device.'**
+  /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.'**
   String get playbackSettingsCachedFirstSubtitle;
 
   /// No description provided for @playbackSettingsScrobbleTitle.
@@ -2685,7 +2685,7 @@ abstract class AppLocalizations {
   /// No description provided for @playbackSettingsCrossfadeEnableSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Smoothly blend the end of one track into the start of the next.'**
+  /// **'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.'**
   String get playbackSettingsCrossfadeEnableSubtitle;
 
   /// No description provided for @playbackSettingsCrossfadeDurationLabel.
@@ -10214,6 +10214,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pre-Cache All Album Art'**
   String get cacheSettingsPrecacheTitle;
+
+  /// No description provided for @cacheSettingsPrecacheMeteredConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Art on Mobile Data?'**
+  String get cacheSettingsPrecacheMeteredConfirmTitle;
+
+  /// No description provided for @cacheSettingsPrecacheMeteredConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This downloads artwork for every album and can use a lot of data on your current connection.'**
+  String get cacheSettingsPrecacheMeteredConfirmBody;
+
+  /// No description provided for @cacheSettingsPrecacheMeteredConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Anyway'**
+  String get cacheSettingsPrecacheMeteredConfirmAction;
 
   /// No description provided for @cacheSettingsPrecacheSubtitle.
   ///
