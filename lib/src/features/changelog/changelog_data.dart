@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Settings now match what they do: Gapless Playback stays on over mobile data when you turn it on, Cross-Fade and Play Cached Copies say how they behave on mobile data, Pre-Cache All Album Art asks before downloading on mobile data, and the Casting Tips and Update Available notification switches only show where they apply.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The waveform seek bar now shows loudness: quiet intros read low and choruses tall, instead of every song looking like a flat wall. Waveform Seek Bar is simply On or Off now (it never used data), and the style and handle options hide when it is Off.',
         type: ChangelogEntryType.improvement,
       ),

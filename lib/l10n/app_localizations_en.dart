@@ -1683,7 +1683,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackSettingsCachedFirstSubtitle =>
-      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device.';
+      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.';
 
   @override
   String get playbackSettingsScrobbleTitle => 'Enable Scrobbling';
@@ -1751,7 +1751,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackSettingsCrossfadeEnableSubtitle =>
-      'Smoothly blend the end of one track into the start of the next.';
+      'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.';
 
   @override
   String playbackSettingsCrossfadeDurationLabel(int seconds) {
@@ -6452,6 +6452,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cacheSettingsPrecacheTitle => 'Pre-Cache All Album Art';
+
+  @override
+  String get cacheSettingsPrecacheMeteredConfirmTitle =>
+      'Download Art on Mobile Data?';
+
+  @override
+  String get cacheSettingsPrecacheMeteredConfirmBody =>
+      'This downloads artwork for every album and can use a lot of data on your current connection.';
+
+  @override
+  String get cacheSettingsPrecacheMeteredConfirmAction => 'Download Anyway';
 
   @override
   String get cacheSettingsPrecacheSubtitle =>

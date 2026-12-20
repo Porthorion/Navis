@@ -8,6 +8,8 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/async_body.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
@@ -132,7 +134,8 @@ class NotificationsSettingsScreen extends ConsumerWidget {
               row(AppNoticeCategory.backOnline),
               heading(l10n.notificationsGroupPlayback),
               row(AppNoticeCategory.addedToQueue),
-              row(AppNoticeCategory.castingTips),
+              if (ref.watch(castingEnabledProvider))
+                row(AppNoticeCategory.castingTips),
               const SettingsColumnBreak(),
               heading(l10n.notificationsGroupLibraryDownloads),
               row(AppNoticeCategory.downloadQueued),
@@ -141,7 +144,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
               row(AppNoticeCategory.playlistCreated),
               heading(l10n.notificationsGroupApp),
               row(AppNoticeCategory.lookApplied),
-              row(AppNoticeCategory.updateAvailable),
+              if (updateUiAvailable) row(AppNoticeCategory.updateAvailable),
             ]),
           ),
         ),

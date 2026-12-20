@@ -505,6 +505,7 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
       page.name,
       page.location,
       (f) => NotificationsSettingsScreen(focus: f),
+      extra: [castingEnabledProvider.overrideWithValue(true)],
     ),
   ],
   SettingsPage.about => [

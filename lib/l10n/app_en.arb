@@ -680,7 +680,7 @@
   "playbackSettingsCellularQualityLabel": "Max Bitrate",
   "playbackSettingsCellularFormatLabel": "Preferred Format",
   "playbackSettingsCachedFirstTitle": "Play Cached Copies at Any Quality",
-  "playbackSettingsCachedFirstSubtitle": "Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device.",
+  "playbackSettingsCachedFirstSubtitle": "Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.",
   "playbackSettingsScrobbleTitle": "Enable Scrobbling",
   "playbackSettingsScrobbleSubtitle": "Report tracks you play to the server (now-playing and play counts). Disable to listen anonymously.",
   "playbackSettingsFastSeekingTitle": "Fast Seeking",
@@ -706,7 +706,7 @@
   "playbackSettingsSaveFailure": "Could not save playback settings. Try again.",
   "playbackSettingsResetFailure": "Could not reset playback settings. Try again.",
   "playbackSettingsCrossfadeEnableTitle": "Enable Cross-Fade",
-  "playbackSettingsCrossfadeEnableSubtitle": "Smoothly blend the end of one track into the start of the next.",
+  "playbackSettingsCrossfadeEnableSubtitle": "Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.",
   "playbackSettingsCrossfadeDurationLabel": "Duration: {seconds}s",
   "@playbackSettingsCrossfadeDurationLabel": {
     "placeholders": {
@@ -3040,6 +3040,9 @@
     }
   },
   "cacheSettingsPrecacheTitle": "Pre-Cache All Album Art",
+  "cacheSettingsPrecacheMeteredConfirmTitle": "Download Art on Mobile Data?",
+  "cacheSettingsPrecacheMeteredConfirmBody": "This downloads artwork for every album and can use a lot of data on your current connection.",
+  "cacheSettingsPrecacheMeteredConfirmAction": "Download Anyway",
   "cacheSettingsPrecacheSubtitle": "Download artwork for every album to the device now. Only available when cover art cache has no limit.",
   "cacheSettingsPrecachingProgress": "Caching {done} of {total}...",
   "@cacheSettingsPrecachingProgress": {

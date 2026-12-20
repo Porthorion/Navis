@@ -281,7 +281,18 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
         .toSet()
         .toList(growable: false);
 
-    if (coverArtIds.isEmpty) return;
+    if (coverArtIds.isEmpty || !mounted) return;
+
+    if (ref.read(syncNetworkPolicyProvider).isMetered) {
+      final l10n = AppLocalizations.of(context)!;
+      final confirmed = await showConfirmDialog(
+        context,
+        title: l10n.cacheSettingsPrecacheMeteredConfirmTitle,
+        message: l10n.cacheSettingsPrecacheMeteredConfirmBody,
+        confirmLabel: l10n.cacheSettingsPrecacheMeteredConfirmAction,
+      );
+      if (!confirmed || !mounted) return;
+    }
 
     setState(() {
       _isCaching = true;

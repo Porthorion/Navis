@@ -9234,7 +9234,7 @@ occurrence. One shared load deadline bounds the entire handoff preparation,
 including row lookup, source resolution and native queue edits. Failure restores
 the outgoing deck, and token checks reject late preparation results. A remote
 target keeps the ordinary single-deck transition and
-reports `crossfade.disabledReason=cellular`. Cellular gapless/preload policy is
+reports `crossfade.disabledReason=cellular`. Gapless ignores the network type; preload policy is
 unchanged; a setting-disabled fade reports `disabledReason=setting`.
 
 Long-song overrun guard: the pre-fade delay is computed at trigger time, so
