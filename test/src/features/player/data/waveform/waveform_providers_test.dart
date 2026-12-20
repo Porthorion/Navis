@@ -69,6 +69,19 @@ class _Net extends Notifier<NetworkType> {
   NetworkType build() => NetworkType.wifi;
 }
 
+/// A store whose read completes only after [delay].
+class _SlowStore extends WaveformStore {
+  _SlowStore(this.delay, {required super.readApplicationSupportDirectory});
+
+  final Duration delay;
+
+  @override
+  Future<WaveformPeaks?> read(WaveformKey key) async {
+    await Future<void>.delayed(delay);
+    return super.read(key);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory support;
@@ -275,6 +288,25 @@ void main() {
       expect(c.read(currentWaveformProvider).peaks?.count, 30);
       await settle(500);
       expect(decodes, 0);
+    });
+
+    test('stored peaks never decode, even if the situation changes '
+        'while the read is pending', () async {
+      store = _SlowStore(
+        const Duration(milliseconds: 700),
+        readApplicationSupportDirectory: () async => support,
+      );
+      c = build();
+      await store.write(key, _peaks());
+      await row('s1');
+      play(_snap());
+      await settle(100);
+      play(_snap(playing: false));
+      await settle(50);
+      play(_snap());
+      await settle(1000);
+      expect(decodes, 0);
+      expect(status(), WaveformStatus.ready);
     });
 
     test('no job before the start delay of playing', () async {

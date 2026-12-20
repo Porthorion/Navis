@@ -223,6 +223,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
   String? _songId;
   WaveformKey? _key;
   var _looked = false;
+  var _reading = false;
   var _gen = 0;
   var _background = false;
   Timer? _timer;
@@ -279,6 +280,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
     if (s.songId != _songId || key != _key || !s.eligible) {
       _stopJob();
       _looked = false;
+      _reading = false;
       if (state.status != WaveformStatus.none) {
         _set(const WaveformState(WaveformStatus.none));
       }
@@ -290,9 +292,12 @@ class CurrentWaveform extends Notifier<WaveformState> {
     }
     if (!_looked) {
       _looked = true;
-      unawaited(_read(key, _gen));
+      _reading = true;
+      unawaited(_read(key));
       return;
     }
+    // The stored file decides first: no timer while the look-up is pending.
+    if (_reading) return;
     if (_failed.contains(key)) {
       if (state.status != WaveformStatus.failed) {
         _set(const WaveformState(WaveformStatus.failed));
@@ -330,10 +335,14 @@ class CurrentWaveform extends Notifier<WaveformState> {
     );
   }
 
-  Future<void> _read(WaveformKey key, int gen) async {
+  /// Stale only when the key changed: a pause or seek bumps [_gen] but must
+  /// not drop a stored hit.
+  Future<void> _read(WaveformKey key) async {
     final peaks = await ref.read(waveformStoreProvider).read(key);
-    if (!ref.mounted || gen != _gen) return;
+    if (!ref.mounted || key != _key) return;
+    _reading = false;
     if (peaks != null) {
+      _stopJob();
       _set(WaveformState(WaveformStatus.ready, peaks));
     } else {
       _evaluate();
@@ -341,7 +350,9 @@ class CurrentWaveform extends Notifier<WaveformState> {
   }
 
   Future<void> _decode(WaveformKey key, String input, int gen) async {
-    if (!ref.mounted || gen != _gen) return;
+    if (!ref.mounted || gen != _gen || state.status == WaveformStatus.ready) {
+      return;
+    }
     _timer = null;
     final cancel = Completer<void>();
     _cancel = cancel;
