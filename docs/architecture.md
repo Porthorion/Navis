@@ -2362,6 +2362,30 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
 `you_might_like_widgets.dart` (a part of `home_screen.dart`) renders the
 recommendation showcase.
 
+**Where the albums come from.** `homeRandomAlbumShowcaseProvider` shows Smart
+picks first and fills the row (cap 12) from the earlier algorithm, which stays
+unchanged and runs as `_homeRandomAlbumShowcaseFallbackProvider` (liked
+discovery, server random, local shuffle). Smart picks apply only to the plain
+row (not Liked, Downloaded or offline) and only when qualified: the weekly
+ListenBrainz playlists feature is on, the token is valid and at least
+`smartYmlMinPicks` (6) library albums survive filtering.
+`homeSmartYouMightLikeAlbumsProvider` reads only local data, so Home never
+waits for the network on it. The pure `pickSmartYouMightLikeAlbums`
+(`features/home/domain/smart_you_might_like.dart`) takes the cached
+weekly-exploration then weekly-jams tracks and groups them by release MBID
+(a track's `image` counts only when it is a UUID), else by
+`normalizeMetadataKeepingEdition(artist + album)`. Each group maps to a
+library album (the album of the song the weekly cache already matched, then
+`albums.releaseMbid`, then the normalized name), and groups on one album add
+up. The score is the number of recommended tracks; ties go to the earlier
+track. Starred albums, albums with a starred song and albums with
+`playCount >= 3 x songCount` drop out as already known. Groups with no library
+album are kept as `unmatched` for a later remote lookup and are not shown. The
+result persists as one extra `listenbrainz_weekly_cache` row (source patch
+`smart-you-might-like`, no schema change; the weekly loader ignores it) keyed
+by each weekly row's playlist id, matched count and fetch time plus the last
+library sync, so a new week, a rematch or a sync recomputes it.
+
 **Phones: a left-aligned shelf.** `AdaptiveLayoutClass.phoneCompact` shows
 ~220 px cards (capped at 42% of the screen height) starting at the 16 px page
 inset, 12 px apart, with the next card peeking. Each card has its title,

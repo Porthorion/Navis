@@ -3052,6 +3052,14 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Ids of the albums that hold at least one starred song.
+  Future<Set<String>> getStarredSongAlbumIds() async {
+    final query = selectOnly(songsTable, distinct: true)
+      ..addColumns([songsTable.albumId])
+      ..where(songsTable.starred.isNotNull() & songsTable.albumId.isNotNull());
+    return {for (final row in await query.get()) row.read(songsTable.albumId)!};
+  }
+
   Future<List<AlbumsTableData>> getLikedAlbums() {
     return customSelect(
       '''

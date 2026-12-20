@@ -16,6 +16,8 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/home/domain/smart_you_might_like.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/library/data/local_track_matcher.dart';
 import 'package:navis/src/features/library/data/provisional_search_songs.dart';
@@ -2294,7 +2296,139 @@ List<HomeRandomShowcaseAlbum> _selectHomeRandomShowcaseAlbums(
   ].take(_homeRandomShowcaseLimit).toList(growable: false);
 }
 
-final homeRandomAlbumShowcaseProvider =
+/// Row of `listenbrainz_weekly_cache` that holds the Smart You Might Like
+/// picks; its `weekMarker` is the key they were computed for. The weekly
+/// loader only reads its own source patches, so it never sees this row.
+const String _smartYouMightLikeSourcePatch = 'smart-you-might-like';
+
+/// Library albums the ListenBrainz weekly playlists recommend, strongest
+/// first, for the Home "You Might Like" row. Reads local data only (never the
+/// network) and is empty unless the weekly feature is on, the token is valid
+/// and at least [smartYmlMinPicks] albums survive the known-album filter.
+final homeSmartYouMightLikeAlbumsProvider = FutureProvider<List<AlbumsTableData>>((
+  ref,
+) async {
+  final weeklyEnabled = ref.watch(
+    integrationPolicyProvider.select(
+      (policy) =>
+          policy.isEnabled(IntegrationFeature.listenBrainzWeeklyPlaylists),
+    ),
+  );
+  final settings = ref.watch(
+    appSettingsProvider.select((async) {
+      final value = async.asData?.value;
+      return (
+        userName: value?.listenBrainzUserName?.trim().toLowerCase(),
+        tokenValid: value?.listenBrainzTokenValid ?? false,
+      );
+    }),
+  );
+  final userName = settings.userName;
+  if (!weeklyEnabled ||
+      !settings.tokenValid ||
+      userName == null ||
+      userName.isEmpty) {
+    return const <AlbumsTableData>[];
+  }
+  // Recompute when the weekly playlists change (a new week, or matching
+  // finishing), after a library sync and after a rematch.
+  ref.watch(listenBrainzDiscoverRefreshEpochProvider);
+  ref.watch(
+    listenBrainzDiscoverStreamProvider.select(
+      (async) => (async.asData?.value ?? const [])
+          .map(
+            (playlist) =>
+                '${playlist.playlist.identifier}:'
+                '${playlist.matchingComplete ? playlist.matchedCount : '-'}',
+          )
+          .join('|'),
+    ),
+  );
+  final lastSynced = ref.watch(
+    serverConfigStateProvider.select(
+      (state) => state.asData?.value?.lastSynced?.millisecondsSinceEpoch,
+    ),
+  );
+
+  final db = ref.read(navisDatabaseProvider);
+  final rows = await db.cacheDao.getListenBrainzWeeklyCacheForUser(userName);
+  final weeklyRows = [
+    for (final sourcePatch in _listenBrainzShowcaseSourcePatches)
+      ...rows.where((row) => row.sourcePatch == sourcePatch),
+  ];
+  if (weeklyRows.isEmpty) {
+    return const <AlbumsTableData>[];
+  }
+  final key =
+      '${weeklyRows.map((row) => '${row.playlistIdentifier}:'
+          '${row.matchedCount}:${row.fetchedAt.millisecondsSinceEpoch}').join('|')}'
+      '|$lastSynced';
+  final stored = rows
+      .where((row) => row.sourcePatch == _smartYouMightLikeSourcePatch)
+      .firstOrNull;
+  final libraryDao = db.libraryDao;
+
+  var result = stored?.weekMarker == key
+      ? smartYmlFromJson(stored!.recommendationsJson)
+      : null;
+  if (result == null) {
+    final playlists = await _loadListenBrainzWeeklyCache(
+      cacheDao: db.cacheDao,
+      libraryDao: libraryDao,
+      userName: userName,
+    );
+    final starredAlbumIds = await libraryDao.getStarredSongAlbumIds();
+    result = pickSmartYouMightLikeAlbums(
+      tracks: [
+        for (final playlist in playlists)
+          for (final recommendation in playlist.recommendations)
+            (
+              artist: recommendation.track.creator,
+              album: recommendation.track.album,
+              releaseMbid: recommendation.track.image,
+              libraryAlbumId: recommendation.tableSong?.albumId,
+            ),
+      ],
+      albums: [
+        for (final album in await libraryDao.getAllAlbums())
+          (
+            id: album.id,
+            name: album.name,
+            artist: album.artistName,
+            releaseMbid: album.releaseMbid,
+            songCount: album.songCount,
+            playCount: album.playCount,
+            starred: album.starred != null,
+            hasStarredSong: starredAlbumIds.contains(album.id),
+          ),
+      ],
+    );
+    await db.cacheDao.upsertListenBrainzWeeklyCache(
+      ListenBrainzWeeklyCacheTableCompanion.insert(
+        listenBrainzUserName: userName,
+        sourcePatch: _smartYouMightLikeSourcePatch,
+        playlistIdentifier: _smartYouMightLikeSourcePatch,
+        title: 'Smart You Might Like',
+        weekMarker: Value(key),
+        recommendationsJson: smartYmlToJson(result),
+        fetchedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  final byId = {
+    for (final album in await libraryDao.getAlbumsByIds([
+      for (final pick in result.picks) pick.albumId,
+    ]))
+      album.id: album,
+  };
+  final albums = [for (final pick in result.picks) ?byId[pick.albumId]];
+  return albums.length >= smartYmlMinPicks ? albums : const <AlbumsTableData>[];
+});
+
+/// Today's You Might Like algorithm (liked discovery, server random, local
+/// shuffle); [homeRandomAlbumShowcaseProvider] fills behind Smart picks with it.
+final _homeRandomAlbumShowcaseFallbackProvider =
     FutureProvider.family<
       List<HomeRandomShowcaseAlbum>,
       ({bool downloadedOnly, bool likedOnly})
@@ -2423,6 +2557,45 @@ final homeRandomAlbumShowcaseProvider =
       return _selectHomeRandomShowcaseAlbums(
         candidates.map(HomeRandomShowcaseAlbum.fromLocal),
       );
+    });
+
+/// Smart You Might Like picks first (only on the plain Home row, when
+/// qualified), then today's algorithm up to the limit.
+final homeRandomAlbumShowcaseProvider =
+    FutureProvider.family<
+      List<HomeRandomShowcaseAlbum>,
+      ({bool downloadedOnly, bool likedOnly})
+    >((ref, filters) async {
+      final plain =
+          !filters.downloadedOnly &&
+          !filters.likedOnly &&
+          ref.watch(networkTypeProvider) != NetworkType.offline;
+      var picks = const <AlbumsTableData>[];
+      if (plain) {
+        try {
+          picks = await ref.watch(homeSmartYouMightLikeAlbumsProvider.future);
+        } on Object catch (error) {
+          // Smart picks are an extra; Home falls back to today's algorithm.
+          AppLogger.debug('Smart You Might Like unavailable: $error');
+        }
+      }
+      final smart = _selectHomeRandomShowcaseAlbums(
+        picks.map(HomeRandomShowcaseAlbum.fromLocal),
+      );
+      if (smart.length >= _homeRandomShowcaseLimit) {
+        return smart;
+      }
+      final fallback = await ref.watch(
+        _homeRandomAlbumShowcaseFallbackProvider(filters).future,
+      );
+      if (smart.isEmpty) {
+        return fallback;
+      }
+      final smartIds = {for (final album in smart) album.id};
+      return [
+        ...smart,
+        ...fallback.where((album) => !smartIds.contains(album.id)),
+      ].take(_homeRandomShowcaseLimit).toList(growable: false);
     });
 
 final homeRandomShowcaseProvider =
