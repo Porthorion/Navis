@@ -363,7 +363,6 @@ class _PlaybackAdjustmentPanelState
         custom: l10n.playbackPresetCustom,
         actions: l10n.playbackPresetActions,
         saveNew: l10n.playbackPresetSaveNew,
-        update: l10n.playbackPresetUpdateNamed,
         rename: l10n.playbackPresetRenameNamed,
         delete: l10n.playbackPresetDeleteNamed,
         deleteConfirm: l10n.playbackPresetDeleteConfirm,
@@ -372,8 +371,8 @@ class _PlaybackAdjustmentPanelState
         cancel: l10n.playbackAdjustmentCancel,
         save: l10n.playbackAdjustmentSave,
         deleteAction: l10n.playbackPresetDelete,
-        discard: l10n.eqDiscardChanges,
-        discardShort: l10n.eqDiscard,
+        discard: l10n.eqDiscard,
+        discardTitle: l10n.presetDiscardTitle,
         discardConfirm: l10n.presetDiscardConfirm,
       ),
       onSelect: (id) {

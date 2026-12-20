@@ -1950,25 +1950,33 @@ target-selection rules.
     then the key-carrying `matchingAppearanceLookId` rules decide. Update, Rename, Apply, Save, Delete and Undo keep the baseline in
     step (Undo restores the one it replaced); Delete of the baseline's Look
     drops it, so no bar shows for a deleted Look.
-  - `AppearanceLookStatusBar` shows whenever the values are on no Look
-    (`selectedLookId` null), pinned under the page by `AppearanceLookBarHost`
-    on Colors, Layout and Shape, so it stays on screen however far the
-    options scroll (the host also takes the mini-player dock slot while the
-    bar shows). It spans the page content width: label at the start and
-    actions at the end on one row from 640 dp inner width, stacked below that. It stands in
-    for the Colors row's Save button, so the page
-    never has two. Modified from a Look: "{name}* Modified"
-    (`appearanceLooksModifiedStatus`), Save to Look (saved Looks only),
-    Revert (the existing confirmed Discard, wired to
+  - `AppearanceLookPill` shows whenever the values are on no Look
+    (`selectedLookId` null): a 44 dp pill that `AppearanceLookBarHost` floats,
+    centred, 8 dp above the bottom dock (the pane's bottom edge with none) on
+    Colors, Layout and Shape. In the two-pane Settings it is centred in the
+    options column instead (at most `kSettingsPageMeasure`, less the preview
+    column and its gap: `sectionPreviewOptionsWidth`), never across the
+    preview. It takes no layout height; the host adds the
+    pill's height to the page's bottom padding so the last row scrolls clear
+    of it. Dot, the Look's name (ellipsis) and "Unsaved", then Discard (an X,
+    confirmed with "Discard changes?", wired to
     `AppearanceLooksController.revert`: it re-applies the stored baseline
     snapshot, so keys the Look does not carry come back too, and keeps that
-    baseline; without a baseline for that Look it falls back to `apply`) and
-    Save as New Look. A starter is built in, so its "Save" is a named copy:
-    the name dialog opens prefilled "Paper 2" (`nextAppearanceLookName`, the
-    first free number) and saving selects the copy. With no Look to come
-    from (Custom, or the Look was deleted, with values off the install defaults):
-    "Custom Appearance" and Save as
-    New Look. Nothing shows when the values match a Look again, nor while
+    baseline; without a baseline for that Look it falls back to `apply`),
+    Save and, for a saved Look only, a ⋮ with "Save as New Look…" (name
+    prefilled "{name} 2", `nextAppearanceLookName`). The shared
+    `presetEditedButtons` draws X and Save (the playback preset picker uses
+    it too). Narrow windows and large text give the Look name at least 56 dp:
+    "Unsaved" goes first, then Save becomes a check icon (tooltip "Save").
+    A saved Look's Save writes it and shows a centred "Saved to
+    {name}" notice; every save as new (starter copy, Custom, the ⋮ item, the
+    Colors row) shows "Saved as {name}" (the notice controller is taken before
+    the write, because the pill leaves with the edit). A starter is built in, so its Save is a
+    named copy: the name dialog opens prefilled "Paper 2" and saving selects
+    the copy. With no Look to come from (Custom, or the Look was deleted, with
+    values off the install defaults) the pill reads "Custom" with Save only,
+    which opens the name dialog. The Colors "Save Current as New Look" row
+    shows only while the pill does not. Nothing shows when the values match a Look again, nor while
     the whole appearance is still the fresh-install defaults with no Look to
     come from (`AppearanceLooksState.atInstallDefaults`, which
     `appearanceLookBarShown` checks): the defaults match no Look, but the
@@ -7492,11 +7500,15 @@ backend range) select values in one tap. The chips sit in equal-width slots, so
 (`common_widgets/preset_picker.dart`): a full-width `NavisMenuPicker` pill ("Preset: Alpha ▾") over `PresetPickerEntry`
 values (Custom while `selectedId` is null and no `updateId` names an origin,
 else "{origin}*"; Normal, then saved presets; unsupported ones disabled with a
-tooltip) and a ⋮ menu to save as new, update, rename or delete (with
+tooltip) and a ⋮ menu to save as new, rename or delete (with
 confirmation) the current or originating preset (`updateId` and `manageId`).
-While edited and the origin is available, a Discard button beside the picker
-(text when wide, a restore icon with tooltip when tight, like the equalizer's)
-re-applies `updateId` through `onDiscard` after a confirmation. A long selected name wraps up to three lines instead of being
+While edited and the origin is available, the row reads picker, ✕, Save, ⋮
+(`presetEditedButtons`, shared with the Looks pill). ✕ discards: it
+re-applies `updateId` through `onDiscard` after a "Discard changes?"
+confirmation, and Save overwrites that origin through `onUpdate`. Where the
+row is tight (`PresetPicker` measures the Save label at the current text size
+and keeps the picker at least 144 dp) Save becomes a check icon with a "Save"
+tooltip (`presetEditedButtons(iconSave: true)`). A long selected name wraps up to three lines instead of being
 truncated. Speed & Pitch persists the origin in the existing
 `selected_playback_preset_id` column even while the values are Custom (the
 Looks convention): on load it is the origin when its values differ, and

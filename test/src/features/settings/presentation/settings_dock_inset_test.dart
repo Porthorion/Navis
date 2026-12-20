@@ -34,7 +34,7 @@ import '../../../../helpers/test_database.dart';
 /// that much scroll extent, and phone Settings keeps its pinned search field
 /// above the card.
 /// [custom]: an edited default appearance, which is on no Look (the Look
-/// status bar shows); otherwise it is on a saved Look and no bar shows.
+/// pill shows); otherwise it is on a saved Look and no bar shows.
 List<Override> _overrides(NavisDatabase database, {bool custom = false}) =>
     withTestDatabase(
       database,
@@ -125,10 +125,8 @@ void main() {
     }
   }
 
-  testWidgets('the Look status bar sits above the floating dock', (
-    tester,
-  ) async {
-    // An edited appearance is Custom, so the bar shows.
+  testWidgets('the Look pill floats above the floating dock', (tester) async {
+    // An edited appearance is Custom, so the pill shows.
     setAdaptiveTestViewport(tester, const Size(390, 844));
     _padBottom(tester, 76);
     await tester.pumpWidget(
@@ -142,9 +140,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final bar = find.byKey(const ValueKey<String>('appearanceLookStatusBar'));
+    final bar = find.byKey(const ValueKey<String>('appearanceLookPill'));
     expect(bar, findsOneWidget);
-    expect(tester.getRect(bar).bottom, lessThanOrEqualTo(844 - 76));
+    // Floats 8 dp above the dock slot.
+    expect(tester.getRect(bar).bottom, closeTo(844 - 76 - 8, 1));
     await unmount(tester);
   });
 
