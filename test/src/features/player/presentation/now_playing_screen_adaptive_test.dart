@@ -68,6 +68,7 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -1773,10 +1774,12 @@ void main() {
         find.ancestor(of: indicatorFinder, matching: find.byType(FilledButton)),
         findsOneWidget,
       );
-      final colors = Theme.of(tester.element(indicatorFinder)).colorScheme;
-      expect(indicator.color, colors.onPrimary);
+      final context = tester.element(indicatorFinder);
+      final colors = Theme.of(context).colorScheme;
+      final style = NavisColorStyleData.of(context);
+      expect(indicator.color, style.onPlayButtonFill(colors));
       expect(
-        _contrastRatio(indicator.color!, colors.primary),
+        _contrastRatio(indicator.color!, style.playButtonFill(colors)),
         greaterThanOrEqualTo(3),
       );
       await tester.pump(const Duration(milliseconds: 300));

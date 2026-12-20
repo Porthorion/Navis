@@ -687,6 +687,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'colour accent palette seed preset tuning';
 
   @override
+  String get settingsSearchKeywordsControlColor =>
+      'controls white accent play button slider buttons colour';
+
+  @override
   String get settingsSearchKeywordsArtworkSize => 'grid covers density';
 
   @override
@@ -5002,9 +5006,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String appearanceColorTuningSummaryModeTint(String mode, String value) {
     return '$mode Tint $value';
   }
-
-  @override
-  String get appearanceColorTuningSummaryWhiteControls => 'White controls';
 
   @override
   String get appearanceLooksLabel => 'Looks';

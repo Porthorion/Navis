@@ -164,7 +164,7 @@ class AppSettingsTable extends Table {
   IntColumn get surfaceTintDark => integer().withDefault(const Constant(0))();
 
   /// Filled controls use the accent or white with accent glyphs.
-  TextColumn get controlColor => text().withDefault(const Constant('accent'))();
+  TextColumn get controlColor => text().withDefault(const Constant('white'))();
 
   TextColumn get appearanceLooks => text().withDefault(const Constant('[]'))();
   TextColumn get selectedAppearanceLookId => text().nullable()();

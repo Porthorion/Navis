@@ -1608,7 +1608,7 @@ target-selection rules.
   - Schema 101 (unreleased) stores `color_vividness`,
     `surface_depth_light`, `surface_depth_dark`, `surface_tint_light` and
     `surface_tint_dark` with zero defaults, `control_color` TEXT (default
-    `accent`, alternative `white`), plus
+    `accent` until schema 135, then `white`; alternative `accent`), plus
     the `appearance_looks` JSON TEXT library (default `[]`) and nullable
     `selected_appearance_look_id`. Tuning presets and their selected id were
     removed from this unshipped schema; Looks are the only appearance preset
@@ -2986,6 +2986,15 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   keeps the player row at the object's bottom; the keyboard hides the whole object;
   Reduce Motion makes arrival, departure and tuck instant. Compact mini player, tablet
   and desktop keep the split bar and strip.
+- **White controls by default (#1374, schema 135).** `control_color` now
+  defaults to `white` (`NavisControlColor.parse` falls back to it; Accent is
+  opt-in). `from134To135` runs `UPDATE app_settings SET control_color = 'white'
+  WHERE control_color = 'accent'` once, because a stored `accent` cannot tell
+  "never chose" from "chose Accent". The Controls choice (White | Accent) is the
+  `controlColorSelector` row in Settings > Appearance > Colors (Accent Color
+  band) and in setup's more options, searchable as `controlColor`; Fine-Tune
+  Colors no longer shows it, and its summary and Reset leave it alone. The
+  Looks presets keep their explicit control colours.
 - **Floating Nav Labels (#1325, schema 134).** `floatingNavLabels` (`labels` default,
   `icons`; column `floating_nav_labels`, added by the same `from133To134`) drops the
   Floating Capsule's labels for the Icon Only dot. `navBarGeometry(capsule,

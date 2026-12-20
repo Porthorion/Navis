@@ -819,6 +819,9 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       nowPlayingBackground: draft.nowPlayingBackground,
       onNowPlayingBackgroundChanged: (value) =>
           setState(() => _draft = draft.copyWith(nowPlayingBackground: value)),
+      controlColor: draft.colorTuning.controls,
+      onControlColorChanged: (value) =>
+          setState(() => _draft = draft.copyWith(controlColor: value.name)),
       colorTuning: draft.colorTuning,
       onOpenColorTuning: (anchor) => unawaited(
         _openColorTuning(

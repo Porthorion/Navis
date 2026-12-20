@@ -237,6 +237,7 @@ enum SettingsSearchItem {
   resetLibraryCache(SettingsPage.cache, parent: resetCache),
   themeMode(SettingsPage.appearance, appearancePage: AppearancePage.colors),
   colorScheme(SettingsPage.appearance, appearancePage: AppearancePage.colors),
+  controlColor(SettingsPage.appearance, appearancePage: AppearancePage.colors),
   artworkSize(SettingsPage.appearance, appearancePage: AppearancePage.layout),
   artistView(SettingsPage.appearance, appearancePage: AppearancePage.layout),
   nowPlayingLayout(
@@ -786,6 +787,13 @@ enum SettingsSearchItem {
         title: l.appearanceColorSchemeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsColorScheme,
+        options: null,
+        section: l.appearanceSectionColor,
+      ),
+      controlColor => (
+        title: l.appearanceColorTuningControls,
+        helper: null,
+        intents: l.settingsSearchKeywordsControlColor,
         options: null,
         section: l.appearanceSectionColor,
       ),

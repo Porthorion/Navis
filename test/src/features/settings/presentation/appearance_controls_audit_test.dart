@@ -477,23 +477,22 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider).lightTint, 1),
     ),
     _Control(
-      search: SettingsSearchItem.colorScheme,
-      'Fine-Tune: Controls White',
+      search: SettingsSearchItem.controlColor,
+      'Controls: Accent',
       writers: {'colorTuning'},
       columns: {'controlColor'},
       fields: {'controlColor'},
-      act: (t) => withTuningPanel(
+      act: (t) => tap(
         t,
-        () => tap(
-          t,
-          find.descendant(
-            of: panelKey('controls'),
-            matching: find.text(l10n.appearanceColorTuningControlsWhite),
-          ),
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('controlColorSelector')),
+          matching: find.text(l10n.appearanceColorTuningControlsAccent),
         ),
       ),
-      effect: (c) =>
-          expect(c.read(colorTuningProvider).controls, NavisControlColor.white),
+      effect: (c) => expect(
+        c.read(colorTuningProvider).controls,
+        NavisControlColor.accent,
+      ),
     ),
     _Control(
       search: SettingsSearchItem.colorScheme,

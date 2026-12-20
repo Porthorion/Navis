@@ -1282,6 +1282,12 @@ abstract class AppLocalizations {
   /// **'colour accent palette seed preset tuning'**
   String get settingsSearchKeywordsColorScheme;
 
+  /// No description provided for @settingsSearchKeywordsControlColor.
+  ///
+  /// In en, this message translates to:
+  /// **'controls white accent play button slider buttons colour'**
+  String get settingsSearchKeywordsControlColor;
+
   /// No description provided for @settingsSearchKeywordsArtworkSize.
   ///
   /// In en, this message translates to:
@@ -7832,12 +7838,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{mode} Tint {value}'**
   String appearanceColorTuningSummaryModeTint(String mode, String value);
-
-  /// No description provided for @appearanceColorTuningSummaryWhiteControls.
-  ///
-  /// In en, this message translates to:
-  /// **'White controls'**
-  String get appearanceColorTuningSummaryWhiteControls;
 
   /// No description provided for @appearanceLooksLabel.
   ///

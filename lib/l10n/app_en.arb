@@ -230,6 +230,7 @@
   "settingsSearchKeywordsResetCache": "clear delete rebuild library data",
   "settingsSearchKeywordsThemeMode": "dark light oled auto night system theme schedule",
   "settingsSearchKeywordsColorScheme": "colour accent palette seed preset tuning",
+  "settingsSearchKeywordsControlColor": "controls white accent play button slider buttons colour",
   "settingsSearchKeywordsArtworkSize": "grid covers density",
   "settingsSearchKeywordsNowPlayingLayout": "layout, cover, full screen, player, now playing",
   "settingsSearchKeywordsNowPlayingTitleAlign": "title left aligned centred center song name artist player now playing",
@@ -2334,7 +2335,6 @@
       "value": {"type": "String"}
     }
   },
-  "appearanceColorTuningSummaryWhiteControls": "White controls",
   "appearanceLooksLabel": "Looks",
   "appearanceLooksSub": "Save and switch your whole appearance.",
   "appearanceLooksPicker": "Look",

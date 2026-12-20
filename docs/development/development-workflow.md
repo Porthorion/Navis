@@ -1235,7 +1235,7 @@ lyrics mode, desktop only), `nowPlayingTitleAlign` (center/start; the phone
 Now Playing title alignment). Colour tuning uses
 `colorVividness`, `surfaceDepthLight` and `surfaceDepthDark` (integers
 −5…+5, default 0), `surfaceTintLight` / `surfaceTintDark` (integers
-0…5, default 0), and `controlColor` (`accent` or `white`, default `accent`).
+0…5, default 0), and `controlColor` (`accent` or `white`, default `white` from schema 135).
 All are returned by GET and accepted by POST; invalid values/types or unknown
 keys reject the complete request before writes. Omitted axes retain their
 values and targeted writes use `updateColorTuning`. The old branch-only `surfaceDepth` key is rejected.

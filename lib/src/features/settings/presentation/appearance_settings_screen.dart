@@ -893,6 +893,10 @@ class _AppearancePageBody extends ConsumerWidget {
               }
             },
           ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.controlColor,
+            child: options.build(AppearanceOptionKind.controlColor),
+          ),
         ],
       ),
       PreviewSection(
@@ -1461,6 +1465,12 @@ _AppearanceValues _appearanceValues(BuildContext context, WidgetRef ref) {
       final db = ref.read(navisDatabaseProvider);
       await db.appSettingsDao.updateNowPlayingBackground(background.storageKey);
     },
+    controlColor: tuningState.tuning.controls,
+    onControlColorChanged: (controls) => unawaited(
+      ref
+          .read(colorTuningControllerProvider.notifier)
+          .commit(tuningState.tuning.copyWith(controls: controls)),
+    ),
     colorTuning: tuningState.tuning,
     onOpenColorTuning: (anchor) => unawaited(_openColorTuning(anchor, ref)),
     previewBrightness: previewBrightness,

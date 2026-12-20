@@ -1582,7 +1582,7 @@ void main() {
           expect(row.surfaceDepthDark, 0);
           expect(row.surfaceTintLight, partial ? 4 : 0);
           expect(row.surfaceTintDark, 0);
-          expect(row.controlColor, partial ? 'white' : 'accent');
+          expect(row.controlColor, 'white');
           expect(row.appearanceLooks, '[]');
           expect(row.selectedAppearanceLookId, isNull);
           expect(row.colorStyle, 'night');
@@ -1675,7 +1675,7 @@ void main() {
       expect(row.surfaceDepthDark, -1);
       expect(row.surfaceTintLight, 0);
       expect(row.surfaceTintDark, 0);
-      expect(row.controlColor, 'accent');
+      expect(row.controlColor, 'white');
       expect(row.appearanceLooks, '[{"id":"look-id"}]');
       expect(row.selectedAppearanceLookId, 'look-id');
       expect(
@@ -4577,6 +4577,48 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('134 to 135 white controls by default (#1374)', () {
+    Future<File> fixture134(String controlColor) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v135_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        "UPDATE app_settings SET control_color = '$controlColor'",
+      );
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute('PRAGMA user_version = 134');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get White', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'white');
+    });
+
+    test('a stored accent flips to white once', () async {
+      final db = createTestDatabase(file: await fixture134('accent'));
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'white');
+      await db.appSettingsDao.updateColorTuning(
+        const ColorTuning(controls: NavisControlColor.accent),
+      );
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'accent');
+    });
+
+    test('a stored white stays white', () async {
+      final db = createTestDatabase(file: await fixture134('white'));
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'white');
+    });
+  }, skip: !sqliteAvailable);
+
   group('133 to 134 player separation and nav labels', () {
     Future<File> fixture133({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v134_');
@@ -4621,7 +4663,7 @@ CREATE TABLE scrobble_queue (
         ),
         NavisDatabase.currentSchemaVersion,
       );
-      expect(NavisDatabase.currentSchemaVersion, 134);
+      expect(NavisDatabase.currentSchemaVersion, 135);
     });
 
     test('re-running keeps a later choice', () async {

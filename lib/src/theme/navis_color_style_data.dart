@@ -23,7 +23,7 @@ class NavisColorStyleData extends ThemeExtension<NavisColorStyleData> {
     this.oled = false,
     this.accentHue = seaGlassHue,
     this.adjustment = ColorAdjustment.none,
-    this.controls = NavisControlColor.accent,
+    this.controls = NavisControlColor.white,
   });
 
   final NavisColorStyle style;

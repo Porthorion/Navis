@@ -1474,7 +1474,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('accent'),
+    defaultValue: const Constant('white'),
   );
   static const VerificationMeta _appearanceLooksMeta = const VerificationMeta(
     'appearanceLooks',
