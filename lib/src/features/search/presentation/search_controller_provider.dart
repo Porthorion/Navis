@@ -232,9 +232,8 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
         cancelToken: cancelToken,
       );
       // Seen from the unfiltered answer, so hiding never hides the setting.
-      // Skipped once Settings already knows the flag is set.
-      if (_hasRemote(raw) &&
-          ref.read(remoteCatalogueSeenProvider).value != true) {
+      // The DAO only updates an unset flag, so repeats write nothing.
+      if (_hasRemote(raw)) {
         unawaited(
           ref
               .read(navisDatabaseProvider)

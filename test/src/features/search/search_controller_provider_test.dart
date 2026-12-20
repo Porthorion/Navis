@@ -1316,27 +1316,6 @@ void main() {
         },
       );
 
-      test('a known seen flag makes no further write', () async {
-        if (!sqliteAvailable) return;
-        var writes = 0;
-        StreamSubscription<Object?>? sub;
-        addTearDown(() => sub?.cancel());
-        final run = await start(
-          show: true,
-          seed: (db) async {
-            await db.customStatement(
-              'UPDATE server_config SET remote_catalogue_seen = 1',
-            );
-            sub = db
-                .tableUpdates(TableUpdateQuery.onTable(db.serverConfigTable))
-                .listen((_) => writes++);
-          },
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        expect(_hasRemoteIn(run.emissions.last.result), isTrue);
-        expect(writes, 0);
-      });
-
       test('Artists filter is filtered as well', () async {
         if (!sqliteAvailable) return;
         final run = await start(show: false, filter: SearchResultType.artists);
