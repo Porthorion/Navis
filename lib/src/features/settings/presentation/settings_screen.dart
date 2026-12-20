@@ -25,6 +25,8 @@ import 'package:navis/src/features/library/presentation/unavailable_review_scree
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show waveformPlatformSupported;
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
@@ -577,6 +579,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),
+            waveform: waveformPlatformSupported,
             mobileData: !isDesktopRuntime,
             customFolder: !ref.watch(downloadsInFilesAppProvider),
             remoteCatalogue:

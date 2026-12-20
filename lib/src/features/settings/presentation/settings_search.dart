@@ -67,6 +67,9 @@ enum SettingsRowAvailability {
   /// shows a static Files-app tile instead.
   customFolder,
 
+  /// The waveform seek bar rows: not on iOS, which has no waveform reader.
+  waveform,
+
   /// Cast Devices and its options: only while casting is enabled.
   casting,
 
@@ -82,6 +85,7 @@ enum SettingsRowAvailability {
     bool capsuleNav = true,
     bool casting = true,
     bool fastSeek = true,
+    bool waveform = true,
     bool mobileData = true,
     bool customFolder = true,
     bool remoteCatalogue = false,
@@ -94,6 +98,7 @@ enum SettingsRowAvailability {
     lyricsStage => desktop,
     SettingsRowAvailability.casting => casting,
     SettingsRowAvailability.fastSeek => fastSeek,
+    SettingsRowAvailability.waveform => waveform,
     SettingsRowAvailability.mobileData => mobileData,
     SettingsRowAvailability.customFolder => customFolder,
     SettingsRowAvailability.remoteCatalogue => remoteCatalogue,
@@ -275,15 +280,19 @@ enum SettingsSearchItem {
   waveformSeekBar(
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.waveform,
   ),
-  waveformStyle(SettingsPage.appearance, appearancePage: AppearancePage.layout),
+  waveformStyle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.waveform,
+    gate: waveformSeekBar,
+  ),
   waveformShowHandle(
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
-  ),
-  waveformStoredOffWifi(
-    SettingsPage.appearance,
-    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.waveform,
+    gate: waveformSeekBar,
   ),
   navBarStyle(
     SettingsPage.appearance,
@@ -895,13 +904,6 @@ enum SettingsSearchItem {
         options: null,
         section: null,
       ),
-      waveformStoredOffWifi => (
-        title: l.appearanceWaveformStoredOffWifiLabel,
-        helper: null,
-        intents: l.settingsSearchKeywordsWaveform,
-        options: null,
-        section: null,
-      ),
       waveformDesktopBar => (
         title: l.desktopWaveformBarLabel,
         helper: null,
@@ -1425,6 +1427,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   bool desktop = false,
   bool casting = true,
   bool fastSeek = true,
+  bool waveform = true,
   bool mobileData = true,
   bool customFolder = true,
   bool remoteCatalogue = false,
@@ -1439,6 +1442,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
     desktop,
     casting,
     fastSeek,
+    waveform,
     mobileData,
     customFolder,
     remoteCatalogue,
@@ -1464,6 +1468,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
         desktop: desktop,
         casting: casting,
         fastSeek: fastSeek,
+        waveform: waveform,
         mobileData: mobileData,
         customFolder: customFolder,
         remoteCatalogue: remoteCatalogue,
@@ -1621,19 +1626,19 @@ String? settingsSearchValue(
     SettingsSearchItem.cachedPlayback => onOff(on: s.cachedPlaybackFirst),
     SettingsSearchItem.prefetchNext => onOff(on: s.prefetchNextOnMobileData),
     SettingsSearchItem.waveformSeekBar => label([
-      ('wifi', l.appearanceWaveformModeWifi),
-      ('always', l.appearanceWaveformModeAlways),
+      ('always', l.appearanceWaveformModeOn),
       ('off', l.appearanceWaveformModeOff),
     ], s.waveformSeekBar),
-    SettingsSearchItem.waveformStyle => label([
-      ('bars', l.appearanceWaveformStyleBars),
-      ('mirrored', l.appearanceWaveformStyleMirrored),
-      ('smooth', l.appearanceWaveformStyleSmooth),
-    ], s.waveformStyle),
-    SettingsSearchItem.waveformShowHandle => onOff(on: s.waveformShowHandle),
-    SettingsSearchItem.waveformStoredOffWifi => onOff(
-      on: s.waveformStoredOffWifi,
-    ),
+    SettingsSearchItem.waveformStyle =>
+      s.waveformSeekBar == 'off'
+          ? null
+          : label([
+              ('bars', l.appearanceWaveformStyleBars),
+              ('mirrored', l.appearanceWaveformStyleMirrored),
+              ('smooth', l.appearanceWaveformStyleSmooth),
+            ], s.waveformStyle),
+    SettingsSearchItem.waveformShowHandle =>
+      s.waveformSeekBar == 'off' ? null : onOff(on: s.waveformShowHandle),
     SettingsSearchItem.waveformDesktopBar => onOff(on: s.waveformDesktopBar),
     SettingsSearchItem.nowPlayingFullCover => onOff(on: s.nowPlayingFullCover),
     SettingsSearchItem.nowPlayingPushStatusBar => onOff(

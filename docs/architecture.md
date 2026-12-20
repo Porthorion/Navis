@@ -6129,11 +6129,12 @@ in the settings endpoint (`remoteCatalogueSeen` read-only beside it).
 
 ### Waveform seek bar data (#1359, phase 1)
 
-Schema 133 adds five `app_settings` columns: `waveform_seek_bar` (`wifi` | `always` |
-`off`, default `wifi`), `waveform_style` (`bars` | `mirrored` | `smooth`, default
-`bars`), `waveform_show_handle` (off), `waveform_stored_off_wifi` (on) and
-`waveform_desktop_bar` (off). Only `waveformStyle` travels with a Look (older Looks
-without it leave the stored value alone). Diagnostics read and write all five in the
+Schema 133 adds five `app_settings` columns: `waveform_seek_bar` (`always`, shown as On, |
+`off`, default `always`; #1391 retired `wifi`, which reads as `always` through
+`SettingsRepository._choice`, so no migration), `waveform_style` (`bars` | `mirrored` |
+`smooth`, default `bars`), `waveform_show_handle` (off), `waveform_stored_off_wifi` (retired
+by #1391: unread, unwritten, kept so no migration is needed) and `waveform_desktop_bar` (off). Only `waveformStyle` travels with a Look (older Looks
+without it leave the stored value alone). Diagnostics read and write the four live ones in the
 appearance endpoint. Peaks are 100 ms RMS and peak bytes (-60..0 dB mapped to 0..255,
 `waveform_peaks.dart`); `waveform_store.dart` keeps them in
 `<applicationSupport>/waveforms/<sha1(songId)>-<fileSize>-<format>.nwf` (format v1: `NWF1`,
@@ -6143,7 +6144,7 @@ version, bucket ms, count, duration, song id, file size, format, byte pairs), wr
 reset or cache upgrade runs. `waveformSweepProvider` (listened by `AppShell`, signed in
 only) also keeps `currentWaveformProvider` alive, so the controller runs without a seek
 bar on screen. The diagnostics `waveform` entry reports `effective` and `state` plus the
-gate inputs (`eligible`, `always`, `unmetered`, `storedOffWifi`, `casting`,
+gate inputs (`eligible`, `casting`,
 `decodeAllowed`, `songId`, `downloadStatus`).
 
 Backfill (#1371): `waveformBackfillProvider` (`WaveformBackfill`, started and kept alive by
@@ -6161,18 +6162,20 @@ reports `running`, `done`, `pending` of the current pass.
 Drawing (#1373): `WaveformTrackShape` draws a fixed bar count, whatever the width: 32 on a
 phone row (36 dp), 48 on tablet and desktop rows (44 dp) and the desktop bottom bar
 (`kWaveformBarsPhone` / `kWaveformBarsWide`, passed as `NowPlayingWaveform.bars`); bar width is 0.68
-of the pitch and a quiet bar is never thinner than wide. `WaveformPeaks.downsample` resamples the
-stored buckets to that count as the RMS (power mean) of each span, not the max, so 32 bars keep the
-song's dynamics. The appear (`MotionPolicy.waveformAppear`, 560 ms) is staggered left to right
+of the pitch and a quiet bar is never thinner than wide. `WaveformPeaks.barHeights` resamples the
+stored buckets to that count: each bar is the loudest bucket of its span as linear amplitude
+(10^(dB/20)), divided by the track's p95 (floored at -50 dB) and curved `^0.7`, so loudness
+differences show. When the p10..p98 spread is under 6 dB the bars map p10..p98 to 0.15..1.0
+instead, with a span under 3 dB treated as 3 dB so a flat master shows no fake structure. The appear (`MotionPolicy.waveformAppear`, 560 ms) is staggered left to right
 (`waveformBarRise`: bar x starts at x * 224 ms, rises 336 ms, ease-out cubic; the playhead morphs in
 during the first 40 %); Reduce Motion cross-fades in 200 ms (`stagger` off). Peaks decoded mid-song
 appear once; stored ones, and song changes, show at once.
 
-Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On Wi-Fi /
-Always / Off; Always asks through `showConfirmDialog` and Cancel keeps the old value), Waveform
-Style, Show Seek Handle and Keep Saved Waveforms Off Wi-Fi; the desktop bottom-bar switch is in
-Settings > Desktop > Player Bar. With Performance Mode on the mode row shows the same "Off while
-Performance Mode is on" line as Dynamic Album Color and keeps the stored choice. All five rows
+Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On / Off; no
+network gate, a decode reads the file on disk), Waveform Style and Show Seek Handle, which hide
+while Off and on iOS (`waveformPlatformSupported`, also the search availability); the desktop
+bottom-bar switch is in Settings > Desktop > Player Bar and follows the Appearance mode. With Performance Mode on the mode row shows the same "Off while
+Performance Mode is on" line as Dynamic Album Color and keeps the stored choice. All four rows
 are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look
 field, so `appearance_controls_audit_test.dart` lists it and no other waveform column.
 

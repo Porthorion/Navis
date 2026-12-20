@@ -4778,10 +4778,9 @@ CREATE TABLE scrobble_queue (
       final db = createTestDatabase();
       addTearDown(db.close);
       final settings = (await db.appSettingsDao.getSettings())!;
-      expect(settings.waveformSeekBar, 'wifi');
+      expect(settings.waveformSeekBar, 'always');
       expect(settings.waveformStyle, 'bars');
       expect(settings.waveformShowHandle, isFalse);
-      expect(settings.waveformStoredOffWifi, isTrue);
       expect(settings.waveformDesktopBar, isFalse);
     });
 
@@ -4791,10 +4790,9 @@ CREATE TABLE scrobble_queue (
         final db = createTestDatabase(file: await fixture132());
         addTearDown(db.close);
         final settings = (await db.appSettingsDao.getSettings())!;
-        expect(settings.waveformSeekBar, 'wifi');
+        expect(settings.waveformSeekBar, 'always');
         expect(settings.waveformStyle, 'bars');
         expect(settings.waveformShowHandle, isFalse);
-        expect(settings.waveformStoredOffWifi, isTrue);
         expect(settings.waveformDesktopBar, isFalse);
         expect(settings.hapticsEnabled, isFalse);
         expect(
@@ -4812,14 +4810,12 @@ CREATE TABLE scrobble_queue (
       await db.appSettingsDao.updateWaveformSeekBar('always');
       await db.appSettingsDao.updateWaveformStyle('smooth');
       await db.appSettingsDao.updateWaveformShowHandle(enabled: true);
-      await db.appSettingsDao.updateWaveformStoredOffWifi(enabled: false);
       await db.appSettingsDao.updateWaveformDesktopBar(enabled: true);
       await db.from132To133(Migrator(db));
       final settings = (await db.appSettingsDao.getSettings())!;
       expect(settings.waveformSeekBar, 'always');
       expect(settings.waveformStyle, 'smooth');
       expect(settings.waveformShowHandle, isTrue);
-      expect(settings.waveformStoredOffWifi, isFalse);
       expect(settings.waveformDesktopBar, isTrue);
     });
   }, skip: !sqliteAvailable);

@@ -20,7 +20,10 @@ void main() {
     tester.view.physicalSize = const Size(1000, 700);
     addTearDown(tester.view.reset);
     final container = snCreateContainerWithDatabase(
-      overrides: snAuthenticatedShellOverrides(desktopRuntime: true),
+      overrides: snAuthenticatedShellOverrides(
+        desktopRuntime: true,
+        plainSeekLine: false,
+      ),
     );
     final dao = container.read(navisDatabaseProvider).appSettingsDao;
     await dao.updateWaveformSeekBar('always');

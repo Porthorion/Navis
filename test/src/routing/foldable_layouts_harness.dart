@@ -3,6 +3,8 @@
 // unfolded) and of an iPad split view.
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -329,6 +331,10 @@ List<Override> flOverrides(
   initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
   desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
   networkTypeProvider.overrideWithValue(NetworkType.wifi),
+  // The waveform seek bar is covered by its own tests: keep the plain line.
+  waveformGateProvider.overrideWithValue(
+    const WaveformGate(eligible: false, casting: false),
+  ),
   desktopShortcutBindingsProvider.overrideWith(FlStaticBindings.new),
   serverConfigStateProvider.overrideWithValue(
     const AsyncData(

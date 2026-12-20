@@ -2,6 +2,8 @@
 // view with a scripted playback snapshot and settings.
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -127,6 +129,10 @@ List<Override> dockOverrides(
   initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
   desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
   networkTypeProvider.overrideWithValue(NetworkType.wifi),
+  // The waveform seek bar is covered by its own tests: keep the plain line.
+  waveformGateProvider.overrideWithValue(
+    const WaveformGate(eligible: false, casting: false),
+  ),
   nativeNetworkMeteredProvider.overrideWith((ref) async => true),
   desktopShortcutBindingsProvider.overrideWith(StaticBindings.new),
   serverConfigStateProvider.overrideWithValue(

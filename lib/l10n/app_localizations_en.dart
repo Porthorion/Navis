@@ -6158,24 +6158,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Draw the song\'s waveform on the seek bar once it is downloaded or cached.';
 
   @override
-  String get appearanceWaveformModeWifi => 'On Wi-Fi';
-
-  @override
-  String get appearanceWaveformModeAlways => 'Always';
+  String get appearanceWaveformModeOn => 'On';
 
   @override
   String get appearanceWaveformModeOff => 'Off';
-
-  @override
-  String get appearanceWaveformAlwaysTitle =>
-      'Use the Waveform on Mobile Data?';
-
-  @override
-  String get appearanceWaveformAlwaysMessage =>
-      'The waveform is built from songs already on your device, so it needs no extra download, but it does use some battery. Songs you stream still use data as usual.';
-
-  @override
-  String get appearanceWaveformAlwaysConfirm => 'Allow';
 
   @override
   String get appearanceWaveformStyleLabel => 'Waveform Style';
@@ -6197,14 +6183,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Draw a playhead on the waveform. Off shows the played part only.';
 
   @override
-  String get appearanceWaveformStoredOffWifiLabel =>
-      'Keep Saved Waveforms Off Wi-Fi';
-
-  @override
-  String get appearanceWaveformStoredOffWifiSub =>
-      'Songs whose waveform is already saved keep it on mobile data; new ones wait for Wi-Fi.';
-
-  @override
   String get desktopPlayerBarSectionLabel => 'Player Bar';
 
   @override
@@ -6212,7 +6190,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get desktopWaveformBarSub =>
-      'Draw the waveform on the bottom bar\'s seek line.';
+      'Draw the waveform on the bottom bar\'s seek line. Follows Waveform Seek Bar in Appearance.';
 
   @override
   String get appearanceNavHideOnScrollLabel => 'Hide on Scroll';

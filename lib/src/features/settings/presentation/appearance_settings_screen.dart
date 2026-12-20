@@ -1,4 +1,6 @@
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show waveformPlatformSupported;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:async';
@@ -483,8 +485,8 @@ class _LyricsModeStyleOption extends StatelessWidget {
   }
 }
 
-/// Waveform Seek Bar: On Wi-Fi, Always (after a warning) or Off. Performance
-/// Mode turns the waveform off without touching the stored choice.
+/// Waveform Seek Bar: On or Off. Performance Mode turns the waveform off
+/// without touching the stored choice.
 class _WaveformSeekBarOption extends StatelessWidget {
   const new({
     required this.value,
@@ -510,8 +512,7 @@ class _WaveformSeekBarOption extends StatelessWidget {
         expandedInsets: EdgeInsets.zero,
         segments: <ButtonSegment<String>>[
           for (final (key, text) in <(String, String)>[
-            ('wifi', l10n.appearanceWaveformModeWifi),
-            ('always', l10n.appearanceWaveformModeAlways),
+            ('always', l10n.appearanceWaveformModeOn),
             ('off', l10n.appearanceWaveformModeOff),
           ])
             ButtonSegment<String>(
@@ -520,19 +521,7 @@ class _WaveformSeekBarOption extends StatelessWidget {
             ),
         ],
         selected: <String>{value},
-        onSelectionChanged: (selection) async {
-          final mode = selection.first;
-          if (mode == 'always') {
-            final ok = await showConfirmDialog(
-              context,
-              title: l10n.appearanceWaveformAlwaysTitle,
-              message: l10n.appearanceWaveformAlwaysMessage,
-              confirmLabel: l10n.appearanceWaveformAlwaysConfirm,
-            );
-            if (!ok) return;
-          }
-          await onChanged(mode);
-        },
+        onSelectionChanged: (selection) => onChanged(selection.first),
       ),
     );
   }
@@ -980,6 +969,11 @@ class _AppearancePageBody extends ConsumerWidget {
   ) {
     final _AppearanceValues(:l10n, :theme, :options) = values;
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
+    final waveformMode = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.waveformSeekBar ?? 'always',
+      ),
+    );
     final miniPlayer = showsMiniPlayerStyleRow(context);
     final nowPlayingLayout = ref.watch(
       appSettingsProvider.select(
@@ -1074,61 +1068,49 @@ class _AppearancePageBody extends ConsumerWidget {
                 onChanged: dao.updateLyricsModeStyle,
               ),
             ),
-          SettingsSearchTarget(
-            item: SettingsSearchItem.waveformSeekBar,
-            child: _WaveformSeekBarOption(
-              value: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.waveformSeekBar ?? 'wifi',
+          if (waveformPlatformSupported) ...[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.waveformSeekBar,
+              child: _WaveformSeekBarOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.waveformSeekBar ?? 'always',
+                  ),
+                ),
+                performanceActive: ref.watch(performanceModeActiveProvider),
+                onChanged: dao.updateWaveformSeekBar,
+              ),
+            ),
+            if (waveformMode != 'off') ...[
+              SettingsSearchTarget(
+                item: SettingsSearchItem.waveformStyle,
+                child: _WaveformStyleOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.waveformStyle ?? 'bars',
+                    ),
+                  ),
+                  onChanged: dao.updateWaveformStyle,
                 ),
               ),
-              performanceActive: ref.watch(performanceModeActiveProvider),
-              onChanged: dao.updateWaveformSeekBar,
-            ),
-          ),
-          SettingsSearchTarget(
-            item: SettingsSearchItem.waveformStyle,
-            child: _WaveformStyleOption(
-              value: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.waveformStyle ?? 'bars',
+              SettingsSearchTarget(
+                item: SettingsSearchItem.waveformShowHandle,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>('waveformShowHandleSwitch'),
+                  contentPadding: appearanceSwitchPadding(context),
+                  title: Text(l10n.appearanceWaveformShowHandleLabel),
+                  subtitle: Text(l10n.appearanceWaveformShowHandleSub),
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.waveformShowHandle ?? false,
+                    ),
+                  ),
+                  onChanged: (enabled) =>
+                      dao.updateWaveformShowHandle(enabled: enabled),
                 ),
               ),
-              onChanged: dao.updateWaveformStyle,
-            ),
-          ),
-          SettingsSearchTarget(
-            item: SettingsSearchItem.waveformShowHandle,
-            child: NavisSwitchListTile(
-              key: const ValueKey<String>('waveformShowHandleSwitch'),
-              contentPadding: appearanceSwitchPadding(context),
-              title: Text(l10n.appearanceWaveformShowHandleLabel),
-              subtitle: Text(l10n.appearanceWaveformShowHandleSub),
-              value: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.waveformShowHandle ?? false,
-                ),
-              ),
-              onChanged: (enabled) =>
-                  dao.updateWaveformShowHandle(enabled: enabled),
-            ),
-          ),
-          SettingsSearchTarget(
-            item: SettingsSearchItem.waveformStoredOffWifi,
-            child: NavisSwitchListTile(
-              key: const ValueKey<String>('waveformStoredOffWifiSwitch'),
-              contentPadding: appearanceSwitchPadding(context),
-              title: Text(l10n.appearanceWaveformStoredOffWifiLabel),
-              subtitle: Text(l10n.appearanceWaveformStoredOffWifiSub),
-              value: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.waveformStoredOffWifi ?? true,
-                ),
-              ),
-              onChanged: (enabled) =>
-                  dao.updateWaveformStoredOffWifi(enabled: enabled),
-            ),
-          ),
+            ],
+          ],
           ...options.buildAll(const <AppearanceOptionKind>[
             AppearanceOptionKind.nowPlayingBackground,
           ]),

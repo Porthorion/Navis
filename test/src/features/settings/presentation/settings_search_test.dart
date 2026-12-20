@@ -159,7 +159,6 @@ void main() {
           SettingsSearchItem.waveformSeekBar,
           SettingsSearchItem.waveformStyle,
           SettingsSearchItem.waveformShowHandle,
-          SettingsSearchItem.waveformStoredOffWifi,
         ]),
       );
       expect(phone, isNot(contains(SettingsSearchItem.waveformDesktopBar)));
@@ -300,6 +299,20 @@ void main() {
     );
   });
 
+  test('waveform Off hides the style and handle values', () {
+    final s = const AppSettingsModel.defaults().copyWith(
+      waveformSeekBar: 'off',
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.waveformStyle, s, _l10n),
+      isNull,
+    );
+    expect(
+      settingsSearchValue(SettingsSearchItem.waveformShowHandle, s, _l10n),
+      isNull,
+    );
+  });
+
   test('settingsSearchValue reads the waveform settings', () {
     final s = const AppSettingsModel.defaults().copyWith(
       waveformSeekBar: 'always',
@@ -309,7 +322,7 @@ void main() {
     String? v(SettingsSearchItem i) => settingsSearchValue(i, s, _l10n);
     expect(
       v(SettingsSearchItem.waveformSeekBar),
-      _l10n.appearanceWaveformModeAlways,
+      _l10n.appearanceWaveformModeOn,
     );
     expect(
       v(SettingsSearchItem.waveformStyle),
@@ -317,10 +330,6 @@ void main() {
     );
     expect(
       v(SettingsSearchItem.waveformShowHandle),
-      _l10n.settingsSearchValueOn,
-    );
-    expect(
-      v(SettingsSearchItem.waveformStoredOffWifi),
       _l10n.settingsSearchValueOn,
     );
     expect(
