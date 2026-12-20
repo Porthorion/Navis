@@ -24,7 +24,6 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
-import 'package:navis/src/features/casting/presentation/cast_playing_pill.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -5215,7 +5214,7 @@ void main() {
     });
 
     // QU1 P2: at full the sheet owns the screen's top edge. The top bar (a
-    // second handle and the cast pill) leaves hit testing, semantics and focus,
+    // second handle) leaves hit testing, semantics and focus,
     // the sheet's own pill takes the band, and content clears the status bar.
     group('QU1 P2 full owns the top edge', () {
       const statusBar = 24.0;
@@ -5394,28 +5393,6 @@ void main() {
           );
         }, skip: !sqliteAvailable);
       }
-
-      testWidgets('Classic casting: the cast pill goes with the top bar', (
-        tester,
-      ) async {
-        final p = await pump(
-          tester,
-          const Size(390, 844),
-          layout: 'classic',
-          cast: true,
-          casting: true,
-        );
-        expect(
-          find.byType(CastPlayingPill).hitTestable(),
-          findsOneWidget,
-          reason: 'live at rest',
-        );
-        final stack = p.container.read(playerOverlayStackProvider.notifier);
-        stack.expand();
-        stack.showQueue();
-        await tester.pumpAndSettle();
-        expect(find.byType(CastPlayingPill).hitTestable(), findsNothing);
-      }, skip: !sqliteAvailable);
     });
 
     testWidgets('golden tablet 1280x800', (tester) async {

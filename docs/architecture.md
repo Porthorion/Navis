@@ -2930,7 +2930,7 @@ above the body: the drag handle at the centre, the cast button at the end, and
 on the rail host the collapse chevron at the start (mirrored in right-to-left).
 While casting the cast button is the same icon button with an accent glow and
 no device name (`NowPlayingCastAction`, reusing `CastButton`; the name lives in
-the "Playing on" pill and the tooltip). The bar is 56 dp tall when it
+the tooltip and semantics label, there is no pill above the cover). The bar is 56 dp tall when it
 holds the cast button or chevron and 18 dp otherwise. Cast leaves the action
 row wherever the top bar shows it; compact-wide and the desktop layouts keep it
 in the row.
@@ -3215,8 +3215,8 @@ on a phone (a tablet or desktop install keeps it). Tablets wide enough (760 dp
 and up) and desktop keep the layout: Classic plus a list of the next songs
 under the controls, an "Up Next" header with a Queue button, then
 `QueueTrackTile` rows (title, artist, duration; tapping one calls `playFromIndex`,
-which for a casting session changes only the local logical index, the cast pill
-does not change). `nowPlayingUpNextIndexes` windows the rows from
+which for a casting session changes only the local logical index, the cast
+target does not change). `nowPlayingUpNextIndexes` windows the rows from
 `queuePlayingIndex` (not the null-while-disabled current index) in play order,
 wrapping on repeat all or group, and the panel keeps its height with "Nothing
 Up Next" at the end of the queue.

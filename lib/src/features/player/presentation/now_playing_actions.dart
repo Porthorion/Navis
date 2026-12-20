@@ -370,8 +370,8 @@ class _NowPlayingActionButton extends StatelessWidget {
 }
 
 /// The cast entry in the Now Playing top bar (top-end): the idle icon, which
-/// glows while casting (the device is named in the "Playing on" pill and the
-/// tooltip, never beside it). Reuses [CastButton], which renders nothing when
+/// glows while casting (the device is named in its tooltip and semantics label,
+/// never beside it). Reuses [CastButton], which renders nothing when
 /// casting is off and disables itself for a blocked radio station.
 class NowPlayingCastAction extends StatelessWidget {
   const new({super.key, this.onArt = false});

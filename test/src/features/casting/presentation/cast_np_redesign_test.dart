@@ -173,50 +173,41 @@ void main() {
       expect(tester.takeException(), isNull);
     }, skip: !sqliteAvailable);
 
-    for (final (size, scale) in const <(Size, double)>[
-      (Size(390, 844), 1.0),
-      (Size(320, 640), 1.0),
-      (Size(390, 844), 2.0),
-      (Size(320, 640), 2.0),
+    // #1375: no pill above the cover; the cover sits where it does idle and
+    // the cast button's label still names the device.
+    for (final (layout, coverKey) in const <(String, String)>[
+      ('classic', 'nowPlayingArtLyricsSwitcher'),
+      ('coverFirst', 'nowPlayingCoverFirstBand'),
+      ('upNext', 'nowPlayingArtLyricsSwitcher'),
     ]) {
-      testWidgets('casting at ${size.width.toInt()}x${size.height.toInt()} '
-          'text x$scale: the pill is one line, the chip has no cast page', (
-        tester,
-      ) async {
-        await pump(tester, size: size, scale: scale, session: _casting());
-        expect(pill, findsOneWidget);
-        expect(find.text('Playing on Living Room TV'), findsOneWidget);
-        final box = tester.getRect(pill);
-        expect(box.height, lessThanOrEqualTo(48));
-        expect(box.width, lessThanOrEqualTo(size.width));
-        expect(reason, findsNothing);
-        expect(tester.takeException(), isNull);
-      }, skip: !sqliteAvailable);
-    }
-
-    for (final (size, scale) in const <(Size, double)>[
-      (Size(390, 844), 1.0),
-      (Size(320, 640), 1.0),
-      (Size(320, 640), 1.3),
-      (Size(320, 640), 2.0),
-    ]) {
-      for (final layout in const <String>['classic', 'coverFirst', 'upNext']) {
+      for (final (size, scale) in const <(Size, double)>[
+        (Size(390, 844), 1.0),
+        (Size(320, 640), 2.0),
+      ]) {
         testWidgets('$layout at ${size.width.toInt()}x${size.height.toInt()} '
-            'text x$scale: the drag handle sits above the pill', (
-          tester,
-        ) async {
+            'text x$scale: no pill, the cover does not move', (tester) async {
+          final cover = find.byKey(ValueKey<String>(coverKey));
+          await pump(tester, size: size, scale: scale, layout: layout);
+          final idle = tester.getRect(cover.first);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpAndSettle();
           await pump(
             tester,
             size: size,
             scale: scale,
-            session: _casting(),
             layout: layout,
+            session: _casting(),
           );
-          final handle = tester.getRect(
-            find.byKey(const ValueKey('nowPlayingHandle')),
+          expect(pill, findsNothing);
+          expect(find.text('Playing on Living Room TV'), findsNothing);
+          expect(tester.getRect(cover.first), idle);
+          final semantics = tester.ensureSemantics();
+          await tester.pump();
+          expect(
+            find.bySemanticsLabel('Casting to Living Room TV'),
+            findsOneWidget,
           );
-          final box = tester.getRect(pill);
-          expect(handle.bottom, lessThan(box.top));
+          semantics.dispose();
           expect(tester.takeException(), isNull);
         }, skip: !sqliteAvailable);
       }
@@ -247,9 +238,9 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    testWidgets('the pill opens the picker', (tester) async {
+    testWidgets('the cast button opens the picker', (tester) async {
       await pump(tester, session: _casting());
-      await tester.tap(pill);
+      await tester.tap(find.byTooltip('Casting to Living Room TV'));
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byKey(const ValueKey('castDevicePicker')), findsWidgets);
     }, skip: !sqliteAvailable);
@@ -364,8 +355,8 @@ void main() {
       await pump(tester, session: _casting());
       expect(find.byType(NowPlayingInfoChip), findsOneWidget);
       expect(find.text('Applies from the next track'), findsNothing);
-      // The cast page is gone from the chip: "Playing on" is the pill only.
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      // The cast page is gone from the chip and there is no pill.
+      expect(find.text('Playing on Living Room TV'), findsNothing);
     }, skip: !sqliteAvailable);
   });
 

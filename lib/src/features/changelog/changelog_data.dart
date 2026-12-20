@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'Now Playing no longer shows a "Playing on" pill above the cover while you cast, so the cover sits where it does when you are not casting. The glowing cast button is the indicator, and its label still names the device for screen readers.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The waveform seek bar now draws a fixed 32 bars on a phone (48 on a tablet or desktop), wider and easier to read, and they grow in one after another from left to right (a short fade with Reduce Motion on). While you drag the seek bar the time over the cover is bigger, and the plus/minus change pill is gone.',
         type: ChangelogEntryType.improvement,
       ),
