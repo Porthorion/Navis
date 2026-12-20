@@ -82,6 +82,45 @@ class _SlowStore extends WaveformStore {
   }
 }
 
+/// A store whose write finishes only when [release] completes.
+class _SlowWriteStore extends WaveformStore {
+  _SlowWriteStore(
+    this.release, {
+    required super.readApplicationSupportDirectory,
+  });
+
+  final Completer<void> release;
+
+  @override
+  Future<bool> write(WaveformKey key, WaveformPeaks peaks) async {
+    await release.future;
+    return super.write(key, peaks);
+  }
+}
+
+/// A store whose read throws something other than a FileSystemException.
+class _ThrowingReadStore extends WaveformStore {
+  _ThrowingReadStore({required super.readApplicationSupportDirectory});
+
+  @override
+  Future<WaveformPeaks?> read(WaveformKey key) async =>
+      throw StateError('no support directory');
+}
+
+const _config = ServerConfigModel(
+  url: 'https://x.test',
+  username: 'u',
+  password: 'p',
+  apiVersion: '1.16.1',
+);
+
+final _cfg = NotifierProvider<_Cfg, AsyncValue<ServerConfigModel?>>(_Cfg.new);
+
+class _Cfg extends Notifier<AsyncValue<ServerConfigModel?>> {
+  @override
+  AsyncValue<ServerConfigModel?> build() => const AsyncData(_config);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory support;
@@ -159,17 +198,7 @@ void main() {
         castActiveProvider.overrideWith((ref) => ref.watch(_cast)),
         networkTypeProvider.overrideWith((ref) => ref.watch(_net)),
         nativeNetworkMeteredProvider.overrideWith((ref) async => false),
-        if (appWiring)
-          serverConfigStateProvider.overrideWithValue(
-            const AsyncData(
-              ServerConfigModel(
-                url: 'https://x.test',
-                username: 'u',
-                password: 'p',
-                apiVersion: '1.16.1',
-              ),
-            ),
-          ),
+        serverConfigStateProvider.overrideWith((ref) => ref.watch(_cfg)),
       ],
     );
     db = container.read(navisDatabaseProvider);
@@ -308,6 +337,54 @@ void main() {
       await settle(1000);
       expect(decodes, 0);
       expect(status(), WaveformStatus.ready);
+    });
+
+    test('a read that throws is a miss: the song still decodes', () async {
+      store = _ThrowingReadStore(
+        readApplicationSupportDirectory: () async => support,
+      );
+      c = build();
+      await row('s1');
+      play(_snap());
+      await settle(600);
+      expect(decodes, 1);
+      expect(status(), WaveformStatus.ready);
+    });
+
+    test('a pause during the store write re-reads the file, no second '
+        'decode', () async {
+      final release = Completer<void>();
+      store = _SlowWriteStore(
+        release,
+        readApplicationSupportDirectory: () async => support,
+      );
+      c = build();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      expect(decodes, 1);
+      play(_snap(playing: false));
+      await settle();
+      release.complete();
+      await settle(300);
+      expect(decodes, 1);
+      expect(status(), WaveformStatus.ready);
+    });
+
+    test('sign-out mid-decode stops the job and nothing is written', () async {
+      c = build(appWiring: true);
+      gate = Completer();
+      await row('s1');
+      play(_snap());
+      await settle(500);
+      expect(status(), WaveformStatus.decoding);
+      c.read(_cfg.notifier).state = const AsyncData(null);
+      await settle();
+      expect(cancels.single.isCompleted, isTrue);
+      gate!.complete(_peaks());
+      await settle(200);
+      expect(await store.exists(key), isFalse);
+      expect(status(), WaveformStatus.none);
     });
 
     test('no job before the start delay of playing', () async {

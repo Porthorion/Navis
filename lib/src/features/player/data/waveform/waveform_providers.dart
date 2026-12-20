@@ -226,12 +226,22 @@ class CurrentWaveform extends Notifier<WaveformState> {
   var _reading = false;
   var _gen = 0;
   var _background = false;
+  var _signedOut = false;
   Timer? _timer;
   Completer<void>? _cancel;
   final _failed = <WaveformKey>{};
 
   @override
   WaveformState build() {
+    // Sign-out rebuilds the controller, which runs the old build's
+    // `_stopJob`: a decode in flight is cancelled, not merely paused.
+    _signedOut = ref.watch(
+      serverConfigStateProvider.select((c) => c.hasValue && c.value == null),
+    );
+    _songId = null;
+    _key = null;
+    _looked = false;
+    _reading = false;
     final lifecycle = AppLifecycleListener(
       onStateChange: (next) {
         final away =
@@ -269,6 +279,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
   void _evaluate() {
     if (!ref.mounted) return;
     final s = ref.read(_situationProvider);
+    final eligible = s.eligible && !_signedOut;
     final row = s.row;
     final key = row != null && row.downloadStatus == DownloadStatus.complete
         ? WaveformKey(
@@ -277,7 +288,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
             format: row.format,
           )
         : null;
-    if (s.songId != _songId || key != _key || !s.eligible) {
+    if (s.songId != _songId || key != _key || !eligible) {
       _stopJob();
       _looked = false;
       _reading = false;
@@ -287,7 +298,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
       _songId = s.songId;
       _key = key;
     }
-    if (key == null || !s.eligible || state.status == WaveformStatus.ready) {
+    if (key == null || !eligible || state.status == WaveformStatus.ready) {
       return;
     }
     if (!_looked) {
@@ -338,7 +349,13 @@ class CurrentWaveform extends Notifier<WaveformState> {
   /// Stale only when the key changed: a pause or seek bumps [_gen] but must
   /// not drop a stored hit.
   Future<void> _read(WaveformKey key) async {
-    final peaks = await ref.read(waveformStoreProvider).read(key);
+    WaveformPeaks? peaks;
+    try {
+      peaks = await ref.read(waveformStoreProvider).read(key);
+    } on Object catch (error) {
+      // A miss: the song decodes instead of stalling on a failed look-up.
+      AppLogger.debug('Waveform read failed: ${error.runtimeType}.');
+    }
     if (!ref.mounted || key != _key) return;
     _reading = false;
     if (peaks != null) {
@@ -369,8 +386,22 @@ class CurrentWaveform extends Notifier<WaveformState> {
       _set(const WaveformState(WaveformStatus.failed));
       return;
     }
-    await ref.read(waveformStoreProvider).write(key, peaks);
-    if (!ref.mounted || gen != _gen) return;
+    final store = ref.read(waveformStoreProvider);
+    final wrote = await store.write(key, peaks);
+    if (!ref.mounted) return;
+    if (gen != _gen) {
+      if (_signedOut) {
+        // Landed after the sign-out wipe: never keep it.
+        await store.delete(key);
+      } else if (wrote && key == _key) {
+        // A pause or seek during the write dropped the result, but the file
+        // is there: read it back instead of decoding again.
+        _looked = false;
+        _reading = false;
+        _evaluate();
+      }
+      return;
+    }
     _set(WaveformState(WaveformStatus.ready, peaks));
   }
 }

@@ -279,6 +279,8 @@ public final class NavisTrackRenderer {
                         }
                         String ff2 = peaks ? null : NavisRenderPlan.failFast(e.sampleRate, e.channels);
                         if (ff2 != null) return fail(r, ff2, "decoder output " + e.sampleRate + " Hz " + e.channels + " ch", t0);
+                        // PeakBucketer.add never advances over zero channels.
+                        if (peaks && e.channels <= 0) return fail(r, "format", "no channels", t0);
                         cur = new AudioProcessor.AudioFormat(e.sampleRate, e.channels, e.encoding);
                         chain = new Chain(cur, req, tap, peaks);
                         if (peaks) pk = new PeakBucketer(chain.out.channelCount, chain.out.sampleRate);

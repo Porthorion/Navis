@@ -803,6 +803,12 @@ class NavisTrackRendererTest {
         rr.dispose()
     }
 
+    @Test(timeout = 10_000) fun peaksOfAZeroChannelFormatFailAsFormat() {
+        val r = renderer(FakeSource(info(ch = 0), pcmEvents(48000, 0, listOf(sine16(4800, 1))))).render(peaksRequest(), AtomicBoolean(), true)
+        assertEquals("format", r.code)
+        assertNull(r.peaks)
+    }
+
     @Test fun peaksOf24BitInputGoThroughToInt16() {
         val enc = C.ENCODING_PCM_24BIT
         val r = renderer(FakeSource(info(ch = 1, enc = enc), pcmEvents(48000, 1, listOf(sine24(14400, 1)), enc))).render(peaksRequest(), AtomicBoolean(), true)
