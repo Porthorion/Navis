@@ -236,7 +236,7 @@ class _PerformanceModeOption extends ConsumerWidget {
   }
 }
 
-/// Nav Bar Style: Icon Only, Slim Bar or Floating Capsule. The sub-line is the
+/// Nav Bar Style: Icon Only, Slim or Floating. The sub-line is the
 /// selected style's description.
 class _NavBarStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
@@ -438,7 +438,7 @@ class _NowPlayingTitleAlignOption extends StatelessWidget {
   }
 }
 
-/// Lyrics Style (desktop): Cover Stays or Immersive.
+/// Lyrics Style (desktop): Cover or Immersive.
 class _LyricsModeStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -538,7 +538,7 @@ class _WaveformSeekBarOption extends StatelessWidget {
   }
 }
 
-/// Waveform Style: Rounded Bars, Mirrored or Smooth RMS. Travels with a Look.
+/// Waveform Style: Bars, Mirrored or Smooth. Travels with a Look.
 class _WaveformStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 

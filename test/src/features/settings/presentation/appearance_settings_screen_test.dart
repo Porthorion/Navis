@@ -2540,7 +2540,7 @@ void main() {
       await tapAndRead(tester, 'coverFirst', 'coverFirst');
     });
 
-    testWidgets("tapping Cover with What's Next writes upNext", (tester) async {
+    testWidgets("tapping Up Next writes upNext", (tester) async {
       await tapAndRead(tester, 'upNext', 'upNext', size: const Size(834, 1800));
     });
 
@@ -2956,7 +2956,7 @@ void main() {
       );
     }
 
-    testWidgets('defaults: On Wi-Fi, Rounded Bars, handle off, saved on', (
+    testWidgets('defaults: On Wi-Fi, Bars, handle off, saved on', (
       tester,
     ) async {
       await pump(tester);
@@ -3078,7 +3078,7 @@ void main() {
       );
     }
 
-    testWidgets('phone: three segments, Floating Capsule selected, '
+    testWidgets('phone: three segments, Floating selected, '
         'description under the label', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 2800));
       await pumpAppearance(tester, page: AppearancePage.layout);
@@ -3120,7 +3120,7 @@ void main() {
 
     for (final (key, label) in <(String, String)>[
       ('iconOnly', 'Icon Only'),
-      ('slim', 'Slim Bar'),
+      ('slim', 'Slim'),
     ]) {
       testWidgets('tapping $label writes $key', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2400));
@@ -3180,7 +3180,7 @@ void main() {
     });
 
     for (final (name, nav, mini) in <(String, String, String)>[
-      ('Slim Bar', 'slim', 'floating'),
+      ('Slim', 'slim', 'floating'),
       ('Icon Only', 'iconOnly', 'floating'),
       ('Compact mini player', 'capsule', 'compact'),
     ]) {

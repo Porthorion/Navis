@@ -695,7 +695,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsNowPlayingLayout =>
-      'layout, cover, full screen, player, now playing';
+      'layout, cover, full screen, player, now playing up next cover with what\'s next';
 
   @override
   String get settingsSearchKeywordsNowPlayingTitleAlign =>
@@ -735,11 +735,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsNavBarStyle =>
-      'navigation bar tabs bottom icon only slim capsule floating docked';
+      'navigation bar tabs bottom icon only slim capsule floating docked floating capsule slim bar';
 
   @override
   String get settingsSearchKeywordsWaveform =>
-      'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle';
+      'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle rounded bars';
 
   @override
   String get settingsSearchKeywordsNavHideOnScroll =>
@@ -751,7 +751,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsMiniPlayerProgress =>
-      'progress ring edge line fill cover position bar mini player';
+      'progress ring edge line fill cover position bar mini player ring around play cover ring edge line';
 
   @override
   String get settingsSearchKeywordsLibraryPages =>
@@ -5189,7 +5189,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceNowPlayingBackgroundLabel => 'Now Playing Background';
 
   @override
-  String get appearanceNowPlayingBackgroundTinted => 'Art-Tinted';
+  String get appearanceNowPlayingBackgroundTinted => 'Tinted';
 
   @override
   String get appearanceNowPlayingBackgroundArtwork => 'Artwork';
@@ -5953,7 +5953,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Looks best with Background set to Artwork.';
 
   @override
-  String get appearanceNowPlayingLayoutUpNext => 'Cover with What\'s Next';
+  String get appearanceNowPlayingLayoutUpNext => 'Up Next';
 
   @override
   String get appearanceNowPlayingLayoutUpNextSub =>
@@ -6011,7 +6011,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'How Now Playing looks when you turn on Lyrics.';
 
   @override
-  String get appearanceLyricsModeStyleCoverStays => 'Cover Stays';
+  String get appearanceLyricsModeStyleCoverStays => 'Cover';
 
   @override
   String get appearanceLyricsModeStyleImmersive => 'Immersive';
@@ -6053,14 +6053,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Where the song position shows. Radio never shows one.';
 
   @override
-  String get appearanceMiniPlayerProgressRing => 'Ring around Play';
+  String get appearanceMiniPlayerProgressRing => 'Play Ring';
 
   @override
   String get appearanceMiniPlayerProgressRingSub =>
       'A thin ring around the play button fills as the song plays.';
 
   @override
-  String get appearanceMiniPlayerProgressEdgeLine => 'Edge Line';
+  String get appearanceMiniPlayerProgressEdgeLine => 'Edge';
 
   @override
   String get appearanceMiniPlayerProgressEdgeLineSub =>
@@ -6074,7 +6074,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The card fills with your accent from left to right.';
 
   @override
-  String get appearanceMiniPlayerProgressCoverRing => 'Cover Ring';
+  String get appearanceMiniPlayerProgressCoverRing => 'Cover';
 
   @override
   String get appearanceMiniPlayerProgressCoverRingSub =>
@@ -6108,14 +6108,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Icons only; a dot marks the page.';
 
   @override
-  String get appearanceNavBarStyleSlim => 'Slim Bar';
+  String get appearanceNavBarStyleSlim => 'Slim';
 
   @override
   String get appearanceNavBarStyleSlimSub =>
       'A full-width bar with a label under every icon.';
 
   @override
-  String get appearanceNavBarStyleCapsule => 'Floating Capsule';
+  String get appearanceNavBarStyleCapsule => 'Floating';
 
   @override
   String get appearanceNavBarStyleCapsuleSub =>
@@ -6181,13 +6181,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceWaveformStyleLabel => 'Waveform Style';
 
   @override
-  String get appearanceWaveformStyleBars => 'Rounded Bars';
+  String get appearanceWaveformStyleBars => 'Bars';
 
   @override
   String get appearanceWaveformStyleMirrored => 'Mirrored';
 
   @override
-  String get appearanceWaveformStyleSmooth => 'Smooth RMS';
+  String get appearanceWaveformStyleSmooth => 'Smooth';
 
   @override
   String get appearanceWaveformShowHandleLabel => 'Show Seek Handle';

@@ -224,7 +224,7 @@ final _unindexed = <String, Map<String, String>>{
     'Yellow': 'unmigrated control, becomes an entry in SS1 P5b',
   },
   'layout': {
-    'Art-Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
     'Artwork': 'unmigrated control, becomes an entry in SS1 P5b',
     'Auto': 'Theme Mode choices; the test font (Ahem) is too wide for the segments, so the radio fallback shows them',
     'Comfortable': 'unmigrated control, becomes an entry in SS1 P5b',
@@ -241,7 +241,7 @@ final _unindexed = <String, Map<String, String>>{
     'Small': 'unmigrated control, becomes an entry in SS1 P5b',
   },
   'layout-desktop': {
-    'Art-Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
     'Artwork': 'unmigrated control, becomes an entry in SS1 P5b',
     'Auto': 'Theme Mode choices; the test font (Ahem) is too wide for the segments, so the radio fallback shows them',
     'Comfortable': 'unmigrated control, becomes an entry in SS1 P5b',

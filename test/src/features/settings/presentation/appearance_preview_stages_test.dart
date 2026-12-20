@@ -523,7 +523,7 @@ void main() {
       const names = <String, String>{
         'classic': 'Classic',
         'coverFirst': 'Modern',
-        'upNext': "Cover with What's Next",
+        'upNext': "Up Next",
       };
       for (final MapEntry(:key, :value) in names.entries) {
         await pumpLayout(tester, layout: key);
