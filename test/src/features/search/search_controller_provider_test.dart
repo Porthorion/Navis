@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
-    show DatabaseConnection, TableUpdateQuery, Value, driftRuntimeOptions;
+    show DatabaseConnection, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1163,9 +1163,6 @@ void main() {
           calls: calls,
         );
       }
-
-      bool _hasRemoteIn(SearchResult3 r) =>
-          r.songs.any((s) => s.id.startsWith('remote-'));
 
       List<String> ids(SearchResult3 r) => [
         ...r.artists.map((a) => a.id),
