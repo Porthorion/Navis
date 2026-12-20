@@ -3,10 +3,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 
-/// Pitch, bar width and the line height of the Rounded Bars board (dp).
+/// Pitch and bar width of the Rounded Bars board (dp).
 const double _kPitch = 4;
 const double _kBarWidth = 2.5;
-const double _kLine = 4;
 
 /// The waveform seek bar's track: the plain line (via [line], so the buffered
 /// tint stays the line phase's) until [peaks] exist, then the chosen style,
@@ -96,6 +95,7 @@ class WaveformTrackShape extends SliderTrackShape {
     final active = sliderTheme.activeTrackColor!;
     final inactive = sliderTheme.inactiveTrackColor!;
     final mid = rect.center.dy;
+    final lineH = rect.height;
     final maxHalf = (parentBox.size.height - 6) / 2;
     final smooth = style == 'smooth';
     final mirrored = style == 'mirrored';
@@ -119,7 +119,7 @@ class WaveformTrackShape extends SliderTrackShape {
             : rect.left + (j - 0.5) * pitch;
         final v = values[(j - 1).clamp(0, n - 1)];
         final half = _lerp(
-          _kLine / 2,
+          lineH / 2,
           math.max(1.5, v * maxHalf),
           rise((x - rect.left) / rect.width),
         );
@@ -141,12 +141,12 @@ class WaveformTrackShape extends SliderTrackShape {
           final h = parentBox.size.height;
           final base = mid - h / 2 + h * 0.58;
           final up = _lerp(
-            _kLine / 2,
+            lineH / 2,
             math.max(1.5, values[i] * (h * 0.58 - 3)),
             e,
           );
           final down = _lerp(
-            _kLine / 2,
+            lineH / 2,
             math.max(1, values[i] * (h * 0.42 - 3) * 0.62),
             e,
           );
@@ -171,7 +171,7 @@ class WaveformTrackShape extends SliderTrackShape {
             ),
           );
         } else {
-          final half = _lerp(_kLine / 2, math.max(1.5, values[i] * maxHalf), e);
+          final half = _lerp(lineH / 2, math.max(1.5, values[i] * maxHalf), e);
           main.addRRect(
             RRect.fromLTRBR(
               x,
