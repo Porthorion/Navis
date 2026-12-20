@@ -368,11 +368,26 @@ class _ScrollUnderInset extends StatelessWidget {
     this.frame,
     this.radius = 0,
     this.merged = false,
+    this.lift = 0,
     this.docked = false,
     this.navInset = 0,
+    this.presence,
+    this.presenceRow = 0,
+    this.tuck,
+    this.tuckRow = 0,
   });
 
   final double? slot;
+
+  /// Merged object (#1325): [presenceRow] dp of [slot] belong to the player row,
+  /// which grows with [presence] (0 away, 1 here) while it arrives or leaves.
+  final ValueListenable<double>? presence;
+  final double presenceRow;
+
+  /// Hide on Scroll (0 shown, 1 tucked) and the [tuckRow] it folds away: the
+  /// [lift] follows both, like the object it clears.
+  final Animation<double>? tuck;
+  final double tuckRow;
 
   /// The bottom bar the page runs behind (included in [slot]): the card sits
   /// above it, so the frame's bottom gap starts there.
@@ -384,12 +399,35 @@ class _ScrollUnderInset extends StatelessWidget {
   final double radius;
   final bool merged;
 
+  /// Extra height above the nav bar the page card clears once the player row
+  /// is there (row + gap): the merged object's player row, when the page card
+  /// has no player band of its own. It grows with [presence] and loses the
+  /// [tuckRow] the tuck folds away.
+  final double lift;
+
   /// The Docked styles: the page's field is one flat block ([DockFrame.docked]).
   final bool docked;
 
   @override
   Widget build(BuildContext context) {
-    final slot = this.slot;
+    final presence = this.presence;
+    if (presence == null) return _padded(context, slot, lift);
+    final tuck = this.tuck;
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[presence, if (lift > 0) ?tuck]),
+      builder: (context, _) {
+        final p = presence.value;
+        final h = tuck?.value ?? 0;
+        return _padded(
+          context,
+          (slot ?? 0) + presenceRow * p,
+          lift > 0 ? p * (lift - tuckRow * h) : 0,
+        );
+      },
+    );
+  }
+
+  Widget _padded(BuildContext context, double? slot, double lift) {
     if (slot == null && frame == null) return child;
     final mq = MediaQuery.of(context);
     final keyboardUp = frame != null && _KeyboardUp.of(context);
@@ -398,7 +436,7 @@ class _ScrollUnderInset extends StatelessWidget {
     if (frame case final g?) {
       page = DockFrame(
         side: g.side,
-        bottom: g.bottom + navInset,
+        bottom: g.bottom + navInset + (keyboardUp ? 0 : lift),
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
         docked: docked,
@@ -433,13 +471,27 @@ class _DockVeil extends StatelessWidget {
     required this.wide,
     required this.radius,
     this.bottomOffset = 0,
+    this.navRow = 0,
     this.progress,
     this.merged,
+    this.presence,
+    this.tuck,
     super.key,
   });
 
-  /// The slot: the geometry's `slotHeight`.
+  /// Merged object (#1325): the player band grows with [presence] and the nav
+  /// row under it folds away with [tuck] (Hide on Scroll, 0 shown to 1 tucked);
+  /// [height] and [bottomOffset] then describe the whole object at rest.
+  final ValueListenable<double>? presence;
+  final Animation<double>? tuck;
+
+  /// The slot: the geometry's `slotHeight`. Only this band absorbs taps; the
+  /// nav row under it stays open beside the capsule.
   final double height;
+
+  /// The nav row the merged object adds under the card: the halo (paint only)
+  /// reaches down over it.
+  final double navRow;
 
   /// Where the slot starts above the window bottom: the bottom bar the page
   /// runs behind, 0 where the page ends above the bar.
@@ -462,6 +514,36 @@ class _DockVeil extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final presence = this.presence;
+    if (presence == null) {
+      return _placed(context, height, navRow, bottomOffset, 1);
+    }
+    final tuck = this.tuck;
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[presence, ?tuck]),
+      builder: (context, _) {
+        final p = presence.value;
+        final h = tuck?.value ?? 0;
+        // The tuck folds the nav row away under the player band; with nothing
+        // playing the whole capsule slides down instead, like the bar.
+        return _placed(
+          context,
+          height * p,
+          navRow * (1 - h * p),
+          bottomOffset - navRow * h * p - bottomOffset * h * (1 - p),
+          p,
+        );
+      },
+    );
+  }
+
+  Widget _placed(
+    BuildContext context,
+    double band,
+    double navRow,
+    double bottom,
+    double arrival,
+  ) {
     final veil = RepaintBoundary(
       // The same card rect as the strip, so the pane and tablets line up.
       child: LayoutBuilder(
@@ -470,6 +552,7 @@ class _DockVeil extends StatelessWidget {
             style,
             gestureFloor: gestureFloor,
             paneWidth: wide ? box.maxWidth : null,
+            merged: presence != null || navRow > 0,
           );
           return Stack(
             clipBehavior: Clip.none,
@@ -478,11 +561,16 @@ class _DockVeil extends StatelessWidget {
                 left: g.side,
                 right: g.side + rightSystemInsetFor(context),
                 top: g.top,
-                height: g.cardHeight,
+                height: (presence != null ? band : g.cardHeight) + navRow,
                 child: DecoratedBox(
                   key: const ValueKey<String>('dockHalo'),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(radius),
+                    borderRadius: BorderRadius.circular(
+                      math.min(
+                        radius,
+                        ((presence != null ? band : g.cardHeight) + navRow) / 2,
+                      ),
+                    ),
                     boxShadow: <BoxShadow>[dockHaloShadow(context)],
                   ),
                 ),
@@ -505,8 +593,8 @@ class _DockVeil extends StatelessWidget {
     return Positioned(
       left: 0,
       right: 0,
-      bottom: bottomOffset,
-      height: height,
+      bottom: bottom,
+      height: band,
       child: ExcludeSemantics(
         // A hidden veil must not eat taps (the keyboard-up field sits here).
         child: IgnorePointer(
@@ -514,7 +602,7 @@ class _DockVeil extends StatelessWidget {
           child: AbsorbPointer(
             child: AnimatedOpacity(
               key: const ValueKey<String>('dockVeilHide'),
-              opacity: hidden ? 0 : 1,
+              opacity: hidden ? 0 : arrival,
               duration: MotionPolicy.of(context).tint,
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0, end: 1),
@@ -540,6 +628,144 @@ class _DockVeil extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The one surface of the merged nav + player object (#1325): [playerRow] over
+/// [navRow] dp, corners of the mini card rule capped at half the height. The
+/// strip and the bar draw on it chrome-less, so this card is the only fill,
+/// shadow and OLED ring. Player Separation: `divider` is a hairline between
+/// the rows, `plate` a tonal plate inset in the player row, `none` stays flat.
+/// It folds with the keyboard, like the bar.
+///
+/// Motion: the player row grows with [presence] (0 nav only, 1 playing); Hide
+/// on Scroll ([tuck], 0 shown to 1 tucked) folds the nav row away so the player
+/// row rests where the bar was, or, with nothing playing, slides the whole
+/// capsule down by [slide] dp like the bar.
+class _MergedDockSurface extends StatelessWidget {
+  const new({
+    required this.playerRow,
+    required this.navRow,
+    required this.bottom,
+    required this.slide,
+    required this.side,
+    required this.radius,
+    required this.separation,
+    required this.presence,
+    required this.tuck,
+    super.key,
+  });
+
+  final double playerRow;
+  final double navRow;
+
+  /// Gap under the object: the capsule's clear and the system inset.
+  final double bottom;
+
+  /// How far the capsule slides down when it leaves with nothing playing.
+  final double slide;
+  final double side;
+  final double radius;
+
+  /// One of `AppSettingsModel.playerSeparations`.
+  final String separation;
+  final ValueListenable<double> presence;
+  final Animation<double> tuck;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[presence, tuck]),
+      builder: (context, _) {
+        final p = presence.value;
+        final h = tuck.value;
+        final player = playerRow * p;
+        final height = player + navRow * (1 - h * p);
+        final r = math.min(radius, height / 2);
+        final both = math.min(p, 1 - h);
+        return Positioned(
+          left: side,
+          right: side + rightSystemInsetFor(context),
+          bottom: bottom - slide * h * (1 - p),
+          height: height,
+          child: ExcludeSemantics(
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 1 - h * (1 - p),
+                child: AnimatedOpacity(
+                  opacity: _KeyboardUp.of(context) ? 0 : 1,
+                  duration: MotionPolicy.of(context).tint,
+                  child: MiniDockCard(
+                    radius: r,
+                    child: Stack(
+                      children: <Widget>[
+                        if (separation == 'plate')
+                          Positioned(
+                            key: const ValueKey<String>('mergedDockPlate'),
+                            left: 4,
+                            right: 4,
+                            top: 4,
+                            height: math.max(0, player - 8),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: cs.onSurface.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(
+                                  math.max(r - 4, 0),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (separation == 'divider' && both > 0)
+                          Positioned(
+                            key: const ValueKey<String>('mergedDockDivider'),
+                            left: r,
+                            right: r,
+                            top: player - 0.5,
+                            height: 1,
+                            child: ColoredBox(
+                              color: cs.outlineVariant.withValues(
+                                alpha: 0.5 * both,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The player row of the merged object rises from behind the nav row: it is
+/// shifted down by the row's height while [presence] is 0 and clipped at its
+/// own bottom edge (the nav row's top), so it appears from under the bar and
+/// leaves the same way. Only the clip is switched off at rest.
+class _MergedRise extends StatelessWidget {
+  const new({required this.presence, required this.rise, required this.child});
+
+  final ValueListenable<double> presence;
+  final double rise;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: presence,
+      child: child,
+      builder: (context, p, child) => ClipRect(
+        clipBehavior: p >= 1 ? Clip.none : Clip.hardEdge,
+        child: Transform.translate(
+          offset: Offset(0, rise * (1 - p)),
+          child: child,
         ),
       ),
     );

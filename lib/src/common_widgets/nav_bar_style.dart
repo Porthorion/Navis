@@ -27,12 +27,23 @@ typedef NavBarGeometry = ({
 });
 
 /// The geometry of [style]. [gestureInset] is the system bottom inset the slot
-/// also covers (the home indicator or gesture area).
-NavBarGeometry navBarGeometry(NavBarStyle style, {double gestureInset = 0}) {
+/// also covers (the home indicator or gesture area). [iconsOnly] is the
+/// capsule's Icons Only label mode: 52 dp alone, 48 dp as the nav row of the
+/// merged object ([merged]) so the tabs keep 48 dp touch targets.
+NavBarGeometry navBarGeometry(
+  NavBarStyle style, {
+  double gestureInset = 0,
+  bool iconsOnly = false,
+  bool merged = false,
+}) {
   final (bar, side, clear) = switch (style) {
     NavBarStyle.iconOnly => (48.0, 0.0, 0.0),
     NavBarStyle.slim => (64.0, 0.0, 0.0),
-    NavBarStyle.capsule => (64.0, 12.0, 8.0),
+    NavBarStyle.capsule => (
+      iconsOnly ? (merged ? 48.0 : 52.0) : 64.0,
+      12.0,
+      8.0,
+    ),
   };
   return (
     barHeight: bar,

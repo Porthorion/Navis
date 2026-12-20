@@ -7,7 +7,7 @@ import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, ValueListenable, defaultTargetPlatform;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsService;
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +25,8 @@ import 'package:navis/src/common_widgets/star_button.dart'
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart'
+    show showsPlayerSeparationRow;
 import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/home_activity_scope.dart';
@@ -162,6 +164,12 @@ class _AppShellState extends ConsumerState<AppShell>
     duration: const Duration(milliseconds: 200),
   );
 
+  /// How far the merged object's player row is in (0 nav only, 1 playing): the
+  /// player host writes it from its ticker, the object's surface, page slot,
+  /// veil and notices read it. Seeded once from the first build.
+  final ValueNotifier<double> _dockPresence = ValueNotifier<double>(0);
+  bool _dockPresenceSeeded = false;
+
   /// Whether a vertical scroll may hide the bar (phone bar, setting on, no
   /// screen reader). Set by build, read by the scroll listener.
   bool _hideNavOnScroll = false;
@@ -275,6 +283,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _appNoticeController.dispose();
     _playerSheetProgress.dispose();
     _navHide.dispose();
+    _dockPresence.dispose();
     _nowPlayingArtworkFailedKey.dispose();
     _navExpandRequestNotifier.dispose();
     _librarySectionsFitSidebar.dispose();
@@ -1588,12 +1597,68 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           )
         : null;
+    // Settings, Search and the Downloads manager draw one card with the mini
+    // player under their bottom field (S-M1, DL1); the shell then makes its
+    // own card transparent. Only the compact phone layout draws it (wider
+    // pages have no card); Search then always, Settings and Downloads only in
+    // portrait, so the rest keep the shell's opaque card (UX-29).
+    final routePath = GoRouter.of(context).state.uri.path;
+    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    final oneDockRoute =
+        touchDock &&
+        !wideDock &&
+        adaptiveContext.adaptiveLayoutClass ==
+            AdaptiveLayoutClass.phoneCompact &&
+        (routePath == AppRoutes.search ||
+            (portrait &&
+                (routePath == AppRoutes.settings ||
+                    routePath == AppRoutes.downloadsManage)));
+    final mergedDock = showPlayer && oneDockRoute;
+    // Floating Capsule nav + Floating mini player on a phone: one object, the
+    // player row over the nav row (#1325). The same gate as the Player
+    // Separation setting, so the two never disagree. It wins over the one-dock
+    // pages above: they keep their own field card, without the player, above
+    // the object, so the object never splits when a tab opens Search.
+    final mergedObject =
+        navStyle != null &&
+        showsPlayerSeparationRow(
+          context,
+          navBarStyle: navStyle.name,
+          miniPlayerStyle: dockStyle.name,
+        );
+    final pageCardWithPlayer = mergedDock && !mergedObject;
+    // Floating Nav Labels: Icons Only drops the label row (52 dp alone, 48 dp
+    // as the merged nav row).
+    final navIconsOnly =
+        navStyle == NavBarStyle.capsule &&
+        ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+              ),
+            ) ==
+            'icons';
+    final mergedNavRow = mergedObject
+        ? navBarGeometry(
+            NavBarStyle.capsule,
+            iconsOnly: navIconsOnly,
+            merged: true,
+          ).barHeight
+        : 0.0;
     // Hide on Scroll rides the phone bar only, and never with a screen reader.
     final hideOnScroll = ref.watch(
       appSettingsProvider.select(
         (s) => s.asData?.value.navHideOnScroll ?? false,
       ),
     );
+    // The merged layout holds even with nothing playing: the object's surface
+    // then draws the nav-only capsule, so the player row can arrive into it.
+    // Only the arrival host drives it, and it is unmounted in the desktop and
+    // rail layouts: there the shell keeps it in step, so a rotation back finds
+    // no stale row.
+    if (!_dockPresenceSeeded || useDesktopShell || useRailNavigation) {
+      _dockPresenceSeeded = true;
+      _dockPresence.value = showPlayer ? 1 : 0;
+    }
     _hideNavOnScroll =
         navStyle != null &&
         hideOnScroll &&
@@ -1636,31 +1701,19 @@ class _AppShellState extends ConsumerState<AppShell>
       dockStyle,
       gestureFloor: dockFloor,
       paneWidth: wideDock ? screenWidth : null,
+      merged: mergedObject,
     );
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
-    final scrollUnder = touchDock && !dockStyle.isDocked && showPlayer;
+    // The merged object keeps its slot and veil while the player row leaves.
+    final scrollUnder =
+        touchDock &&
+        !dockStyle.isDocked &&
+        (showPlayer || (mergedObject && _dockPresence.value > 0));
     // The styled phone page runs behind the bar too (the capsule's side and
     // bottom gaps and a hidden bar must not show a blank band), so the bar is
     // part of the page's bottom padding instead of space beside the page.
     final underNav = navStyle != null && !dockStyle.isDocked;
-    // Settings, Search and the Downloads manager draw one card with the mini
-    // player under their bottom field (S-M1, DL1); the shell then makes its
-    // own card transparent. Only the compact phone layout draws it (wider
-    // pages have no card); Search then always, Settings and Downloads only in
-    // portrait, so the rest keep the shell's opaque card (UX-29).
-    final routePath = GoRouter.of(context).state.uri.path;
-    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
-    final mergedDock =
-        touchDock &&
-        showPlayer &&
-        !wideDock &&
-        adaptiveContext.adaptiveLayoutClass ==
-            AdaptiveLayoutClass.phoneCompact &&
-        (routePath == AppRoutes.search ||
-            (portrait &&
-                (routePath == AppRoutes.settings ||
-                    routePath == AppRoutes.downloadsManage)));
     final dockCardRadius = miniDockCardRadius(
       ref.watch(miniPlayerArtShapeProvider),
       dockGeometry.coverExtent,
@@ -2859,7 +2912,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                               child: _ScrollUnderInset(
                                                 slot: underNav
                                                     ? navInset +
-                                                          (scrollUnder
+                                                          (scrollUnder &&
+                                                                  !mergedObject
                                                               ? dockGeometry
                                                                     .slotHeight
                                                               : 0)
@@ -2867,9 +2921,28 @@ class _AppShellState extends ConsumerState<AppShell>
                                                     ? dockGeometry.slotHeight
                                                     : null,
                                                 navInset: navInset,
+                                                // The merged object's player row
+                                                // grows into the slot as it arrives.
+                                                presence: mergedObject
+                                                    ? _dockPresence
+                                                    : null,
+                                                presenceRow:
+                                                    dockGeometry.slotHeight,
                                                 frame: dockGeometry,
                                                 radius: dockCardRadius,
-                                                merged: mergedDock,
+                                                merged: pageCardWithPlayer,
+                                                // One-dock pages clear the whole
+                                                // merged object plus the usual gap.
+                                                // It follows the object's arrival
+                                                // and tuck, so it holds on these
+                                                // pages while the row leaves.
+                                                lift:
+                                                    oneDockRoute && mergedObject
+                                                    ? dockGeometry.slotHeight +
+                                                          8
+                                                    : 0,
+                                                tuck: _navHide,
+                                                tuckRow: mergedNavRow,
                                                 docked: dockStyle.isDocked,
                                                 // Pages clear a right system strip
                                                 // or a notch here, once; the player
@@ -2910,13 +2983,45 @@ class _AppShellState extends ConsumerState<AppShell>
                                                   'dockScrollUnderVeil',
                                                 ),
                                                 height: dockGeometry.slotHeight,
+                                                navRow: mergedNavRow,
                                                 bottomOffset: navInset,
+                                                presence: mergedObject
+                                                    ? _dockPresence
+                                                    : null,
+                                                tuck: mergedObject
+                                                    ? _navHide
+                                                    : null,
                                                 style: dockStyle,
                                                 gestureFloor: dockFloor,
                                                 wide: wideDock,
                                                 radius: dockCardRadius,
                                                 progress: _playerSheetProgress,
-                                                merged: mergedDock,
+                                                merged: pageCardWithPlayer,
+                                              ),
+                                            if (mergedObject)
+                                              _MergedDockSurface(
+                                                key: const ValueKey<String>(
+                                                  'mergedDockSurface',
+                                                ),
+                                                playerRow:
+                                                    dockGeometry.slotHeight,
+                                                navRow: mergedNavRow,
+                                                bottom: navInset - mergedNavRow,
+                                                slide: navInset,
+                                                presence: _dockPresence,
+                                                tuck: _navHide,
+                                                side: dockGeometry.side,
+                                                radius: dockCardRadius,
+                                                separation: ref.watch(
+                                                  appSettingsProvider.select(
+                                                    (s) =>
+                                                        s
+                                                            .asData
+                                                            ?.value
+                                                            .playerSeparation ??
+                                                        'none',
+                                                  ),
+                                                ),
                                               ),
                                           ],
                                         );
@@ -2949,6 +3054,8 @@ class _AppShellState extends ConsumerState<AppShell>
                         if (!useDesktopShell && !useRailNavigation)
                           _SlideUpPlayerTransition(
                             showPlayer: showPlayer,
+                            presence: _dockPresence,
+                            slide: !mergedObject,
                             child: FocusTraversalOrder(
                               order: const NumericFocusOrder(20),
                               child: Builder(
@@ -2965,8 +3072,25 @@ class _AppShellState extends ConsumerState<AppShell>
                                           !_KeyboardUp.of(sheetContext)) &&
                                       !(npOwnsQueue && showQueueOverlay),
                                   bottomInset: _BottomNavInset.of(sheetContext),
+                                  // Merged: the tuck gives up only the nav
+                                  // row, the player row rests at the object's
+                                  // bottom edge.
                                   bottomInsetGiven: navStyle == null
                                       ? null
+                                      : mergedObject
+                                      ? _navHide.drive(
+                                          Tween<double>(
+                                            begin: 0,
+                                            end:
+                                                mergedNavRow /
+                                                math.max(
+                                                  1.0,
+                                                  _BottomNavInset.of(
+                                                    sheetContext,
+                                                  ),
+                                                ),
+                                          ),
+                                        )
                                       : _navHide,
                                   collapsedInsets: dockStyle.isDocked
                                       ? EdgeInsets.zero
@@ -3006,48 +3130,57 @@ class _AppShellState extends ConsumerState<AppShell>
                                           folded:
                                               _KeyboardUp.of(sheetContext) &&
                                               !isExpanded,
-                                          instant: mergedDock,
-                                          child: MiniDockSeam(
-                                            merged: mergedDock,
-                                            child: _MiniPlayerStrip(
-                                              playback: playback,
-                                              // Bottom-nav tablets are below
-                                              // 840 dp: never the flat wide
-                                              // strip, skip buttons on the
-                                              // Floating card only.
-                                              flattenWideStyle: false,
-                                              wide: wideDock,
-                                              showSkipButtons:
-                                                  wideDock &&
-                                                  dockStyle ==
-                                                      MiniDockStyle.floating,
-                                              enableVerticalExpandGesture:
-                                                  false,
-                                              songTitle: songTitle,
-                                              songArtist: songArtist,
-                                              coverArtId: coverArtId,
-                                              coverArtUrl: coverArtUrl,
-                                              isExternalSource:
-                                                  isExternalSource,
-                                              isRadio: playback.isRadioMode,
-                                              radioArtUrl: playback
-                                                  .radioStation
-                                                  ?.nowPlayingArtUrl,
-                                              dockStyle: dockStyle,
-                                              progressStyle: dockProgress,
-                                              gestureFloor: dockFloor,
-                                              onTap: () {
-                                                // Dismiss keyboard before expanding.
-                                                NavService.dismissKeyboard(
-                                                  context,
-                                                );
-                                                ref
-                                                    .read(
-                                                      playerOverlayStackProvider
-                                                          .notifier,
-                                                    )
-                                                    .expand();
-                                              },
+                                          instant: pageCardWithPlayer,
+                                          child: _MergedRise(
+                                            presence: mergedObject
+                                                ? _dockPresence
+                                                : kAlwaysCompleteAnimation,
+                                            rise: dockGeometry.slotHeight,
+                                            child: MiniDockSeam(
+                                              merged:
+                                                  pageCardWithPlayer ||
+                                                  mergedObject,
+                                              child: _MiniPlayerStrip(
+                                                playback: playback,
+                                                // Bottom-nav tablets are below
+                                                // 840 dp: never the flat wide
+                                                // strip, skip buttons on the
+                                                // Floating card only.
+                                                flattenWideStyle: false,
+                                                wide: wideDock,
+                                                showSkipButtons:
+                                                    wideDock &&
+                                                    dockStyle ==
+                                                        MiniDockStyle.floating,
+                                                enableVerticalExpandGesture:
+                                                    false,
+                                                songTitle: songTitle,
+                                                songArtist: songArtist,
+                                                coverArtId: coverArtId,
+                                                coverArtUrl: coverArtUrl,
+                                                isExternalSource:
+                                                    isExternalSource,
+                                                isRadio: playback.isRadioMode,
+                                                radioArtUrl: playback
+                                                    .radioStation
+                                                    ?.nowPlayingArtUrl,
+                                                dockStyle: dockStyle,
+                                                progressStyle: dockProgress,
+                                                gestureFloor: dockFloor,
+                                                merged: mergedObject,
+                                                onTap: () {
+                                                  // Dismiss keyboard before expanding.
+                                                  NavService.dismissKeyboard(
+                                                    context,
+                                                  );
+                                                  ref
+                                                      .read(
+                                                        playerOverlayStackProvider
+                                                            .notifier,
+                                                      )
+                                                      .expand();
+                                                },
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -3297,33 +3430,46 @@ class _AppShellState extends ConsumerState<AppShell>
                           ),
                         // Built under the bottom-nav inset scope, which the notice reads.
                         Builder(
-                          builder: (context) => AppNoticeHost(
-                            controller: _appNoticeController,
-                            topOffset: 12,
-                            // Desktop pages put their titles and actions at
-                            // the top; rest notices above the player bar.
-                            // A phone rests them 8 above the dock (or the
-                            // navigation bar when nothing plays); the
-                            // expanded player covers both, so top.
-                            bottomOffset: useDesktopShell
-                                ? (!isMiniPlayerMode
-                                      // The bar slides away under the stage,
-                                      // so notices rest at the window bottom.
-                                      ? (desktopStage != null
-                                                ? 0
-                                                : DesktopPlaybackProgress.playerHeight(
-                                                    context,
-                                                  )) +
-                                            12
-                                      : null)
-                                : hasBottomNav && !(showPlayer && isExpanded)
-                                ? _BottomNavInset.of(context) +
-                                      (showPlayer && touchDock
-                                          ? dockGeometry.slotHeight -
-                                                dockGeometry.top
-                                          : 0) +
-                                      8
-                                : null,
+                          builder: (context) => AnimatedBuilder(
+                            // The merged object's height follows its arrival
+                            // and the Hide on Scroll tuck.
+                            animation: Listenable.merge(<Listenable>[
+                              _dockPresence,
+                              _navHide,
+                            ]),
+                            builder: (context, _) => AppNoticeHost(
+                              controller: _appNoticeController,
+                              topOffset: 12,
+                              // Desktop pages put their titles and actions at
+                              // the top; rest notices above the player bar.
+                              // A phone rests them 8 above the dock (or the
+                              // navigation bar when nothing plays); the
+                              // expanded player covers both, so top.
+                              bottomOffset: useDesktopShell
+                                  ? (!isMiniPlayerMode
+                                        // The bar slides away under the stage,
+                                        // so notices rest at the window bottom.
+                                        ? (desktopStage != null
+                                                  ? 0
+                                                  : DesktopPlaybackProgress.playerHeight(
+                                                      context,
+                                                    )) +
+                                              12
+                                        : null)
+                                  : hasBottomNav && !(showPlayer && isExpanded)
+                                  ? _BottomNavInset.of(context) +
+                                        (mergedObject
+                                            ? _dockPresence.value *
+                                                  (dockGeometry.slotHeight -
+                                                      mergedNavRow *
+                                                          _navHide.value)
+                                            : showPlayer && touchDock
+                                            ? dockGeometry.slotHeight -
+                                                  dockGeometry.top
+                                            : 0) +
+                                        8
+                                  : null,
+                            ),
                           ),
                         ),
                       ],
@@ -3336,21 +3482,28 @@ class _AppShellState extends ConsumerState<AppShell>
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
                           scrollHide: navStyle == null ? null : _navHide,
-                          child: ShellNavBar(
-                            style: navStyle,
-                            shape: ref.watch(miniPlayerArtShapeProvider),
-                            selectedIndex: selectedIndex,
-                            onSelected: onDestinationSelected,
-                            destinations: <NavigationDestination>[
-                              for (var i = 0; i < 4; i++)
-                                NavigationDestination(
-                                  icon: Icon(railDestinations[i].icon),
-                                  selectedIcon: Icon(
-                                    railDestinations[i].selectedIcon,
+                          // Merged: the object's surface is the capsule, so
+                          // the bar paints no card of its own.
+                          child: MiniDockSeam(
+                            merged: mergedObject,
+                            child: ShellNavBar(
+                              style: navStyle,
+                              shape: ref.watch(miniPlayerArtShapeProvider),
+                              iconsOnly: navIconsOnly,
+                              merged: mergedObject,
+                              selectedIndex: selectedIndex,
+                              onSelected: onDestinationSelected,
+                              destinations: <NavigationDestination>[
+                                for (var i = 0; i < 4; i++)
+                                  NavigationDestination(
+                                    icon: Icon(railDestinations[i].icon),
+                                    selectedIcon: Icon(
+                                      railDestinations[i].selectedIcon,
+                                    ),
+                                    label: railDestinations[i].label,
                                   ),
-                                  label: railDestinations[i].label,
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                 ),

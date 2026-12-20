@@ -144,6 +144,8 @@ class AppSettingsModel {
     this.nowPlayingLayout = 'coverFirst',
     this.miniPlayerStyle = 'floating',
     this.navBarStyle = 'capsule',
+    this.playerSeparation = 'none',
+    this.floatingNavLabels = 'labels',
     this.navHideOnScroll = false,
     this.showRemoteSearchResults = true,
     this.mutedNotices = const {AppNoticeCategory.downloadComplete},
@@ -272,6 +274,8 @@ class AppSettingsModel {
       nowPlayingLayout = 'coverFirst',
       miniPlayerStyle = 'floating',
       navBarStyle = 'capsule',
+      playerSeparation = 'none',
+      floatingNavLabels = 'labels',
       navHideOnScroll = false,
       showRemoteSearchResults = true,
       mutedNotices = const {AppNoticeCategory.downloadComplete},
@@ -483,6 +487,13 @@ class AppSettingsModel {
   /// Only.
   static const navBarStyles = ['capsule', 'slim', 'iconOnly'];
 
+  /// How the merged nav bar and mini player separate their two rows (only
+  /// where the merge holds), default first: None, Divider, Plate.
+  static const playerSeparations = ['none', 'divider', 'plate'];
+
+  /// Floating Capsule nav label modes, default first: With Labels, Icons Only.
+  static const floatingNavLabelModes = ['labels', 'icons'];
+
   /// Mini player progress displays, default first: Ring around Play, Edge
   /// Line, Fill, Cover Ring, Off.
   static const miniPlayerProgressStyles = [
@@ -519,6 +530,12 @@ class AppSettingsModel {
 
   /// One of [navBarStyles].
   final String navBarStyle;
+
+  /// One of [playerSeparations].
+  final String playerSeparation;
+
+  /// One of [floatingNavLabelModes].
+  final String floatingNavLabels;
 
   /// Hide the phone nav bar while scrolling down.
   final bool navHideOnScroll;
@@ -731,6 +748,8 @@ class AppSettingsModel {
     String? nowPlayingLayout,
     String? miniPlayerStyle,
     String? navBarStyle,
+    String? playerSeparation,
+    String? floatingNavLabels,
     bool? navHideOnScroll,
     bool? showRemoteSearchResults,
     Set<AppNoticeCategory>? mutedNotices,
@@ -917,6 +936,8 @@ class AppSettingsModel {
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
+      playerSeparation: playerSeparation ?? this.playerSeparation,
+      floatingNavLabels: floatingNavLabels ?? this.floatingNavLabels,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
       showRemoteSearchResults:
           showRemoteSearchResults ?? this.showRemoteSearchResults,

@@ -2970,6 +2970,29 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
   player to the gesture floor. A location change (tab, push, pop), expanding the
   player, the setting going off and reaching the page top show the bar again.
+- **Player Separation (#1325, schema 134).** `playerSeparation` (`none` default,
+  `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
+  nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and
+  exists only where the merge holds: phone bottom-nav shell, Floating Capsule nav
+  and Floating mini player (`showsPlayerSeparationRow`, one gate next to
+  `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
+  Looks.
+- **Merged nav and mini player (#1325).** On a phone with the Floating Capsule nav and
+  the Floating mini player, `app_shell.dart` draws one surface (`_MergedDockSurface`):
+  the player row (64 dp) above the nav row, split by `playerSeparation`. The layout
+  holds with nothing playing, where the surface is the nav-only capsule. The shell
+  owns `_dockPresence` (0..1, written by `_SlideUpPlayerTransition`) and the page
+  slot, veil and notices follow it. Hide on Scroll (`_navHide`) tucks the nav row and
+  keeps the player row at the object's bottom; the keyboard hides the whole object;
+  Reduce Motion makes arrival, departure and tuck instant. Compact mini player, tablet
+  and desktop keep the split bar and strip.
+- **Floating Nav Labels (#1325, schema 134).** `floatingNavLabels` (`labels` default,
+  `icons`; column `floating_nav_labels`, added by the same `from133To134`) drops the
+  Floating Capsule's labels for the Icon Only dot. `navBarGeometry(capsule,
+  iconsOnly:, merged:)`: bar 64 dp with labels, 52 dp Icons Only alone, 48 dp as the
+  merged nav row (object 64 + 48 = 112, tabs keep 48 dp targets). Row only with the
+  capsule nav on a phone (`showsFloatingNavLabelsRow`; search availability
+  `capsuleNav`). Layout only, not in Looks.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure

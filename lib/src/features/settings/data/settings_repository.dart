@@ -506,6 +506,14 @@ class SettingsRepository {
         row.miniPlayerStyle,
       ),
       navBarStyle: _choice(row.navBarStyle, AppSettingsModel.navBarStyles),
+      playerSeparation: _choice(
+        row.playerSeparation,
+        AppSettingsModel.playerSeparations,
+      ),
+      floatingNavLabels: _choice(
+        row.floatingNavLabels,
+        AppSettingsModel.floatingNavLabelModes,
+      ),
       navHideOnScroll: row.navHideOnScroll,
       showRemoteSearchResults: row.showRemoteSearchResults,
       mutedNotices: AppSettingsModel.mutedNoticesFromStored(row.mutedNotices),

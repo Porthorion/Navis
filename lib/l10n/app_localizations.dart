@@ -1318,6 +1318,18 @@ abstract class AppLocalizations {
   /// **'dock floating compact mini player'**
   String get settingsSearchKeywordsMiniPlayerStyle;
 
+  /// No description provided for @settingsSearchKeywordsPlayerSeparation.
+  ///
+  /// In en, this message translates to:
+  /// **'merged mini player nav bar divider plate none line separator floating capsule'**
+  String get settingsSearchKeywordsPlayerSeparation;
+
+  /// No description provided for @settingsSearchKeywordsFloatingNavLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'floating capsule navigation bar labels icons only text tabs dot'**
+  String get settingsSearchKeywordsFloatingNavLabels;
+
   /// No description provided for @settingsSearchKeywordsNavBarStyle.
   ///
   /// In en, this message translates to:
@@ -9596,6 +9608,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A floating capsule. The page scrolls visibly around it.'**
   String get appearanceNavBarStyleCapsuleSub;
+
+  /// No description provided for @appearancePlayerSeparationLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Player Separation'**
+  String get appearancePlayerSeparationLabel;
+
+  /// No description provided for @appearancePlayerSeparationSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How the mini player and the nav bar divide the merged floating bar.'**
+  String get appearancePlayerSeparationSub;
+
+  /// No description provided for @appearancePlayerSeparationDivider.
+  ///
+  /// In en, this message translates to:
+  /// **'Divider'**
+  String get appearancePlayerSeparationDivider;
+
+  /// No description provided for @appearancePlayerSeparationPlate.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate'**
+  String get appearancePlayerSeparationPlate;
+
+  /// No description provided for @appearancePlayerSeparationNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get appearancePlayerSeparationNone;
+
+  /// No description provided for @appearanceFloatingNavLabelsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating Nav Labels'**
+  String get appearanceFloatingNavLabelsLabel;
+
+  /// No description provided for @appearanceFloatingNavLabelsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a label under every tab, or only the icons with a dot under the current one.'**
+  String get appearanceFloatingNavLabelsSub;
+
+  /// No description provided for @appearanceFloatingNavLabelsLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'With Labels'**
+  String get appearanceFloatingNavLabelsLabels;
+
+  /// No description provided for @appearanceFloatingNavLabelsIcons.
+  ///
+  /// In en, this message translates to:
+  /// **'Icons Only'**
+  String get appearanceFloatingNavLabelsIcons;
 
   /// No description provided for @appearanceWaveformSeekBarLabel.
   ///

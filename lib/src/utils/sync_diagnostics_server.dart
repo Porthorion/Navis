@@ -882,6 +882,8 @@ class SyncDiagnosticsServer {
           final miniPlayerProgress = body['miniPlayerProgress'];
           final navBarStyle = body['navBarStyle'];
           final navHideOnScroll = body['navHideOnScroll'];
+          final playerSeparation = body['playerSeparation'];
+          final floatingNavLabels = body['floatingNavLabels'];
           final showRemoteSearchResults = body['showRemoteSearchResults'];
           final mutedNotices = body['mutedNotices'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
@@ -909,6 +911,8 @@ class SyncDiagnosticsServer {
             'miniPlayerStyle': AppSettingsModel.miniPlayerStyles,
             'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
             'navBarStyle': AppSettingsModel.navBarStyles,
+            'playerSeparation': AppSettingsModel.playerSeparations,
+            'floatingNavLabels': AppSettingsModel.floatingNavLabelModes,
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
@@ -1056,6 +1060,8 @@ class SyncDiagnosticsServer {
                   'miniPlayerProgress',
                   'navBarStyle',
                   'navHideOnScroll',
+                  'playerSeparation',
+                  'floatingNavLabels',
                   'showRemoteSearchResults',
                   'mutedNotices',
                   'desktopSidePanelOpen',
@@ -1184,6 +1190,12 @@ class SyncDiagnosticsServer {
           }
           if (navBarStyle is String) {
             await dao.updateNavBarStyle(navBarStyle);
+          }
+          if (playerSeparation is String) {
+            await dao.updatePlayerSeparation(playerSeparation);
+          }
+          if (floatingNavLabels is String) {
+            await dao.updateFloatingNavLabels(floatingNavLabels);
           }
           if (navHideOnScroll is bool) {
             await dao.updateNavHideOnScroll(navHideOnScroll);
@@ -1333,6 +1345,8 @@ class SyncDiagnosticsServer {
           'miniPlayerProgress': model.miniPlayerProgress,
           'navBarStyle': model.navBarStyle,
           'navHideOnScroll': model.navHideOnScroll,
+          'playerSeparation': model.playerSeparation,
+          'floatingNavLabels': model.floatingNavLabels,
           'showRemoteSearchResults': model.showRemoteSearchResults,
           'remoteCatalogueSeen': remoteCatalogueSeen,
           'mutedNotices': [for (final c in model.mutedNotices) c.name],

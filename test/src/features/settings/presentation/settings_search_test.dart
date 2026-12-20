@@ -15,6 +15,8 @@ List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
   bool touchDock = true,
   bool phoneNav = true,
+  bool playerMerge = true,
+  bool capsuleNav = true,
   bool desktop = false,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
@@ -37,6 +39,8 @@ List<SettingsSearchEntry> _entries(
   _l10n,
   touchDock: touchDock,
   phoneNav: phoneNav,
+  playerMerge: playerMerge,
+  capsuleNav: capsuleNav,
   desktop: desktop,
 );
 
@@ -98,12 +102,41 @@ void main() {
     );
   });
 
+  test('Player Separation is found only while the merge gate holds', () {
+    expect(
+      searchSettings('player separation', _entries(_phone)).first.entry.item,
+      SettingsSearchItem.playerSeparation,
+    );
+    expect(
+      searchSettings(
+        'player separation',
+        _entries(_phone, playerMerge: false),
+      ).where((h) => h.entry.item == SettingsSearchItem.playerSeparation),
+      isEmpty,
+    );
+  });
+
+  test('Floating Nav Labels is found only on the capsule nav', () {
+    expect(
+      searchSettings('icons only', _entries(_phone)).map((h) => h.entry.item),
+      contains(SettingsSearchItem.floatingNavLabels),
+    );
+    expect(
+      searchSettings(
+        'floating nav labels',
+        _entries(_phone, capsuleNav: false),
+      ).where((h) => h.entry.item == SettingsSearchItem.floatingNavLabels),
+      isEmpty,
+    );
+  });
+
   test('capsule finds Nav Bar Style on phone navs only', () {
     expect(
       searchSettings('capsule', _entries(_phone)).first.entry.item,
       isIn(<SettingsSearchItem>[
         SettingsSearchItem.navBarStyle,
         SettingsSearchItem.miniPlayerArtShape,
+        SettingsSearchItem.floatingNavLabels,
       ]),
     );
     expect(

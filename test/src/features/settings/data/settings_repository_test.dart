@@ -148,6 +148,24 @@ void main() {
         expect(nav.navHideOnScroll, isTrue);
         await dao.updateNavBarStyle('hexagon');
         expect((await repository.getSettings()).navBarStyle, 'capsule');
+        // Player separation: stored, read back, unknown reads as None.
+        expect(initial.playerSeparation, 'none');
+        expect(AppSettingsModel.playerSeparations, [
+          'none',
+          'divider',
+          'plate',
+        ]);
+        await dao.updatePlayerSeparation('plate');
+        expect((await repository.getSettings()).playerSeparation, 'plate');
+        await dao.updatePlayerSeparation('glow');
+        expect((await repository.getSettings()).playerSeparation, 'none');
+        // Floating nav labels: stored, read back, unknown reads as labels.
+        expect(initial.floatingNavLabels, 'labels');
+        expect(AppSettingsModel.floatingNavLabelModes, ['labels', 'icons']);
+        await dao.updateFloatingNavLabels('icons');
+        expect((await repository.getSettings()).floatingNavLabels, 'icons');
+        await dao.updateFloatingNavLabels('words');
+        expect((await repository.getSettings()).floatingNavLabels, 'labels');
         // Waveform seek bar: defaults, stored, unknown keys read as defaults.
         expect(nav.waveformSeekBar, 'wifi');
         expect(nav.waveformStyle, 'bars');

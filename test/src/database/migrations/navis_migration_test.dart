@@ -4577,6 +4577,65 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('133 to 134 player separation and nav labels', () {
+    Future<File> fixture133({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v134_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN player_separation');
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN floating_nav_labels',
+          );
+        }
+        raw.execute('PRAGMA user_version = 133');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get None and With Labels', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'none');
+      expect(settings.floatingNavLabels, 'labels');
+    });
+
+    test('upgrading adds the column as None, keeps values', () async {
+      final db = createTestDatabase(file: await fixture133());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'none');
+      expect(settings.floatingNavLabels, 'labels');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, 134);
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture133(dropColumn: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updatePlayerSeparation('plate');
+      await db.appSettingsDao.updateFloatingNavLabels('icons');
+      await db.from133To134(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'plate');
+      expect(settings.floatingNavLabels, 'icons');
+    });
+  }, skip: !sqliteAvailable);
+
   group('132 to 133 waveform seek bar settings', () {
     const columns = [
       'waveform_seek_bar',
@@ -4635,7 +4694,6 @@ CREATE TABLE scrobble_queue (
           ),
           NavisDatabase.currentSchemaVersion,
         );
-        expect(NavisDatabase.currentSchemaVersion, 133);
       },
     );
 

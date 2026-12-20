@@ -15,6 +15,8 @@ class ShellNavBar extends StatelessWidget {
   const new({
     required this.style,
     required this.shape,
+    this.iconsOnly = false,
+    this.merged = false,
     required this.selectedIndex,
     required this.destinations,
     required this.onSelected,
@@ -25,6 +27,12 @@ class ShellNavBar extends StatelessWidget {
 
   /// Floating Shape key: the capsule's corners.
   final String shape;
+
+  /// The capsule's Icons Only label mode ([NavBarStyle.iconOnly] always is).
+  final bool iconsOnly;
+
+  /// Drawn as the nav row of the merged object (see [navBarGeometry]).
+  final bool merged;
   final int selectedIndex;
   final List<NavigationDestination> destinations;
   final ValueChanged<int> onSelected;
@@ -47,16 +55,23 @@ class ShellNavBar extends StatelessWidget {
         destinations: destinations,
       );
     }
-    final geometry = navBarGeometry(style);
+    final noLabels =
+        style == NavBarStyle.iconOnly ||
+        (style == NavBarStyle.capsule && iconsOnly);
+    final geometry = navBarGeometry(
+      style,
+      iconsOnly: iconsOnly,
+      merged: merged,
+    );
     final bar = NavigationBar(
       animationDuration: motion,
       height: geometry.barHeight,
       selectedIndex: selectedIndex,
-      labelBehavior: style == NavBarStyle.iconOnly
+      labelBehavior: noLabels
           ? NavigationDestinationLabelBehavior.alwaysHide
           : NavigationDestinationLabelBehavior.alwaysShow,
       onDestinationSelected: onSelected,
-      destinations: style == NavBarStyle.iconOnly
+      destinations: noLabels
           ? <NavigationDestination>[
               for (final d in destinations)
                 NavigationDestination(

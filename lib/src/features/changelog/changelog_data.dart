@@ -246,6 +246,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'On phones the Floating Capsule bar and the Floating mini player now merge into one piece: the player sits above the tabs and they slide, hide and appear together. Player Separation in Settings > Appearance > Layout > Navigation sets how the two rows divide: None (default), a Divider line or a Plate behind the player. With Hide on Scroll on, scrolling down tucks the tabs away and the player stays. Floating Nav Labels lets the capsule show icons only, with a small dot under the active tab.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Downloaded page matches the other Library pages: Play, Shuffle and search sit in the toolbar, the count line (songs and size) opens the storage breakdown with the free space, rows use the same layout as Albums, and desktop shows a table with Format, Size and Time, with a More button on hover.',
         type: ChangelogEntryType.improvement,
       ),

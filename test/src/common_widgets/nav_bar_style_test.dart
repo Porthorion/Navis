@@ -27,6 +27,19 @@ void main() {
     expect((cap.side, cap.bottomClear), (12.0, 8.0));
   });
 
+  test('capsule Icons Only: 52 dp alone, 48 dp as the merged nav row', () {
+    final alone = navBarGeometry(NavBarStyle.capsule, iconsOnly: true);
+    expect((alone.barHeight, alone.slotHeight), (52.0, 60.0));
+    final merged = navBarGeometry(
+      NavBarStyle.capsule,
+      iconsOnly: true,
+      merged: true,
+    );
+    expect((merged.barHeight, merged.slotHeight), (48.0, 56.0));
+    // The other styles ignore the label mode.
+    expect(navBarGeometry(NavBarStyle.slim, iconsOnly: true).barHeight, 64);
+  });
+
   test('the gesture inset adds to the slot of every style', () {
     for (final style in NavBarStyle.values) {
       final none = navBarGeometry(style);
