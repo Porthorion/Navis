@@ -6127,6 +6127,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Long titles keep tags like (Remastered) or (Radio Edit) whole and shorten the name instead.';
 
   @override
+  String get interfaceSearchHeading => 'Search';
+
+  @override
+  String get searchShowRemoteResultsLabel => 'Show Remote Results';
+
+  @override
+  String get searchShowRemoteResultsSub =>
+      'Include songs, albums and artists from your server\'s remote catalogue in Search.';
+
+  @override
+  String get settingsSearchKeywordsShowRemoteResults =>
+      'search remote results catalogue external octo-fiesta deezer hide';
+
+  @override
   String get interfaceSongTitlesHeading => 'Song Titles';
 
   @override

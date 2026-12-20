@@ -9,6 +9,8 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/features/search/presentation/search_controller_provider.dart'
+    show remoteCatalogueSeenProvider;
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
@@ -556,6 +558,8 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             fastSeek: navisFastSeekSupported(),
             mobileData: !isDesktopRuntime,
             customFolder: !ref.watch(downloadsInFilesAppProvider),
+            remoteCatalogue:
+                ref.watch(remoteCatalogueSeenProvider).asData?.value ?? false,
             // Saved presets come from the controller the EQ screen reads;
             // it is not started where the Equalizer page is not listed.
             savedEqPresets:

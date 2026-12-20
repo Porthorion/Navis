@@ -145,6 +145,7 @@ class AppSettingsModel {
     this.miniPlayerStyle = 'floating',
     this.navBarStyle = 'capsule',
     this.navHideOnScroll = false,
+    this.showRemoteSearchResults = true,
     this.mutedNotices = const {AppNoticeCategory.downloadComplete},
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
@@ -267,6 +268,7 @@ class AppSettingsModel {
       miniPlayerStyle = 'floating',
       navBarStyle = 'capsule',
       navHideOnScroll = false,
+      showRemoteSearchResults = true,
       mutedNotices = const {AppNoticeCategory.downloadComplete},
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
@@ -509,6 +511,9 @@ class AppSettingsModel {
   /// Hide the phone nav bar while scrolling down.
   final bool navHideOnScroll;
 
+  /// Search shows the server's remote-catalogue results.
+  final bool showRemoteSearchResults;
+
   /// Notice categories that stay silent (Settings > Notifications).
   final Set<AppNoticeCategory> mutedNotices;
 
@@ -702,6 +707,7 @@ class AppSettingsModel {
     String? miniPlayerStyle,
     String? navBarStyle,
     bool? navHideOnScroll,
+    bool? showRemoteSearchResults,
     Set<AppNoticeCategory>? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
@@ -882,6 +888,8 @@ class AppSettingsModel {
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+      showRemoteSearchResults:
+          showRemoteSearchResults ?? this.showRemoteSearchResults,
       mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,

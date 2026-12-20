@@ -1080,5 +1080,275 @@ void main() {
         expect(result.result.songs, isEmpty);
       },
     );
+
+    group('Show Remote Results (#1362)', () {
+      const mixed = SearchResult3(
+        artists: <Artist>[
+          Artist(id: 'ar-local', name: 'Cache Band'),
+          Artist(id: 'ar-ext', name: 'Cache Remote', isExternal: true),
+        ],
+        albums: <Album>[
+          Album(id: 'al-local', name: 'Cache Album'),
+          Album(id: 'ext-deezer-album-1', name: 'Cache Remote Album'),
+        ],
+        songs: <Song>[
+          Song(id: 'so-local', title: 'Cache Song'),
+          Song(id: 'remote-9', title: 'Cache Remote Song'),
+          Song(id: 'so-flagged', title: 'Cache Flagged', isExternal: true),
+        ],
+      );
+
+      Future<
+        ({
+          NavisDatabase database,
+          ProviderContainer container,
+          List<SearchResultsState> emissions,
+          List<_Search3Call> calls,
+        })
+      >
+      start({
+        required bool show,
+        SearchResult3 server = mixed,
+        SearchResultType? filter,
+        String query = 'Cache',
+        IntegrationPolicy policy = const IntegrationPolicy.denyAll(),
+        _FakeDeezerCatalog? catalog,
+        Future<void> Function(NavisDatabase database)? seed,
+      }) async {
+        final database = createTestDatabase();
+        await database.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: 'https://example.com',
+            username: 'alice',
+            apiVersion: '1.16.1',
+          ),
+        );
+        await database.appSettingsDao.updateShowRemoteSearchResults(
+          enabled: show,
+        );
+        await seed?.call(database);
+        final calls = <_Search3Call>[];
+        final container = _createContainer(
+          database,
+          policy: policy,
+          api: _FakeSearchApiClient((call) async {
+            calls.add(call);
+            return server;
+          }),
+          overrides: <Override>[
+            if (catalog != null)
+              deezerCatalogProvider.overrideWithValue(catalog),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+        });
+        final emissions = <SearchResultsState>[];
+        final subscription = _listenToSearch(container, emissions);
+        addTearDown(subscription.close);
+        if (filter != null) {
+          container.read(searchFilterProvider.notifier).select(filter);
+        }
+        // The stored switch is loaded before typing, as in the app.
+        final settings = container.listen(appSettingsProvider, (_, _) {});
+        addTearDown(settings.close);
+        await container.read(appSettingsProvider.future);
+        container.read(searchQueryProvider.notifier).submit(query);
+        await _waitForEmissions(emissions, 2);
+        return (
+          database: database,
+          container: container,
+          emissions: emissions,
+          calls: calls,
+        );
+      }
+
+      List<String> ids(SearchResult3 r) => [
+        ...r.artists.map((a) => a.id),
+        ...r.albums.map((a) => a.id),
+        ...r.songs.map((s) => s.id),
+      ];
+
+      test('off hides remote artists, albums and songs, keeps local', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(
+          show: false,
+          seed: (db) =>
+              _insertSong(db, id: 'cached-song', title: 'Cache Cached'),
+        );
+        expect(
+          ids(run.emissions.last.result),
+          unorderedEquals(<String>[
+            'ar-local',
+            'al-local',
+            'cached-song',
+            'so-local',
+          ]),
+        );
+      });
+
+      test('on leaves every result in place', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(show: true);
+        expect(ids(run.emissions.last.result), hasLength(7));
+      });
+
+      test(
+        'off with an ext- id and no isExternal flag is still hidden',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(
+            show: false,
+            server: const SearchResult3(
+              albums: <Album>[
+                Album(id: 'ext-deezer-album-1', name: 'Cache A'),
+                Album(id: 'al-local', name: 'Cache B'),
+              ],
+            ),
+          );
+          expect(ids(run.emissions.last.result), <String>['al-local']);
+        },
+      );
+
+      test('a remote row stored in the local library is hidden too', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(
+          show: false,
+          server: const SearchResult3(),
+          seed: (db) async {
+            await db
+                .into(db.songsTable)
+                .insert(
+                  SongsTableCompanion.insert(
+                    id: 'ext-deezer-song-5',
+                    title: 'Cache Stored Remote',
+                    isExternal: const Value(true),
+                  ),
+                );
+          },
+        );
+        expect(run.emissions.last.result.songs, isEmpty);
+      });
+
+      test(
+        'off asks for a larger page and still returns 20 per type',
+        () async {
+          if (!sqliteAvailable) return;
+          final many = SearchResult3(
+            songs: <Song>[
+              for (var i = 0; i < 30; i++)
+                Song(id: 'ext-s$i', title: 'Cache Remote $i'),
+              for (var i = 0; i < 30; i++)
+                Song(id: 'so$i', title: 'Cache Local $i'),
+            ],
+          );
+          final off = await start(show: false, server: many);
+          expect(off.calls.single.songCount, 60);
+          expect(off.calls.single.artistCount, 60);
+          expect(off.emissions.last.result.songs, hasLength(20));
+          expect(
+            off.emissions.last.result.songs.every((s) => s.id.startsWith('so')),
+            isTrue,
+          );
+        },
+      );
+
+      test('on keeps asking for 20', () async {
+        if (!sqliteAvailable) return;
+        final on = await start(show: true);
+        expect(on.calls.single.songCount, 20);
+      });
+
+      test(
+        'off with Deezer hits adds no remote artist, no remote top result',
+        () async {
+          if (!sqliteAvailable) return;
+          const onlyRemote = SearchResult3(
+            songs: <Song>[
+              Song(id: 'ext-deezer-song-1', title: 'Nine', isExternal: true),
+            ],
+          );
+          final catalog = _FakeDeezerCatalog(
+            artists: const [DeezerArtist(id: 77, name: 'Nine Inch Nails')],
+          );
+          final run = await start(
+            show: false,
+            server: onlyRemote,
+            query: 'nin',
+            policy: const IntegrationPolicy(),
+            catalog: catalog,
+          );
+          expect(ids(run.emissions.last.result), isEmpty);
+          expect(run.emissions.last.topResults, isEmpty);
+        },
+      );
+
+      test(
+        'off hides a cached remote artist that a Deezer hit would re-add',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(
+            show: false,
+            server: const SearchResult3(
+              songs: <Song>[Song(id: 'so-local', title: 'Zzq Song')],
+            ),
+            query: 'zzq',
+            policy: const IntegrationPolicy(),
+            catalog: _FakeDeezerCatalog(
+              artists: const [DeezerArtist(id: 77, name: 'Zzyzx Remote Band')],
+            ),
+            seed: (db) => db
+                .into(db.artistsTable)
+                .insert(
+                  ArtistsTableCompanion.insert(
+                    id: 'ext-deezer-artist-77',
+                    name: 'Zzyzx Remote Band',
+                    isExternal: const Value(true),
+                  ),
+                ),
+          );
+          expect(run.emissions.last.result.artists, isEmpty);
+          expect(run.emissions.last.topResults, isEmpty);
+        },
+      );
+
+      test('Artists filter is filtered as well', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(show: false, filter: SearchResultType.artists);
+        expect(ids(run.emissions.last.result), <String>['ar-local']);
+      });
+
+      test(
+        'a result with a remote item sets the seen flag, even when off',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(show: false);
+          final row = await run.database.serverDao.getActiveServer();
+          expect(row!.remoteCatalogueSeen, isTrue);
+        },
+      );
+
+      test('an all-local result leaves the seen flag alone', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(
+          show: true,
+          server: const SearchResult3(
+            songs: <Song>[Song(id: 'so-local', title: 'Cache Song')],
+          ),
+        );
+        final row = await run.database.serverDao.getActiveServer();
+        expect(row!.remoteCatalogueSeen, isFalse);
+        final sub = run.container.listen(
+          remoteCatalogueSeenProvider,
+          (_, _) {},
+        );
+        addTearDown(sub.close);
+        expect(
+          await run.container.read(remoteCatalogueSeenProvider.future),
+          isFalse,
+        );
+      });
+    });
   });
 }

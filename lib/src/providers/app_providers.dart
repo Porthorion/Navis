@@ -822,6 +822,14 @@ final showGenresPageProvider = Provider<bool>((ref) {
   return settings.showGenresPage;
 });
 
+/// Whether Search shows the server's remote-catalogue results (default on).
+final showRemoteSearchResultsProvider = Provider<bool>((ref) {
+  final settings =
+      ref.watch(appSettingsProvider).asData?.value ??
+      const AppSettingsModel.defaults();
+  return settings.showRemoteSearchResults;
+});
+
 final showLikedPageProvider = Provider<bool>((ref) {
   final settings =
       ref.watch(appSettingsProvider).asData?.value ??

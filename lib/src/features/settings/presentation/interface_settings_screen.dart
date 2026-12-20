@@ -18,6 +18,8 @@ import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
+import 'package:navis/src/features/search/presentation/search_controller_provider.dart'
+    show remoteCatalogueSeenProvider;
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -331,6 +333,32 @@ class _InterfaceSettingsScreenState
           ],
         ],
       ),
+      // Offered once a search on this server has returned a remote item.
+      if (ref.watch(remoteCatalogueSeenProvider).asData?.value ?? false)
+        PreviewSection(
+          label: l10n.interfaceSearchHeading,
+          stage: const SongTitlesPreviewStage(),
+          children: <Widget>[
+            AppearanceHeading(
+              title: l10n.interfaceSearchHeading,
+              level: AppearanceHeadingLevel.section,
+            ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.showRemoteResults,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('showRemoteResultsSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.searchShowRemoteResultsLabel),
+                subtitle: Text(l10n.searchShowRemoteResultsSub),
+                value: ref.watch(showRemoteSearchResultsProvider),
+                onChanged: (enabled) => ref
+                    .read(navisDatabaseProvider)
+                    .appSettingsDao
+                    .updateShowRemoteSearchResults(enabled: enabled),
+              ),
+            ),
+          ],
+        ),
     ];
 
     return Scaffold(
