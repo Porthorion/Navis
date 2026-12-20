@@ -517,8 +517,9 @@ class _DockVeil extends StatelessWidget {
     final presence = this.presence;
     final tuck = this.tuck;
     if (presence == null) {
-      if (tuck == null)
+      if (tuck == null) {
         return _placed(context, height, navRow, bottomOffset, 1);
+      }
       // Unmerged (#1388): the card sinks by the whole bar inset, so the halo
       // sinks with it instead of staying behind.
       return AnimatedBuilder(
