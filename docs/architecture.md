@@ -6023,6 +6023,18 @@ bar on screen. The diagnostics `waveform` entry reports `effective` and `state` 
 gate inputs (`eligible`, `always`, `unmetered`, `storedOffWifi`, `casting`,
 `decodeAllowed`, `songId`, `downloadStatus`).
 
+Backfill (#1371): `waveformBackfillProvider` (`WaveformBackfill`, started and kept alive by
+`waveformSweepProvider`) decodes peaks for complete permanent downloads that have none, one song at
+a time with a 500 ms gap, off the Now Playing controller's path. Allowed while signed in, mode not
+Off, supported platform, no Performance Mode, not casting and no reset or cache upgrade; it is not
+network-gated (a decode reads a local file) and not charging-gated. Passes start when the sweep
+finishes, when a `cached_tracks` change settles for 5 s, and when it becomes allowed or the
+controller goes idle; a trigger mid-pass queues one more pass. The controller wins: while it is
+waiting or decoding the backfill does not start a song, and a running backfill decode is cancelled
+(never marked failed) and retried. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
+the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
+reports `running`, `done`, `pending` of the current pass.
+
 Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On Wi-Fi /
 Always / Off; Always asks through `showConfirmDialog` and Cancel keeps the old value), Waveform
 Style, Show Seek Handle and Keep Saved Waveforms Off Wi-Fi; the desktop bottom-bar switch is in

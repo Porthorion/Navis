@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart'
+    show SessionTransition, sessionTransitionProvider;
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
@@ -171,6 +173,17 @@ class WaveformState {
   final WaveformPeaks? peaks;
 }
 
+/// Signed in and not in the middle of a sign-out. The wipe deletes rows and
+/// peaks before the config clears, so the config alone would let a decode that
+/// ends in between write a file nothing deletes.
+final _sessionActiveProvider = Provider<bool>(
+  (ref) =>
+      !ref.watch(
+        serverConfigStateProvider.select((c) => c.hasValue && c.value == null),
+      ) &&
+      ref.watch(sessionTransitionProvider) == SessionTransition.idle,
+);
+
 /// The playing song's `cached_tracks` row, live, by the canonical id rows
 /// are stored under.
 final _cachedRowProvider = StreamProvider.autoDispose
@@ -226,7 +239,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
   var _reading = false;
   var _gen = 0;
   var _background = false;
-  var _signedOut = false;
+  var _sessionGone = false;
   Timer? _timer;
   Completer<void>? _cancel;
   final _failed = <WaveformKey>{};
@@ -235,9 +248,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
   WaveformState build() {
     // Sign-out rebuilds the controller, which runs the old build's
     // `_stopJob`: a decode in flight is cancelled, not merely paused.
-    _signedOut = ref.watch(
-      serverConfigStateProvider.select((c) => c.hasValue && c.value == null),
-    );
+    _sessionGone = !ref.watch(_sessionActiveProvider);
     _songId = null;
     _key = null;
     _looked = false;
@@ -279,7 +290,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
   void _evaluate() {
     if (!ref.mounted) return;
     final s = ref.read(_situationProvider);
-    final eligible = s.eligible && !_signedOut;
+    final eligible = s.eligible && !_sessionGone;
     final row = s.row;
     final key = row != null && row.downloadStatus == DownloadStatus.complete
         ? WaveformKey(
@@ -390,7 +401,7 @@ class CurrentWaveform extends Notifier<WaveformState> {
     final wrote = await store.write(key, peaks);
     if (!ref.mounted) return;
     if (gen != _gen) {
-      if (_signedOut) {
+      if (_sessionGone) {
         // Landed after the sign-out wipe: never keep it.
         await store.delete(key);
       } else if (wrote && key == _key) {
@@ -411,6 +422,11 @@ class CurrentWaveform extends Notifier<WaveformState> {
 final waveformDiagnosticsProvider = Provider<Map<String, Object?>>((ref) {
   final gate = ref.watch(waveformGateProvider);
   final situation = ref.watch(_situationProvider);
+  // Signed out: reading the backfill would open the database.
+  final backfill =
+      ref.watch(serverConfigStateProvider.select((c) => c.value == null))
+      ? _backfillIdle
+      : ref.watch(waveformBackfillProvider);
   return {
     'effective': gate.showWaveform,
     'state': ref.watch(currentWaveformProvider.select((s) => s.status.name)),
@@ -422,6 +438,11 @@ final waveformDiagnosticsProvider = Provider<Map<String, Object?>>((ref) {
     'decodeAllowed': gate.decodeAllowed,
     'songId': situation.songId,
     'downloadStatus': situation.row?.downloadStatus.name,
+    'backfill': {
+      'running': backfill.running,
+      'done': backfill.done,
+      'pending': backfill.pending,
+    },
   };
 });
 
@@ -438,7 +459,9 @@ final waveformSweepProvider = Provider<void>((ref) {
   if (ref.watch(serverConfigStateProvider.select((c) => c.value == null))) {
     return;
   }
-  ref.listen(currentWaveformProvider, (_, _) {});
+  ref
+    ..listen(currentWaveformProvider, (_, _) {})
+    ..listen(waveformBackfillProvider, (_, _) {});
   final database = ref.watch(navisDatabaseProvider);
   var running = false;
   var again = false;
@@ -460,6 +483,8 @@ final waveformSweepProvider = Provider<void>((ref) {
                   ref.read(cacheSystemUpgradeRequiredProvider) != false,
             );
       } while (again);
+      // New downloads, or a reset that just ended: look for songs to backfill.
+      if (ref.mounted) ref.read(waveformBackfillProvider.notifier).trigger();
     } on Object catch (error) {
       AppLogger.debug('Waveform sweep failed: ${error.runtimeType}.');
     } finally {
@@ -485,3 +510,225 @@ final waveformSweepProvider = Provider<void>((ref) {
       if (upgrade == false) afterFrame();
     }, fireImmediately: true);
 });
+
+/// Pause between backfill songs, so a long backlog never hogs the decoder.
+final waveformBackfillGapProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 500),
+);
+
+/// Quiet time after a `cached_tracks` change before a backfill pass starts.
+final waveformBackfillDebounceProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 5),
+);
+
+/// The backfill may run: signed in and not signing out, mode not off, supported platform, no
+/// Performance Mode, not casting, no reset or upgrade. Not network-gated: a
+/// decode reads a local file and uses no data.
+final _backfillAllowedProvider = Provider<bool>((ref) {
+  if (!ref.watch(_sessionActiveProvider)) return false;
+  final mode = ref.watch(
+    appSettingsProvider.select(
+      (s) => s.asData?.value.waveformSeekBar ?? 'wifi',
+    ),
+  );
+  return mode != 'off' &&
+      _platformSupported &&
+      !ref.watch(performanceModeActiveProvider) &&
+      !ref.watch(castActiveProvider) &&
+      ref.watch(cacheSystemUpgradeRequiredProvider) == false;
+});
+
+typedef BackfillStatus = ({bool running, int done, int pending});
+
+const BackfillStatus _backfillIdle = (running: false, done: 0, pending: 0);
+
+final waveformBackfillProvider =
+    NotifierProvider<WaveformBackfill, BackfillStatus>(WaveformBackfill.new);
+
+/// Decodes peaks for downloads that have none, one song at a time, behind
+/// the Now Playing controller. A cancel (blocker, controller wants the
+/// decoder, sign-out) never marks a song failed; a failed decode is skipped
+/// for the rest of the session. Passes never overlap: a trigger mid-pass
+/// queues exactly one more. A peaks file written for the playing song shows
+/// the next time the controller looks (song change or re-evaluation).
+class WaveformBackfill extends Notifier<BackfillStatus> {
+  var _running = false;
+  var _again = false;
+  var _gen = 0;
+  Completer<void>? _cancel;
+  Timer? _debounce;
+  final _failed = <WaveformKey>{};
+
+  /// Keys known to have a file, so later passes (every play touches a row)
+  /// only stat new ones. Pruned to the current downloads each pass and
+  /// cleared when the backfill stops being allowed (sign-out included).
+  final _known = <WaveformKey>{};
+
+  @override
+  BackfillStatus build() {
+    final database = ref.watch(navisDatabaseProvider);
+    final changes = database
+        .tableUpdates(TableUpdateQuery.onTable(database.cachedTracksTable))
+        .listen((_) {
+          _debounce?.cancel();
+          _debounce = Timer(
+            ref.read(waveformBackfillDebounceProvider),
+            trigger,
+          );
+        });
+    ref
+      ..onDispose(changes.cancel)
+      ..onDispose(() => _debounce?.cancel())
+      ..onDispose(_stopDecode)
+      ..listen(_backfillAllowedProvider, (_, allowed) {
+        if (allowed) {
+          trigger();
+        } else {
+          _known.clear();
+          _stopDecode();
+        }
+      }, fireImmediately: true)
+      ..listen(currentWaveformProvider.select((s) => _busy(s.status)), (
+        _,
+        busy,
+      ) {
+        if (busy) {
+          _stopDecode();
+        } else {
+          trigger();
+        }
+      });
+    return _backfillIdle;
+  }
+
+  static bool _busy(WaveformStatus s) =>
+      s == WaveformStatus.waiting || s == WaveformStatus.decoding;
+
+  bool get _ready =>
+      ref.mounted &&
+      ref.read(_backfillAllowedProvider) &&
+      !_busy(ref.read(currentWaveformProvider).status);
+
+  /// Cancels the decode in flight, if any; its result is dropped.
+  void _stopDecode() {
+    _gen++;
+    final cancel = _cancel;
+    _cancel = null;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+  }
+
+  void _set(BackfillStatus next) {
+    if (ref.mounted) state = next;
+  }
+
+  /// Starts a pass, or queues one more when a pass is running.
+  void trigger() {
+    if (!ref.mounted) return;
+    if (_running) {
+      _again = true;
+      return;
+    }
+    unawaited(_loop());
+  }
+
+  Future<void> _loop() async {
+    _running = true;
+    try {
+      do {
+        _again = false;
+        if (_ready) await _pass();
+      } while (_again && ref.mounted);
+    } on Object catch (error) {
+      if (ref.mounted) {
+        AppLogger.debug('Waveform backfill failed: ${error.runtimeType}.');
+      }
+    } finally {
+      _running = false;
+      _set(_backfillIdle);
+    }
+  }
+
+  Future<void> _pass() async {
+    final database = ref.read(navisDatabaseProvider);
+    final store = ref.read(waveformStoreProvider);
+    final rows = <(CachedTracksTableData, WaveformKey)>[
+      for (final row in await database.cacheDao.getPermanentEntries())
+        if (row.downloadStatus == DownloadStatus.complete)
+          (
+            row,
+            WaveformKey(
+              songId: row.songId,
+              fileSize: row.fileSize,
+              format: row.format,
+            ),
+          ),
+    ];
+    _known.retainAll([for (final (_, key) in rows) key]);
+    final todo = <(CachedTracksTableData, WaveformKey)>[];
+    for (final (row, key) in rows) {
+      if (_failed.contains(key) || _known.contains(key)) continue;
+      if (await store.exists(key)) {
+        _known.add(key);
+      } else {
+        todo.add((row, key));
+      }
+    }
+    var done = 0;
+    for (final (row, key) in todo) {
+      if (!_ready) break;
+      _set((running: true, done: done, pending: todo.length - done));
+      // Before the awaits below: a blocker arriving during them cancels this
+      // song instead of being missed.
+      final gen = ++_gen;
+      final cancel = _cancel = Completer<void>();
+      if (await store.exists(key)) {
+        _known.add(key);
+        done++;
+        continue;
+      }
+      final input = waveformInputFor(row);
+      final song = await database.libraryDao.getSongById(
+        await database.songIdentityDao.resolveCanonicalId(row.songId),
+      );
+      final seconds = song?.duration ?? 0;
+      if (input == null || seconds <= 0) {
+        _failed.add(key);
+        done++;
+        continue;
+      }
+      if (gen != _gen || !_ready) break;
+      final peaks = await ref.read(waveformDecoderProvider)(
+        input: input,
+        duration: Duration(seconds: seconds),
+        cancel: cancel.future,
+      );
+      if (!ref.mounted) return;
+      if (identical(_cancel, cancel)) _cancel = null;
+      // Deleted while decoding: nothing to write for it.
+      final current = await database.cacheDao.getCachedTrack(row.songId);
+      if (!ref.mounted) return;
+      // Cancelled or blocked meanwhile: the result is dropped and the unblock
+      // or the controller going idle triggers a retry.
+      if (gen != _gen || !_ready) break;
+      if (peaks == null) {
+        _failed.add(key);
+      } else if (current?.downloadStatus == DownloadStatus.complete &&
+          current!.fileSize == row.fileSize &&
+          current.format == row.format) {
+        final wrote = await store.write(key, peaks);
+        if (!ref.mounted) return;
+        if (!ref.read(_sessionActiveProvider)) {
+          await store.delete(key);
+          break;
+        }
+        if (wrote) {
+          _known.add(key);
+        } else {
+          _failed.add(key);
+        }
+      }
+      done++;
+      await Future<void>.delayed(ref.read(waveformBackfillGapProvider));
+    }
+  }
+}
