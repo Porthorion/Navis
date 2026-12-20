@@ -102,7 +102,7 @@ void main() {
     expect(_key('eq-fader-plus'), findsNothing);
     // Built-in: only Save (a named copy), disabled until something changes.
     expect(find.text(_en.commonSave), findsOneWidget);
-    expect(find.text(_en.eqSaveChanges), findsNothing);
+    expect(find.text('Save Changes'), findsNothing);
     expect(tester.widget<FilledButton>(_key('eq-save')).onPressed, isNull);
   }, skip: !sqliteAvailable);
 

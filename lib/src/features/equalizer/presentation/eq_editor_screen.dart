@@ -33,11 +33,11 @@ Route<void> eqEditorRoute({required bool reduceMotion}) =>
       builder: (_) => const EqNoticeFrame(child: EqEditorScreen()),
     );
 
-/// [MaterialPageRoute] that opens and closes at once under Reduce Motion,
-/// which Flutter's platform page transitions ignore. Read at push time.
 /// How long "Saved to {name}" stays up.
 const Duration _kSavedNoticeDuration = Duration(seconds: 3);
 
+/// [MaterialPageRoute] that opens and closes at once under Reduce Motion,
+/// which Flutter's platform page transitions ignore. Read at push time.
 class _ReducedMotionPageRoute<T> extends MaterialPageRoute<T> {
   new({required super.builder, required this.reduceMotion});
 

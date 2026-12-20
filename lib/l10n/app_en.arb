@@ -3488,7 +3488,6 @@
   },
   "eqDraftSaved": "Unsaved Changes",
   "eqDraftSaving": "Saving draft…",
-  "eqSaveChanges": "Save Changes",
   "eqDiscardChanges": "Discard Changes",
   "eqDiscardDescription": "Discard all mode drafts for this preset and restore its saved settings?",
   "eqDiscardDelete": "Discard and Delete",

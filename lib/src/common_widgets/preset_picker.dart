@@ -246,7 +246,7 @@ List<Widget> presetSaveButtons(
     if (iconSave)
       IconButton.filledTonal(
         key: saveKey,
-        tooltip: saveLabel,
+        tooltip: saveTooltip ?? saveLabel,
         style: dense ? _denseIconButton : null,
         onPressed: onSave,
         icon: const Icon(Icons.check),

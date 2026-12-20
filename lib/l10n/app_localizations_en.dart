@@ -7543,9 +7543,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqDraftSaving => 'Saving draft…';
 
   @override
-  String get eqSaveChanges => 'Save Changes';
-
-  @override
   String get eqDiscardChanges => 'Discard Changes';
 
   @override
