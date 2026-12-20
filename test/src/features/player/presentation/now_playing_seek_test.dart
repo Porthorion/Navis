@@ -390,7 +390,7 @@ void main() {
         expect(veil, findsOneWidget);
         expect(tester.widget<Text>(time).data, formatDuration(target));
         // 112 sp (2.5x of 45), scaled to fit; the +/- pill is gone.
-        expect(tester.widget<Text>(time).style?.fontSize, 112);
+        expect(tester.widget<Text>(time).style?.fontSize, closeTo(112, 1));
         expect(
           find.ancestor(of: time, matching: find.byType(FittedBox)),
           findsOneWidget,

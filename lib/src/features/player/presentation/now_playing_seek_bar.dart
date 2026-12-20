@@ -248,7 +248,11 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
             ? PlayheadThumbShape(
                 height: wave.height,
                 outline: Theme.of(context).colorScheme.surface,
-                appear: motion.reduceMotion
+                // Full height on a plain line (no peaks); the 40 % morph is
+                // only for an actual appear.
+                appear: wave.peaks == null
+                    ? 1
+                    : motion.reduceMotion
                     ? _reveal.value
                     : (_reveal.value / 0.4).clamp(0.0, 1.0),
               )

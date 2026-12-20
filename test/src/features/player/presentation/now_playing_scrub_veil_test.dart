@@ -36,7 +36,7 @@ void main() {
       ),
     );
     expect(tester.widget<Text>(time).data, '1:23:45');
-    expect(tester.widget<Text>(time).style?.fontSize, 112);
+    expect(tester.widget<Text>(time).style?.fontSize, closeTo(112, 1));
     final shown = tester.getBottomRight(time).dx - tester.getTopLeft(time).dx;
     expect(shown, lessThanOrEqualTo(280));
     expect(shown, greaterThan(150), reason: 'scaled down, not collapsed');

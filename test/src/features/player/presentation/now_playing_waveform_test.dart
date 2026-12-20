@@ -177,6 +177,56 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('the plain line fades out as the bars arrive', (tester) async {
+    final alphas = <double>[];
+    Future<void> pumpAt(double reveal, {WaveformPeaks? peaks}) async {
+      alphas.clear();
+      await tester.pumpWidget(
+        _app(
+          SliderTheme(
+            data: SliderThemeData(
+              trackShape: WaveformTrackShape(
+                line: _RecordingLine(alphas),
+                peaks: peaks,
+                style: 'bars',
+                reveal: reveal,
+              ),
+            ),
+            child: Slider(value: 0.5, onChanged: (_) {}),
+          ),
+        ),
+      );
+    }
+
+    await pumpAt(0, peaks: _peaks());
+    expect(alphas.last, closeTo(1, 0.01));
+    await pumpAt(0.25, peaks: _peaks());
+    expect(alphas.last, closeTo(0.75, 0.01));
+    await pumpAt(1, peaks: _peaks());
+    expect(alphas, isEmpty, reason: 'line gone at the end');
+    await pumpAt(0);
+    expect(alphas.last, closeTo(1, 0.01), reason: 'no peaks: plain line');
+  });
+
+  testWidgets('the playhead is full height on a plain line, morphs on appear', (
+    tester,
+  ) async {
+    NowPlayingWaveform wave({WaveformPeaks? peaks}) =>
+        NowPlayingWaveform(height: 36, peaks: peaks, showHandle: true);
+    PlayheadThumbShape thumb() =>
+        SliderTheme.of(tester.element(_slider)).thumbShape!
+            as PlayheadThumbShape;
+    await tester.pumpWidget(_app(bar(waveform: wave())));
+    expect(thumb().appear, 1);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(_app(bar(waveform: wave(peaks: _peaks()))));
+    expect(thumb().appear, 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(thumb().appear, inExclusiveRange(0, 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(thumb().appear, 1);
+  });
+
   testWidgets('reduced motion cross-fades the waveform in over 200 ms', (
     tester,
   ) async {
@@ -307,4 +357,25 @@ void main() {
       });
     }
   });
+}
+
+/// A line track that records the alpha of the active colour it is painted in.
+class _RecordingLine extends RoundedRectSliderTrackShape {
+  const _RecordingLine(this.alphas);
+  final List<double> alphas;
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+    required TextDirection textDirection,
+    double additionalActiveTrackHeight = 2,
+  }) => alphas.add(sliderTheme.activeTrackColor?.a ?? 1);
 }

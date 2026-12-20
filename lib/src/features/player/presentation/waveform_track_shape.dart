@@ -79,11 +79,27 @@ class WaveformTrackShape extends SliderTrackShape {
   }) {
     final peaks = this.peaks;
     if (peaks == null || reveal < 1) {
+      // The line fades out as the bars arrive, so nothing pops at the end.
+      final keep = peaks == null ? 1.0 : 1 - reveal;
+      Color? fade(Color? c) => c?.withValues(alpha: c.a * keep);
       line.paint(
         context,
         offset,
         parentBox: parentBox,
-        sliderTheme: sliderTheme,
+        sliderTheme: sliderTheme.copyWith(
+          activeTrackColor: fade(sliderTheme.activeTrackColor),
+          inactiveTrackColor: fade(sliderTheme.inactiveTrackColor),
+          secondaryActiveTrackColor: fade(
+            sliderTheme.secondaryActiveTrackColor,
+          ),
+          disabledActiveTrackColor: fade(sliderTheme.disabledActiveTrackColor),
+          disabledInactiveTrackColor: fade(
+            sliderTheme.disabledInactiveTrackColor,
+          ),
+          disabledSecondaryActiveTrackColor: fade(
+            sliderTheme.disabledSecondaryActiveTrackColor,
+          ),
+        ),
         enableAnimation: enableAnimation,
         thumbCenter: thumbCenter,
         secondaryOffset: secondaryOffset,

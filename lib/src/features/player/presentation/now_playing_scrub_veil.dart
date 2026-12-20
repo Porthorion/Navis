@@ -115,7 +115,10 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                             textDirection: TextDirection.ltr,
                             style: theme.textTheme.displayMedium?.copyWith(
                               color: onScrim,
-                              fontSize: 112,
+                              fontSize:
+                                  (theme.textTheme.displayMedium?.fontSize ??
+                                      45) *
+                                  2.5,
                               letterSpacing: -2.2,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
