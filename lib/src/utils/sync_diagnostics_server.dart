@@ -1316,7 +1316,7 @@ class SyncDiagnosticsServer {
           'surfaceDepthDark': settings?.surfaceDepthDark ?? 0,
           'surfaceTintLight': settings?.surfaceTintLight ?? 0,
           'surfaceTintDark': settings?.surfaceTintDark ?? 0,
-          'controlColor': settings?.controlColor ?? 'accent',
+          'controlColor': settings?.controlColor ?? 'white',
           'selectedAppearanceLookId': matchingAppearanceLookId(model),
           'appearanceLookCount': model.appearanceLooks.length,
           'albumArtShade': settings?.albumArtShade ?? false,

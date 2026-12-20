@@ -559,18 +559,18 @@ void main() {
         final initial = await repository.getSettings();
         final draft = initial.copyWith(
           surfaceTintLight: 3,
-          controlColor: 'white',
+          controlColor: 'accent',
         );
         await database.appSettingsDao.updateColorTuning(draft.colorTuning);
         expect(
           (await repository.watchSettings().first).colorTuning,
-          const ColorTuning(lightTint: 3, controls: NavisControlColor.white),
+          const ColorTuning(lightTint: 3, controls: NavisControlColor.accent),
         );
         await database.appSettingsDao.updateColorTuning(
           const ColorTuning(
             lightTint: 5,
             darkTint: 4,
-            controls: NavisControlColor.white,
+            controls: NavisControlColor.accent,
           ),
         );
         await repository.saveOnboardingChanges(
@@ -583,12 +583,12 @@ void main() {
             darkDepth: 2,
             lightTint: 5,
             darkTint: 4,
-            controls: NavisControlColor.white,
+            controls: NavisControlColor.accent,
           ),
         );
         await repository.saveOnboardingChanges(
           draft,
-          draft.copyWith(surfaceTintLight: 1, controlColor: 'accent'),
+          draft.copyWith(surfaceTintLight: 1, controlColor: 'white'),
         );
         expect(
           (await repository.getSettings()).colorTuning,

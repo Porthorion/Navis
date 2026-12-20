@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 134;
+  static const currentSchemaVersion = 135;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -495,6 +495,7 @@ class NavisDatabase extends _$NavisDatabase {
       from131To132,
       from132To133,
       from133To134,
+      from134To135,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -885,6 +886,15 @@ class NavisDatabase extends _$NavisDatabase {
       );
     }
   }
+
+  /// White is the default control colour (#1374). The stored value cannot tell
+  /// "never chose" from "chose Accent", so every stored `accent` flips to
+  /// `white` once; people who want Accent switch back. Runs once per upgrade,
+  /// so a later choice of Accent is not touched again.
+  Future<void> from134To135(Migrator migrator) => customStatement(
+    "UPDATE app_settings SET control_color = 'white' "
+    "WHERE control_color = 'accent'",
+  );
 
   /// Search ranking by Deezer popularity (`deezer.searchRanking`) is on by
   /// default, but it sends what you type in Search to Deezer. A profile that
@@ -2400,6 +2410,8 @@ FROM scrobble_queue;
         // column's own default stays 'track' (changing it is a schema change).
         replayGainMode: const Value('smart'),
         replayGainLoudness: const Value('normal'),
+        // Explicit: an upgraded profile's SQL default stays 'accent' (#1374).
+        controlColor: const Value('white'),
         updatedAt: DateTime.now(),
       ),
       mode: InsertMode.insertOrIgnore,

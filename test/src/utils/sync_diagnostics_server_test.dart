@@ -615,7 +615,7 @@ void main() {
         'surfaceDepthDark': 0,
         'surfaceTintLight': 0,
         'surfaceTintDark': 0,
-        'controlColor': 'accent',
+        'controlColor': 'white',
         'selectedAppearanceLookId': null,
         'appearanceLookCount': 0,
         'albumArtShade': false,
