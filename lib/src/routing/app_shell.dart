@@ -2988,9 +2988,9 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 presence: mergedObject
                                                     ? _dockPresence
                                                     : null,
-                                                tuck: mergedObject
-                                                    ? _navHide
-                                                    : null,
+                                                tuck: navStyle == null
+                                                    ? null
+                                                    : _navHide,
                                                 style: dockStyle,
                                                 gestureFloor: dockFloor,
                                                 wide: wideDock,
