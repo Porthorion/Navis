@@ -3048,6 +3048,9 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     card (`DockFieldCard`), and a list ending above it pads its end by
     `kDockHaloReach`. Docked (64 px reserve) and desktop keep padding 0,
     byte-identical.
+    With Hide on Scroll the veil takes the bar's tuck whether or not the dock
+    is merged, so the halo sinks with the card instead of staying behind
+    (#1388).
   - **Docked = one flat block (SM2 P3).** On Settings and Search the Docked and
     Docked + Compact strip merges with the page field the same way (`mergedDock`
     no longer needs scroll-under; the seam also drops the strip's own top

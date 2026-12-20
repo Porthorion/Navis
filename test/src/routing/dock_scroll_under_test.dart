@@ -629,6 +629,36 @@ void main() {
       expect(container.read(playerSheetExpandedProvider), isTrue);
     });
 
+    // #1388: the page-colour halo follows the unmerged card, not stays behind.
+    for (final nav in ['capsule', 'slim']) {
+      for (final style in ['compact', if (nav == 'slim') 'floating']) {
+        _testApp('$style + $nav: the halo drops with the card', (tester) async {
+          await _pump(
+            style: style,
+            tester,
+            phone,
+            padding: homeBar,
+            navStyle: nav,
+            hideOnScroll: true,
+          );
+          final list = await probe(tester);
+          const halo = ValueKey<String>('dockHalo');
+          final cardBefore = tester.getRect(_card());
+          final haloBefore = tester.getRect(find.byKey(halo));
+          await scrollDown(tester, list);
+          final cardAfter = tester.getRect(_card());
+          final dy = cardAfter.bottom - cardBefore.bottom;
+          expect(dy, greaterThan(1));
+          expect(
+            tester.getRect(find.byKey(halo)),
+            _near(haloBefore.shift(Offset(0, dy))),
+          );
+          await scrollUp(tester, list);
+          expect(tester.getRect(find.byKey(halo)), _near(haloBefore));
+        });
+      }
+    }
+
     _testApp('a horizontal shelf drag does nothing', (tester) async {
       await _pump(
         style: 'compact',

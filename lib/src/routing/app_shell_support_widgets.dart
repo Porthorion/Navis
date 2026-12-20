@@ -515,10 +515,23 @@ class _DockVeil extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final presence = this.presence;
-    if (presence == null) {
-      return _placed(context, height, navRow, bottomOffset, 1);
-    }
     final tuck = this.tuck;
+    if (presence == null) {
+      if (tuck == null)
+        return _placed(context, height, navRow, bottomOffset, 1);
+      // Unmerged (#1388): the card sinks by the whole bar inset, so the halo
+      // sinks with it instead of staying behind.
+      return AnimatedBuilder(
+        animation: tuck,
+        builder: (context, _) => _placed(
+          context,
+          height,
+          navRow,
+          bottomOffset * (1 - tuck.value),
+          1,
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[presence, ?tuck]),
       builder: (context, _) {

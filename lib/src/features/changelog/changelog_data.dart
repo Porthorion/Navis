@@ -234,6 +234,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'With Hide on Scroll on, the floating mini player\'s shadow now slides away with it instead of staying behind.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Controls are white by default. Play, sliders and selected controls now use white instead of your accent color, and everyone is switched to White once on update. To get Accent back, choose it under Controls in Settings > Look & Feel > Appearance > Colors; the Controls choice moved there from Fine-Tune Colors.',
         type: ChangelogEntryType.improvement,
       ),
