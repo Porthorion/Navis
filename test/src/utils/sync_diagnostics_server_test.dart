@@ -628,7 +628,6 @@ void main() {
         'navHideOnScroll': false,
         'playerSeparation': 'none',
         'floatingNavLabels': 'labels',
-        'floatingNavLabels': 'labels',
         'showRemoteSearchResults': true,
         'remoteCatalogueSeen': false,
         'mutedNotices': ['downloadComplete'],

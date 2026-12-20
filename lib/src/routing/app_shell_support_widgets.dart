@@ -373,6 +373,8 @@ class _ScrollUnderInset extends StatelessWidget {
     this.navInset = 0,
     this.presence,
     this.presenceRow = 0,
+    this.tuck,
+    this.tuckRow = 0,
   });
 
   final double? slot;
@@ -381,6 +383,11 @@ class _ScrollUnderInset extends StatelessWidget {
   /// which grows with [presence] (0 away, 1 here) while it arrives or leaves.
   final ValueListenable<double>? presence;
   final double presenceRow;
+
+  /// Hide on Scroll (0 shown, 1 tucked) and the [tuckRow] it folds away: the
+  /// [lift] follows both, like the object it clears.
+  final Animation<double>? tuck;
+  final double tuckRow;
 
   /// The bottom bar the page runs behind (included in [slot]): the card sits
   /// above it, so the frame's bottom gap starts there.
@@ -392,8 +399,10 @@ class _ScrollUnderInset extends StatelessWidget {
   final double radius;
   final bool merged;
 
-  /// Extra height above the nav bar the page card clears: the merged object's
-  /// player row, when the page card has no player band of its own.
+  /// Extra height above the nav bar the page card clears once the player row
+  /// is there (row + gap): the merged object's player row, when the page card
+  /// has no player band of its own. It grows with [presence] and loses the
+  /// [tuckRow] the tuck folds away.
   final double lift;
 
   /// The Docked styles: the page's field is one flat block ([DockFrame.docked]).
@@ -402,15 +411,23 @@ class _ScrollUnderInset extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final presence = this.presence;
-    if (presence == null) return _padded(context, slot);
-    return ValueListenableBuilder<double>(
-      valueListenable: presence,
-      builder: (context, p, _) =>
-          _padded(context, (slot ?? 0) + presenceRow * p),
+    if (presence == null) return _padded(context, slot, lift);
+    final tuck = this.tuck;
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[presence, if (lift > 0) ?tuck]),
+      builder: (context, _) {
+        final p = presence.value;
+        final h = tuck?.value ?? 0;
+        return _padded(
+          context,
+          (slot ?? 0) + presenceRow * p,
+          lift > 0 ? p * (lift - tuckRow * h) : 0,
+        );
+      },
     );
   }
 
-  Widget _padded(BuildContext context, double? slot) {
+  Widget _padded(BuildContext context, double? slot, double lift) {
     if (slot == null && frame == null) return child;
     final mq = MediaQuery.of(context);
     final keyboardUp = frame != null && _KeyboardUp.of(context);

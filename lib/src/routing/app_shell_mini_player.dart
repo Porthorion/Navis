@@ -1047,6 +1047,10 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncDuration();
+  }
+
+  void _syncDuration() {
     final motion = MotionPolicy.of(context);
     _reduce = motion.reduceMotion;
     // The merged object's height moves at once under Reduce Motion.
@@ -1069,6 +1073,7 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   @override
   void didUpdateWidget(_SlideUpPlayerTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.slide != oldWidget.slide) _syncDuration();
     if (widget.showPlayer) {
       _presentedChild = widget.child;
       if (!oldWidget.showPlayer) {

@@ -1604,9 +1604,8 @@ class _AppShellState extends ConsumerState<AppShell>
     // portrait, so the rest keep the shell's opaque card (UX-29).
     final routePath = GoRouter.of(context).state.uri.path;
     final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
-    final mergedDock =
+    final oneDockRoute =
         touchDock &&
-        showPlayer &&
         !wideDock &&
         adaptiveContext.adaptiveLayoutClass ==
             AdaptiveLayoutClass.phoneCompact &&
@@ -1614,6 +1613,7 @@ class _AppShellState extends ConsumerState<AppShell>
             (portrait &&
                 (routePath == AppRoutes.settings ||
                     routePath == AppRoutes.downloadsManage)));
+    final mergedDock = showPlayer && oneDockRoute;
     // Floating Capsule nav + Floating mini player on a phone: one object, the
     // player row over the nav row (#1325). The same gate as the Player
     // Separation setting, so the two never disagree. It wins over the one-dock
@@ -1652,7 +1652,10 @@ class _AppShellState extends ConsumerState<AppShell>
     );
     // The merged layout holds even with nothing playing: the object's surface
     // then draws the nav-only capsule, so the player row can arrive into it.
-    if (!_dockPresenceSeeded) {
+    // Only the arrival host drives it, and it is unmounted in the desktop and
+    // rail layouts: there the shell keeps it in step, so a rotation back finds
+    // no stale row.
+    if (!_dockPresenceSeeded || useDesktopShell || useRailNavigation) {
       _dockPresenceSeeded = true;
       _dockPresence.value = showPlayer ? 1 : 0;
     }
@@ -2930,10 +2933,16 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 merged: pageCardWithPlayer,
                                                 // One-dock pages clear the whole
                                                 // merged object plus the usual gap.
-                                                lift: mergedDock && mergedObject
+                                                // It follows the object's arrival
+                                                // and tuck, so it holds on these
+                                                // pages while the row leaves.
+                                                lift:
+                                                    oneDockRoute && mergedObject
                                                     ? dockGeometry.slotHeight +
                                                           8
                                                     : 0,
+                                                tuck: _navHide,
+                                                tuckRow: mergedNavRow,
                                                 docked: dockStyle.isDocked,
                                                 // Pages clear a right system strip
                                                 // or a notch here, once; the player

@@ -13,6 +13,7 @@ import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
 import '../../helpers/dock_shell_harness.dart';
@@ -734,8 +735,178 @@ void main() {
         padding: _homeBar,
         navLabels: 'icons',
       );
-      expect(find.bySemanticsLabel(RegExp('Home')), findsWidgets);
+      // Scoped to the bar: the Home page itself also says "Home".
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.bySemanticsLabel(RegExp('Home')),
+        ),
+        findsWidgets,
+      );
       handle.dispose();
+    });
+  });
+  group('review fixes (#1325 fix round)', () {
+    double padBottom(WidgetTester t) =>
+        MediaQuery.paddingOf(t.element(find.byType(HomeScreen).first)).bottom;
+    double objectHeight(WidgetTester t) =>
+        t.getSize(find.byKey(_surface)).height;
+
+    Future<StreamController<PlaybackSnapshot>> pumpStream(
+      WidgetTester tester,
+      PlaybackSnapshot first, {
+      bool reduceMotion = false,
+      bool hideOnScroll = false,
+    }) async {
+      final controller = StreamController<PlaybackSnapshot>();
+      addTearDown(controller.close);
+      controller.add(first);
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        playback: null,
+        playbackStream: controller.stream,
+        reduceMotion: reduceMotion,
+        hideOnScroll: hideOnScroll,
+      );
+      return controller;
+    }
+
+    testDockApp('B1: playback stopping while the rail layout holds leaves no '
+        'phantom player row', (tester) async {
+      final controller = await pumpStream(tester, dockPlaying);
+      expect(objectHeight(tester), 128);
+      // A phone in landscape resolves to the rail: the host is unmounted.
+      tester.view.physicalSize = const Size(780, 360) * dockRatio;
+      await settleDock(tester, 8);
+      controller.add(const PlaybackSnapshot.idle());
+      await settleDock(tester, 8);
+      tester.view.physicalSize = _phone * dockRatio;
+      await settleDock(tester, 8);
+      expect(objectHeight(tester), 64);
+      expect(padBottom(tester), 64 + 8 + 34);
+    });
+
+    testDockApp('B1: playback starting while the rail layout holds arrives '
+        'complete', (tester) async {
+      final controller = await pumpStream(
+        tester,
+        const PlaybackSnapshot.idle(),
+      );
+      expect(objectHeight(tester), 64);
+      tester.view.physicalSize = const Size(780, 360) * dockRatio;
+      await settleDock(tester, 8);
+      controller.add(dockPlaying);
+      await settleDock(tester, 8);
+      tester.view.physicalSize = _phone * dockRatio;
+      await settleDock(tester, 8);
+      expect(objectHeight(tester), 128);
+      expect(padBottom(tester), 128 + 8 + 34);
+    });
+
+    testDockApp('N3: the object follows Reduce Motion after the layout flips '
+        'to the merged one', (tester) async {
+      final controller = StreamController<PlaybackSnapshot>.broadcast();
+      addTearDown(controller.close);
+      // Starts split (the host slides): the reduced duration is the short
+      // crossfade there.
+      final container = await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        playback: dockPlaying,
+        playbackStream: controller.stream,
+        navStyle: 'slim',
+        reduceMotion: true,
+      );
+      container.updateOverrides(
+        dockOverrides(
+          container.read(navisDatabaseProvider),
+          dockPlaying,
+          playbackStream: controller.stream,
+        ),
+      );
+      await settleDock(tester, 8);
+      controller.add(dockPlaying);
+      await settleDock(tester, 8);
+      expect(objectHeight(tester), 128);
+      controller.add(const PlaybackSnapshot.idle());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      // Merged + Reduce Motion: the height changes at once.
+      expect(objectHeight(tester), 64);
+    });
+
+    group('N4: the one-dock page card follows the object', () {
+      double frameBottom(WidgetTester t, [Finder? at]) => DockFrame.maybeOf(
+        t.element(at ?? find.byKey(const ValueKey<String>('dockFieldCard'))),
+      )!.bottom;
+
+      testDockApp('arrival and departure move it with the object', (
+        tester,
+      ) async {
+        final controller = await pumpStream(
+          tester,
+          const PlaybackSnapshot.idle(),
+        );
+        GoRouter.of(tester.element(find.byType(Scaffold).first))
+            .go(AppRoutes.search);
+        await settleDock(tester, 15);
+        final idle = frameBottom(tester);
+        controller.add(dockPlaying);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pump(const Duration(milliseconds: 60));
+        // Mid-arrival: neither popped to 72 nor still at rest.
+        expect(frameBottom(tester), inExclusiveRange(idle, idle + 72));
+        await settleDock(tester, 6);
+        expect(frameBottom(tester), idle + 72);
+        controller.add(const PlaybackSnapshot.idle());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(frameBottom(tester), inExclusiveRange(idle, idle + 72));
+        await settleDock(tester, 6);
+        expect(frameBottom(tester), idle);
+      });
+
+      testDockApp('the Hide on Scroll tuck lowers it by the folded nav row', (
+        tester,
+      ) async {
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: _homeBar,
+          hideOnScroll: true,
+        );
+        GoRouter.of(tester.element(find.byType(Scaffold).first))
+            .go(AppRoutes.search);
+        await settleDock(tester, 15);
+        final rest = frameBottom(tester);
+        Navigator.of(
+          tester.element(find.byKey(const ValueKey<String>('dockFieldCard'))),
+        ).push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: ListView(
+                children: <Widget>[
+                  for (var i = 0; i < 40; i++) ListTile(title: Text('row $i')),
+                ],
+              ),
+            ),
+          ),
+        );
+        await settleDock(tester, 6);
+        await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+        await settleDock(tester, 6);
+        final surface = tester.getRect(find.byKey(_surface));
+        expect(surface.height, 64);
+        // 64 nav row folded away: the card rests 8 above the tucked object.
+        final tucked = frameBottom(tester, find.byType(ListView).last);
+        expect(tucked, rest - 64);
+        expect(844 - tucked, surface.top - 8);
+      });
     });
   });
 }
