@@ -149,6 +149,29 @@ void main() {
         expect((await dao.getSettings())!.nowPlayingTitleAlign, 'start');
       }, skip: !sqliteAvailable);
 
+      test(
+        'the Full Cover settings write only their own column (#1380)',
+        () async {
+          final dao = database.appSettingsDao;
+          final before = (await dao.getSettings())!;
+          expect(before.nowPlayingFullCover, isFalse);
+          expect(before.nowPlayingCardEffect, 'shadow');
+          expect(before.nowPlayingPushStatusBar, isFalse);
+          await dao.updateNowPlayingFullCover(enabled: true);
+          await dao.updateNowPlayingCardEffect('glow');
+          await dao.updateNowPlayingPushStatusBar(enabled: true);
+          final row = (await dao.getSettings())!;
+          expect(row.nowPlayingFullCover, isTrue);
+          expect(row.nowPlayingCardEffect, 'glow');
+          expect(row.nowPlayingPushStatusBar, isTrue);
+          expect(row.nowPlayingTitleAlign, 'center');
+          // An unknown effect is stored as the default.
+          await dao.updateNowPlayingCardEffect('neon');
+          expect((await dao.getSettings())!.nowPlayingCardEffect, 'shadow');
+        },
+        skip: !sqliteAvailable,
+      );
+
       test('the side panel open flag and tab are independent', () async {
         final dao = database.appSettingsDao;
         await dao.updateDesktopSidePanel(open: true, tab: 'info');

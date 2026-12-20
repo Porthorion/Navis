@@ -13,6 +13,7 @@ import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:path/path.dart' as p;
@@ -836,6 +837,15 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             nowPlayingTitleAlign: snapshot.nowPlayingTitleAlign == null
                 ? const Value.absent()
                 : Value(snapshot.nowPlayingTitleAlign!),
+            nowPlayingFullCover: snapshot.nowPlayingFullCover == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingFullCover!),
+            nowPlayingCardEffect: snapshot.nowPlayingCardEffect == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingCardEffect!),
+            nowPlayingPushStatusBar: snapshot.nowPlayingPushStatusBar == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingPushStatusBar!),
             lyricsModeStyle: snapshot.lyricsModeStyle == null
                 ? const Value.absent()
                 : Value(snapshot.lyricsModeStyle!),
@@ -1247,6 +1257,32 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
   Future<void> updateNowPlayingTitleAlign(String align) {
     return _writeSettings(
       AppSettingsTableCompanion(nowPlayingTitleAlign: Value(align)),
+    );
+  }
+
+  /// Targeted update for the Modern Now Playing Full Cover card (#1380).
+  Future<void> updateNowPlayingFullCover({required bool enabled}) {
+    return _writeSettings(
+      AppSettingsTableCompanion(nowPlayingFullCover: Value(enabled)),
+    );
+  }
+
+  /// Targeted update for the Full Cover card effect; an unknown value is
+  /// stored as Shadow (see `NowPlayingCardEffect`).
+  Future<void> updateNowPlayingCardEffect(String value) {
+    return _writeSettings(
+      AppSettingsTableCompanion(
+        nowPlayingCardEffect: Value(
+          NowPlayingCardEffect.parse(value).storageKey,
+        ),
+      ),
+    );
+  }
+
+  /// Targeted update for pushing Modern Now Playing below the status bar.
+  Future<void> updateNowPlayingPushStatusBar({required bool enabled}) {
+    return _writeSettings(
+      AppSettingsTableCompanion(nowPlayingPushStatusBar: Value(enabled)),
     );
   }
 

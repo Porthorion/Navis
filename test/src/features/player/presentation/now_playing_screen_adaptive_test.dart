@@ -37,6 +37,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
@@ -3478,12 +3479,25 @@ void main() {
       VoidCallback? onCollapse,
       bool casting = false,
       double bottomPadding = 0,
+      double topPadding = 0,
+      bool fullCover = false,
+      String cardEffect = 'shadow',
+      bool pushDown = false,
+      Brightness brightness = Brightness.light,
+      ThemeData? theme,
+      bool withCoverArt = false,
       List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
-      if (bottomPadding > 0) {
-        tester.view.viewPadding = FakeViewPadding(bottom: bottomPadding);
-        tester.view.padding = FakeViewPadding(bottom: bottomPadding);
+      if (bottomPadding > 0 || topPadding > 0) {
+        tester.view.viewPadding = FakeViewPadding(
+          bottom: bottomPadding,
+          top: topPadding,
+        );
+        tester.view.padding = FakeViewPadding(
+          bottom: bottomPadding,
+          top: topPadding,
+        );
         addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetPadding);
       }
@@ -3511,7 +3525,11 @@ void main() {
         overrides: <Override>[
           currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
           songByIdProvider.overrideWith(
-            (ref, id) => Stream<SongsTableData?>.value(song),
+            (ref, id) => Stream<SongsTableData?>.value(
+              withCoverArt
+                  ? song.copyWith(coverArt: const Value('cover-1'))
+                  : song,
+            ),
           ),
           playbackPositionProvider.overrideWith(
             (ref) => Stream<Duration>.value(_songPlayback.position),
@@ -3529,6 +3547,10 @@ void main() {
           .read(navisDatabaseProvider)
           .appSettingsDao
           .updateNowPlayingLayout(layout);
+      final settingsDao = container.read(navisDatabaseProvider).appSettingsDao;
+      await settingsDao.updateNowPlayingFullCover(enabled: fullCover);
+      await settingsDao.updateNowPlayingCardEffect(cardEffect);
+      await settingsDao.updateNowPlayingPushStatusBar(enabled: pushDown);
       await _pumpNowPlaying(
         tester,
         container,
@@ -3540,6 +3562,8 @@ void main() {
         textDirection: direction,
         onShowQueue: onShowQueue,
         onCollapse: onCollapse ?? _noopCollapse,
+        brightness: brightness,
+        theme: theme,
       );
       expect(tester.takeException(), isNull);
       return container;
@@ -4083,6 +4107,14 @@ void main() {
       bool wide = false,
       bool cast = false,
       bool casting = false,
+      bool fullCover = false,
+      String cardEffect = 'shadow',
+      bool pushDown = false,
+      double topPadding = 0,
+      Brightness brightness = Brightness.light,
+      ThemeData? theme,
+      bool withCoverArt = false,
+      List<Override> extra = const <Override>[],
     }) async {
       await pump(
         tester,
@@ -4091,6 +4123,14 @@ void main() {
         wide: wide,
         cast: cast,
         casting: casting,
+        fullCover: fullCover,
+        cardEffect: cardEffect,
+        pushDown: pushDown,
+        topPadding: topPadding,
+        brightness: brightness,
+        theme: theme,
+        withCoverArt: withCoverArt,
+        extra: extra,
       );
       await expectLater(
         find.byType(NowPlayingScreen),
@@ -4145,6 +4185,431 @@ void main() {
         cast: true,
       );
     }, skip: !sqliteAvailable);
+
+    group('#1380 Full Cover and Push Status Bar Down', () {
+      final card = byKey('nowPlayingFullCoverCard');
+      final strip = byKey('nowPlayingStatusStrip');
+      final content = byKey('nowPlayingCoverFirstContent');
+      Future<void> toggle(
+        WidgetTester tester,
+        ProviderContainer container, {
+        bool? fullCover,
+        bool? pushDown,
+      }) async {
+        final dao = container.read(navisDatabaseProvider).appSettingsDao;
+        if (fullCover != null) {
+          await dao.updateNowPlayingFullCover(enabled: fullCover);
+        }
+        if (pushDown != null) {
+          await dao.updateNowPlayingPushStatusBar(enabled: pushDown);
+        }
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      // A sampled cover, so the Glow and the strip have a colour to take.
+      final sampled = <Override>[
+        coverArtImageSourceProvider.overrideWith((ref, key) async => null),
+        coverArtCacheManagerProvider.overrideWithValue(
+          FailingCoverCacheManager(),
+        ),
+        backgroundCoverColourFieldProvider.overrideWith(
+          (ref, key) async => CoverColourField(const <Color>[
+            Color(0xFFC03030),
+            Color(0xFFC03030),
+            Color(0xFFC03030),
+            Color(0xFF803030),
+            Color(0xFF803030),
+            Color(0xFF803030),
+            Color(0xFF401818),
+            Color(0xFF401818),
+            Color(0xFF401818),
+          ]),
+        ),
+      ];
+
+      // The rects Full Cover and the push-down must leave exactly as today.
+      List<Rect> controlRects(WidgetTester tester) => <Rect>[
+        // Vertical extent only: a long title scrolls sideways at 320 wide.
+        Rect.fromLTRB(
+          0,
+          tester.getRect(find.text('Midnight Drive').first).top,
+          0,
+          tester.getRect(find.text('Midnight Drive').first).bottom,
+        ),
+        tester.getRect(find.byTooltip('Pause')),
+        for (final k in actionKeys) tester.getRect(byKey(k)),
+      ];
+
+      for (final size in const <Size>[Size(390, 844), Size(320, 568)]) {
+        testWidgets(
+          '${size.width.toInt()}x${size.height.toInt()}: the card replaces '
+          'the banner, the controls do not move',
+          (tester) async {
+            final container = await pump(tester, size, topPadding: 24);
+            await toggle(tester, container); // let the entrance settle
+            await toggle(tester, container);
+            final before = controlRects(tester);
+            final bannerBand = tester.getRect(band);
+            expect(card, findsNothing);
+            await toggle(tester, container, fullCover: true);
+            expect(card, findsOneWidget);
+            expect(controlRects(tester), before);
+            expect(tester.getRect(band), bannerBand);
+            final cardRect = tester.getRect(card);
+            expect(cardRect.width, cardRect.height);
+            expect(
+              cardRect.left,
+              closeTo((size.width - cardRect.width) / 2, 0.5),
+            );
+            expect(cardRect.width, lessThanOrEqualTo(size.width - 32 + 0.5));
+            expect(cardRect.top, greaterThanOrEqualTo(24 + 28 + 24 - 0.5));
+            expect(
+              cardRect.bottom,
+              lessThanOrEqualTo(before.first.top - 24 + 0.5),
+            );
+            expect(
+              find.descendant(of: band, matching: find.byType(ShaderMask)),
+              findsNothing,
+            );
+            expect(tester.takeException(), isNull);
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+
+      testWidgets('the card is 358 dp on 390x844', (tester) async {
+        await pump(tester, const Size(390, 844), fullCover: true);
+        expect(tester.getSize(card).width, closeTo(358, 0.5));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('a very short phone falls back to the banner', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(320, 420),
+          topPadding: 24,
+          fullCover: true,
+        );
+        expect(card, findsNothing);
+        expect(band, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow draws the card too', (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+        );
+        expect(card, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Full Cover off: no card on a tablet side form either', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(1280, 800),
+          wide: true,
+          cast: true,
+          fullCover: true,
+        );
+        expect(card, findsNothing);
+      }, skip: !sqliteAvailable);
+
+      for (final fullCover in const <bool>[false, true]) {
+        testWidgets(
+          'push-down (full cover $fullCover): the content starts at the '
+          'status bar inset, the controls do not move',
+          (tester) async {
+            const inset = 47.0;
+            final container = await pump(
+              tester,
+              const Size(390, 844),
+              topPadding: inset,
+              fullCover: fullCover,
+            );
+            final before = controlRects(tester);
+            expect(strip, findsNothing);
+            await toggle(tester, container, pushDown: true);
+            expect(tester.getRect(strip).top, 0);
+            expect(tester.getRect(strip).height, inset);
+            expect(tester.getRect(content).top, inset);
+            expect(tester.getRect(content).bottom, tester.getRect(band).bottom);
+            expect(controlRects(tester), before);
+            if (fullCover) {
+              expect(
+                tester.getRect(card).top,
+                greaterThanOrEqualTo(inset + 28 + 24 - 0.5),
+              );
+            }
+            expect(tester.takeException(), isNull);
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+
+      testWidgets('push-down needs no strip without a status bar inset', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), pushDown: true);
+        expect(strip, findsNothing);
+      }, skip: !sqliteAvailable);
+
+      BoxDecoration cardDecoration(WidgetTester tester) =>
+          tester.widget<DecoratedBox>(card).decoration as BoxDecoration;
+
+      testWidgets('Shadow draws a black drop shadow behind the card', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final shadow = cardDecoration(tester).boxShadow!.single;
+        expect(shadow.color, const Color(0x59000000));
+        expect(shadow.blurRadius, 24);
+        expect(shadow.offset, const Offset(0, 8));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow draws a halo in the cover colour, not the shadow', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final glow = cardDecoration(tester).boxShadow!.single;
+        expect(glow.color, isNot(const Color(0x59000000)));
+        // The cover's reddish average, not black, at the glow's own alpha.
+        expect(glow.color.r, greaterThan(glow.color.b));
+        expect(glow.color.a, lessThan(0.56));
+        expect(glow.color.a, greaterThan(0.14));
+        expect(glow.blurRadius, inInclusiveRange(0, 32));
+        expect(glow.offset, Offset.zero);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow without a sampled colour falls back to the Shadow', (
+        tester,
+      ) async {
+        // No cover art, so no colour field to take a glow from.
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+        );
+        final shadows = cardDecoration(tester).boxShadow!;
+        expect(shadows, hasLength(1));
+        expect(shadows.single.color, const Color(0x59000000));
+        expect(shadows.single.blurRadius, 24);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('the status strip is the cover top row darkened 60 percent', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final colour = tester
+            .widget<ColoredBox>(
+              find
+                  .descendant(of: strip, matching: find.byType(ColoredBox))
+                  .first,
+            )
+            .color;
+        // The top row of the sampled field is 0xC03030; 40 percent of it.
+        expect(colour.r, closeTo(0xC0 / 255 * 0.4, 0.01));
+        expect(colour.g, closeTo(0x30 / 255 * 0.4, 0.01));
+        expect(colour.b, closeTo(0x30 / 255 * 0.4, 0.01));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('the status bar icons follow the strip, not the theme', (
+        tester,
+      ) async {
+        AnnotatedRegion<SystemUiOverlayStyle> region() =>
+            tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.descendant(
+                of: strip,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              ),
+            );
+        // Light theme, dark strip: light icons (the app-wide style says dark).
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        expect(region().value.statusBarIconBrightness, Brightness.light);
+        expect(region().value.statusBarBrightness, Brightness.dark);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('an unsampled strip is the theme surface, dark icons', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+        );
+        final style = tester
+            .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.descendant(
+                of: strip,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              ),
+            )
+            .value;
+        expect(style.statusBarIconBrightness, Brightness.dark);
+        expect(style.statusBarBrightness, Brightness.light);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('radio: the card sits below the 56 dp top row', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          playback: radio,
+          cast: true,
+          topPadding: 24,
+          fullCover: true,
+        );
+        expect(card, findsOneWidget);
+        final rect = tester.getRect(card);
+        expect(rect.width, rect.height);
+        expect(rect.top, greaterThanOrEqualTo(24 + 56 + 24 - 0.5));
+        expect(
+          rect.bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.text('Night Drive FM').first).top - 24 + 0.5,
+          ),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover oled', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_oled',
+          const Size(390, 844),
+          fullCover: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+          // The OLED colours only: the app theme's fonts would depend on what
+          // an earlier test loaded.
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            colorScheme: buildOledTheme(const Color(0xFF6750A4)).colorScheme,
+          ),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover', (tester) async {
+        // Draw the real blurred shadow, not the harness's solid stand-in.
+        debugDisableShadows = false;
+        try {
+          await coverFirstGolden(
+            tester,
+            'now_playing_cover_first_phone_390x844_full_cover',
+            const Size(390, 844),
+            fullCover: true,
+            topPadding: 47,
+          );
+        } finally {
+          debugDisableShadows = true;
+        }
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover glow', (tester) async {
+        // Draw the real blurred shadow, not the harness's solid stand-in.
+        debugDisableShadows = false;
+        try {
+          await coverFirstGolden(
+            tester,
+            'now_playing_cover_first_phone_390x844_full_cover_glow',
+            const Size(390, 844),
+            fullCover: true,
+            cardEffect: 'glow',
+            topPadding: 47,
+            withCoverArt: true,
+            extra: sampled,
+          );
+        } finally {
+          debugDisableShadows = true;
+        }
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 push down', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_push_down',
+          const Size(390, 844),
+          pushDown: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover push down', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_push_down',
+          const Size(390, 844),
+          fullCover: true,
+          pushDown: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover dark', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_dark',
+          const Size(390, 844),
+          fullCover: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+          brightness: Brightness.dark,
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden tablet 834x1100 full cover', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_834x1100_full_cover',
+          const Size(834, 1100),
+          wide: true,
+          cast: true,
+          fullCover: true,
+        );
+      }, skip: !sqliteAvailable);
+    });
   });
 
   group('N2c Up Next', () {

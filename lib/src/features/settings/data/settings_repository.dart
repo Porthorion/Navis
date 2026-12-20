@@ -14,6 +14,7 @@ import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
@@ -549,6 +550,11 @@ class SettingsRepository {
         row.nowPlayingTitleAlign,
         AppSettingsModel.nowPlayingTitleAligns,
       ),
+      nowPlayingFullCover: row.nowPlayingFullCover,
+      nowPlayingCardEffect: NowPlayingCardEffect.parse(
+        row.nowPlayingCardEffect,
+      ),
+      nowPlayingPushStatusBar: row.nowPlayingPushStatusBar,
       queueEndStartAgain: row.queueEndStartAgain,
       albumQueueEnabled: row.albumQueueEnabled,
       matchFlowEnabled: row.matchFlowEnabled,

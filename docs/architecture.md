@@ -1664,6 +1664,8 @@ target-selection rules.
     grid-column override, density, artist list/grid view, Now Playing
     background, and (NPL1) the Now Playing layout, Title Alignment and Lyrics
     Style (`nowPlayingLayout`, `nowPlayingTitleAlign`, `lyricsModeStyle`;
+    #1380 adds `nowPlayingFullCover`, `nowPlayingCardEffect` and
+    `nowPlayingPushStatusBar` the same way, so 37 keys in all;
     starters leave them null, so applying a starter never changes them).
     Looks saved before NPL1 lack the three keys and leave them untouched. A
     baseline stored before NPL1 lacks them too, so the controller fills them
@@ -1993,7 +1995,9 @@ target-selection rules.
     which has no mini player rows): Now Playing (Now Playing Layout, Lyrics
     Style on desktop, Now Playing Background; `NowPlayingLayoutPreviewStage`
     draws a phone schematic of the selected layout over the selected
-    background), Mini Player (style and progress; `MiniPlayerPreviewStage`
+    background; with the Modern layout stored (`coverFirst`) on touch shells,
+    Show Full Cover, Card Effect (Shadow / Glow, only while Full Cover is on)
+    and Push Status Bar Down follow Title Alignment, #1380), Mini Player (style and progress; `MiniPlayerPreviewStage`
     reuses the dock's own progress painters from `mini_dock_card.dart`),
     Density (`DensityRowsPreviewStage`, rows at `NavisDensityData`) and
     Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
@@ -3193,7 +3197,30 @@ the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid; cast shows the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
-down to the title, cropped at the sides. Modern has no info chip (the cover stays unobstructed;
+down to the title, cropped at the sides. Two opt-in settings (#1380, stack form
+only; the tablet side form keeps its half-width bleed) change only the band's
+content, never `_CoverFirstStackDelegate`, so the title, seek bar, transport and
+actions keep today's rects. **Show Full Cover** (`nowPlayingFullCover`) swaps the
+bleed art for a centred square card on the usual backdrop (`_FullCoverCard`:
+`buildCurrentArt` with `ignoreArtShape`, 14 dp corners, no fade and no top
+scrim). `nowPlayingFullCoverSide` picks the side, `min(band width - 32, space
+above the title - top reserve - 48, 520)` (24 dp clear above and below), where the reserve is the status bar
+inset plus 28 dp (56 for radio and the tablet, whose top bar holds cast and
+chevron); the card is centred in that room, below 150 dp it returns null and the
+banner is drawn. **Card Effect** (`nowPlayingCardEffect`): Shadow is black 35 %,
+blur 24, y 8; Glow is a no-offset halo in the cover's average colour from the
+colour field (`backgroundCoverColourFieldProvider`), alpha
+`nowPlayingGlowAlpha(luminance)` falling from 0.55 to 0.15 as the cover
+lightens, blur `nowPlayingGlowBlur` capped at 32 and at the air under the card
+so it cannot reach the title; until the cover is sampled Glow draws the Shadow.
+**Push Status Bar Down** (`nowPlayingPushStatusBar`, banner and card): the band
+widget keeps its rect and puts `MediaQuery.paddingOf(context).top` of strip
+(`nowPlayingStatusStrip`) above its content (`nowPlayingCoverFirstContent`);
+the strip is `CoverColourField.topRowAverage` darkened 60 % toward black
+(`nowPlayingStatusStripColour`), the theme surface until sampled; lyrics in the
+band then clear 18 dp from the content top instead of inset + 18. The three
+keys are also readable and writable through the diagnostics settings endpoint.
+Modern has no info chip (the cover stays unobstructed;
 its info lives in Track Info, opened by holding the title); only the cast
 next-track hint keeps the info slot while casting rendered audio, and
 `NowPlayingPhoneLayout.compute(showInfoChip: false)` gives the freed height to
@@ -7128,6 +7155,17 @@ It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
 leaves the current value alone), written by `updateMiniPlayerArtShape`; the
 Appearance › Layout Floating Shape row and the diagnostics
 `miniPlayerArtShape` key are its writers.
+
+Schema 136 (`from135To136`, guarded by `_columnExists`) adds the Modern Now
+Playing settings of #1380 to `app_settings`: `now_playing_full_cover` (false),
+`now_playing_card_effect` (`shadow`; `NowPlayingCardEffect`, `glow` is the other
+value, unknown values read as `shadow`) and `now_playing_push_status_bar`
+(false). No backfill. All three are Look keys. Written by
+`updateNowPlayingFullCover`, `updateNowPlayingCardEffect` and
+`updateNowPlayingPushStatusBar`; the Appearance › Layout rows (Modern layout
+and touch shells only; Card Effect only while Full Cover is on) are their
+writers, and each row is a Settings search item gated on the layout (Card
+Effect on Full Cover). The Modern stack band reads them (see the Modern layout above).
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds
 `app_settings.now_playing_title_align` (`center`; `start` is the other value,

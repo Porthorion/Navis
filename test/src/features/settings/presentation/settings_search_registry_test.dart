@@ -217,6 +217,14 @@ void main() {
       expect(tablet, contains(SettingsSearchItem.miniPlayerStyle));
       expect(tablet, isNot(contains(SettingsSearchItem.navBarStyle)));
       expect(desktop, isNot(contains(SettingsSearchItem.nowPlayingTitleAlign)));
+      for (final item in [
+        SettingsSearchItem.nowPlayingFullCover,
+        SettingsSearchItem.nowPlayingCardEffect,
+        SettingsSearchItem.nowPlayingPushStatusBar,
+      ]) {
+        expect(desktop, isNot(contains(item)));
+        expect(tablet, contains(item));
+      }
       expect(desktop, contains(SettingsSearchItem.lyricsModeStyle));
     });
 

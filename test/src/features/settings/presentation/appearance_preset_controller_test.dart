@@ -457,7 +457,7 @@ void main() {
       expect(await controller.update('partial'), isNull);
       final saved =
           (await repository.getSettings()).appearanceLooks.single.snapshot;
-      expect(saved.toJson(), hasLength(34));
+      expect(saved.toJson(), hasLength(37));
       await dao.updateDensity(NavisDensity.comfortable);
       final restarted = ProviderContainer(
         overrides: withTestDatabase(database),
@@ -537,6 +537,9 @@ void main() {
           'miniPlayerProgress': 'fill',
           'nowPlayingLayout': 'coverFirst',
           'nowPlayingTitleAlign': 'start',
+          'nowPlayingFullCover': true,
+          'nowPlayingCardEffect': 'glow',
+          'nowPlayingPushStatusBar': true,
           'lyricsModeStyle': 'immersive',
           'waveformStyle': 'smooth',
           // Legacy 1.5.2 dev keys are ignored (G4).
@@ -544,7 +547,7 @@ void main() {
           'queueBackground': 'plain',
           'menuBackground': 'artwork',
         });
-        expect(before.toJson(), hasLength(34));
+        expect(before.toJson(), hasLength(37));
         expect(before.toJson(), isNot(contains('queueBackground')));
         await database.appSettingsDao.applyAppearanceSnapshot(before);
         String? previousLookId;
@@ -1071,6 +1074,55 @@ void main() {
       );
       expect(await controller.revert('starter.paper'), isNotNull);
       expect((await repository.getSettings()).nowPlayingLayout, 'classic');
+    }, skip: !sqliteAvailable);
+
+    test('a baseline from before Full Cover is completed, so turning it on '
+        'reads as modified and Revert turns it off', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final paper = starterAppearanceLooks.firstWhere(
+        (l) => l.id == 'starter.paper',
+      );
+      await database.appSettingsDao.applyAppearanceSnapshot(paper.snapshot);
+      final stored =
+          AppearanceSnapshot.capture(
+              await SettingsRepository(database.appSettingsDao).getSettings(),
+            ).toJson()
+            ..remove('nowPlayingFullCover')
+            ..remove('nowPlayingCardEffect')
+            ..remove('nowPlayingPushStatusBar');
+      await database.appSettingsDao.updateAppearanceLooks(
+        selectedLookId: 'starter.paper',
+        looksJson: encodeAppearanceLooks(
+          const [],
+          AppearanceLookBaseline(
+            lookId: 'starter.paper',
+            snapshot: AppearanceSnapshot.fromJson(stored),
+          ),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: withTestDatabase(database),
+      );
+      addTearDown(container.dispose);
+      container.listen(appearanceLooksControllerProvider, (_, _) {});
+      final repository = container.read(settingsRepositoryProvider);
+      await container.read(appSettingsProvider.future);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await database.appSettingsDao.updateNowPlayingFullCover(enabled: true);
+      await container.read(appSettingsProvider.future);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final state = container.read(appearanceLooksControllerProvider);
+      expect(state.selectedLookId, isNull);
+      expect(state.originLookId, 'starter.paper');
+      expect(appearanceLookBarShown(state), isTrue);
+
+      final controller = container.read(
+        appearanceLooksControllerProvider.notifier,
+      );
+      expect(await controller.revert('starter.paper'), isNotNull);
+      expect((await repository.getSettings()).nowPlayingFullCover, isFalse);
     }, skip: !sqliteAvailable);
 
     test('the Look bar waits for a change from the install defaults', () {

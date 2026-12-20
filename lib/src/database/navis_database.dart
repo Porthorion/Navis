@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 135;
+  static const currentSchemaVersion = 136;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -496,6 +496,7 @@ class NavisDatabase extends _$NavisDatabase {
       from132To133,
       from133To134,
       from134To135,
+      from135To136,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -895,6 +896,21 @@ class NavisDatabase extends _$NavisDatabase {
     "UPDATE app_settings SET control_color = 'white' "
     "WHERE control_color = 'accent'",
   );
+
+  /// Full Cover, Card Effect and Push Status Bar Down (#1380): three
+  /// `app_settings` columns, no backfill (the default is the upgrade value).
+  /// Re-running changes nothing.
+  Future<void> from135To136(Migrator migrator) async {
+    for (final (name, column) in [
+      ('now_playing_full_cover', appSettingsTable.nowPlayingFullCover),
+      ('now_playing_card_effect', appSettingsTable.nowPlayingCardEffect),
+      ('now_playing_push_status_bar', appSettingsTable.nowPlayingPushStatusBar),
+    ]) {
+      if (!await _columnExists('app_settings', name)) {
+        await migrator.addColumn(appSettingsTable, column);
+      }
+    }
+  }
 
   /// Search ranking by Deezer popularity (`deezer.searchRanking`) is on by
   /// default, but it sends what you type in Search to Deezer. A profile that

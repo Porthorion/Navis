@@ -249,6 +249,24 @@ enum SettingsSearchItem {
     appearancePage: AppearancePage.layout,
     availability: SettingsRowAvailability.touchDock,
   ),
+  nowPlayingFullCover(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    gate: nowPlayingLayout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  nowPlayingCardEffect(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    gate: nowPlayingFullCover,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  nowPlayingPushStatusBar(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    gate: nowPlayingLayout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
   lyricsModeStyle(
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
@@ -822,6 +840,30 @@ enum SettingsSearchItem {
         title: l.appearanceNowPlayingTitleAlign,
         helper: null,
         intents: l.settingsSearchKeywordsNowPlayingTitleAlign,
+        options: null,
+        section: null,
+      ),
+      nowPlayingFullCover => (
+        title: l.appearanceNowPlayingFullCoverLabel,
+        helper: l.appearanceNowPlayingFullCoverSub,
+        intents: l.settingsSearchKeywordsNowPlayingFullCover,
+        options: null,
+        section: null,
+      ),
+      nowPlayingCardEffect => (
+        title: l.appearanceNowPlayingCardEffect,
+        helper: null,
+        intents: l.settingsSearchKeywordsNowPlayingCardEffect,
+        options: [
+          l.appearanceNowPlayingCardEffectShadow,
+          l.appearanceNowPlayingCardEffectGlow,
+        ],
+        section: null,
+      ),
+      nowPlayingPushStatusBar => (
+        title: l.appearanceNowPlayingPushStatusBarLabel,
+        helper: l.appearanceNowPlayingPushStatusBarSub,
+        intents: l.settingsSearchKeywordsNowPlayingPushStatusBar,
         options: null,
         section: null,
       ),
@@ -1593,6 +1635,10 @@ String? settingsSearchValue(
       on: s.waveformStoredOffWifi,
     ),
     SettingsSearchItem.waveformDesktopBar => onOff(on: s.waveformDesktopBar),
+    SettingsSearchItem.nowPlayingFullCover => onOff(on: s.nowPlayingFullCover),
+    SettingsSearchItem.nowPlayingPushStatusBar => onOff(
+      on: s.nowPlayingPushStatusBar,
+    ),
     _ => null,
   };
 }

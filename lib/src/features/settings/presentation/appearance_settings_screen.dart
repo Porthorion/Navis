@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/color_namer.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -357,6 +358,39 @@ class _MiniPlayerStyleOption extends StatelessWidget {
           ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
         ],
         onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// Card Effect (Modern Now Playing, Full Cover on): Shadow or Glow.
+class _NowPlayingCardEffectOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final NowPlayingCardEffect value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNowPlayingCardEffect,
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('nowPlayingCardEffectSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          ButtonSegment<String>(
+            value: NowPlayingCardEffect.shadow.storageKey,
+            label: Text(l10n.appearanceNowPlayingCardEffectShadow),
+          ),
+          ButtonSegment<String>(
+            value: NowPlayingCardEffect.glow.storageKey,
+            label: Text(l10n.appearanceNowPlayingCardEffectGlow),
+          ),
+        ],
+        selected: <String>{value.storageKey},
+        onSelectionChanged: (selection) => onChanged(selection.first),
       ),
     );
   }
@@ -951,6 +985,16 @@ class _AppearancePageBody extends ConsumerWidget {
     final _AppearanceValues(:l10n, :theme, :options) = values;
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
     final miniPlayer = showsMiniPlayerStyleRow(context);
+    final nowPlayingLayout = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
+      ),
+    );
+    final fullCover = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingFullCover ?? false,
+      ),
+    );
 
     return <PreviewSection>[
       PreviewSection(
@@ -960,14 +1004,55 @@ class _AppearancePageBody extends ConsumerWidget {
           SettingsSearchTarget(
             item: SettingsSearchItem.nowPlayingLayout,
             child: _NowPlayingLayoutOption(
-              value: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
-                ),
-              ),
+              value: nowPlayingLayout,
               onChanged: dao.updateNowPlayingLayout,
             ),
           ),
+          // Modern only, on the shells that stack the cover over the title.
+          if (miniPlayer && nowPlayingLayout == 'coverFirst') ...<Widget>[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.nowPlayingFullCover,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('nowPlayingFullCoverSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.appearanceNowPlayingFullCoverLabel),
+                subtitle: Text(l10n.appearanceNowPlayingFullCoverSub),
+                value: fullCover,
+                onChanged: (enabled) =>
+                    dao.updateNowPlayingFullCover(enabled: enabled),
+              ),
+            ),
+            if (fullCover)
+              SettingsSearchTarget(
+                item: SettingsSearchItem.nowPlayingCardEffect,
+                child: _NowPlayingCardEffectOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) =>
+                          s.asData?.value.nowPlayingCardEffect ??
+                          NowPlayingCardEffect.shadow,
+                    ),
+                  ),
+                  onChanged: dao.updateNowPlayingCardEffect,
+                ),
+              ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.nowPlayingPushStatusBar,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('nowPlayingPushStatusBarSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.appearanceNowPlayingPushStatusBarLabel),
+                subtitle: Text(l10n.appearanceNowPlayingPushStatusBarSub),
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.nowPlayingPushStatusBar ?? false,
+                  ),
+                ),
+                onChanged: (enabled) =>
+                    dao.updateNowPlayingPushStatusBar(enabled: enabled),
+              ),
+            ),
+          ],
           // The phone player reads it; the desktop shell has no phone body.
           if (showsMiniPlayerStyleRow(context))
             SettingsSearchTarget(

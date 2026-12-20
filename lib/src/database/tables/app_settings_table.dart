@@ -592,6 +592,20 @@ class AppSettingsTable extends Table {
   TextColumn get nowPlayingTitleAlign =>
       text().withDefault(const Constant('center'))();
 
+  /// Modern Now Playing: the cover as a full square card in the band
+  /// instead of the bleed artwork (#1380). Off by default.
+  BoolColumn get nowPlayingFullCover =>
+      boolean().withDefault(const Constant(false))();
+
+  /// What the Full Cover card casts: 'shadow' or 'glow' (#1380).
+  TextColumn get nowPlayingCardEffect =>
+      text().withDefault(const Constant('shadow'))();
+
+  /// Modern Now Playing: the band starts below the status bar, whose strip is
+  /// filled from the cover (#1380). Off by default.
+  BoolColumn get nowPlayingPushStatusBar =>
+      boolean().withDefault(const Constant(false))();
+
   DateTimeColumn get updatedAt => dateTime()();
 
   @override

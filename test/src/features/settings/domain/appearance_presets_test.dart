@@ -700,5 +700,39 @@ void main() {
         isTrue,
       );
     });
+
+    test('a baseline from before Full Cover backfills it: turning it on shows '
+        'Modified and reverting turns it off', () {
+      final base = const AppSettingsModel.defaults().copyWith(
+        selectedAppearanceLookId: 'starter.paper',
+      );
+      final old = AppearanceSnapshot.capture(base).toJson()
+        ..remove('nowPlayingFullCover')
+        ..remove('nowPlayingCardEffect')
+        ..remove('nowPlayingPushStatusBar');
+      final settings = base.copyWith(
+        appearanceLookBaseline: AppearanceLookBaseline(
+          lookId: 'starter.paper',
+          snapshot: AppearanceSnapshot.fromJson(old),
+        ),
+      );
+      final completed = completedAppearanceLookBaseline(settings);
+      expect(
+        completed?.snapshot.toJson(),
+        allOf(
+          contains('nowPlayingFullCover'),
+          contains('nowPlayingCardEffect'),
+          contains('nowPlayingPushStatusBar'),
+        ),
+      );
+      final backfilled = settings.copyWith(appearanceLookBaseline: completed);
+      expect(isAppearanceLookModified(backfilled), isFalse);
+      final on = backfilled.copyWith(nowPlayingFullCover: true);
+      expect(isAppearanceLookModified(on), isTrue);
+      expect(
+        isAppearanceLookModified(on.copyWith(nowPlayingFullCover: false)),
+        isFalse,
+      );
+    });
   });
 }

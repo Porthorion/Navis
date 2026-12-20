@@ -135,6 +135,7 @@ void main() {
     bool performanceActive = false,
     String? nowPlayingLayout,
     String? lyricsModeStyle,
+    bool nowPlayingFullCover = false,
     bool flatSurfaces = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
@@ -170,6 +171,7 @@ void main() {
       waveformStyle: waveformStyle,
       nowPlayingLayout: nowPlayingLayout ?? 'classic',
       lyricsModeStyle: lyricsModeStyle,
+      nowPlayingFullCover: nowPlayingFullCover,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
       albumArtShade: albumArtShade,
@@ -2725,6 +2727,77 @@ void main() {
         container.read(navisDatabaseProvider).appSettingsDao.getSettings,
       );
       expect(stored!.nowPlayingTitleAlign, 'start');
+    });
+  });
+
+  group('Full Cover rows (#1380)', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final fullCover = find.byKey(
+      const ValueKey<String>('nowPlayingFullCoverSwitch'),
+    );
+    final effect = find.byKey(
+      const ValueKey<String>('nowPlayingCardEffectSelector'),
+    );
+    final pushDown = find.byKey(
+      const ValueKey<String>('nowPlayingPushStatusBarSwitch'),
+    );
+
+    testWidgets('only the Modern layout shows them', (tester) async {
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(fullCover, findsNothing);
+      expect(effect, findsNothing);
+      expect(pushDown, findsNothing);
+    });
+
+    testWidgets('Full Cover and Push Status Bar Down write their own '
+        'settings; Card Effect waits for Full Cover', (tester) async {
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'coverFirst',
+      );
+      expect(find.text(l10n.appearanceNowPlayingFullCoverLabel), findsOne);
+      expect(find.text(l10n.appearanceNowPlayingPushStatusBarLabel), findsOne);
+      expect(effect, findsNothing);
+      for (final toggle in [fullCover, pushDown]) {
+        await tester.tap(toggle);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingFullCover, isTrue);
+      expect(stored.nowPlayingPushStatusBar, isTrue);
+      expect(stored.nowPlayingCardEffect, 'shadow');
+    });
+
+    testWidgets('with Full Cover on, Card Effect offers Shadow and Glow', (
+      tester,
+    ) async {
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'coverFirst',
+        nowPlayingFullCover: true,
+      );
+      final button = tester.widget<SegmentedButton<String>>(effect);
+      expect(button.segments.map((s) => s.value), ['shadow', 'glow']);
+      expect(button.selected, {'shadow'});
+      await tester.tap(
+        find.descendant(
+          of: effect,
+          matching: find.text(l10n.appearanceNowPlayingCardEffectGlow),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingCardEffect, 'glow');
     });
   });
 
