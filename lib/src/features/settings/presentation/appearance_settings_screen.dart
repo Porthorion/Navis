@@ -461,7 +461,8 @@ class _LyricsModeStyleOption extends StatelessWidget {
         );
     return AppearanceChoiceSection(
       title: l10n.appearanceLyricsModeStyleLabel,
-      description: '${l10n.appearanceLyricsModeStyleSub} $sub',
+      description:
+          '${l10n.appearanceLyricsModeStyleSub} $sub${isDesktopRuntime ? ' ${l10n.appearanceDesktopWideNote}' : ''}',
       selector: SegmentedButton<String>(
         key: const ValueKey<String>('lyricsModeStyleSelector'),
         showSelectedIcon: false,
@@ -616,7 +617,9 @@ class _NowPlayingLayoutOption extends StatelessWidget {
     };
     return AppearanceChoiceSection(
       title: l10n.appearanceNowPlayingLayoutLabel,
-      description: l10n.appearanceNowPlayingLayoutSub,
+      description: desktop
+          ? '${l10n.appearanceNowPlayingLayoutSub} ${l10n.appearanceDesktopWideNote}'
+          : l10n.appearanceNowPlayingLayoutSub,
       selector: RadioGroup<String>(
         key: const ValueKey<String>('nowPlayingLayoutSelector'),
         groupValue: shown,
@@ -1229,8 +1232,12 @@ class _AppearancePageBody extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: _artShapeRows(
                 context,
-                label: l10n.appearanceMiniPlayerArtShapeLabel,
-                sub: l10n.appearanceMiniPlayerArtShapeSub,
+                label: isDesktopRuntime
+                    ? l10n.appearanceMiniPlayerArtShapeDesktopLabel
+                    : l10n.appearanceMiniPlayerArtShapeLabel,
+                sub: isDesktopRuntime
+                    ? l10n.appearanceMiniPlayerArtShapeDesktopSub
+                    : l10n.appearanceMiniPlayerArtShapeSub,
                 value: ref.watch(miniPlayerArtShapeProvider),
                 onChanged: dao.updateMiniPlayerArtShape,
               ),

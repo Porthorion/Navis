@@ -1420,6 +1420,12 @@ abstract class AppLocalizations {
   /// **'sidebar rail autohide navigation'**
   String get settingsSearchKeywordsNavbar;
 
+  /// No description provided for @settingsSearchKeywordsNavbarAutohide.
+  ///
+  /// In en, this message translates to:
+  /// **'autohide auto hide collapse sidebar rail navigation nav bar icons'**
+  String get settingsSearchKeywordsNavbarAutohide;
+
   /// No description provided for @settingsSearchKeywordsSidePanelStyle.
   ///
   /// In en, this message translates to:
@@ -2562,6 +2568,12 @@ abstract class AppLocalizations {
   /// **'Preferred Format'**
   String get playbackSettingsCellularFormatLabel;
 
+  /// No description provided for @playbackSettingsMeteredSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Metered Connection'**
+  String get playbackSettingsMeteredSectionTitle;
+
   /// No description provided for @playbackSettingsCachedFirstTitle.
   ///
   /// In en, this message translates to:
@@ -2610,6 +2622,18 @@ abstract class AppLocalizations {
   /// **'Download the next song ahead of time even on mobile data or a metered connection, so the song change is seamless.'**
   String get playbackSettingsPrefetchNextSubtitle;
 
+  /// No description provided for @playbackSettingsPrefetchNextMeteredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Prefetch the next song on a metered connection'**
+  String get playbackSettingsPrefetchNextMeteredTitle;
+
+  /// No description provided for @playbackSettingsPrefetchNextMeteredSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the next song ahead of time even on a metered connection, so the song change is seamless.'**
+  String get playbackSettingsPrefetchNextMeteredSubtitle;
+
   /// No description provided for @playbackSettingsPrefetchNextOffTitle.
   ///
   /// In en, this message translates to:
@@ -2621,6 +2645,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback will feel worse on mobile data: the next song starts slower, and seeking right after a song change may wait on the network.'**
   String get playbackSettingsPrefetchNextOffMessage;
+
+  /// No description provided for @playbackSettingsPrefetchNextOffMeteredMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback will feel worse on a metered connection: the next song starts slower, and seeking right after a song change may wait on the network.'**
+  String get playbackSettingsPrefetchNextOffMeteredMessage;
 
   /// No description provided for @playbackSettingsPrefetchNextOffConfirm.
   ///
@@ -9296,6 +9326,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Shape of the floating nav and player.'**
   String get appearanceMiniPlayerArtShapeSub;
+
+  /// No description provided for @appearanceMiniPlayerArtShapeDesktopLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini Player Shape'**
+  String get appearanceMiniPlayerArtShapeDesktopLabel;
+
+  /// No description provided for @appearanceMiniPlayerArtShapeDesktopSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape of the cover in the separate Mini Player window.'**
+  String get appearanceMiniPlayerArtShapeDesktopSub;
+
+  /// No description provided for @appearanceDesktopWideNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to Now Playing in a wide window.'**
+  String get appearanceDesktopWideNote;
 
   /// No description provided for @appearanceCoverArtShapeSub.
   ///

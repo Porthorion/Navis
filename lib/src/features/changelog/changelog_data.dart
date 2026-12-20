@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Settings on desktop now say what they do: the mobile-data rows read Metered Connection, Floating Shape is Mini Player Shape, Now Playing Layout and Lyrics Style note that they apply to a wide window, Full-Screen Lyrics is hidden because desktop ignores it, and Settings search follows what each page shows, including Navigation Style, Collapse Sidebar and Panel Style.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Settings now match what they do: Gapless Playback stays on over mobile data when you turn it on, Cross-Fade and Play Cached Copies say how they behave on mobile data, Pre-Cache All Album Art asks before downloading on mobile data, and the Casting Tips and Update Available notification switches only show where they apply.',
         type: ChangelogEntryType.fix,
       ),

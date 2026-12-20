@@ -2463,6 +2463,41 @@ void main() {
       });
     });
   });
+  group('desktop wording on the Layout page (#1397)', () {
+    const note = 'Applies to Now Playing in a wide window.';
+    for (final desktop in [true, false]) {
+      testWidgets('${desktop ? 'desktop' : 'phone'}: notes and Mini Player '
+          'Shape name', (tester) async {
+        debugDesktopRuntimeOverride = desktop;
+        addTearDown(() => debugDesktopRuntimeOverride = null);
+        final size = desktop ? const Size(1280, 4000) : const Size(390, 4000);
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: desktop,
+            viewportSize: size,
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        // One note on Now Playing Layout, one on Lyrics Style (desktop only).
+        expect(
+          find.textContaining(note, findRichText: true),
+          desktop ? findsNWidgets(2) : findsNothing,
+        );
+        expect(
+          find.text('Mini Player Shape'),
+          desktop ? findsWidgets : findsNothing,
+        );
+        expect(
+          find.text('Floating Shape'),
+          desktop ? findsNothing : findsWidgets,
+        );
+      });
+    }
+  });
+
   group('Now Playing Layout row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(

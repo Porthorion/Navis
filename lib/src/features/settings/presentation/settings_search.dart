@@ -59,8 +59,9 @@ enum SettingsRowAvailability {
   /// Fast Seeking: only where the audio backend supports it.
   fastSeek,
 
-  /// Download on Wi-Fi Only: only where downloads can use mobile data (not on
-  /// the desktop runtime).
+  /// Download on Wi-Fi Only and Full-Screen Lyrics: not on the desktop
+  /// runtime (no mobile data; the desktop stage and Mini Player ignore the
+  /// toggle). The desktop runtime also words the cellular rows as metered.
   mobileData,
 
   /// The custom download folder's own controls: not on iOS, where the page
@@ -194,7 +195,10 @@ enum SettingsSearchItem {
     parent: castDevices,
     availability: SettingsRowAvailability.casting,
   ),
-  lyrics(SettingsPage.playback),
+  lyrics(
+    SettingsPage.playback,
+    availability: SettingsRowAvailability.mobileData,
+  ),
   experimental(SettingsPage.playback),
   resetPlayback(SettingsPage.playback),
   eqPreset(SettingsPage.equalizer),
@@ -377,7 +381,10 @@ enum SettingsSearchItem {
   miniPlayer(SettingsPage.desktop),
   keepOnTop(SettingsPage.desktop),
   navbar(SettingsPage.desktop, kind: SettingsSearchKind.section),
+  desktopNavbarStyle(SettingsPage.desktop, parent: navbar),
+  desktopNavbarAutohide(SettingsPage.desktop, parent: navbar),
   sidePanelStyle(SettingsPage.desktop, kind: SettingsSearchKind.section),
+  desktopPanelStyle(SettingsPage.desktop, parent: sidePanelStyle),
   keyboardShortcuts(SettingsPage.desktop, kind: SettingsSearchKind.link),
   waveformDesktopBar(SettingsPage.desktop),
   shortcutPlayPause(SettingsPage.shortcuts, parent: keyboardShortcuts),
@@ -437,17 +444,17 @@ enum SettingsSearchItem {
   /// parents › section. The separator is ‹ in right-to-left locales. Titles
   /// reuse the page and row strings, so a renamed row renames its path.
   /// [leaf] adds one more crumb (a generated entry's name).
-  String path(AppLocalizations l, {String? leaf}) {
+  String path(AppLocalizations l, {String? leaf, bool desktop = false}) {
     final sep = Bidi.isRtlLanguage(l.localeName) ? ' ‹ ' : ' › ';
-    return <String>[..._crumbs(l), ?leaf].join(sep);
+    return <String>[..._crumbs(l, desktop), ?leaf].join(sep);
   }
 
-  List<String> _crumbs(AppLocalizations l) {
+  List<String> _crumbs(AppLocalizations l, bool desktop) {
     final parent = this.parent;
     return <String>[
       if (parent != null) ...<String>[
-        ...parent._crumbs(l),
-        parent.strings(l).title,
+        ...parent._crumbs(l, desktop),
+        parent.strings(l, desktop: desktop).title,
       ] else ...<String>[
         settingsPageTitle(page, l),
         if (appearancePage case final sub?)
@@ -457,7 +464,7 @@ enum SettingsSearchItem {
             AppearancePage.shape => l.appearanceShapeTitle,
           },
       ],
-      ?strings(l).section,
+      ?strings(l, desktop: desktop).section,
     ];
   }
 
@@ -473,7 +480,7 @@ enum SettingsSearchItem {
     List<String>? options,
     String? section,
   })
-  strings(AppLocalizations l) {
+  strings(AppLocalizations l, {bool desktop = false}) {
     final shortcuts = l.settingsDesktopShortcutsTitle;
     return switch (this) {
       serverConnection => (
@@ -533,7 +540,9 @@ enum SettingsSearchItem {
         section: null,
       ),
       prefetchNext => (
-        title: l.playbackSettingsPrefetchNextTitle,
+        title: desktop
+            ? l.playbackSettingsPrefetchNextMeteredTitle
+            : l.playbackSettingsPrefetchNextTitle,
         helper: null,
         intents: l.settingsSearchKeywordsPrefetchNext,
         options: null,
@@ -589,14 +598,18 @@ enum SettingsSearchItem {
         helper: null,
         intents: l.settingsSearchKeywordsCellularBitrate,
         options: playbackQualityLabels(l),
-        section: l.playbackSettingsCellularSectionTitle,
+        section: desktop
+            ? l.playbackSettingsMeteredSectionTitle
+            : l.playbackSettingsCellularSectionTitle,
       ),
       cellularFormat => (
         title: l.playbackSettingsCellularFormatLabel,
         helper: null,
         intents: l.settingsSearchKeywordsAudioFormat,
         options: playbackFormatLabels(l),
-        section: l.playbackSettingsCellularSectionTitle,
+        section: desktop
+            ? l.playbackSettingsMeteredSectionTitle
+            : l.playbackSettingsCellularSectionTitle,
       ),
       loudness => (
         title: l.playbackSettingsLoudnessLabel,
@@ -852,7 +865,7 @@ enum SettingsSearchItem {
       ),
       nowPlayingLayout => (
         title: l.appearanceNowPlayingLayoutLabel,
-        helper: null,
+        helper: desktop ? l.appearanceDesktopWideNote : null,
         intents: l.settingsSearchKeywordsNowPlayingLayout,
         options: null,
         section: null,
@@ -890,7 +903,7 @@ enum SettingsSearchItem {
       ),
       lyricsModeStyle => (
         title: l.appearanceLyricsModeStyleLabel,
-        helper: null,
+        helper: desktop ? l.appearanceDesktopWideNote : null,
         intents: l.settingsSearchKeywordsLyricsModeStyle,
         options: null,
         section: null,
@@ -966,7 +979,9 @@ enum SettingsSearchItem {
         section: null,
       ),
       miniPlayerArtShape => (
-        title: l.appearanceMiniPlayerArtShapeLabel,
+        title: desktop
+            ? l.appearanceMiniPlayerArtShapeDesktopLabel
+            : l.appearanceMiniPlayerArtShapeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsMiniPlayerArtShape,
         options: null,
@@ -1167,6 +1182,30 @@ enum SettingsSearchItem {
         intents: l.settingsSearchKeywordsNavbar,
         options: null,
         section: null,
+      ),
+      desktopNavbarStyle => (
+        title: l.desktopNavbarStyleLabel,
+        helper: l.desktopNavbarStyleSub,
+        intents: l.settingsSearchKeywordsNavbar,
+        options: [l.desktopNavbarStyleDefault, l.desktopNavbarStyleIcons],
+        section: l.desktopNavbarSectionLabel,
+      ),
+      desktopNavbarAutohide => (
+        title: l.desktopNavbarAutohideLabel,
+        helper: l.desktopNavbarAutohideSub,
+        intents: l.settingsSearchKeywordsNavbarAutohide,
+        options: null,
+        section: l.desktopNavbarSectionLabel,
+      ),
+      desktopPanelStyle => (
+        title: l.desktopSidePanelStyleLabel,
+        helper: l.desktopSidePanelStyleSub,
+        intents: l.settingsSearchKeywordsSidePanelStyle,
+        options: [
+          l.desktopSidePanelStyleDocked,
+          l.desktopSidePanelStyleFloating,
+        ],
+        section: l.desktopSidePanelSectionLabel,
       ),
       sidePanelStyle => (
         title: l.desktopSidePanelSectionLabel,
@@ -1491,12 +1530,12 @@ List<SettingsSearchEntry> settingsSearchEntries(
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)
           () {
-            final strings = item.strings(l);
+            final strings = item.strings(l, desktop: !mobileData);
             return SettingsSearchEntry(
               title: strings.title,
               icon: category.icon,
               item: item,
-              path: item.path(l),
+              path: item.path(l, desktop: !mobileData),
               keywords: strings.intents,
               helper: strings.helper,
               options: strings.options,

@@ -775,6 +775,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSearchKeywordsNavbar => 'sidebar rail autohide navigation';
 
   @override
+  String get settingsSearchKeywordsNavbarAutohide =>
+      'autohide auto hide collapse sidebar rail navigation nav bar icons';
+
+  @override
   String get settingsSearchKeywordsSidePanelStyle =>
       'side panel queue info dock docked float floating overlay';
 
@@ -1678,6 +1682,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackSettingsCellularFormatLabel => 'Preferred Format';
 
   @override
+  String get playbackSettingsMeteredSectionTitle => 'Metered Connection';
+
+  @override
   String get playbackSettingsCachedFirstTitle =>
       'Play Cached Copies at Any Quality';
 
@@ -1708,11 +1715,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Download the next song ahead of time even on mobile data or a metered connection, so the song change is seamless.';
 
   @override
+  String get playbackSettingsPrefetchNextMeteredTitle =>
+      'Prefetch the next song on a metered connection';
+
+  @override
+  String get playbackSettingsPrefetchNextMeteredSubtitle =>
+      'Download the next song ahead of time even on a metered connection, so the song change is seamless.';
+
+  @override
   String get playbackSettingsPrefetchNextOffTitle => 'Turn off prefetching?';
 
   @override
   String get playbackSettingsPrefetchNextOffMessage =>
       'Playback will feel worse on mobile data: the next song starts slower, and seeking right after a song change may wait on the network.';
+
+  @override
+  String get playbackSettingsPrefetchNextOffMeteredMessage =>
+      'Playback will feel worse on a metered connection: the next song starts slower, and seeking right after a song change may wait on the network.';
 
   @override
   String get playbackSettingsPrefetchNextOffConfirm => 'Turn off';
@@ -5912,6 +5931,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceMiniPlayerArtShapeSub =>
       'Shape of the floating nav and player.';
+
+  @override
+  String get appearanceMiniPlayerArtShapeDesktopLabel => 'Mini Player Shape';
+
+  @override
+  String get appearanceMiniPlayerArtShapeDesktopSub =>
+      'Shape of the cover in the separate Mini Player window.';
+
+  @override
+  String get appearanceDesktopWideNote =>
+      'Applies to Now Playing in a wide window.';
 
   @override
   String get appearanceCoverArtShapeSub =>

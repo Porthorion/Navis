@@ -2096,7 +2096,12 @@ target-selection rules.
     only while its category is listed (a disabled category, such as the
     casting-blocked Equalizer, drops its rows). `settingsSearchEntries`
     builds the index once per locale, platform flags and categories and
-    returns it as is until one changes. `searchSettings(query, entries,
+    returns it as is until one changes. On the desktop runtime (`mobileData`
+    false) `strings(l, desktop: true)` and `path(l, desktop: true)` give the
+    desktop wording: the cellular rows sit under Metered Connection, prefetch
+    says metered connection, Floating Shape is Mini Player Shape, Now Playing
+    Layout and Lyrics Style carry the wide-window note, and Full-Screen Lyrics
+    is not listed (the page does not build it either). `searchSettings(query, entries,
     lexicon:)` gives each entry the better of two scores. The whole query
     against title (+0), intents (+8) and path (+12) by `searchFieldScore`
     (`utils/search_text.dart`, shared with the library search and unchanged),
@@ -7173,7 +7178,7 @@ the run that adds the column, copies `now_playing_art_shape` into it, so the
 mini player keeps the look it had. A re-run never overwrites a later choice.
 It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
 leaves the current value alone), written by `updateMiniPlayerArtShape`; the
-Appearance › Layout Floating Shape row and the diagnostics
+Appearance › Layout Floating Shape row (Mini Player Shape on the desktop runtime, where it shapes only the separate Mini Player window) and the diagnostics
 `miniPlayerArtShape` key are its writers.
 
 Schema 136 (`from135To136`, guarded by `_columnExists`) adds the Modern Now

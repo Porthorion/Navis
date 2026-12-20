@@ -72,6 +72,9 @@ void main() {
   });
 
   group('PlaybackSettingsScreen', () {
+    // Phone wording and rows; the desktop runtime has its own group below.
+    setUp(() => debugDesktopRuntimeOverride = false);
+    tearDown(() => debugDesktopRuntimeOverride = null);
     late _MockSettingsRepository repository;
     const initialSettings = AppSettingsModel(
       wifiMaxBitRate: null,
@@ -158,6 +161,47 @@ void main() {
       expect(find.text('Skip silence when possible'), findsNothing);
       expect(find.text('Changes save automatically'), findsOneWidget);
       expect(find.text('Reset Defaults'), findsOneWidget);
+    });
+
+    testWidgets('desktop runtime: metered wording, no Full-Screen Lyrics', (
+      tester,
+    ) async {
+      debugDesktopRuntimeOverride = true;
+      setAdaptiveTestViewport(tester, const Size(800, 6000));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+            replayGainLibraryGainsProvider.overrideWith(
+              (ref) async => (count: 0, median: null, total: 0, withData: 0),
+            ),
+            settingsRepositoryProvider.overrideWithValue(repository),
+            appSettingsProvider.overrideWithValue(
+              const AsyncData(initialSettings),
+            ),
+            playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+            equalizerProvider.overrideWith(_FakeEq.new),
+          ],
+          child: _buildTestApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Metered Connection'), findsOneWidget);
+      expect(find.text('Cellular Streaming'), findsNothing);
+      expect(
+        find.text('Prefetch the next song on a metered connection'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Download the next song ahead of time even on a '
+          'metered connection',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Fullscreen Mode Lyrics'), findsNothing);
+      expect(find.text('Lyrics'), findsNothing);
     });
 
     group('sections', () {

@@ -18,6 +18,8 @@ List<SettingsSearchEntry> _entries(
   bool playerMerge = true,
   bool capsuleNav = true,
   bool desktop = false,
+  bool mobileData = true,
+  bool casting = true,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
     for (final page in pages)
@@ -42,6 +44,8 @@ List<SettingsSearchEntry> _entries(
   playerMerge: playerMerge,
   capsuleNav: capsuleNav,
   desktop: desktop,
+  mobileData: mobileData,
+  casting: casting,
 );
 
 const _phone = <SettingsPage>{
@@ -425,5 +429,142 @@ void main() {
       expect(item.location, startsWith(item.page.location));
       expect(AppRoutes.settingsFocus(item), contains('focus=${item.name}'));
     }
+  });
+
+  group('desktop runtime wording and visibility (#1397)', () {
+    // The desktop runtime: no mobile data, Lyrics Style row present.
+    List<SettingsSearchEntry> desktopEntries({bool casting = true}) => _entries(
+      _desktop,
+      touchDock: false,
+      phoneNav: false,
+      desktop: true,
+      mobileData: false,
+      casting: casting,
+    );
+    SettingsSearchEntry? entry(
+      List<SettingsSearchEntry> all,
+      SettingsSearchItem item,
+    ) => all.where((e) => e.item == item).firstOrNull;
+
+    test('cellular rows and prefetch say metered connection on desktop', () {
+      final all = desktopEntries();
+      for (final item in [
+        SettingsSearchItem.cellularBitrate,
+        SettingsSearchItem.cellularFormat,
+      ]) {
+        final e = entry(all, item)!;
+        expect(e.path, contains('Metered Connection'));
+        expect(e.path, isNot(contains('Cellular')));
+      }
+      expect(
+        entry(all, SettingsSearchItem.prefetchNext)!.title,
+        'Prefetch the next song on a metered connection',
+      );
+      expect(
+        [for (final h in searchSettings('metered', all)) h.entry.item],
+        containsAll([
+          SettingsSearchItem.cellularBitrate,
+          SettingsSearchItem.cellularFormat,
+          SettingsSearchItem.prefetchNext,
+        ]),
+      );
+    });
+
+    test('phones keep the cellular wording', () {
+      final all = _entries(_phone);
+      expect(
+        entry(all, SettingsSearchItem.cellularBitrate)!.path,
+        contains('Cellular Streaming'),
+      );
+      expect(
+        entry(all, SettingsSearchItem.prefetchNext)!.title,
+        'Prefetch the next song on mobile data',
+      );
+      expect(
+        entry(all, SettingsSearchItem.miniPlayerArtShape)!.title,
+        'Floating Shape',
+      );
+      expect(entry(all, SettingsSearchItem.nowPlayingLayout)!.helper, isNull);
+    });
+
+    test('Now Playing Layout and Lyrics Style carry the wide-window note', () {
+      final all = desktopEntries();
+      for (final item in [
+        SettingsSearchItem.nowPlayingLayout,
+        SettingsSearchItem.lyricsModeStyle,
+      ]) {
+        expect(
+          entry(all, item)!.helper,
+          'Applies to Now Playing in a wide window.',
+        );
+      }
+    });
+
+    test('Full-Screen Lyrics is searchable on phones only', () {
+      expect(entry(desktopEntries(), SettingsSearchItem.lyrics), isNull);
+      expect([
+        for (final h in searchSettings('fullscreen', desktopEntries()))
+          h.entry.item,
+      ], isNot(contains(SettingsSearchItem.lyrics)));
+      expect(entry(_entries(_phone), SettingsSearchItem.lyrics), isNotNull);
+    });
+
+    test('Floating Shape is Mini Player Shape on desktop', () {
+      final all = desktopEntries();
+      expect(
+        entry(all, SettingsSearchItem.miniPlayerArtShape)!.title,
+        'Mini Player Shape',
+      );
+      expect(
+        searchSettings('mini player shape', all).first.entry.item,
+        SettingsSearchItem.miniPlayerArtShape,
+      );
+    });
+
+    test('Casting Tips is searchable only while casting is enabled', () {
+      expect(
+        entry(
+          desktopEntries(casting: false),
+          SettingsSearchItem.notificationsCastingTips,
+        ),
+        isNull,
+      );
+      expect(
+        entry(desktopEntries(), SettingsSearchItem.notificationsCastingTips),
+        isNotNull,
+      );
+    });
+
+    test('Desktop page rows are searchable on desktop only', () {
+      const rows = [
+        SettingsSearchItem.desktopNavbarStyle,
+        SettingsSearchItem.desktopNavbarAutohide,
+        SettingsSearchItem.desktopPanelStyle,
+      ];
+      final all = desktopEntries();
+      for (final item in rows) {
+        expect(entry(all, item), isNotNull, reason: item.name);
+        expect(entry(_entries(_phone), item), isNull, reason: item.name);
+      }
+      expect(
+        searchSettings('autohide', all).first.entry.item,
+        SettingsSearchItem.desktopNavbarAutohide,
+      );
+      expect(
+        searchSettings('panel style', all).first.entry.item,
+        SettingsSearchItem.desktopPanelStyle,
+      );
+      expect(
+        searchSettings('navigation style', all).first.entry.item,
+        SettingsSearchItem.desktopNavbarStyle,
+      );
+    });
+
+    test('the sync unmetered-only row stays searchable on desktop', () {
+      expect(
+        entry(desktopEntries(), SettingsSearchItem.syncMobileData),
+        isNotNull,
+      );
+    });
   });
 }
