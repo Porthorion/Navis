@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Grey, black and white covers no longer give the app a blue accent: with Dynamic Accent on, art without a real colour now keeps your chosen colour.',
+        type: ChangelogEntryType.fix,
+        ),
+        ChangelogEntry(
         'Controls are white by default. Play, sliders and selected controls now use white instead of your accent color, and everyone is switched to White once on update. To get Accent back, choose it under Controls in Settings > Look & Feel > Appearance > Colors; the Controls choice moved there from Fine-Tune Colors.',
         type: ChangelogEntryType.improvement,
       ),
