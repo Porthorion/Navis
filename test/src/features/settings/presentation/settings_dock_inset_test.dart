@@ -125,9 +125,7 @@ void main() {
     }
   }
 
-  testWidgets('the Look pill floats above the floating dock', (
-    tester,
-  ) async {
+  testWidgets('the Look pill floats above the floating dock', (tester) async {
     // An edited appearance is Custom, so the pill shows.
     setAdaptiveTestViewport(tester, const Size(390, 844));
     _padBottom(tester, 76);
