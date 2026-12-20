@@ -634,6 +634,11 @@ void main() {
         'desktopSidePanelStyle': 'docked',
         'lyricsModeStyle': 'coverStays',
         'nowPlayingTitleAlign': 'center',
+        'waveformSeekBar': 'wifi',
+        'waveformStyle': 'bars',
+        'waveformShowHandle': false,
+        'waveformStoredOffWifi': true,
+        'waveformDesktopBar': false,
       });
       final observed = await fixture.get('/v1/presentation/appearance');
       expect(observed.body, changed.body);
@@ -1046,6 +1051,11 @@ void main() {
       'desktopSidePanelStyle': 'docked',
       'lyricsModeStyle': 'coverStays',
       'nowPlayingTitleAlign': 'center',
+      'waveformSeekBar': 'wifi',
+      'waveformStyle': 'bars',
+      'waveformShowHandle': false,
+      'waveformStoredOffWifi': true,
+      'waveformDesktopBar': false,
     };
     Future<void> expectLayout(Map<String, Object?> expected) async {
       final observed = (await fixture.get(path)).body;
@@ -1064,6 +1074,8 @@ void main() {
       ('desktopSidePanelStyle', AppSettingsModel.desktopSidePanelStyles),
       ('lyricsModeStyle', AppSettingsModel.lyricsModeStyles),
       ('nowPlayingTitleAlign', AppSettingsModel.nowPlayingTitleAligns),
+      ('waveformSeekBar', AppSettingsModel.waveformSeekBarModes),
+      ('waveformStyle', AppSettingsModel.waveformStyles),
     ]) {
       for (final value in values) {
         final changed = await fixture.post(path, {key: value});
@@ -1078,6 +1090,17 @@ void main() {
       expect(changed.statusCode, HttpStatus.ok);
       expect(changed.body['desktopSidePanelOpen'], open);
     }
+    final bools = await fixture.post(path, {
+      'waveformShowHandle': true,
+      'waveformStoredOffWifi': false,
+      'waveformDesktopBar': true,
+    });
+    expect(bools.statusCode, HttpStatus.ok);
+    await expectLayout({
+      'waveformShowHandle': true,
+      'waveformStoredOffWifi': false,
+      'waveformDesktopBar': true,
+    });
     final both = await fixture.post(path, {
       'nowPlayingLayout': 'upNext',
       'desktopSidePanelOpen': true,
@@ -1121,6 +1144,11 @@ void main() {
       {'lyricsModeStyle': 1},
       {'nowPlayingTitleAlign': 'left'},
       {'nowPlayingTitleAlign': 1},
+      {'waveformSeekBar': 'sometimes'},
+      {'waveformStyle': 'zigzag'},
+      {'waveformShowHandle': 'true'},
+      {'waveformStoredOffWifi': 1},
+      {'waveformDesktopBar': null},
       {'desktopSidePanelOpen': 'true'},
       {'desktopSidePanelOpen': null},
       {'miniPlayerStyle': 'compact', 'nowPlayingLayout': 'sideways'},

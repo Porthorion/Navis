@@ -1324,6 +1324,12 @@ abstract class AppLocalizations {
   /// **'navigation bar tabs bottom icon only slim capsule floating docked'**
   String get settingsSearchKeywordsNavBarStyle;
 
+  /// No description provided for @settingsSearchKeywordsWaveform.
+  ///
+  /// In en, this message translates to:
+  /// **'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle'**
+  String get settingsSearchKeywordsWaveform;
+
   /// No description provided for @settingsSearchKeywordsNavHideOnScroll.
   ///
   /// In en, this message translates to:
@@ -9572,6 +9578,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A floating capsule. The page scrolls visibly around it.'**
   String get appearanceNavBarStyleCapsuleSub;
+
+  /// No description provided for @appearanceWaveformSeekBarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform Seek Bar'**
+  String get appearanceWaveformSeekBarLabel;
+
+  /// No description provided for @appearanceWaveformSeekBarSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw the song\'s waveform on the seek bar once it is downloaded or cached.'**
+  String get appearanceWaveformSeekBarSub;
+
+  /// No description provided for @appearanceWaveformModeWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'On Wi-Fi'**
+  String get appearanceWaveformModeWifi;
+
+  /// No description provided for @appearanceWaveformModeAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get appearanceWaveformModeAlways;
+
+  /// No description provided for @appearanceWaveformModeOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get appearanceWaveformModeOff;
+
+  /// No description provided for @appearanceWaveformAlwaysTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the Waveform on Mobile Data?'**
+  String get appearanceWaveformAlwaysTitle;
+
+  /// No description provided for @appearanceWaveformAlwaysMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The waveform is built from songs already on your device, so it needs no extra download, but it does use some battery. Songs you stream still use data as usual.'**
+  String get appearanceWaveformAlwaysMessage;
+
+  /// No description provided for @appearanceWaveformAlwaysConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow'**
+  String get appearanceWaveformAlwaysConfirm;
+
+  /// No description provided for @appearanceWaveformStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform Style'**
+  String get appearanceWaveformStyleLabel;
+
+  /// No description provided for @appearanceWaveformStyleBars.
+  ///
+  /// In en, this message translates to:
+  /// **'Rounded Bars'**
+  String get appearanceWaveformStyleBars;
+
+  /// No description provided for @appearanceWaveformStyleMirrored.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirrored'**
+  String get appearanceWaveformStyleMirrored;
+
+  /// No description provided for @appearanceWaveformStyleSmooth.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth RMS'**
+  String get appearanceWaveformStyleSmooth;
+
+  /// No description provided for @appearanceWaveformShowHandleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Seek Handle'**
+  String get appearanceWaveformShowHandleLabel;
+
+  /// No description provided for @appearanceWaveformShowHandleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw a playhead on the waveform. Off shows the played part only.'**
+  String get appearanceWaveformShowHandleSub;
+
+  /// No description provided for @appearanceWaveformStoredOffWifiLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Saved Waveforms Off Wi-Fi'**
+  String get appearanceWaveformStoredOffWifiLabel;
+
+  /// No description provided for @appearanceWaveformStoredOffWifiSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs whose waveform is already saved keep it on mobile data; new ones wait for Wi-Fi.'**
+  String get appearanceWaveformStoredOffWifiSub;
+
+  /// No description provided for @desktopPlayerBarSectionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Player Bar'**
+  String get desktopPlayerBarSectionLabel;
+
+  /// No description provided for @desktopWaveformBarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform in the Player Bar'**
+  String get desktopWaveformBarLabel;
+
+  /// No description provided for @desktopWaveformBarSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw the waveform on the bottom bar\'s seek line.'**
+  String get desktopWaveformBarSub;
 
   /// No description provided for @appearanceNavHideOnScrollLabel.
   ///

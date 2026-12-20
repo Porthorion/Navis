@@ -12,6 +12,7 @@ import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -127,6 +128,9 @@ void main() {
     String? miniPlayerStyle,
     String? navBarStyle,
     bool? navHideOnScroll,
+    String? waveformSeekBar,
+    String? waveformStyle,
+    bool performanceActive = false,
     String? nowPlayingLayout,
     String? lyricsModeStyle,
     bool flatSurfaces = false,
@@ -158,6 +162,8 @@ void main() {
       miniPlayerStyle: miniPlayerStyle,
       navBarStyle: navBarStyle,
       navHideOnScroll: navHideOnScroll,
+      waveformSeekBar: waveformSeekBar,
+      waveformStyle: waveformStyle,
       nowPlayingLayout: nowPlayingLayout ?? 'classic',
       lyricsModeStyle: lyricsModeStyle,
       flatSurfaces: flatSurfaces,
@@ -185,6 +191,8 @@ void main() {
         overrides: <Override>[
           appSettingsProvider.overrideWithValue(AsyncData(settings)),
           if (now != null) nowProvider.overrideWithValue(now),
+          if (performanceActive)
+            performanceModeActiveProvider.overrideWithValue(true),
           // Schedule timing has provider coverage; this UI harness has no app
           // container lifecycle to own the production boundary timer.
           effectiveColorStyleProvider.overrideWithValue(
@@ -590,7 +598,7 @@ void main() {
     final small = find.widgetWithText(ChoiceChip, 'Small');
     await tester.scrollUntilVisible(
       small,
-      200,
+      400,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
@@ -2832,6 +2840,144 @@ void main() {
     });
   });
 
+  group('Waveform group', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final modeSelector = find.byKey(
+      const ValueKey<String>('waveformSeekBarSelector'),
+    );
+    final styleSelector = find.byKey(
+      const ValueKey<String>('waveformStyleSelector'),
+    );
+    final handleSwitch = find.byKey(
+      const ValueKey<String>('waveformShowHandleSwitch'),
+    );
+    final storedSwitch = find.byKey(
+      const ValueKey<String>('waveformStoredOffWifiSwitch'),
+    );
+
+    Future<dynamic> stored(WidgetTester tester, ProviderContainer c) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      return tester.runAsync(
+        c.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+    }
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      String? mode,
+      bool performanceActive = false,
+    }) {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      return pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        waveformSeekBar: mode,
+        performanceActive: performanceActive,
+      );
+    }
+
+    testWidgets('defaults: On Wi-Fi, Rounded Bars, handle off, saved on', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(tester.widget<SegmentedButton<String>>(modeSelector).selected, {
+        'wifi',
+      });
+      expect(tester.widget<SegmentedButton<String>>(styleSelector).selected, {
+        'bars',
+      });
+      bool on(Finder f) => tester
+          .widget<Switch>(find.descendant(of: f, matching: find.byType(Switch)))
+          .value;
+      expect(on(handleSwitch), isFalse);
+      expect(on(storedSwitch), isTrue);
+    });
+
+    testWidgets('Off writes off without a dialog', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(
+        find.descendant(
+          of: modeSelector,
+          matching: find.text(l10n.appearanceWaveformModeOff),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect((await stored(tester, c))!.waveformSeekBar, 'off');
+    });
+
+    testWidgets('Always asks first; Cancel keeps the old value', (
+      tester,
+    ) async {
+      final c = await pump(tester);
+      await tester.tap(
+        find.descendant(
+          of: modeSelector,
+          matching: find.text(l10n.appearanceWaveformModeAlways),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.appearanceWaveformAlwaysMessage), findsOneWidget);
+      await tester.tap(find.text(l10n.commonCancel));
+      await tester.pumpAndSettle();
+      expect((await stored(tester, c))!.waveformSeekBar, 'wifi');
+    });
+
+    testWidgets('Always -> Allow writes always', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(
+        find.descendant(
+          of: modeSelector,
+          matching: find.text(l10n.appearanceWaveformModeAlways),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.appearanceWaveformAlwaysConfirm));
+      await tester.pumpAndSettle();
+      expect((await stored(tester, c))!.waveformSeekBar, 'always');
+    });
+
+    testWidgets('Mirrored writes the style', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(
+        find.descendant(
+          of: styleSelector,
+          matching: find.text(l10n.appearanceWaveformStyleMirrored),
+        ),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.waveformStyle, 'mirrored');
+    });
+
+    testWidgets('the two switches write', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(handleSwitch);
+      await tester.pump();
+      await tester.tap(storedSwitch);
+      await tester.pump();
+      final s = (await stored(tester, c))!;
+      expect(s.waveformShowHandle, isTrue);
+      expect(s.waveformStoredOffWifi, isFalse);
+    });
+
+    testWidgets('Performance Mode says so and keeps the stored choice', (
+      tester,
+    ) async {
+      final c = await pump(tester, mode: 'always', performanceActive: true);
+      expect(
+        find.text(l10n.appearanceDynamicAlbumColorPerformanceSub),
+        findsOneWidget,
+      );
+      expect((await stored(tester, c))!.waveformSeekBar, isNot('off'));
+      expect(tester.widget<SegmentedButton<String>>(modeSelector).selected, {
+        'always',
+      });
+    });
+  });
+
   group('Navigation group', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(const ValueKey<String>('navBarStyleSelector'));
@@ -2851,7 +2997,7 @@ void main() {
 
     testWidgets('phone: three segments, Floating Capsule selected, '
         'description under the label', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceNavBarStyleLabel), findsOneWidget);
       final button = tester.widget<SegmentedButton<String>>(selector);
@@ -2877,7 +3023,7 @@ void main() {
     });
 
     testWidgets('the description follows the stored style', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -2966,7 +3112,7 @@ void main() {
     testWidgets('phone Layout shows two segments, Floating and Compact', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
       final button = tester.widget<SegmentedButton<String>>(selector);
@@ -2985,7 +3131,7 @@ void main() {
       ('floating', 'floating'),
     ]) {
       testWidgets('a stored $stored selects $selected', (tester) async {
-        setAdaptiveTestViewport(tester, const Size(390, 1400));
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
         await pumpAppearance(
           tester,
           page: AppearancePage.layout,
@@ -3029,7 +3175,7 @@ void main() {
     testWidgets('Progress row: five radios, Ring selected on a fresh DB', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      setAdaptiveTestViewport(tester, const Size(390, 3600));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceMiniPlayerProgressLabel), findsOneWidget);
       expect(
@@ -3047,12 +3193,15 @@ void main() {
         l10n.appearanceMiniPlayerProgressCoverRing,
         l10n.appearanceMiniPlayerProgressOff,
       ]) {
-        expect(find.text(copy), findsOneWidget);
+        expect(
+          find.descendant(of: progress, matching: find.text(copy)),
+          findsOneWidget,
+        );
       }
     });
 
     testWidgets('tapping Fill writes it', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2600));
+      setAdaptiveTestViewport(tester, const Size(390, 3600));
       final container = await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -3085,10 +3234,10 @@ void main() {
       expect(progress, findsNothing);
     });
 
-    testWidgets('tablet Layout (800x1200) shows the style and progress rows', (
+    testWidgets('tablet Layout (800x2400) shows the style and progress rows', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(800, 1200));
+      setAdaptiveTestViewport(tester, const Size(800, 2400));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(selector, findsOneWidget);
       expect(progress, findsOneWidget);

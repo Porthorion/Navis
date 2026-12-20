@@ -1093,6 +1093,89 @@ void main() {
       ),
     ),
 
+    // Only the style is a Look field; mode, handle and the two stored/desktop
+    // switches are not.
+    _Control(
+      search: SettingsSearchItem.waveformSeekBar,
+      'Waveform Seek Bar: Off',
+      page: _Page.layout,
+      writers: {'updateWaveformSeekBar'},
+      columns: {'waveformSeekBar'},
+      act: (t) => tap(
+        t,
+        inSelector('waveformSeekBarSelector', l10n.appearanceWaveformModeOff),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformSeekBar,
+        'off',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformStyle,
+      'Waveform Style: Mirrored',
+      page: _Page.layout,
+      writers: {'updateWaveformStyle'},
+      columns: {'waveformStyle'},
+      fields: {'waveformStyle'},
+      act: (t) => tap(
+        t,
+        inSelector(
+          'waveformStyleSelector',
+          l10n.appearanceWaveformStyleMirrored,
+        ),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformStyle,
+        'mirrored',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformShowHandle,
+      'Show Seek Handle',
+      page: _Page.layout,
+      writers: {'updateWaveformShowHandle'},
+      columns: {'waveformShowHandle'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('waveformShowHandleSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformShowHandle,
+        isTrue,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformStoredOffWifi,
+      'Keep Saved Waveforms Off Wi-Fi',
+      page: _Page.layout,
+      writers: {'updateWaveformStoredOffWifi'},
+      columns: {'waveformStoredOffWifi'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('waveformStoredOffWifiSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformStoredOffWifi,
+        isFalse,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformDesktopBar,
+      'Desktop player bar waveform',
+      page: _Page.desktop,
+      desktop: true,
+      writers: {'updateWaveformDesktopBar'},
+      columns: {'waveformDesktopBar'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('waveformDesktopBarSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformDesktopBar,
+        isTrue,
+      ),
+    ),
+
     for (final v in const ['edgeLine', 'fill', 'coverRing', 'off'])
       _Control(
         search: SettingsSearchItem.miniPlayerProgress,

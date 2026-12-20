@@ -1,3 +1,4 @@
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/settings/data/recent_logs_report.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
@@ -888,6 +889,11 @@ class SyncDiagnosticsServer {
           final sidePanelStyle = body['desktopSidePanelStyle'];
           final lyricsStyle = body['lyricsModeStyle'];
           final titleAlign = body['nowPlayingTitleAlign'];
+          final waveformSeekBar = body['waveformSeekBar'];
+          final waveformStyle = body['waveformStyle'];
+          final waveformShowHandle = body['waveformShowHandle'];
+          final waveformStoredOffWifi = body['waveformStoredOffWifi'];
+          final waveformDesktopBar = body['waveformDesktopBar'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
             'colorStyle': NavisColorStyle.values.map(
@@ -907,6 +913,8 @@ class SyncDiagnosticsServer {
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
             'nowPlayingTitleAlign': AppSettingsModel.nowPlayingTitleAligns,
+            'waveformSeekBar': AppSettingsModel.waveformSeekBarModes,
+            'waveformStyle': AppSettingsModel.waveformStyles,
           };
           for (final entry in choices.entries) {
             if (body.containsKey(entry.key) &&
@@ -924,6 +932,9 @@ class SyncDiagnosticsServer {
             'desktopSidePanelOpen',
             'navHideOnScroll',
             'showRemoteSearchResults',
+            'waveformShowHandle',
+            'waveformStoredOffWifi',
+            'waveformDesktopBar',
           ]) {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
@@ -1052,6 +1063,11 @@ class SyncDiagnosticsServer {
                   'desktopSidePanelStyle',
                   'lyricsModeStyle',
                   'nowPlayingTitleAlign',
+                  'waveformSeekBar',
+                  'waveformStyle',
+                  'waveformShowHandle',
+                  'waveformStoredOffWifi',
+                  'waveformDesktopBar',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
                   'homeRecommendationsIntervalSeconds',
@@ -1171,6 +1187,23 @@ class SyncDiagnosticsServer {
           }
           if (navHideOnScroll is bool) {
             await dao.updateNavHideOnScroll(navHideOnScroll);
+          }
+          if (waveformSeekBar is String) {
+            await dao.updateWaveformSeekBar(waveformSeekBar);
+          }
+          if (waveformStyle is String) {
+            await dao.updateWaveformStyle(waveformStyle);
+          }
+          if (waveformShowHandle is bool) {
+            await dao.updateWaveformShowHandle(enabled: waveformShowHandle);
+          }
+          if (waveformStoredOffWifi is bool) {
+            await dao.updateWaveformStoredOffWifi(
+              enabled: waveformStoredOffWifi,
+            );
+          }
+          if (waveformDesktopBar is bool) {
+            await dao.updateWaveformDesktopBar(enabled: waveformDesktopBar);
           }
           if (showRemoteSearchResults is bool) {
             await dao.updateShowRemoteSearchResults(
@@ -1308,6 +1341,11 @@ class SyncDiagnosticsServer {
           'desktopSidePanelStyle': model.desktopSidePanelStyle,
           'lyricsModeStyle': model.lyricsModeStyle,
           'nowPlayingTitleAlign': model.nowPlayingTitleAlign,
+          'waveformSeekBar': model.waveformSeekBar,
+          'waveformStyle': model.waveformStyle,
+          'waveformShowHandle': model.waveformShowHandle,
+          'waveformStoredOffWifi': model.waveformStoredOffWifi,
+          'waveformDesktopBar': model.waveformDesktopBar,
         });
         return;
       }
@@ -5586,6 +5624,7 @@ class SyncDiagnosticsServer {
         'songId': playback?.currentSongId,
         'loadFailures': _playbackFailureCount,
       },
+      'waveform': _container.read(waveformDiagnosticsProvider),
     };
   }
 

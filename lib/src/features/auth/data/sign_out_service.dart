@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
@@ -150,6 +151,8 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
     wipeServerData: () async {
       await ref.read(serverDataResetServiceProvider).reset(fenceSync: true);
       await ref.read(clearIntegrationLibraryCacheProvider)();
+      // Peaks of the wiped downloads; the sweep skips an emptied table.
+      await ref.read(waveformStoreProvider).deleteAll();
     },
     onTransition: (transition) {
       ref.read(sessionTransitionProvider.notifier).setTransition(transition);

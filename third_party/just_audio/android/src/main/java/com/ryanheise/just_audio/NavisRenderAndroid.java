@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.Process;
 import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.media3.common.C;
@@ -34,7 +35,7 @@ import java.util.Map;
 
 /**
  * BE-32: the real extractor and MediaCodec behind {@link NavisCodecSource}, and the method channel
- * `com.navis.just_audio/render` ({@code render}, {@code cancel}) that {@link JustAudioPlugin} registers.
+ * `com.navis.just_audio/render` ({@code render}, {@code peaks}, {@code cancel}) that {@link JustAudioPlugin} registers.
  * Everything with logic is in {@link NavisTrackRenderer}, {@link NavisCodecSource} and
  * {@link NavisRenderPlan}, which the JVM tests cover; this file only maps Media3 and MediaCodec onto them.
  */
@@ -47,7 +48,11 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         renderer = new NavisTrackRenderer(
                 req -> open(ctx, req),
                 SystemClock::elapsedRealtime,
-                () -> Build.VERSION.SDK_INT >= 29 && pm != null ? pm.getCurrentThermalStatus() : 0);
+                () -> Build.VERSION.SDK_INT >= 29 && pm != null ? pm.getCurrentThermalStatus() : 0,
+                r -> new Thread(() -> {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                    r.run();
+                }, "navis-peaks"));
     }
 
     void dispose() {
@@ -69,6 +74,19 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         if ("cancel".equals(call.method)) {
             renderer.cancel(job);
             result.success(null);
+        } else if ("peaks".equals(call.method)) {
+            String input = call.argument("input");
+            if (input == null) {
+                result.error("bad_args", "input is required", null);
+                return;
+            }
+            renderer.startPeaks(job, new NavisTrackRenderer.Request(input, null), r -> main.post(() -> {
+                try {
+                    result.success(r.toMap());
+                } catch (RuntimeException ignored) {
+                    // the engine is gone; nobody is waiting
+                }
+            }));
         } else if ("render".equals(call.method)) {
             NavisTrackRenderer.Request req;
             try {

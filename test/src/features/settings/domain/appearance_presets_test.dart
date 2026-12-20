@@ -183,6 +183,9 @@ void main() {
     'lyricsModeStyle': const AppSettingsModel.defaults().copyWith(
       lyricsModeStyle: 'immersive',
     ),
+    'waveformStyle': const AppSettingsModel.defaults().copyWith(
+      waveformStyle: 'smooth',
+    ),
   };
   final layoutJson = <String, Object?>{
     'coverArtShape': 'circle',
@@ -198,6 +201,7 @@ void main() {
     'nowPlayingLayout': 'classic',
     'nowPlayingTitleAlign': 'start',
     'lyricsModeStyle': 'immersive',
+    'waveformStyle': 'smooth',
   };
   for (final entry in layoutEdits.entries) {
     test('${entry.key} is captured, round-trips and makes the Look Custom', () {
@@ -301,6 +305,7 @@ void main() {
           'nowPlayingLayout': raw,
           'nowPlayingTitleAlign': raw,
           'lyricsModeStyle': raw,
+          'waveformStyle': raw,
         }).toJson(),
         isEmpty,
         reason: '$raw',
@@ -667,6 +672,32 @@ void main() {
           ),
         ),
         isFalse,
+      );
+    });
+
+    test('a baseline from before Waveform Style backfills it and then sees '
+        'edits', () {
+      final base = const AppSettingsModel.defaults().copyWith(
+        selectedAppearanceLookId: 'starter.paper',
+      );
+      final old = AppearanceSnapshot.capture(base).toJson()
+        ..remove('waveformStyle');
+      final settings = base.copyWith(
+        appearanceLookBaseline: AppearanceLookBaseline(
+          lookId: 'starter.paper',
+          snapshot: AppearanceSnapshot.fromJson(old),
+        ),
+      );
+      final completed = completedAppearanceLookBaseline(settings);
+      expect(completed?.snapshot.toJson(), contains('waveformStyle'));
+      final other = AppSettingsModel.waveformStyles.firstWhere(
+        (v) => v != settings.waveformStyle,
+      );
+      final backfilled = settings.copyWith(appearanceLookBaseline: completed);
+      expect(isAppearanceLookModified(backfilled), isFalse);
+      expect(
+        isAppearanceLookModified(backfilled.copyWith(waveformStyle: other)),
+        isTrue,
       );
     });
   });

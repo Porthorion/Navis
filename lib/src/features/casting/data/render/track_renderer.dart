@@ -203,6 +203,8 @@ Future<RenderedTrack> renderTrack({
   @visibleForTesting void Function(String af)? onAf,
   @visibleForTesting void Function(String source)? onKick,
   Duration stallTimeout = const Duration(seconds: 60),
+  // Output rate cap. Waveform peaks (#1359) pass 8000: a ~5 MB temp WAV, channels kept.
+  int maxRate = renderMaxRate,
 }) async {
   final part = File('${out.path}.part'); // ao=pcm output, 68-byte header
   final tmp = File('${out.path}.tmp'); // canonical copy, renamed to [out]
@@ -294,7 +296,7 @@ Future<RenderedTrack> renderTrack({
       await sub.cancel();
       if ((audio.channelCount ?? 0) > 2) throw const RenderFailed('channels');
       final inRate = audio.sampleRate!;
-      final outRate = math.min(inRate, renderMaxRate);
+      final outRate = math.min(inRate, maxRate);
       final chain = renderAf(
         rgDb: spec.rgDb,
         speed: spec.speed,

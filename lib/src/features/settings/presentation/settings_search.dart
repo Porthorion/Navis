@@ -241,6 +241,19 @@ enum SettingsSearchItem {
     appearancePage: AppearancePage.layout,
     availability: SettingsRowAvailability.lyricsStage,
   ),
+  waveformSeekBar(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+  ),
+  waveformStyle(SettingsPage.appearance, appearancePage: AppearancePage.layout),
+  waveformShowHandle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+  ),
+  waveformStoredOffWifi(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+  ),
   navBarStyle(
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
@@ -304,6 +317,7 @@ enum SettingsSearchItem {
   navbar(SettingsPage.desktop, kind: SettingsSearchKind.section),
   sidePanelStyle(SettingsPage.desktop, kind: SettingsSearchKind.section),
   keyboardShortcuts(SettingsPage.desktop, kind: SettingsSearchKind.link),
+  waveformDesktopBar(SettingsPage.desktop),
   shortcutPlayPause(SettingsPage.shortcuts, parent: keyboardShortcuts),
   shortcutPrevious(SettingsPage.shortcuts, parent: keyboardShortcuts),
   shortcutNext(SettingsPage.shortcuts, parent: keyboardShortcuts),
@@ -785,6 +799,41 @@ enum SettingsSearchItem {
         title: l.appearanceLyricsModeStyleLabel,
         helper: null,
         intents: l.settingsSearchKeywordsLyricsModeStyle,
+        options: null,
+        section: null,
+      ),
+      waveformSeekBar => (
+        title: l.appearanceWaveformSeekBarLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformStyle => (
+        title: l.appearanceWaveformStyleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformShowHandle => (
+        title: l.appearanceWaveformShowHandleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformStoredOffWifi => (
+        title: l.appearanceWaveformStoredOffWifiLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformDesktopBar => (
+        title: l.desktopWaveformBarLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
         options: null,
         section: null,
       ),
@@ -1459,6 +1508,21 @@ String? settingsSearchValue(
           : label(crossfadeTypeOptions(l), s.crossfadeType),
     SettingsSearchItem.cachedPlayback => onOff(on: s.cachedPlaybackFirst),
     SettingsSearchItem.prefetchNext => onOff(on: s.prefetchNextOnMobileData),
+    SettingsSearchItem.waveformSeekBar => label([
+      ('wifi', l.appearanceWaveformModeWifi),
+      ('always', l.appearanceWaveformModeAlways),
+      ('off', l.appearanceWaveformModeOff),
+    ], s.waveformSeekBar),
+    SettingsSearchItem.waveformStyle => label([
+      ('bars', l.appearanceWaveformStyleBars),
+      ('mirrored', l.appearanceWaveformStyleMirrored),
+      ('smooth', l.appearanceWaveformStyleSmooth),
+    ], s.waveformStyle),
+    SettingsSearchItem.waveformShowHandle => onOff(on: s.waveformShowHandle),
+    SettingsSearchItem.waveformStoredOffWifi => onOff(
+      on: s.waveformStoredOffWifi,
+    ),
+    SettingsSearchItem.waveformDesktopBar => onOff(on: s.waveformDesktopBar),
     _ => null,
   };
 }

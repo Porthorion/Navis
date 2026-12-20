@@ -43,6 +43,7 @@ class AppearanceSnapshot {
     this.nowPlayingLayout,
     this.nowPlayingTitleAlign,
     this.lyricsModeStyle,
+    this.waveformStyle,
     this.clearColorSchemeSeed = false,
     this.clearAlbumGridDensity = false,
   });
@@ -81,6 +82,7 @@ class AppearanceSnapshot {
     nowPlayingLayout: s.nowPlayingLayout,
     nowPlayingTitleAlign: s.nowPlayingTitleAlign,
     lyricsModeStyle: s.lyricsModeStyle,
+    waveformStyle: s.waveformStyle,
     clearColorSchemeSeed: s.colorSchemeSeed == null,
     clearAlbumGridDensity: s.albumGridDensity == null,
   );
@@ -188,6 +190,10 @@ class AppearanceSnapshot {
         raw['lyricsModeStyle'],
         AppSettingsModel.lyricsModeStyles,
       ),
+      waveformStyle: _choice(
+        raw['waveformStyle'],
+        AppSettingsModel.waveformStyles,
+      ),
       clearColorSchemeSeed:
           raw.containsKey('colorSchemeSeed') && raw['colorSchemeSeed'] == null,
       clearAlbumGridDensity:
@@ -229,6 +235,7 @@ class AppearanceSnapshot {
   final String? nowPlayingLayout;
   final String? nowPlayingTitleAlign;
   final String? lyricsModeStyle;
+  final String? waveformStyle;
   final bool clearColorSchemeSeed;
   final bool clearAlbumGridDensity;
 
@@ -275,6 +282,7 @@ class AppearanceSnapshot {
     if (nowPlayingTitleAlign != null)
       'nowPlayingTitleAlign': nowPlayingTitleAlign,
     if (lyricsModeStyle != null) 'lyricsModeStyle': lyricsModeStyle,
+    if (waveformStyle != null) 'waveformStyle': waveformStyle,
   };
 
   @override
@@ -520,12 +528,13 @@ AppearanceLookBaseline? activeAppearanceLookBaseline(
       : null;
 }
 
-/// Look keys added after baselines were first stored (NPL1): a baseline that
+/// Look keys added after baselines were first stored (NPL1, #1359): a baseline that
 /// predates them cannot see edits to these.
 const _nowPlayingLookKeys = <String>[
   'nowPlayingLayout',
   'nowPlayingTitleAlign',
   'lyricsModeStyle',
+  'waveformStyle',
 ];
 
 /// The active baseline with the Now Playing keys it lacks filled in from the

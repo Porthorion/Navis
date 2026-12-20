@@ -522,6 +522,17 @@ class SettingsRepository {
         row.desktopSidePanelStyle,
         AppSettingsModel.desktopSidePanelStyles,
       ),
+      waveformSeekBar: _choice(
+        row.waveformSeekBar,
+        AppSettingsModel.waveformSeekBarModes,
+      ),
+      waveformStyle: _choice(
+        row.waveformStyle,
+        AppSettingsModel.waveformStyles,
+      ),
+      waveformShowHandle: row.waveformShowHandle,
+      waveformStoredOffWifi: row.waveformStoredOffWifi,
+      waveformDesktopBar: row.waveformDesktopBar,
       lyricsModeStyle: _choice(
         row.lyricsModeStyle,
         AppSettingsModel.lyricsModeStyles,

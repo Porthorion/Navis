@@ -116,6 +116,27 @@ void main() {
     );
   });
 
+  test(
+    'waveform finds its rows; the player bar one only on the desktop page',
+    () {
+      final phone = _items('waveform', _phone);
+      expect(
+        phone,
+        containsAll(<SettingsSearchItem>[
+          SettingsSearchItem.waveformSeekBar,
+          SettingsSearchItem.waveformStyle,
+          SettingsSearchItem.waveformShowHandle,
+          SettingsSearchItem.waveformStoredOffWifi,
+        ]),
+      );
+      expect(phone, isNot(contains(SettingsSearchItem.waveformDesktopBar)));
+      expect(
+        _items('waveform', _desktop),
+        contains(SettingsSearchItem.waveformDesktopBar),
+      );
+    },
+  );
+
   test('mini player shape finds Floating Shape on every shell', () {
     for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
       for (final query in ['mini player circle', 'mini player art shape']) {
@@ -243,6 +264,35 @@ void main() {
     expect(
       settingsSearchValue(SettingsSearchItem.keyboardShortcuts, on, _l10n),
       isNull,
+    );
+  });
+
+  test('settingsSearchValue reads the waveform settings', () {
+    final s = const AppSettingsModel.defaults().copyWith(
+      waveformSeekBar: 'always',
+      waveformStyle: 'smooth',
+      waveformShowHandle: true,
+    );
+    String? v(SettingsSearchItem i) => settingsSearchValue(i, s, _l10n);
+    expect(
+      v(SettingsSearchItem.waveformSeekBar),
+      _l10n.appearanceWaveformModeAlways,
+    );
+    expect(
+      v(SettingsSearchItem.waveformStyle),
+      _l10n.appearanceWaveformStyleSmooth,
+    );
+    expect(
+      v(SettingsSearchItem.waveformShowHandle),
+      _l10n.settingsSearchValueOn,
+    );
+    expect(
+      v(SettingsSearchItem.waveformStoredOffWifi),
+      _l10n.settingsSearchValueOn,
+    );
+    expect(
+      v(SettingsSearchItem.waveformDesktopBar),
+      _l10n.settingsSearchValueOff,
     );
   });
 

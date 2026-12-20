@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 132;
+  static const currentSchemaVersion = 133;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -493,6 +493,7 @@ class NavisDatabase extends _$NavisDatabase {
       from129To130,
       from130To131,
       from131To132,
+      from132To133,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -848,6 +849,21 @@ class NavisDatabase extends _$NavisDatabase {
         serverConfigTable,
         serverConfigTable.remoteCatalogueSeen,
       );
+    }
+  }
+
+  /// Waveform seek bar settings (#1359). Re-running changes nothing.
+  Future<void> from132To133(Migrator migrator) async {
+    for (final (name, column) in [
+      ('waveform_seek_bar', appSettingsTable.waveformSeekBar),
+      ('waveform_style', appSettingsTable.waveformStyle),
+      ('waveform_show_handle', appSettingsTable.waveformShowHandle),
+      ('waveform_stored_off_wifi', appSettingsTable.waveformStoredOffWifi),
+      ('waveform_desktop_bar', appSettingsTable.waveformDesktopBar),
+    ]) {
+      if (!await _columnExists('app_settings', name)) {
+        await migrator.addColumn(appSettingsTable, column);
+      }
     }
   }
 

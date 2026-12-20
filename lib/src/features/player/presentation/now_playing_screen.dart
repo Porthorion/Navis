@@ -29,6 +29,7 @@ import 'package:navis/src/features/player/presentation/now_playing_actions.dart'
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_pages.dart';
 import 'package:navis/src/features/player/presentation/now_playing_scrub_veil.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';

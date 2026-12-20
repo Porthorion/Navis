@@ -10,6 +10,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
@@ -84,6 +85,8 @@ class _NavisAppState extends ConsumerState<NavisApp>
     );
     // Applies the Light or Dark Look Auto presets choose; lives for the app.
     ref.listenManual(autoLooksCoordinatorProvider, (_, _) {});
+    // Waveform peaks cleanup: startup sweep and after cached_tracks deletes.
+    ref.listenManual(waveformSweepProvider, (_, _) {});
     if (!widget.requirePlaybackBootstrap ||
         !widget.schedulePlaybackBootstrap ||
         _didScheduleBootstrap) {

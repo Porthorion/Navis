@@ -2590,6 +2590,73 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
         defaultValue: const Constant(true),
       );
+  static const VerificationMeta _waveformSeekBarMeta = const VerificationMeta(
+    'waveformSeekBar',
+  );
+  @override
+  late final GeneratedColumn<String> waveformSeekBar = GeneratedColumn<String>(
+    'waveform_seek_bar',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('wifi'),
+  );
+  static const VerificationMeta _waveformStyleMeta = const VerificationMeta(
+    'waveformStyle',
+  );
+  @override
+  late final GeneratedColumn<String> waveformStyle = GeneratedColumn<String>(
+    'waveform_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('bars'),
+  );
+  static const VerificationMeta _waveformShowHandleMeta =
+      const VerificationMeta('waveformShowHandle');
+  @override
+  late final GeneratedColumn<bool> waveformShowHandle = GeneratedColumn<bool>(
+    'waveform_show_handle',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("waveform_show_handle" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _waveformStoredOffWifiMeta =
+      const VerificationMeta('waveformStoredOffWifi');
+  @override
+  late final GeneratedColumn<bool> waveformStoredOffWifi =
+      GeneratedColumn<bool>(
+        'waveform_stored_off_wifi',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("waveform_stored_off_wifi" IN (0, 1))',
+        ),
+        defaultValue: const Constant(true),
+      );
+  static const VerificationMeta _waveformDesktopBarMeta =
+      const VerificationMeta('waveformDesktopBar');
+  @override
+  late final GeneratedColumn<bool> waveformDesktopBar = GeneratedColumn<bool>(
+    'waveform_desktop_bar',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("waveform_desktop_bar" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _mutedNoticesMeta = const VerificationMeta(
     'mutedNotices',
   );
@@ -2827,6 +2894,11 @@ class $AppSettingsTableTable extends AppSettingsTable
     navBarStyle,
     navHideOnScroll,
     showRemoteSearchResults,
+    waveformSeekBar,
+    waveformStyle,
+    waveformShowHandle,
+    waveformStoredOffWifi,
+    waveformDesktopBar,
     mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
@@ -4063,6 +4135,51 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('waveform_seek_bar')) {
+      context.handle(
+        _waveformSeekBarMeta,
+        waveformSeekBar.isAcceptableOrUnknown(
+          data['waveform_seek_bar']!,
+          _waveformSeekBarMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_style')) {
+      context.handle(
+        _waveformStyleMeta,
+        waveformStyle.isAcceptableOrUnknown(
+          data['waveform_style']!,
+          _waveformStyleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_show_handle')) {
+      context.handle(
+        _waveformShowHandleMeta,
+        waveformShowHandle.isAcceptableOrUnknown(
+          data['waveform_show_handle']!,
+          _waveformShowHandleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_stored_off_wifi')) {
+      context.handle(
+        _waveformStoredOffWifiMeta,
+        waveformStoredOffWifi.isAcceptableOrUnknown(
+          data['waveform_stored_off_wifi']!,
+          _waveformStoredOffWifiMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_desktop_bar')) {
+      context.handle(
+        _waveformDesktopBarMeta,
+        waveformDesktopBar.isAcceptableOrUnknown(
+          data['waveform_desktop_bar']!,
+          _waveformDesktopBarMeta,
+        ),
+      );
+    }
     if (data.containsKey('muted_notices')) {
       context.handle(
         _mutedNoticesMeta,
@@ -4695,6 +4812,26 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}show_remote_search_results'],
       )!,
+      waveformSeekBar: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}waveform_seek_bar'],
+      )!,
+      waveformStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}waveform_style'],
+      )!,
+      waveformShowHandle: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}waveform_show_handle'],
+      )!,
+      waveformStoredOffWifi: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}waveform_stored_off_wifi'],
+      )!,
+      waveformDesktopBar: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}waveform_desktop_bar'],
+      )!,
       mutedNotices: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}muted_notices'],
@@ -5151,6 +5288,22 @@ class AppSettingsTableData extends DataClass
   /// `ext-` rows). Default on; only offered once the server has returned one.
   final bool showRemoteSearchResults;
 
+  /// Waveform seek bar: `wifi` (decode only on an unmetered link), `always`
+  /// or `off`.
+  final String waveformSeekBar;
+
+  /// `bars`, `mirrored` or `smooth`. Travels with a Look.
+  final String waveformStyle;
+
+  /// Playhead on the waveform seek bar. Default off.
+  final bool waveformShowHandle;
+
+  /// In `wifi` mode, still show peaks already stored when off Wi-Fi.
+  final bool waveformStoredOffWifi;
+
+  /// Show the waveform in the desktop bottom player bar. Default off.
+  final bool waveformDesktopBar;
+
   /// Notice categories that stay silent: comma-separated
   /// `AppNoticeCategory` names, unknown names ignored. Default only
   /// `downloadComplete` (the system notification already says it), for
@@ -5318,6 +5471,11 @@ class AppSettingsTableData extends DataClass
     required this.navBarStyle,
     required this.navHideOnScroll,
     required this.showRemoteSearchResults,
+    required this.waveformSeekBar,
+    required this.waveformStyle,
+    required this.waveformShowHandle,
+    required this.waveformStoredOffWifi,
+    required this.waveformDesktopBar,
     required this.mutedNotices,
     required this.miniPlayerProgress,
     required this.desktopSidePanelOpen,
@@ -5564,6 +5722,11 @@ class AppSettingsTableData extends DataClass
     map['nav_bar_style'] = Variable<String>(navBarStyle);
     map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll);
     map['show_remote_search_results'] = Variable<bool>(showRemoteSearchResults);
+    map['waveform_seek_bar'] = Variable<String>(waveformSeekBar);
+    map['waveform_style'] = Variable<String>(waveformStyle);
+    map['waveform_show_handle'] = Variable<bool>(waveformShowHandle);
+    map['waveform_stored_off_wifi'] = Variable<bool>(waveformStoredOffWifi);
+    map['waveform_desktop_bar'] = Variable<bool>(waveformDesktopBar);
     map['muted_notices'] = Variable<String>(mutedNotices);
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
@@ -5773,6 +5936,11 @@ class AppSettingsTableData extends DataClass
       navBarStyle: Value(navBarStyle),
       navHideOnScroll: Value(navHideOnScroll),
       showRemoteSearchResults: Value(showRemoteSearchResults),
+      waveformSeekBar: Value(waveformSeekBar),
+      waveformStyle: Value(waveformStyle),
+      waveformShowHandle: Value(waveformShowHandle),
+      waveformStoredOffWifi: Value(waveformStoredOffWifi),
+      waveformDesktopBar: Value(waveformDesktopBar),
       mutedNotices: Value(mutedNotices),
       miniPlayerProgress: Value(miniPlayerProgress),
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
@@ -6052,6 +6220,13 @@ class AppSettingsTableData extends DataClass
       showRemoteSearchResults: serializer.fromJson<bool>(
         json['showRemoteSearchResults'],
       ),
+      waveformSeekBar: serializer.fromJson<String>(json['waveformSeekBar']),
+      waveformStyle: serializer.fromJson<String>(json['waveformStyle']),
+      waveformShowHandle: serializer.fromJson<bool>(json['waveformShowHandle']),
+      waveformStoredOffWifi: serializer.fromJson<bool>(
+        json['waveformStoredOffWifi'],
+      ),
+      waveformDesktopBar: serializer.fromJson<bool>(json['waveformDesktopBar']),
       mutedNotices: serializer.fromJson<String>(json['mutedNotices']),
       miniPlayerProgress: serializer.fromJson<String>(
         json['miniPlayerProgress'],
@@ -6274,6 +6449,11 @@ class AppSettingsTableData extends DataClass
       'showRemoteSearchResults': serializer.toJson<bool>(
         showRemoteSearchResults,
       ),
+      'waveformSeekBar': serializer.toJson<String>(waveformSeekBar),
+      'waveformStyle': serializer.toJson<String>(waveformStyle),
+      'waveformShowHandle': serializer.toJson<bool>(waveformShowHandle),
+      'waveformStoredOffWifi': serializer.toJson<bool>(waveformStoredOffWifi),
+      'waveformDesktopBar': serializer.toJson<bool>(waveformDesktopBar),
       'mutedNotices': serializer.toJson<String>(mutedNotices),
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
@@ -6424,6 +6604,11 @@ class AppSettingsTableData extends DataClass
     String? navBarStyle,
     bool? navHideOnScroll,
     bool? showRemoteSearchResults,
+    String? waveformSeekBar,
+    String? waveformStyle,
+    bool? waveformShowHandle,
+    bool? waveformStoredOffWifi,
+    bool? waveformDesktopBar,
     String? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
@@ -6649,6 +6834,11 @@ class AppSettingsTableData extends DataClass
     navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
     showRemoteSearchResults:
         showRemoteSearchResults ?? this.showRemoteSearchResults,
+    waveformSeekBar: waveformSeekBar ?? this.waveformSeekBar,
+    waveformStyle: waveformStyle ?? this.waveformStyle,
+    waveformShowHandle: waveformShowHandle ?? this.waveformShowHandle,
+    waveformStoredOffWifi: waveformStoredOffWifi ?? this.waveformStoredOffWifi,
+    waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
     mutedNotices: mutedNotices ?? this.mutedNotices,
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
@@ -7067,6 +7257,21 @@ class AppSettingsTableData extends DataClass
       showRemoteSearchResults: data.showRemoteSearchResults.present
           ? data.showRemoteSearchResults.value
           : this.showRemoteSearchResults,
+      waveformSeekBar: data.waveformSeekBar.present
+          ? data.waveformSeekBar.value
+          : this.waveformSeekBar,
+      waveformStyle: data.waveformStyle.present
+          ? data.waveformStyle.value
+          : this.waveformStyle,
+      waveformShowHandle: data.waveformShowHandle.present
+          ? data.waveformShowHandle.value
+          : this.waveformShowHandle,
+      waveformStoredOffWifi: data.waveformStoredOffWifi.present
+          ? data.waveformStoredOffWifi.value
+          : this.waveformStoredOffWifi,
+      waveformDesktopBar: data.waveformDesktopBar.present
+          ? data.waveformDesktopBar.value
+          : this.waveformDesktopBar,
       mutedNotices: data.mutedNotices.present
           ? data.mutedNotices.value
           : this.mutedNotices,
@@ -7243,6 +7448,11 @@ class AppSettingsTableData extends DataClass
           ..write('navBarStyle: $navBarStyle, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
           ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
+          ..write('waveformSeekBar: $waveformSeekBar, ')
+          ..write('waveformStyle: $waveformStyle, ')
+          ..write('waveformShowHandle: $waveformShowHandle, ')
+          ..write('waveformStoredOffWifi: $waveformStoredOffWifi, ')
+          ..write('waveformDesktopBar: $waveformDesktopBar, ')
           ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
@@ -7395,6 +7605,11 @@ class AppSettingsTableData extends DataClass
     navBarStyle,
     navHideOnScroll,
     showRemoteSearchResults,
+    waveformSeekBar,
+    waveformStyle,
+    waveformShowHandle,
+    waveformStoredOffWifi,
+    waveformDesktopBar,
     mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
@@ -7555,6 +7770,11 @@ class AppSettingsTableData extends DataClass
           other.navBarStyle == this.navBarStyle &&
           other.navHideOnScroll == this.navHideOnScroll &&
           other.showRemoteSearchResults == this.showRemoteSearchResults &&
+          other.waveformSeekBar == this.waveformSeekBar &&
+          other.waveformStyle == this.waveformStyle &&
+          other.waveformShowHandle == this.waveformShowHandle &&
+          other.waveformStoredOffWifi == this.waveformStoredOffWifi &&
+          other.waveformDesktopBar == this.waveformDesktopBar &&
           other.mutedNotices == this.mutedNotices &&
           other.miniPlayerProgress == this.miniPlayerProgress &&
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
@@ -7704,6 +7924,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String> navBarStyle;
   final Value<bool> navHideOnScroll;
   final Value<bool> showRemoteSearchResults;
+  final Value<String> waveformSeekBar;
+  final Value<String> waveformStyle;
+  final Value<bool> waveformShowHandle;
+  final Value<bool> waveformStoredOffWifi;
+  final Value<bool> waveformDesktopBar;
   final Value<String> mutedNotices;
   final Value<String> miniPlayerProgress;
   final Value<bool> desktopSidePanelOpen;
@@ -7851,6 +8076,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.navBarStyle = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
     this.showRemoteSearchResults = const Value.absent(),
+    this.waveformSeekBar = const Value.absent(),
+    this.waveformStyle = const Value.absent(),
+    this.waveformShowHandle = const Value.absent(),
+    this.waveformStoredOffWifi = const Value.absent(),
+    this.waveformDesktopBar = const Value.absent(),
     this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
@@ -7999,6 +8229,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.navBarStyle = const Value.absent(),
     this.navHideOnScroll = const Value.absent(),
     this.showRemoteSearchResults = const Value.absent(),
+    this.waveformSeekBar = const Value.absent(),
+    this.waveformStyle = const Value.absent(),
+    this.waveformShowHandle = const Value.absent(),
+    this.waveformStoredOffWifi = const Value.absent(),
+    this.waveformDesktopBar = const Value.absent(),
     this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
@@ -8147,6 +8382,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? navBarStyle,
     Expression<bool>? navHideOnScroll,
     Expression<bool>? showRemoteSearchResults,
+    Expression<String>? waveformSeekBar,
+    Expression<String>? waveformStyle,
+    Expression<bool>? waveformShowHandle,
+    Expression<bool>? waveformStoredOffWifi,
+    Expression<bool>? waveformDesktopBar,
     Expression<String>? mutedNotices,
     Expression<String>? miniPlayerProgress,
     Expression<bool>? desktopSidePanelOpen,
@@ -8365,6 +8605,14 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (navHideOnScroll != null) 'nav_hide_on_scroll': navHideOnScroll,
       if (showRemoteSearchResults != null)
         'show_remote_search_results': showRemoteSearchResults,
+      if (waveformSeekBar != null) 'waveform_seek_bar': waveformSeekBar,
+      if (waveformStyle != null) 'waveform_style': waveformStyle,
+      if (waveformShowHandle != null)
+        'waveform_show_handle': waveformShowHandle,
+      if (waveformStoredOffWifi != null)
+        'waveform_stored_off_wifi': waveformStoredOffWifi,
+      if (waveformDesktopBar != null)
+        'waveform_desktop_bar': waveformDesktopBar,
       if (mutedNotices != null) 'muted_notices': mutedNotices,
       if (miniPlayerProgress != null)
         'mini_player_progress': miniPlayerProgress,
@@ -8520,6 +8768,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String>? navBarStyle,
     Value<bool>? navHideOnScroll,
     Value<bool>? showRemoteSearchResults,
+    Value<String>? waveformSeekBar,
+    Value<String>? waveformStyle,
+    Value<bool>? waveformShowHandle,
+    Value<bool>? waveformStoredOffWifi,
+    Value<bool>? waveformDesktopBar,
     Value<String>? mutedNotices,
     Value<String>? miniPlayerProgress,
     Value<bool>? desktopSidePanelOpen,
@@ -8706,6 +8959,12 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
       showRemoteSearchResults:
           showRemoteSearchResults ?? this.showRemoteSearchResults,
+      waveformSeekBar: waveformSeekBar ?? this.waveformSeekBar,
+      waveformStyle: waveformStyle ?? this.waveformStyle,
+      waveformShowHandle: waveformShowHandle ?? this.waveformShowHandle,
+      waveformStoredOffWifi:
+          waveformStoredOffWifi ?? this.waveformStoredOffWifi,
+      waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
       mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
@@ -9235,6 +9494,23 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         showRemoteSearchResults.value,
       );
     }
+    if (waveformSeekBar.present) {
+      map['waveform_seek_bar'] = Variable<String>(waveformSeekBar.value);
+    }
+    if (waveformStyle.present) {
+      map['waveform_style'] = Variable<String>(waveformStyle.value);
+    }
+    if (waveformShowHandle.present) {
+      map['waveform_show_handle'] = Variable<bool>(waveformShowHandle.value);
+    }
+    if (waveformStoredOffWifi.present) {
+      map['waveform_stored_off_wifi'] = Variable<bool>(
+        waveformStoredOffWifi.value,
+      );
+    }
+    if (waveformDesktopBar.present) {
+      map['waveform_desktop_bar'] = Variable<bool>(waveformDesktopBar.value);
+    }
     if (mutedNotices.present) {
       map['muted_notices'] = Variable<String>(mutedNotices.value);
     }
@@ -9421,6 +9697,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('navBarStyle: $navBarStyle, ')
           ..write('navHideOnScroll: $navHideOnScroll, ')
           ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
+          ..write('waveformSeekBar: $waveformSeekBar, ')
+          ..write('waveformStyle: $waveformStyle, ')
+          ..write('waveformShowHandle: $waveformShowHandle, ')
+          ..write('waveformStoredOffWifi: $waveformStoredOffWifi, ')
+          ..write('waveformDesktopBar: $waveformDesktopBar, ')
           ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
@@ -39407,6 +39688,11 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String> navBarStyle,
       Value<bool> navHideOnScroll,
       Value<bool> showRemoteSearchResults,
+      Value<String> waveformSeekBar,
+      Value<String> waveformStyle,
+      Value<bool> waveformShowHandle,
+      Value<bool> waveformStoredOffWifi,
+      Value<bool> waveformDesktopBar,
       Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
@@ -39556,6 +39842,11 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String> navBarStyle,
       Value<bool> navHideOnScroll,
       Value<bool> showRemoteSearchResults,
+      Value<String> waveformSeekBar,
+      Value<String> waveformStyle,
+      Value<bool> waveformShowHandle,
+      Value<bool> waveformStoredOffWifi,
+      Value<bool> waveformDesktopBar,
       Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
@@ -40264,6 +40555,31 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get showRemoteSearchResults => $composableBuilder(
     column: $table.showRemoteSearchResults,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get waveformSeekBar => $composableBuilder(
+    column: $table.waveformSeekBar,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get waveformStyle => $composableBuilder(
+    column: $table.waveformStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get waveformShowHandle => $composableBuilder(
+    column: $table.waveformShowHandle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get waveformStoredOffWifi => $composableBuilder(
+    column: $table.waveformStoredOffWifi,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get waveformDesktopBar => $composableBuilder(
+    column: $table.waveformDesktopBar,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -41010,6 +41326,31 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get waveformSeekBar => $composableBuilder(
+    column: $table.waveformSeekBar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get waveformStyle => $composableBuilder(
+    column: $table.waveformStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get waveformShowHandle => $composableBuilder(
+    column: $table.waveformShowHandle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get waveformStoredOffWifi => $composableBuilder(
+    column: $table.waveformStoredOffWifi,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get waveformDesktopBar => $composableBuilder(
+    column: $table.waveformDesktopBar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get mutedNotices => $composableBuilder(
     column: $table.mutedNotices,
     builder: (column) => ColumnOrderings(column),
@@ -41743,6 +42084,31 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get waveformSeekBar => $composableBuilder(
+    column: $table.waveformSeekBar,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get waveformStyle => $composableBuilder(
+    column: $table.waveformStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get waveformShowHandle => $composableBuilder(
+    column: $table.waveformShowHandle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get waveformStoredOffWifi => $composableBuilder(
+    column: $table.waveformStoredOffWifi,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get waveformDesktopBar => $composableBuilder(
+    column: $table.waveformDesktopBar,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get mutedNotices => $composableBuilder(
     column: $table.mutedNotices,
     builder: (column) => column,
@@ -41963,6 +42329,11 @@ class $$AppSettingsTableTableTableManager
                 Value<String> navBarStyle = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
                 Value<bool> showRemoteSearchResults = const Value.absent(),
+                Value<String> waveformSeekBar = const Value.absent(),
+                Value<String> waveformStyle = const Value.absent(),
+                Value<bool> waveformShowHandle = const Value.absent(),
+                Value<bool> waveformStoredOffWifi = const Value.absent(),
+                Value<bool> waveformDesktopBar = const Value.absent(),
                 Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
@@ -42112,6 +42483,11 @@ class $$AppSettingsTableTableTableManager
                 navBarStyle: navBarStyle,
                 navHideOnScroll: navHideOnScroll,
                 showRemoteSearchResults: showRemoteSearchResults,
+                waveformSeekBar: waveformSeekBar,
+                waveformStyle: waveformStyle,
+                waveformShowHandle: waveformShowHandle,
+                waveformStoredOffWifi: waveformStoredOffWifi,
+                waveformDesktopBar: waveformDesktopBar,
                 mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
@@ -42267,6 +42643,11 @@ class $$AppSettingsTableTableTableManager
                 Value<String> navBarStyle = const Value.absent(),
                 Value<bool> navHideOnScroll = const Value.absent(),
                 Value<bool> showRemoteSearchResults = const Value.absent(),
+                Value<String> waveformSeekBar = const Value.absent(),
+                Value<String> waveformStyle = const Value.absent(),
+                Value<bool> waveformShowHandle = const Value.absent(),
+                Value<bool> waveformStoredOffWifi = const Value.absent(),
+                Value<bool> waveformDesktopBar = const Value.absent(),
                 Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
@@ -42416,6 +42797,11 @@ class $$AppSettingsTableTableTableManager
                 navBarStyle: navBarStyle,
                 navHideOnScroll: navHideOnScroll,
                 showRemoteSearchResults: showRemoteSearchResults,
+                waveformSeekBar: waveformSeekBar,
+                waveformStyle: waveformStyle,
+                waveformShowHandle: waveformShowHandle,
+                waveformStoredOffWifi: waveformStoredOffWifi,
+                waveformDesktopBar: waveformDesktopBar,
                 mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
