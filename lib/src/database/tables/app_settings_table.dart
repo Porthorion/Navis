@@ -519,6 +519,11 @@ class AppSettingsTable extends Table {
   /// 'iconOnly' (Icon Only). Default 'capsule' for everyone, upgraders too.
   TextColumn get navBarStyle => text().withDefault(const Constant('capsule'))();
 
+  /// Separation of the merged nav bar and mini player rows: 'none',
+  /// 'divider' or 'plate'. Default 'none' for everyone, upgraders too.
+  TextColumn get playerSeparation =>
+      text().withDefault(const Constant('none'))();
+
   /// Hide the phone nav bar while scrolling down. Default off.
   BoolColumn get navHideOnScroll =>
       boolean().withDefault(const Constant(false))();

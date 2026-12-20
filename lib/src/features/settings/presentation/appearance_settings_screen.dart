@@ -271,6 +271,36 @@ class _NavBarStyleOption extends StatelessWidget {
   }
 }
 
+/// Player Separation: how the merged nav bar and mini player rows divide.
+class _PlayerSeparationOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearancePlayerSeparationLabel,
+      description: l10n.appearancePlayerSeparationSub,
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('playerSeparationSelector'),
+        value: AppSettingsModel.playerSeparations.contains(value)
+            ? value
+            : 'none',
+        segments: <(String, String, Widget?)>[
+          ('divider', l10n.appearancePlayerSeparationDivider, null),
+          ('plate', l10n.appearancePlayerSeparationPlate, null),
+          ('none', l10n.appearancePlayerSeparationNone, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 /// Mini Player Style: Floating or Compact. [value] and [onChanged] carry the
 /// stored [MiniDockStyle] key.
 class _MiniPlayerStyleOption extends StatelessWidget {
@@ -1007,6 +1037,30 @@ class _AppearancePageBody extends ConsumerWidget {
                 onChanged: dao.updateNavBarStyle,
               ),
             ),
+            if (showsPlayerSeparationRow(
+              context,
+              navBarStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                ),
+              ),
+              miniPlayerStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+                ),
+              ),
+            ))
+              SettingsSearchTarget(
+                item: SettingsSearchItem.playerSeparation,
+                child: _PlayerSeparationOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.playerSeparation ?? 'none',
+                    ),
+                  ),
+                  onChanged: dao.updatePlayerSeparation,
+                ),
+              ),
             SettingsSearchTarget(
               item: SettingsSearchItem.navHideOnScroll,
               child: NavisSwitchListTile(

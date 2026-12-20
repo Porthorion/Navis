@@ -15,6 +15,7 @@ List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
   bool touchDock = true,
   bool phoneNav = true,
+  bool playerMerge = true,
   bool desktop = false,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
@@ -37,6 +38,7 @@ List<SettingsSearchEntry> _entries(
   _l10n,
   touchDock: touchDock,
   phoneNav: phoneNav,
+  playerMerge: playerMerge,
   desktop: desktop,
 );
 
@@ -95,6 +97,20 @@ void main() {
     expect(
       items(_entries(_phone, touchDock: false)),
       isNot(contains(SettingsSearchItem.miniPlayerStyle)),
+    );
+  });
+
+  test('Player Separation is found only while the merge gate holds', () {
+    expect(
+      searchSettings('player separation', _entries(_phone)).first.entry.item,
+      SettingsSearchItem.playerSeparation,
+    );
+    expect(
+      searchSettings(
+        'player separation',
+        _entries(_phone, playerMerge: false),
+      ).where((h) => h.entry.item == SettingsSearchItem.playerSeparation),
+      isEmpty,
     );
   });
 

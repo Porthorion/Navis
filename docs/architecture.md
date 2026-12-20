@@ -2970,6 +2970,13 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
   player to the gesture floor. A location change (tab, push, pop), expanding the
   player, the setting going off and reaching the page top show the bar again.
+- **Player Separation (#1325, schema 134).** `playerSeparation` (`none` default,
+  `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
+  nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and
+  exists only where the merge holds: phone bottom-nav shell, Floating Capsule nav
+  and Floating mini player (`showsPlayerSeparationRow`, one gate next to
+  `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
+  Looks. The shell does not read it yet (the merged object lands in a later phase).
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure

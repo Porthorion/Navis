@@ -1080,6 +1080,18 @@ void main() {
           expect(c.read(appSettingsProvider).asData?.value.navBarStyle, 'slim'),
     ),
     _Control(
+      search: SettingsSearchItem.playerSeparation,
+      'Player Separation: Plate',
+      page: _Page.layout,
+      writers: {'updatePlayerSeparation'},
+      columns: {'playerSeparation'},
+      act: (t) => tap(t, inSelector('playerSeparationSelector', 'Plate')),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.playerSeparation,
+        'plate',
+      ),
+    ),
+    _Control(
       search: SettingsSearchItem.navHideOnScroll,
       'Hide on Scroll',
       page: _Page.layout,

@@ -1140,6 +1140,13 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     return _writeSettings(AppSettingsTableCompanion(navBarStyle: Value(style)));
   }
 
+  /// Targeted update for the merged nav and mini player separation.
+  Future<void> updatePlayerSeparation(String separation) {
+    return _writeSettings(
+      AppSettingsTableCompanion(playerSeparation: Value(separation)),
+    );
+  }
+
   /// Targeted update for Hide on Scroll.
   Future<void> updateNavHideOnScroll(bool enabled) {
     return _writeSettings(

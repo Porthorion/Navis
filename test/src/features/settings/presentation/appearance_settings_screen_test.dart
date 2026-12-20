@@ -128,6 +128,7 @@ void main() {
     String? miniPlayerStyle,
     String? navBarStyle,
     bool? navHideOnScroll,
+    String? playerSeparation,
     String? waveformSeekBar,
     String? waveformStyle,
     bool performanceActive = false,
@@ -162,6 +163,7 @@ void main() {
       miniPlayerStyle: miniPlayerStyle,
       navBarStyle: navBarStyle,
       navHideOnScroll: navHideOnScroll,
+      playerSeparation: playerSeparation,
       waveformSeekBar: waveformSeekBar,
       waveformStyle: waveformStyle,
       nowPlayingLayout: nowPlayingLayout ?? 'classic',
@@ -2984,6 +2986,9 @@ void main() {
     final hideSwitch = find.byKey(
       const ValueKey<String>('navHideOnScrollSwitch'),
     );
+    final separation = find.byKey(
+      const ValueKey<String>('playerSeparationSelector'),
+    );
 
     Future<dynamic> stored(WidgetTester tester, ProviderContainer c) async {
       await tester.runAsync(
@@ -3077,12 +3082,51 @@ void main() {
         );
         expect(selector, findsNothing);
         expect(hideSwitch, findsNothing);
+        expect(separation, findsNothing);
         expect(
           find.text(l10n.appearanceNavBarStyleLabel, skipOffstage: false),
           findsNothing,
         );
       });
     }
+
+    testWidgets('phone, capsule and floating: Player Separation is Divider, '
+        'Plate, None with None selected', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(find.text(l10n.appearancePlayerSeparationLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(separation);
+      expect(button.segments.map((s) => s.value), ['divider', 'plate', 'none']);
+      expect(button.selected, {'none'});
+    });
+
+    for (final (name, nav, mini) in <(String, String, String)>[
+      ('Slim Bar', 'slim', 'floating'),
+      ('Icon Only', 'iconOnly', 'floating'),
+      ('Compact mini player', 'capsule', 'compact'),
+    ]) {
+      testWidgets('$name: Player Separation is absent', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          navBarStyle: nav,
+          miniPlayerStyle: mini,
+        );
+        expect(selector, findsOneWidget);
+        expect(separation, findsNothing);
+      });
+    }
+
+    testWidgets('tapping Plate writes plate', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      final c = await pumpAppearance(tester, page: AppearancePage.layout);
+      await tester.tap(
+        find.descendant(of: separation, matching: find.text('Plate')),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.playerSeparation, 'plate');
+    });
   });
 
   group('Mini Player Style row', () {
@@ -3148,7 +3192,7 @@ void main() {
       ('compact', 'floating', 'floating'),
     ]) {
       testWidgets('$from: tapping $tap writes $to', (tester) async {
-        setAdaptiveTestViewport(tester, const Size(390, 2400));
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
         final container = await pumpAppearance(
           tester,
           page: AppearancePage.layout,
@@ -3370,7 +3414,7 @@ void main() {
 
     for (final width in <double>[360, 320]) {
       testWidgets('Mini Player Style is one line at $width dp', (tester) async {
-        setAdaptiveTestViewport(tester, Size(width, 1800));
+        setAdaptiveTestViewport(tester, Size(width, 2200));
         await tester.runAsync(
           (FontLoader(
             'TestInter',

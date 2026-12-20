@@ -553,6 +553,19 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
             phoneNav: showsNavBarStyleRow(context),
+            playerMerge: showsPlayerSeparationRow(
+              context,
+              navBarStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                ),
+              ),
+              miniPlayerStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+                ),
+              ),
+            ),
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),

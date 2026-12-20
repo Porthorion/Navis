@@ -882,6 +882,7 @@ class SyncDiagnosticsServer {
           final miniPlayerProgress = body['miniPlayerProgress'];
           final navBarStyle = body['navBarStyle'];
           final navHideOnScroll = body['navHideOnScroll'];
+          final playerSeparation = body['playerSeparation'];
           final showRemoteSearchResults = body['showRemoteSearchResults'];
           final mutedNotices = body['mutedNotices'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
@@ -909,6 +910,7 @@ class SyncDiagnosticsServer {
             'miniPlayerStyle': AppSettingsModel.miniPlayerStyles,
             'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
             'navBarStyle': AppSettingsModel.navBarStyles,
+            'playerSeparation': AppSettingsModel.playerSeparations,
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
@@ -1056,6 +1058,7 @@ class SyncDiagnosticsServer {
                   'miniPlayerProgress',
                   'navBarStyle',
                   'navHideOnScroll',
+                  'playerSeparation',
                   'showRemoteSearchResults',
                   'mutedNotices',
                   'desktopSidePanelOpen',
@@ -1184,6 +1187,9 @@ class SyncDiagnosticsServer {
           }
           if (navBarStyle is String) {
             await dao.updateNavBarStyle(navBarStyle);
+          }
+          if (playerSeparation is String) {
+            await dao.updatePlayerSeparation(playerSeparation);
           }
           if (navHideOnScroll is bool) {
             await dao.updateNavHideOnScroll(navHideOnScroll);
@@ -1333,6 +1339,7 @@ class SyncDiagnosticsServer {
           'miniPlayerProgress': model.miniPlayerProgress,
           'navBarStyle': model.navBarStyle,
           'navHideOnScroll': model.navHideOnScroll,
+          'playerSeparation': model.playerSeparation,
           'showRemoteSearchResults': model.showRemoteSearchResults,
           'remoteCatalogueSeen': remoteCatalogueSeen,
           'mutedNotices': [for (final c in model.mutedNotices) c.name],

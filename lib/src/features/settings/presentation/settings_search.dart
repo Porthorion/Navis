@@ -44,6 +44,10 @@ enum SettingsRowAvailability {
   /// Nav Bar Style and Hide on Scroll: only the phone bottom-nav shell.
   phoneNav,
 
+  /// Player Separation: only where the nav bar and mini player merge (phone,
+  /// Floating Capsule, Floating mini player; [showsPlayerSeparationRow]).
+  playerMerge,
+
   /// Lyrics Style: the desktop runtime and touch tablets that can show lyrics
   /// mode.
   lyricsStage,
@@ -70,6 +74,7 @@ enum SettingsRowAvailability {
     required bool touchDock,
     required bool desktop,
     bool phoneNav = true,
+    bool playerMerge = true,
     bool casting = true,
     bool fastSeek = true,
     bool mobileData = true,
@@ -79,6 +84,7 @@ enum SettingsRowAvailability {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
     SettingsRowAvailability.phoneNav => phoneNav,
+    SettingsRowAvailability.playerMerge => playerMerge,
     lyricsStage => desktop,
     SettingsRowAvailability.casting => casting,
     SettingsRowAvailability.fastSeek => fastSeek,
@@ -263,6 +269,11 @@ enum SettingsSearchItem {
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
     availability: SettingsRowAvailability.phoneNav,
+  ),
+  playerSeparation(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.playerMerge,
   ),
   miniPlayerStyle(
     SettingsPage.appearance,
@@ -837,6 +848,13 @@ enum SettingsSearchItem {
         options: null,
         section: null,
       ),
+      playerSeparation => (
+        title: l.appearancePlayerSeparationLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsPlayerSeparation,
+        options: null,
+        section: null,
+      ),
       navBarStyle => (
         title: l.appearanceNavBarStyleLabel,
         helper: null,
@@ -1334,6 +1352,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   AppLocalizations l, {
   bool touchDock = true,
   bool phoneNav = true,
+  bool playerMerge = true,
   bool desktop = false,
   bool casting = true,
   bool fastSeek = true,
@@ -1346,6 +1365,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
     l.localeName,
     touchDock,
     phoneNav,
+    playerMerge,
     desktop,
     casting,
     fastSeek,
@@ -1369,6 +1389,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
       if (item.availability.isAvailable(
         touchDock: touchDock,
         phoneNav: phoneNav,
+        playerMerge: playerMerge,
         desktop: desktop,
         casting: casting,
         fastSeek: fastSeek,
@@ -1429,6 +1450,19 @@ bool showsNavBarStyleRow(BuildContext context) {
       !adaptive.useDesktopShell &&
       !adaptive.useRailNavigation;
 }
+
+/// Whether the nav bar and mini player merge into one floating object
+/// (#1325): phone bottom-nav shell, Floating Capsule nav and Floating mini
+/// player. Player Separation exists only then, and the merged layout reads the
+/// same gate.
+bool showsPlayerSeparationRow(
+  BuildContext context, {
+  required String navBarStyle,
+  required String miniPlayerStyle,
+}) =>
+    showsNavBarStyleRow(context) &&
+    navBarStyle == 'capsule' &&
+    miniPlayerStyle == 'floating';
 
 /// Whether the Lyrics Style row exists: the desktop runtime's Now Playing
 /// stage and touch tablets that can turn to lyrics mode (N4) apply it. Not the

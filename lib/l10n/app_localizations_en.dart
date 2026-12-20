@@ -710,6 +710,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'dock floating compact mini player';
 
   @override
+  String get settingsSearchKeywordsPlayerSeparation =>
+      'merged mini player nav bar divider plate none line separator floating capsule';
+
+  @override
   String get settingsSearchKeywordsNavBarStyle =>
       'navigation bar tabs bottom icon only slim capsule floating docked';
 
@@ -6082,6 +6086,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceNavBarStyleCapsuleSub =>
       'A floating capsule. The page scrolls visibly around it.';
+
+  @override
+  String get appearancePlayerSeparationLabel => 'Player Separation';
+
+  @override
+  String get appearancePlayerSeparationSub =>
+      'How the mini player and the nav bar divide the merged floating bar.';
+
+  @override
+  String get appearancePlayerSeparationDivider => 'Divider';
+
+  @override
+  String get appearancePlayerSeparationPlate => 'Plate';
+
+  @override
+  String get appearancePlayerSeparationNone => 'None';
 
   @override
   String get appearanceWaveformSeekBarLabel => 'Waveform Seek Bar';

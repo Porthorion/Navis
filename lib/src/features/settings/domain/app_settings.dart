@@ -144,6 +144,7 @@ class AppSettingsModel {
     this.nowPlayingLayout = 'coverFirst',
     this.miniPlayerStyle = 'floating',
     this.navBarStyle = 'capsule',
+    this.playerSeparation = 'none',
     this.navHideOnScroll = false,
     this.showRemoteSearchResults = true,
     this.mutedNotices = const {AppNoticeCategory.downloadComplete},
@@ -272,6 +273,7 @@ class AppSettingsModel {
       nowPlayingLayout = 'coverFirst',
       miniPlayerStyle = 'floating',
       navBarStyle = 'capsule',
+      playerSeparation = 'none',
       navHideOnScroll = false,
       showRemoteSearchResults = true,
       mutedNotices = const {AppNoticeCategory.downloadComplete},
@@ -483,6 +485,10 @@ class AppSettingsModel {
   /// Only.
   static const navBarStyles = ['capsule', 'slim', 'iconOnly'];
 
+  /// How the merged nav bar and mini player separate their two rows (only
+  /// where the merge holds), default first: None, Divider, Plate.
+  static const playerSeparations = ['none', 'divider', 'plate'];
+
   /// Mini player progress displays, default first: Ring around Play, Edge
   /// Line, Fill, Cover Ring, Off.
   static const miniPlayerProgressStyles = [
@@ -519,6 +525,9 @@ class AppSettingsModel {
 
   /// One of [navBarStyles].
   final String navBarStyle;
+
+  /// One of [playerSeparations].
+  final String playerSeparation;
 
   /// Hide the phone nav bar while scrolling down.
   final bool navHideOnScroll;
@@ -731,6 +740,7 @@ class AppSettingsModel {
     String? nowPlayingLayout,
     String? miniPlayerStyle,
     String? navBarStyle,
+    String? playerSeparation,
     bool? navHideOnScroll,
     bool? showRemoteSearchResults,
     Set<AppNoticeCategory>? mutedNotices,
@@ -917,6 +927,7 @@ class AppSettingsModel {
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       navBarStyle: navBarStyle ?? this.navBarStyle,
+      playerSeparation: playerSeparation ?? this.playerSeparation,
       navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
       showRemoteSearchResults:
           showRemoteSearchResults ?? this.showRemoteSearchResults,

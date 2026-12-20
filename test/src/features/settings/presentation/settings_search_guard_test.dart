@@ -654,6 +654,7 @@ void main() {
           i.availability.isAvailable(
             touchDock: !page.desktop,
             phoneNav: !page.desktop,
+            playerMerge: !page.desktop,
             desktop: page.desktop,
           ),
     );

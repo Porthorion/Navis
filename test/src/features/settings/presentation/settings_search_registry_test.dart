@@ -180,22 +180,30 @@ void main() {
         required bool touchDock,
         required bool desktop,
         bool? phoneNav,
+        bool? playerMerge,
       }) => settingsSearchEntries(
         [appearance],
         _l10n,
         touchDock: touchDock,
         phoneNav: phoneNav ?? touchDock,
+        playerMerge: playerMerge ?? phoneNav ?? touchDock,
         desktop: desktop,
       ).map((e) => e.item).toSet();
       final phone = items(touchDock: true, desktop: false);
       expect(phone, contains(SettingsSearchItem.miniPlayerStyle));
       expect(phone, contains(SettingsSearchItem.navBarStyle));
       expect(phone, contains(SettingsSearchItem.navHideOnScroll));
+      expect(phone, contains(SettingsSearchItem.playerSeparation));
+      expect(
+        items(touchDock: true, desktop: false, playerMerge: false),
+        isNot(contains(SettingsSearchItem.playerSeparation)),
+      );
       expect(phone, isNot(contains(SettingsSearchItem.lyricsModeStyle)));
       final desktop = items(touchDock: false, desktop: true);
       expect(desktop, isNot(contains(SettingsSearchItem.miniPlayerStyle)));
       expect(desktop, isNot(contains(SettingsSearchItem.navBarStyle)));
       expect(desktop, isNot(contains(SettingsSearchItem.navHideOnScroll)));
+      expect(desktop, isNot(contains(SettingsSearchItem.playerSeparation)));
       // Bottom-nav tablets show Mini Player Style but not the phone nav rows.
       final tablet = items(touchDock: true, phoneNav: false, desktop: false);
       expect(tablet, contains(SettingsSearchItem.miniPlayerStyle));
