@@ -26,7 +26,7 @@ import '../../../../helpers/test_database.dart';
 // N6 P1: the Now Playing Settings sheet opens as an anchored popover on wide
 // touch (480) and desktop (320), and stays a bottom sheet on phones. The Esc
 // priority through the real AppShell is covered by
-// `app_shell_navigation_test.dart` (d)/(d2), which open this same popover.
+// `app_shell_navigation_*_test.dart` (d)/(d2), which open this same popover.
 
 const _playback = PlaybackSnapshot(
   queueSongIds: <String>['song-1'],
