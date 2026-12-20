@@ -3996,6 +3996,33 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     return [for (final id in ids) rows[id]!];
   }
 
+  /// The ids of the albums (or songs, [songs]) of the artists [query]
+  /// abbreviates (see [_artistIdsByInitials]), at most [limit], not in
+  /// [found]. Albums newest first, songs by title.
+  Future<List<String>> _idsOfInitialsArtists(
+    String query,
+    int limit,
+    List<String> found, {
+    required bool songs,
+  }) async {
+    final artistIds = await _artistIdsByInitials(query, const <String>[]);
+    if (artistIds.isEmpty || limit < 1) return const <String>[];
+    final marks = List.filled(artistIds.length, '?').join(',');
+    final rows = await customSelect(
+      songs
+          ? 'SELECT id FROM songs WHERE artist_id IN ($marks) '
+                'AND server_deleted_at IS NULL ORDER BY title, id'
+          : 'SELECT id FROM albums WHERE artist_id IN ($marks) '
+                'AND is_provisional = 0 ORDER BY year DESC, name',
+      variables: [for (final id in artistIds) Variable<String>(id)],
+      readsFrom: {songs ? songsTable : albumsTable},
+    ).get();
+    return [
+      for (final row in rows)
+        if (!found.contains(row.read<String>('id'))) row.read<String>('id'),
+    ].take(limit).toList();
+  }
+
   /// Up to [kMaxInitialsMatches] artists whose initials include [query] (see
   /// [initialsQuery]), not in [found], by name. They go after the name
   /// matches whatever [searchArtistsLocal]'s limit. Derived at query time, no
@@ -4025,9 +4052,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// [searchArtistsLocal]. Decision: every album-name match (exact, prefix,
   /// substring) ranks ahead of every artist-name-only match; ties keep year
   /// descending, then name.
+  ///
+  /// With [includeInitials], a query that abbreviates an artist ([initialsQuery])
+  /// appends that artist's albums.
   Future<List<AlbumsTableData>> searchAlbumsLocal(
     String query, {
     int limit = 20,
+    bool includeInitials = false,
   }) async {
     final folded = foldSearchLetters(query.trim().toLowerCase());
     if (folded.isEmpty || limit < 1) return const <AlbumsTableData>[];
@@ -4048,6 +4079,9 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       limit,
       albumsTable,
     );
+    if (includeInitials) {
+      ids.addAll(await _idsOfInitialsArtists(query, limit, ids, songs: false));
+    }
     if (ids.isEmpty) return const <AlbumsTableData>[];
     final rows = {
       for (final row in await (select(
@@ -4093,11 +4127,25 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
   }
 
   /// Search songs by title, artist name, or album name using cached metadata.
+  ///
+  /// With [includeInitials], a query that abbreviates an artist
+  /// ([initialsQuery]) appends that artist's songs.
   Future<List<SongsTableData>> searchSongsLocal(
     String query, {
     int limit = 20,
-  }) {
-    return searchCachedSongs(query, limit: limit);
+    bool includeInitials = false,
+  }) async {
+    final found = await searchCachedSongs(query, limit: limit);
+    if (!includeInitials) return found;
+    final extra = await _idsOfInitialsArtists(query, limit, [
+      for (final song in found) song.id,
+    ], songs: true);
+    if (extra.isEmpty) return found;
+    return [
+      ...found,
+      ...await (select(songsTable)..where((t) => t.id.isIn(extra))).get()
+        ..sort((a, b) => extra.indexOf(a.id).compareTo(extra.indexOf(b.id))),
+    ];
   }
 
   /// Search cached songs with ranked substring, token, and fuzzy matching.

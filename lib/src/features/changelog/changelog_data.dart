@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Searching an artist\'s initials, such as "rhcp", now puts that artist first, followed by its albums and songs, instead of ranking below other matches.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Equalizer editor saves like Looks now. Edits show a cross to discard them, a Save button and a menu with Save as New, and saving says "Saved to" the preset name.',
         type: ChangelogEntryType.improvement,
       ),

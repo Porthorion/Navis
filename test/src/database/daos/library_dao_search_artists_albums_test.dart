@@ -114,6 +114,74 @@ void main() {
         a.name,
     ];
 
+    test('albums and songs of initials-matched artists come along', () async {
+      await artists(['Red Hot Chili Peppers', 'Other Band Name']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'al1',
+          name: 'Californication',
+          artistId: Value(rhcpId),
+          artistName: const Value('Red Hot Chili Peppers'),
+        ),
+        AlbumsTableCompanion.insert(
+          id: 'al2',
+          name: 'Elsewhere',
+          artistId: const Value('a1-Other Band Name'),
+          artistName: const Value('Other Band Name'),
+        ),
+      ]);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 's1',
+          title: 'Snow',
+          artistId: Value(rhcpId),
+          artistName: const Value('Red Hot Chili Peppers'),
+        ),
+        SongsTableCompanion.insert(
+          id: 's2',
+          title: 'Elsewhere Song',
+          artistId: const Value('a1-Other Band Name'),
+          artistName: const Value('Other Band Name'),
+        ),
+      ]);
+      final dao = database.libraryDao;
+      expect(
+        [
+          for (final a in await dao.searchAlbumsLocal(
+            'rhcp',
+            includeInitials: true,
+          ))
+            a.id,
+        ],
+        ['al1'],
+      );
+      expect(
+        [
+          for (final s in await dao.searchSongsLocal(
+            'rhcp',
+            includeInitials: true,
+          ))
+            s.id,
+        ],
+        ['s1'],
+      );
+      // Off by default, and a common word or 2 letters add nothing.
+      expect(await dao.searchAlbumsLocal('rhcp'), isEmpty);
+      // (Songs also match fuzzily on the artist name; no duplicates.)
+      expect(
+        [
+          for (final s in await dao.searchSongsLocal(
+            'rhcp',
+            includeInitials: true,
+          ))
+            s.id,
+        ].toSet().length,
+        1,
+      );
+      expect(await dao.searchAlbumsLocal('rh', includeInitials: true), isEmpty);
+    });
+
     test('finds an artist by its initials, below name matches', () async {
       await artists([
         'Cigarettes After Sex',

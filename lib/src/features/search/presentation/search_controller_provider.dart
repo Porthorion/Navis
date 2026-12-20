@@ -487,11 +487,11 @@ Future<SearchResult3> _searchLocal(
       : <ArtistsTableData>[];
 
   final albumRows = filter == null || filter == SearchResultType.albums
-      ? await dao.searchAlbumsLocal(query)
+      ? await dao.searchAlbumsLocal(query, includeInitials: true)
       : <AlbumsTableData>[];
 
   final songRows = filter == null || filter == SearchResultType.songs
-      ? await dao.searchSongsLocal(query)
+      ? await dao.searchSongsLocal(query, includeInitials: true)
       : <SongsTableData>[];
 
   return SearchResult3(
