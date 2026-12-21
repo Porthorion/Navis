@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Songs you have downloaded now show the same download mark in every song list on a phone or tablet: Home sections such as Liked Tracks and Most Played, Genre pages and Search results join the Library, Liked and playlist lists. Songs that are only in the temporary cache stay unmarked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The preview at the top of each Appearance section now shows what your settings do: Navigation and Mini Player draw the real bottom of the app (Nav Bar Style, Floating Nav Labels, Player Separation and Mini Player Style), and Now Playing draws the waveform seek bar in its style with or without the handle, Title Alignment, Show Full Cover with its Shadow or Glow, and Push Status Bar Down.',
         type: ChangelogEntryType.improvement,
       ),

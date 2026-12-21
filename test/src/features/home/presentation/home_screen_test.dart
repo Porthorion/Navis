@@ -2279,6 +2279,40 @@ void main() {
       expect(find.byType(EmptyState), findsNothing);
     });
 
+    testWidgets(
+      'phone track sections mark permanent downloads like the Library list',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 1400));
+        await _pumpHomeWithAppSettings(
+          tester,
+          database: database,
+          appSettings: const AppSettingsModel.defaults().copyWith(
+            homeSectionOrder: threeSections,
+            homeSectionsHidden: _hiddenExcept(threeSections),
+          ),
+          homeLikedSongs: songs,
+          likedSongs: songs,
+          mostPlayedSongs: songs,
+          recentlyPlayedSongs: songs,
+          overrides: <Override>[
+            songDownloadStateProvider.overrideWith(
+              (ref, songId) => songId == 'rhythm-1'
+                  ? const SongDownloadState(
+                      status: SongDownloadStatus.downloaded,
+                    )
+                  : SongDownloadState.none,
+            ),
+          ],
+        );
+
+        // One downloaded song in each of the three sections: the same glyph
+        // the Library list draws, and nothing on the other rows.
+        expect(find.byType(SongDownloadStatusGlyph), findsNWidgets(9));
+        expect(find.byIcon(Icons.download_for_offline), findsNWidgets(3));
+        expect(find.byType(SongDownloadStatusIcon), findsNothing);
+      },
+    );
+
     testWidgets('gaps are 32 within a group and 48 across groups', (
       tester,
     ) async {

@@ -4665,7 +4665,12 @@ class _SongListSection extends ConsumerWidget {
               ),
         // Columns and cards keep one-line rows; a phone list is a Library list.
         twoLineTitle: phoneList,
-        actionExtent: desktopMode ? null : 48,
+        // 48 for the menu plus 48 for the download mark's box on wide rows.
+        actionExtent: desktopMode ? null : 96,
+        // Desktop's DesktopSongActions carries the download state.
+        downloadStatus: desktopMode
+            ? null
+            : SongDownloadStatusGlyph(songId: song.id),
         contentPadding: phoneList
             ? null
             : EdgeInsets.symmetric(

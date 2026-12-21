@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/album_download_badge.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
@@ -560,7 +561,7 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
             )
           else ...<Widget>[
             SliverToBoxAdapter(
-              child: AdaptiveTrackHeader(actionExtent: desktopMode ? null : 48),
+              child: AdaptiveTrackHeader(actionExtent: desktopMode ? null : 96),
             ),
             SliverList(
               delegate: SliverChildBuilderDelegate((context, index) {
@@ -569,7 +570,10 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
                   builder: (rowContext) => TrackListTile(
                     key: ValueKey<String>('genre-song-${song.id}'),
                     song: song,
-                    actionExtent: desktopMode ? null : 48,
+                    actionExtent: desktopMode ? null : 96,
+                    downloadStatus: desktopMode
+                        ? null
+                        : SongDownloadStatusGlyph(songId: song.id),
                     trailing: desktopMode
                         ? DesktopSongActions(
                             song: song,

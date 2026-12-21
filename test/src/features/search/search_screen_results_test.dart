@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
@@ -467,6 +468,54 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('song rows mark permanent downloads like the Library list', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      final database = createTestDatabase();
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient(
+          (_) async => const SearchResult3(
+            songs: <Song>[
+              Song(id: 'dl-song', title: 'Downloaded Search Song'),
+              Song(id: 'plain-song', title: 'Plain Search Song'),
+              Song(id: 'cached-song', title: 'Cached Search Song'),
+            ],
+          ),
+        ),
+        overrides: <Override>[
+          songDownloadStateProvider.overrideWith(
+            (ref, songId) => switch (songId) {
+              'dl-song' => const SongDownloadState(
+                status: SongDownloadStatus.downloaded,
+              ),
+              'cached-song' => const SongDownloadState(
+                status: SongDownloadStatus.cached,
+              ),
+              _ => SongDownloadState.none,
+            },
+          ),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      await _pumpSearchScreen(tester, container);
+      await _enterSearchQuery(tester, 'Search');
+      await _pumpUntilFound(tester, find.text('Downloaded Search Song'));
+
+      // Only the permanent download is marked; a rolling-cached song is not.
+      expect(find.byType(SongDownloadStatusGlyph), findsNWidgets(3));
+      expect(find.byIcon(Icons.download_for_offline), findsOneWidget);
     });
 
     testWidgets('badges only external artist album and song results', (
