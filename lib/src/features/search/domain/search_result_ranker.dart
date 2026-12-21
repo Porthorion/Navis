@@ -70,11 +70,117 @@ class SearchPopularity {
     this.artists = const <String, int>{},
     this.albums = const <String, int>{},
     this.songs = const <String, int>{},
+    this.artistFans = const <String, int>{},
   });
 
   final Map<String, int> artists;
   final Map<String, int> albums;
   final Map<String, int> songs;
+
+  /// Deezer's fan count (`nb_fan`) of each artist id its answer matched; an
+  /// artist missing here is unknown on Deezer. See [promotedInitialsArtists].
+  final Map<String, int> artistFans;
+}
+
+/// An initials artist ("Cigarettes After Sex" for "CAS") needs at least this
+/// many Deezer fans, and [kPromoteFanRatio] times the exact one's, to rank
+/// above an artist literally named like the query.
+const int kPromoteMinFans = 10000;
+const int kPromoteFanRatio = 50;
+
+/// Without Deezer fans for the initials artist: at least this many library
+/// albums, and [kPromoteAlbumRatio] times the exact artist's.
+const int kPromoteMinAlbums = 3;
+const int kPromoteAlbumRatio = 3;
+
+/// The ids of the [artists] that [query] abbreviates and that outrank every
+/// artist named exactly like [query]: the one popularity rule shared by the
+/// artist ordering ([rankSearchResult]) and the Top Results hero.
+///
+/// Nothing is promoted when no exact artist exists or one is starred (the
+/// user's own favourite stays put). An initials artist beats an exact one when
+/// - the initials artist has Deezer fans ([SearchPopularity.artistFans]):
+///   fans >= [kPromoteMinFans] and >= [kPromoteFanRatio]x the exact artist's
+///   fans. Decision: an exact artist Deezer did not match counts as 0 fans,
+///   since the initials artist having fans proves Deezer answered; that
+///   cannot be told apart from "Deezer failed", so a failed answer never gets
+///   here (no fans for either, the album rule below applies);
+/// - otherwise (offline, Deezer silent or the initials artist unknown to it,
+///   which is the real "CAS" case): library [Artist.albumCount] >=
+///   [kPromoteMinAlbums] and >= [kPromoteAlbumRatio]x the exact artist's.
+///
+/// Computed once per list, not inside the sort comparator, so the order stays
+/// consistent with several exact and initials artists.
+Set<String> promotedInitialsArtists(
+  List<Artist> artists,
+  String query, {
+  SearchPopularity? popularity,
+}) {
+  final exact = <Artist>[];
+  final initials = <Artist>[];
+  for (final artist in artists) {
+    final tier = artistRelevanceTier(artist.name, query);
+    if (tier == SearchRelevanceTier.exact) exact.add(artist);
+    if (tier == SearchRelevanceTier.initials) initials.add(artist);
+  }
+  if (exact.isEmpty ||
+      initials.isEmpty ||
+      exact.any((a) => a.starred != null)) {
+    return const <String>{};
+  }
+  final fans = popularity?.artistFans ?? const <String, int>{};
+  bool beats(Artist candidate, Artist other) {
+    final candidateFans = fans[candidate.id];
+    if (candidateFans != null) {
+      return candidateFans >= kPromoteMinFans &&
+          candidateFans >= kPromoteFanRatio * (fans[other.id] ?? 0);
+    }
+    final albums = candidate.albumCount ?? 0;
+    return albums >= kPromoteMinAlbums &&
+        albums >= kPromoteAlbumRatio * (other.albumCount ?? 0);
+  }
+
+  return {
+    for (final artist in initials)
+      if (exact.every((other) => beats(artist, other))) artist.id,
+  };
+}
+
+/// The most popular artist [promotedInitialsArtists] promotes, else null.
+Artist? promotedInitialsArtist(
+  List<Artist> artists,
+  String query, {
+  SearchPopularity? popularity,
+}) {
+  final ids = promotedInitialsArtists(artists, query, popularity: popularity);
+  Artist? best;
+  for (final artist in artists) {
+    if (!ids.contains(artist.id)) continue;
+    if (best == null ||
+        (popularity?.artistFans[artist.id] ?? -1) >
+            (popularity?.artistFans[best.id] ?? -1) ||
+        ((popularity?.artistFans[artist.id] ?? -1) ==
+                (popularity?.artistFans[best.id] ?? -1) &&
+            (artist.albumCount ?? 0) > (best.albumCount ?? 0))) {
+      best = artist;
+    }
+  }
+  return best;
+}
+
+/// [result] with the artist [id] moved first (when present): what Search
+/// showed first keeps its slot when a later pass re-ranks.
+SearchResult3 pinFirstArtist(SearchResult3 result, String? id) {
+  final index = result.artists.indexWhere((artist) => artist.id == id);
+  if (index <= 0) return result;
+  return SearchResult3(
+    artists: [
+      result.artists[index],
+      ...result.artists.where((a) => a.id != id),
+    ],
+    albums: result.albums,
+    songs: result.songs,
+  );
 }
 
 /// Orders unranked items after every ranked one.
@@ -92,11 +198,16 @@ SearchResult3 rankSearchResult(
   SearchPopularity? popularity,
 }) {
   final initialsArtists = initialsArtistIds(result.artists, query);
+  final promoted = promotedInitialsArtists(
+    result.artists,
+    query,
+    popularity: popularity,
+  );
   List<T> rank<T>(
     List<T> items,
     Map<String, int>? ranks, {
     required String Function(T) id,
-    required SearchRelevanceTier Function(T) tier,
+    required int Function(T) tier,
     required bool? Function(T) isExternal,
   }) {
     final indexed = List<(int, T)>.generate(
@@ -106,8 +217,7 @@ SearchResult3 rankSearchResult(
     indexed.sort((left, right) {
       final leftItem = left.$2;
       final rightItem = right.$2;
-      final relevanceDifference = tier(leftItem).index
-          .compareTo(tier(rightItem).index);
+      final relevanceDifference = tier(leftItem).compareTo(tier(rightItem));
       if (relevanceDifference != 0) return relevanceDifference;
 
       if (ranks != null && ranks.isNotEmpty) {
@@ -137,7 +247,10 @@ SearchResult3 rankSearchResult(
       result.artists,
       popularity?.artists,
       id: (artist) => artist.id,
-      tier: (artist) => artistRelevanceTier(artist.name, query),
+      // A promoted initials artist ranks before the exact tier (index 0).
+      tier: (artist) => promoted.contains(artist.id)
+          ? -1
+          : artistRelevanceTier(artist.name, query).index,
       isExternal: (artist) => artist.isExternal,
     ),
     albums: rank(
@@ -149,15 +262,19 @@ SearchResult3 rankSearchResult(
         album.artistId,
         query,
         initialsArtists,
-      ),
+      ).index,
       isExternal: (album) => album.isExternal,
     ),
     songs: rank(
       result.songs,
       popularity?.songs,
       id: (song) => song.id,
-      tier: (song) =>
-          titleRelevanceTier(song.title, song.artistId, query, initialsArtists),
+      tier: (song) => titleRelevanceTier(
+        song.title,
+        song.artistId,
+        query,
+        initialsArtists,
+      ).index,
       isExternal: (song) => song.isExternal,
     ),
   );
@@ -194,6 +311,7 @@ SearchResult3 mergeAndRankSearchResults({
       (artist) => artist.id,
       (localItem, apiItem) => localItem.copyWith(
         isExternal: apiItem.isExternal ?? localItem.isExternal,
+        albumCount: localItem.albumCount ?? apiItem.albumCount,
       ),
     ),
     albums: merge(

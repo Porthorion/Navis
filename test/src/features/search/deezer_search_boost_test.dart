@@ -754,4 +754,81 @@ void main() {
       expect(empty.popularity.songs, isEmpty);
     });
   });
+
+  group('promoted initials hero (#1408)', () {
+    const cas = Artist(id: 'cas', name: 'CAS', albumCount: 1);
+    const cigarettes = Artist(
+      id: 'cas-real',
+      name: 'Cigarettes After Sex',
+      albumCount: 5,
+    );
+    const result = SearchResult3(artists: [cas, cigarettes]);
+    final casHit = DeezerArtist(id: 7, name: 'CAS', fanCount: 800);
+
+    test('the promoted initials artist is the hero over the exact one', () {
+      final boost = matchDeezerSearchHits(
+        result: result,
+        hits: DeezerSearchHits(artists: [casHit]),
+        query: 'cas',
+        onePerKind: true,
+      );
+      expect(_topIds(boost).first, 'artist:cas-real');
+    });
+
+    test('a starred exact artist stays the hero', () {
+      final boost = matchDeezerSearchHits(
+        result: SearchResult3(
+          artists: [
+            cas.copyWith(starred: DateTime(2026)),
+            cigarettes,
+          ],
+        ),
+        hits: DeezerSearchHits(artists: [casHit]),
+        query: 'cas',
+        onePerKind: true,
+      );
+      expect(_topIds(boost), ['artist:cas']);
+    });
+
+    test('artist fan counts of matched hits are carried', () {
+      final boost = matchDeezerSearchHits(
+        result: result,
+        hits: DeezerSearchHits(artists: [casHit]),
+        query: 'cas',
+      );
+      expect(boost.popularity.artistFans, {'cas': 800});
+    });
+
+    test('a pinned hero keeps the slot and Deezer relatives follow', () {
+      final boost = matchDeezerSearchHits(
+        result: const SearchResult3(
+          artists: [
+            Artist(id: 'a', name: 'Alpha'),
+            Artist(id: 'b', name: 'B'),
+          ],
+        ),
+        hits: DeezerSearchHits(
+          artists: [DeezerArtist(id: 1, name: 'B', fanCount: 9)],
+          tracks: [_track(1, 'Song', 'Alpha')],
+        ),
+        query: 'b',
+        onePerKind: true,
+        pinnedHero: const Artist(id: 'a', name: 'Alpha'),
+      );
+      expect(_topIds(boost).first, 'artist:a');
+    });
+
+    test('a pinned hero that is not in the result is ignored', () {
+      final boost = matchDeezerSearchHits(
+        result: const SearchResult3(
+          artists: [Artist(id: 'b', name: 'B')],
+        ),
+        hits: DeezerSearchHits(artists: [DeezerArtist(id: 1, name: 'B')]),
+        query: 'b',
+        onePerKind: true,
+        pinnedHero: const Artist(id: 'gone', name: 'Gone'),
+      );
+      expect(_topIds(boost).first, 'artist:b');
+    });
+  });
 }

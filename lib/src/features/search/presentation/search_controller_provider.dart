@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/library_dao.dart' show GenreSummary;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -138,6 +139,11 @@ class SearchResultsState {
 /// is ignored: the results never reshuffle after they show.
 const Duration kSearchDeezerWait = Duration(milliseconds: 350);
 
+/// How long the first paint waits for the server and Deezer. An answer inside
+/// it is the first paint; later, the local results paint first and the first
+/// artist keeps its slot (and the Top Results hero) when the answer arrives.
+const Duration kSearchFirstPaintBudget = Duration(milliseconds: 400);
+
 /// Span names on `IntegrationCallRecorder`, for the diagnostics endpoint:
 /// Deezer's own time, and what Search made of it (how long it waited, and
 /// whether the answer was in time).
@@ -206,6 +212,38 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
     // ponytail: one bigger request, no paging loop.
     final showRemote = ref.watch(showRemoteSearchResultsProvider);
     final askCount = showRemote ? defaultCount : defaultCount * 3;
+    // Pass 2 (server + Deezer) runs from here. The local results paint first
+    // only when it takes past [kSearchFirstPaintBudget]; then the artist shown
+    // first is pinned, so the later answer never reshuffles what the user
+    // already sees. Nothing pinned when pass 1 had no artist to show.
+    var painted = false;
+    final second = _runSecondPass(
+      ref,
+      api: api,
+      query: query,
+      filter: filter,
+      genres: genres,
+      localResult: localResult,
+      deezer: deezer,
+      cancelToken: cancelToken,
+      forceRemoteFailure: forceRemoteFailure,
+      showRemote: showRemote,
+      askCount: askCount,
+      defaultCount: defaultCount,
+      pinned: () => painted ? localResult.artists.firstOrNull : null,
+    );
+    final early = await second.timeout(
+      kSearchFirstPaintBudget,
+      onTimeout: () {
+        painted = true;
+        return null;
+      },
+    );
+    if (!ref.mounted) return;
+    if (early != null) {
+      yield early;
+      return;
+    }
     yield SearchResultsState(
       genres: genres,
       result: localResult,
@@ -213,123 +251,150 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
       isLocalOnly: false,
       remoteSearchFailed: false,
     );
-
-    try {
-      if (forceRemoteFailure) {
-        throw StateError('Remote search failure injected by diagnostics.');
-      }
-      final raw = await api.search3(
-        query: query,
-        artistCount: filter == null || filter == SearchResultType.artists
-            ? askCount
-            : 0,
-        albumCount: filter == null || filter == SearchResultType.albums
-            ? askCount
-            : 0,
-        songCount: filter == null || filter == SearchResultType.songs
-            ? askCount
-            : 0,
-        cancelToken: cancelToken,
-      );
-      // Seen from the unfiltered answer, so hiding never hides the setting.
-      // The DAO only updates an unset flag, so repeats write nothing.
-      if (_hasRemote(raw)) {
-        unawaited(
-          ref
-              .read(navisDatabaseProvider)
-              .serverDao
-              .markRemoteCatalogueSeen()
-              .catchError(
-                (Object error) =>
-                    AppLogger.debug('Search: seen flag write failed: $error'),
-              ),
-        );
-      }
-      final apiResult = _filterResultByType(
-        rankSearchResult(
-          showRemote ? raw : _withoutRemote(raw, keep: defaultCount),
-          query,
-        ),
-        filter,
-      );
-      var merged = _filterResultByType(
-        mergeAndRankSearchResults(
-          local: localResult,
-          api: apiResult,
-          query: query,
-        ),
-        filter,
-      );
-      var topResults = const <SearchTopResult>[];
-      if (deezer != null) {
-        final waited = Stopwatch()..start();
-        final hits = await deezer.timeout(
-          kSearchDeezerWait,
-          onTimeout: () => null,
-        );
-        // The query changed while waiting: this answer is dropped.
-        if (!ref.mounted) return;
-        var ranked = 0;
-        if (hits != null) {
-          try {
-            merged = await addLibraryArtistsDeezerFound(
-              ref.read(navisDatabaseProvider).libraryDao,
-              merged,
-              hits,
-              query,
-            );
-            // The library artist lookup can re-add cached remote rows.
-            if (!showRemote) merged = _withoutRemote(merged);
-            final boost = matchDeezerSearchHits(
-              result: merged,
-              hits: hits,
-              query: query,
-              onePerKind: filter == null,
-            );
-            merged = rankSearchResult(
-              merged,
-              query,
-              popularity: boost.popularity,
-            );
-            topResults = boost.topResults;
-            ranked =
-                boost.popularity.artists.length +
-                boost.popularity.albums.length +
-                boost.popularity.songs.length;
-          } on Object catch (error) {
-            // Ranking is an extra: keep today's order.
-            AppLogger.debug('Search: Deezer ranking failed: $error');
-          }
-        }
-        ref.read(integrationCallRecorderProvider).span(
-          kSearchDeezerRankSpan,
-          <String, int>{
-            'inTime': hits == null ? 0 : 1,
-            'ranked': ranked,
-            'topResults': topResults.length,
-          },
-          waited.elapsed,
-        );
-      }
-      yield SearchResultsState(
-        genres: genres,
-        result: merged,
-        topResults: topResults,
-        isWaitingForApi: false,
-        isLocalOnly: false,
-        remoteSearchFailed: false,
-      );
-    } on Object {
-      yield SearchResultsState(
-        genres: genres,
-        result: localResult,
-        isWaitingForApi: false,
-        isLocalOnly: false,
-        remoteSearchFailed: true,
-      );
-    }
+    final late = await second;
+    if (!ref.mounted) return;
+    if (late != null) yield late;
   },
 );
+
+/// Pass 2 of a search: the server's answer merged with the local results and
+/// ranked with Deezer's, as the settled state; null when the query changed
+/// (the provider was disposed) meanwhile. A server failure settles as the
+/// local results with [SearchResultsState.remoteSearchFailed]. [pinned] is read
+/// when the answer is in: the artist Search already showed first, if any.
+Future<SearchResultsState?> _runSecondPass(
+  Ref ref, {
+  required SubsonicApiClient api,
+  required String query,
+  required SearchResultType? filter,
+  required List<GenreSummary> genres,
+  required SearchResult3 localResult,
+  required Future<DeezerSearchHits?>? deezer,
+  required CancelToken cancelToken,
+  required bool forceRemoteFailure,
+  required bool showRemote,
+  required int askCount,
+  required int defaultCount,
+  required Artist? Function() pinned,
+}) async {
+  try {
+    if (forceRemoteFailure) {
+      throw StateError('Remote search failure injected by diagnostics.');
+    }
+    final raw = await api.search3(
+      query: query,
+      artistCount: filter == null || filter == SearchResultType.artists
+          ? askCount
+          : 0,
+      albumCount: filter == null || filter == SearchResultType.albums
+          ? askCount
+          : 0,
+      songCount: filter == null || filter == SearchResultType.songs
+          ? askCount
+          : 0,
+      cancelToken: cancelToken,
+    );
+    // Seen from the unfiltered answer, so hiding never hides the setting.
+    // The DAO only updates an unset flag, so repeats write nothing.
+    if (_hasRemote(raw)) {
+      unawaited(
+        ref
+            .read(navisDatabaseProvider)
+            .serverDao
+            .markRemoteCatalogueSeen()
+            .catchError(
+              (Object error) =>
+                  AppLogger.debug('Search: seen flag write failed: $error'),
+            ),
+      );
+    }
+    final apiResult = _filterResultByType(
+      rankSearchResult(
+        showRemote ? raw : _withoutRemote(raw, keep: defaultCount),
+        query,
+      ),
+      filter,
+    );
+    var merged = _filterResultByType(
+      mergeAndRankSearchResults(
+        local: localResult,
+        api: apiResult,
+        query: query,
+      ),
+      filter,
+    );
+    var topResults = const <SearchTopResult>[];
+    if (deezer != null) {
+      final waited = Stopwatch()..start();
+      final hits = await deezer.timeout(
+        kSearchDeezerWait,
+        onTimeout: () => null,
+      );
+      // The query changed while waiting: this answer is dropped.
+      if (!ref.mounted) return null;
+      var ranked = 0;
+      if (hits != null) {
+        try {
+          merged = await addLibraryArtistsDeezerFound(
+            ref.read(navisDatabaseProvider).libraryDao,
+            merged,
+            hits,
+            query,
+          );
+          // The library artist lookup can re-add cached remote rows.
+          if (!showRemote) merged = _withoutRemote(merged);
+          final pin = pinned();
+          final boost = matchDeezerSearchHits(
+            result: merged,
+            hits: hits,
+            query: query,
+            onePerKind: filter == null,
+            pinnedHero: pin,
+          );
+          merged = pinFirstArtist(
+            rankSearchResult(merged, query, popularity: boost.popularity),
+            pin?.id,
+          );
+          topResults = boost.topResults;
+          ranked =
+              boost.popularity.artists.length +
+              boost.popularity.albums.length +
+              boost.popularity.songs.length;
+        } on Object catch (error) {
+          // Ranking is an extra: keep today's order.
+          AppLogger.debug('Search: Deezer ranking failed: $error');
+        }
+      }
+      ref.read(integrationCallRecorderProvider).span(
+        kSearchDeezerRankSpan,
+        <String, int>{
+          'inTime': hits == null ? 0 : 1,
+          'ranked': ranked,
+          'topResults': topResults.length,
+        },
+        waited.elapsed,
+      );
+    }
+    // No Deezer ranking ran: the server's artists must not displace the first.
+    merged = pinFirstArtist(merged, pinned()?.id);
+    return SearchResultsState(
+      genres: genres,
+      result: merged,
+      topResults: topResults,
+      isWaitingForApi: false,
+      isLocalOnly: false,
+      remoteSearchFailed: false,
+    );
+  } on Object {
+    return SearchResultsState(
+      genres: genres,
+      result: localResult,
+      isWaitingForApi: false,
+      isLocalOnly: false,
+      remoteSearchFailed: true,
+    );
+  }
+}
 
 /// Starts Deezer's search for [query] when `deezer.searchRanking` allows it
 /// (switch, service and master on), asking only the endpoint a type [filter]
@@ -509,6 +574,7 @@ Future<SearchResult3> _searchLocal(
           (a) => Artist(
             id: a.id,
             name: a.name,
+            albumCount: a.albumCount,
             coverArt: a.coverArt,
             starred: a.starred,
             isExternal: a.isExternal,

@@ -378,4 +378,143 @@ void main() {
       expect(result.artists.map((artist) => artist.id), <String>['1', '2']);
     });
   });
+  group('promoted initials artist (#1408)', () {
+    const cas = Artist(id: 'cas', name: 'CAS', albumCount: 1);
+    const cigarettes = Artist(
+      id: 'cas-real',
+      name: 'Cigarettes After Sex',
+      albumCount: 5,
+    );
+    List<String> order(List<Artist> artists, {SearchPopularity? popularity}) =>
+        [
+          for (final artist in rankSearchResult(
+            SearchResult3(artists: artists),
+            'cas',
+            popularity: popularity,
+          ).artists)
+            artist.id,
+        ];
+
+    test('offline: 5 albums vs an exact name with 1 puts initials first', () {
+      expect(order([cas, cigarettes]), ['cas-real', 'cas']);
+    });
+
+    test('Deezer fans 2M vs 1k put initials first', () {
+      expect(
+        order(
+          [
+            cas.copyWith(albumCount: null),
+            cigarettes.copyWith(albumCount: null),
+          ],
+          popularity: const SearchPopularity(
+            artistFans: <String, int>{'cas-real': 2000000, 'cas': 1000},
+          ),
+        ),
+        ['cas-real', 'cas'],
+      );
+    });
+
+    test('fans known for both stay decisive: 9k vs 10 keeps exact', () {
+      expect(
+        order(
+          [cas, cigarettes],
+          popularity: const SearchPopularity(
+            artistFans: <String, int>{'cas-real': 9000, 'cas': 10},
+          ),
+        ),
+        ['cas', 'cas-real'],
+      );
+    });
+
+    test('a ratio below 50x keeps exact', () {
+      expect(
+        order(
+          [cas, cigarettes],
+          popularity: const SearchPopularity(
+            artistFans: <String, int>{'cas-real': 400000, 'cas': 10000},
+          ),
+        ),
+        ['cas', 'cas-real'],
+      );
+    });
+
+    test('exact name unknown on Deezer counts as 0 fans', () {
+      expect(
+        order(
+          [cas.copyWith(albumCount: 100), cigarettes],
+          popularity: const SearchPopularity(
+            artistFans: <String, int>{'cas-real': 20000},
+          ),
+        ),
+        ['cas-real', 'cas'],
+      );
+    });
+
+    test('initials unknown on Deezer falls back to album counts', () {
+      expect(
+        order(
+          [cas, cigarettes],
+          popularity: const SearchPopularity(
+            artistFans: <String, int>{'cas': 5},
+          ),
+        ),
+        ['cas-real', 'cas'],
+      );
+    });
+
+    test('a starred exact artist stays first', () {
+      expect(order([cas.copyWith(starred: DateTime(2026)), cigarettes]), [
+        'cas',
+        'cas-real',
+      ]);
+    });
+
+    test('2 albums vs 0 stays exact (below 3), and 3x is required', () {
+      expect(
+        order([
+          cas.copyWith(albumCount: 0),
+          cigarettes.copyWith(albumCount: 2),
+        ]),
+        ['cas', 'cas-real'],
+      );
+      expect(
+        order([
+          cas.copyWith(albumCount: 2),
+          cigarettes.copyWith(albumCount: 5),
+        ]),
+        ['cas', 'cas-real'],
+      );
+    });
+
+    test('System of a Down (SOAD) takes the same path', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'soad', name: 'SOAD', albumCount: 0),
+            Artist(id: 'sys', name: 'System of a Down', albumCount: 6),
+          ],
+        ),
+        'soad',
+      );
+      expect(result.artists.map((a) => a.id), ['sys', 'soad']);
+    });
+
+    test('a query that is not initials-shaped is unchanged', () {
+      final result = rankSearchResult(
+        const SearchResult3(
+          artists: [
+            Artist(id: 'a', name: 'The Cure', albumCount: 0),
+            Artist(id: 'b', name: 'The Cure Tribute Act', albumCount: 20),
+          ],
+        ),
+        'the cure',
+      );
+      expect(result.artists.map((a) => a.id), ['a', 'b']);
+    });
+
+    test('promotedInitialsArtist names the artist the hero should be', () {
+      expect(promotedInitialsArtist([cas, cigarettes], 'cas')?.id, 'cas-real');
+      expect(promotedInitialsArtist([cas], 'cas'), isNull);
+    });
+  });
 }

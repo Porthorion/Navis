@@ -6270,7 +6270,20 @@ Deezer, `searchArtistsLocal(includeInitials: true)` appends up to 5 library
 artists whose initials equal a one-word query of 3 to 10 characters
 (`artistInitials`, "cas" finds Cigarettes After Sex), derived at query time and
 ranked right after exact name matches and above prefix matches and
-popularity (the ranker's `initials` tier; popularity only orders inside it).
+popularity (the ranker's `initials` tier; popularity only orders inside it),
+with one exception, `promotedInitialsArtists` (`search_result_ranker.dart`, the
+one rule `rankSearchResult` and the Top Results hero share): an initials artist
+outranks an artist named exactly like the query unless that exact artist is
+starred, when the initials artist has Deezer fans (`SearchPopularity.artistFans`,
+from the matched hit's `nb_fan`) of at least 10,000 and 50x the exact artist's
+(an exact artist Deezer did not match counts as 0 fans), else, with no fans for
+the initials artist (offline, Deezer silent, or it is not among Deezer's hits,
+the real "cas" case), when its library `albumCount` is at least 3 and 3x the
+exact artist's. Search holds the local-only paint for `kSearchFirstPaintBudget`
+(400 ms) while the server and Deezer answer: an answer inside it is the first
+and only paint; a later one paints the local results first and then pins the
+first local artist (`pinFirstArtist`, and `pinnedHero` of `matchDeezerSearchHits`
+for the Top Results hero), so the answer never flips what is already shown.
 The same query also appends that artist's albums and songs
 (`searchAlbumsLocal`/`searchSongsLocal` with `includeInitials`), and the
 ranker puts any album or song whose artist name the query abbreviates in the
