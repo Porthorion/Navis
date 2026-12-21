@@ -6312,9 +6312,12 @@ cache but reads the cover at the size the card shows (so the image cache serves 
 where the next-song prefetch rule (`nextSongPrefetchAllowed`) allows; a cover that
 failed is asked for again when the card is shown again. The hero art is inset 16 px in the
 card with its own shape, set by `CoverArtImage.shape`: round for an artist (Artist Card
-Shape), rounded for an album or song (Artwork Shape), 104 px for artist and album, 72 px
+Shape), rounded for an album or song (Artwork Shape), 104 px for artist and album, 88 px
 for a song and 64 px at text scale 2 or more; the rows' art follows the same settings at
-48 px. The hero art asks for `kCoverArtStandardSize`. Cards follow Corner Style.
+48 px. The hero art asks for `kCoverArtStandardSize`. Cards follow Corner Style. A song
+hero's text is a SONG overline, the title (two lines at most), the artist and the album
+with the duration (each one line, ellipsized; a missing artist or album leaves no gap, and
+the art stays on top); artist and album heroes and all rows keep the one-line subtitle.
 
 ## Update Checker
 

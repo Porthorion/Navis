@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Top Result card for a song in Search now shows the artist: a small SONG label, the title on up to two lines, the artist, then the album with the duration, and the cover is a little larger.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Search no longer reshuffles after it shows: the first artist and the Top result stay put when the server and Deezer answer late, and a well-known artist you abbreviate (CAS for Cigarettes After Sex) now leads an obscure artist literally named CAS, unless that one is starred.',
         type: ChangelogEntryType.fix,
       ),
