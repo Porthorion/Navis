@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The preview at the top of each Appearance section now shows what your settings do: Navigation and Mini Player draw the real bottom of the app (Nav Bar Style, Floating Nav Labels, Player Separation and Mini Player Style), and Now Playing draws the waveform seek bar in its style with or without the handle, Title Alignment, Show Full Cover with its Shadow or Glow, and Push Status Bar Down.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Top Result card for a song in Search now shows the artist: a small SONG label, the title on up to two lines, the artist, then the album with the duration, and the cover is a little larger.',
         type: ChangelogEntryType.improvement,
       ),

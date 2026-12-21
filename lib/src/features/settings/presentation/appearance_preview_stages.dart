@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,11 +17,20 @@ import 'package:navis/src/features/home/presentation/home_shelves.dart'
     show homeTileGradient;
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
+import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show waveformPlatformSupported;
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart'
+    show nowPlayingGlowAlpha, nowPlayingGlowBlur, nowPlayingStatusStripColour;
+import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart'
-    show showsNavBarStyleRow, showsPlayerSeparationRow;
+    show showsMiniPlayerStyleRow, showsNavBarStyleRow, showsPlayerSeparationRow;
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -1004,6 +1014,12 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
   /// Inside the 1 px outline.
   static const double _inner = _width - 2;
 
+  /// The seek row and the title bars share a width; the waveform row is
+  /// 18 tall (the real 36 dp row at about half scale, so the bars read).
+  static const double _seekWidth = 64;
+  static const double _waveHeight = 18;
+  static const double _statusHeight = 8;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -1023,6 +1039,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
         ? stored
         : 'coverFirst';
     final background = ref.watch(nowPlayingBackgroundProvider);
+    final options = _NowPlayingOptions.watch(context, ref);
     return _Stage(
       children: <Widget>[
         _Captioned(
@@ -1033,7 +1050,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
           },
           child: _ShapeSwitcher(
             shape: '$layout-${background.name}',
-            child: _schematic(context, layout, background),
+            child: _schematic(context, layout, background, options),
           ),
         ),
       ],
@@ -1044,6 +1061,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
     BuildContext context,
     String layout,
     NowPlayingBackground background,
+    _NowPlayingOptions options,
   ) {
     final scheme = Theme.of(context).colorScheme;
     Widget dot(double d, {bool primary = false}) => Container(
@@ -1061,19 +1079,68 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
       spacing: NavisSpace.xs,
       children: <Widget>[dot(side), dot(middle, primary: true), dot(side)],
     );
-    Widget text() => Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 3,
-      children: <Widget>[_bar(scheme, 40), _bar(scheme, 28)],
-    );
-    Widget seek() => Container(
-      width: 56,
-      height: 3,
-      decoration: BoxDecoration(
-        color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
-        borderRadius: NavisRadius.pillAll,
+    Widget text() => SizedBox(
+      key: const ValueKey<String>('nowPlayingLayoutTitle'),
+      width: _seekWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        crossAxisAlignment: options.titleStart
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        children: <Widget>[_bar(scheme, 40), _bar(scheme, 28)],
       ),
     );
+    Widget seek() {
+      const key = ValueKey<String>('nowPlayingLayoutSeek');
+      final style = options.waveformStyle;
+      if (style == null) {
+        return Container(
+          key: key,
+          width: _seekWidth,
+          height: 3,
+          decoration: BoxDecoration(
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
+            borderRadius: NavisRadius.pillAll,
+          ),
+        );
+      }
+      // The real track and playhead shapes on a fixed sample, frozen at 40 %.
+      return SizedBox(
+        key: key,
+        width: _seekWidth,
+        height: _waveHeight,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 2,
+            // No overlay inset: the bars get the whole row width.
+            padding: EdgeInsets.zero,
+            activeTrackColor: scheme.primary,
+            inactiveTrackColor: scheme.onSurfaceVariant.withValues(alpha: 0.5),
+            thumbColor: scheme.primary,
+            trackShape: WaveformTrackShape(
+              line: const RoundedRectSliderTrackShape(),
+              peaks: _samplePeaks,
+              style: style,
+              bars: kWaveformBarsPhone,
+            ),
+            thumbShape: options.waveformHandle
+                ? PlayheadThumbShape(
+                    height: _waveHeight,
+                    outline: scheme.surface,
+                  )
+                : SliderComponentShape.noThumb,
+            overlayShape: const RowHeightOverlayShape(_waveHeight),
+          ),
+          child: ExcludeFocus(
+            child: IgnorePointer(
+              child: Slider(value: _sampleProgress, onChanged: (_) {}),
+            ),
+          ),
+        ),
+      );
+    }
+
     Widget nextRow() => Row(
       mainAxisSize: MainAxisSize.min,
       spacing: NavisSpace.xs,
@@ -1081,8 +1148,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
     );
     final body = switch (layout) {
       'coverFirst' => <Widget>[
-        // Edge to edge, with no corner shape.
-        const _SampleCover(_inner, null),
+        _modernCover(scheme, options),
         text(),
         seek(),
         transport(10, 18),
@@ -1139,16 +1205,165 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
                 top: layout == 'coverFirst' ? 0 : NavisSpace.sm,
               ),
               child: Column(
-                spacing: layout == 'coverFirst' ? 6 : 5,
+                spacing: layout == 'coverFirst' ? 4 : 5,
                 children: body,
               ),
             ),
+            // The phone status bar, which only Modern's body runs under.
+            if (layout == 'coverFirst') _statusBar(options),
           ],
         ),
       ),
     );
   }
+
+  /// The Modern cover band: the cover edge to edge, or with Show Full Cover a
+  /// card with the Card Effect around it. Push Status Bar Down starts the band
+  /// below the status bar, over a strip of the cover's own colour.
+  Widget _modernCover(ColorScheme scheme, _NowPlayingOptions options) {
+    final band = _inner - (options.pushDown ? _statusHeight : 0);
+    final Widget cover;
+    if (options.fullCover) {
+      // Real values (14 dp radius, 16 dp margin, 24 dp blur) at about a fifth.
+      final side = math.min(_inner - 2 * 6, band - 2 * 6);
+      final glow = options.cardEffect == NowPlayingCardEffect.glow;
+      cover = Center(
+        child: DecoratedBox(
+          key: const ValueKey<String>('nowPlayingLayoutFullCoverCard'),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(3),
+            boxShadow: <BoxShadow>[
+              glow
+                  ? BoxShadow(
+                      color: _sampleTint.withValues(
+                        alpha: nowPlayingGlowAlpha(
+                          _sampleTint.computeLuminance(),
+                        ),
+                      ),
+                      blurRadius: nowPlayingGlowBlur((band - side) / 2),
+                    )
+                  : const BoxShadow(
+                      color: Color.fromARGB(0x59, 0, 0, 0),
+                      blurRadius: 5,
+                      offset: Offset(0, 2),
+                    ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: _SampleCover(side, null),
+          ),
+        ),
+      );
+    } else {
+      // Edge to edge, with no corner shape.
+      cover = const _SampleCover(null, null);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (options.pushDown)
+          Container(
+            key: const ValueKey<String>('nowPlayingLayoutStatusStrip'),
+            width: _inner,
+            height: _statusHeight,
+            color: nowPlayingStatusStripColour(
+              CoverColourField.uniform(_sampleTint),
+              scheme.surface,
+            ),
+          ),
+        SizedBox(
+          key: const ValueKey<String>('nowPlayingLayoutCoverBand'),
+          width: _inner,
+          height: band,
+          child: cover,
+        ),
+      ],
+    );
+  }
+
+  Widget _statusBar(_NowPlayingOptions options) => Positioned(
+    top: 0,
+    left: 0,
+    right: 0,
+    height: _statusHeight,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      child: Row(
+        key: const ValueKey<String>('nowPlayingLayoutStatusBar'),
+        spacing: 2,
+        children: <Widget>[
+          for (final w in const <double>[8, 0, 2, 2, 5])
+            if (w == 0)
+              const Spacer()
+            else
+              Container(
+                width: w,
+                height: 2,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  borderRadius: NavisRadius.pillAll,
+                ),
+              ),
+        ],
+      ),
+    ),
+  );
 }
+
+/// What Now Playing options the schematic draws, from the live settings. The
+/// waveform is app-wide (not on iOS, off in Performance Mode); the title,
+/// full cover and status bar are the touch player's, so the desktop shell
+/// draws none of them (the rows are hidden there too).
+@immutable
+class _NowPlayingOptions {
+  const _NowPlayingOptions({
+    required this.waveformStyle,
+    required this.waveformHandle,
+    required this.titleStart,
+    required this.fullCover,
+    required this.cardEffect,
+    required this.pushDown,
+  });
+
+  factory _NowPlayingOptions.watch(BuildContext context, WidgetRef ref) {
+    final v = ref.watch(appSettingsProvider.select((s) => s.asData?.value));
+    final touch = showsMiniPlayerStyleRow(context);
+    final waveform =
+        waveformPlatformSupported &&
+        (v?.waveformSeekBar ?? 'always') != 'off' &&
+        !ref.watch(performanceModeActiveProvider);
+    return _NowPlayingOptions(
+      waveformStyle: waveform ? v?.waveformStyle ?? 'bars' : null,
+      waveformHandle: v?.waveformShowHandle ?? false,
+      titleStart: touch && v?.nowPlayingTitleAlign == 'start',
+      fullCover: touch && (v?.nowPlayingFullCover ?? false),
+      cardEffect: v?.nowPlayingCardEffect ?? NowPlayingCardEffect.shadow,
+      pushDown: touch && (v?.nowPlayingPushStatusBar ?? false),
+    );
+  }
+
+  /// `bars`, `mirrored` or `smooth`; null draws the plain bar.
+  final String? waveformStyle;
+  final bool waveformHandle;
+  final bool titleStart;
+  final bool fullCover;
+  final NowPlayingCardEffect cardEffect;
+  final bool pushDown;
+}
+
+/// A fixed loudness shape for the schematic's waveform: no song is playing.
+final WaveformPeaks _samplePeaks = () {
+  final rms = Uint8List.fromList(<int>[
+    for (var i = 0; i < 96; i++)
+      (150 +
+              90 *
+                  math.sin(i * 0.31).abs() *
+                  (0.6 + 0.4 * math.sin(i * 0.07 + 1)))
+          .round(),
+  ]);
+  return WaveformPeaks(rms: rms, peak: rms, durationMs: 9600);
+}();
 
 /// Every Colors section but Album Art Shade: a phone-portrait Now Playing
 /// card beside a Home strip (two album tiles, the mini player in the chosen

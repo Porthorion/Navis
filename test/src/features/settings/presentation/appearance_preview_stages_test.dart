@@ -25,6 +25,8 @@ import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
+import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/shell_nav_bar.dart';
@@ -60,6 +62,7 @@ void main() {
     bool flat = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool reduced = false,
+    double textScale = 1,
     List<Override> overrides = const <Override>[],
   }) async {
     await tester.pumpWidget(
@@ -85,7 +88,10 @@ void main() {
             ),
           ),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: reduced,
+              textScaler: TextScaler.linear(textScale),
+            ),
             child: child!,
           ),
           home: Scaffold(
@@ -827,6 +833,220 @@ void main() {
       expect(fade(), Duration.zero);
       await pumpLayout(tester, reduced: false);
       expect(fade(), isNot(Duration.zero));
+    });
+  });
+
+  group('Now Playing options stage (#1405)', () {
+    Future<void> pumpOptions(
+      WidgetTester tester, {
+      String layout = 'coverFirst',
+      String waveformSeekBar = 'always',
+      String waveformStyle = 'bars',
+      bool handle = false,
+      String titleAlign = 'center',
+      bool fullCover = false,
+      NowPlayingCardEffect effect = NowPlayingCardEffect.shadow,
+      bool pushDown = false,
+      Size viewport = const Size(390, 844),
+      double textScale = 1,
+    }) {
+      setAdaptiveTestViewport(tester, viewport);
+      return pumpStage(
+        tester,
+        const NowPlayingLayoutPreviewStage(),
+        reduced: true,
+        textScale: textScale,
+        overrides: <Override>[
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                nowPlayingLayout: layout,
+                waveformSeekBar: waveformSeekBar,
+                waveformStyle: waveformStyle,
+                waveformShowHandle: handle,
+                nowPlayingTitleAlign: titleAlign,
+                nowPlayingFullCover: fullCover,
+                nowPlayingCardEffect: effect,
+                nowPlayingPushStatusBar: pushDown,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final seekLine = find.byKey(const ValueKey<String>('nowPlayingLayoutSeek'));
+    final slider = find.descendant(of: seekLine, matching: find.byType(Slider));
+    SliderThemeData sliderTheme(WidgetTester tester) =>
+        SliderTheme.of(tester.element(slider));
+    WaveformTrackShape track(WidgetTester tester) =>
+        sliderTheme(tester).trackShape! as WaveformTrackShape;
+    final card = find.byKey(
+      const ValueKey<String>('nowPlayingLayoutFullCoverCard'),
+    );
+    final strip = find.byKey(
+      const ValueKey<String>('nowPlayingLayoutStatusStrip'),
+    );
+    final modernCover = find.descendant(
+      of: find.byKey(const ValueKey<String>('nowPlayingLayoutCoverBand')),
+      matching: sampleCover(),
+    );
+    Finder phone() => find.byKey(
+      const ValueKey<String>('nowPlayingLayoutSchematic-coverFirst'),
+    );
+
+    testWidgets('Waveform Seek Bar: On draws the real waveform shape, Off a '
+        'plain bar', (tester) async {
+      await pumpOptions(tester);
+      expect(slider, findsOneWidget);
+      expect(track(tester).peaks, isNotNull);
+      expect(track(tester).bars, kWaveformBarsPhone);
+      await pumpOptions(tester, waveformSeekBar: 'off');
+      expect(slider, findsNothing);
+      expect(seekLine, findsOneWidget);
+    });
+
+    testWidgets('Waveform Style: each value reaches the track', (tester) async {
+      for (final style in const ['bars', 'mirrored', 'smooth']) {
+        await pumpOptions(tester, waveformStyle: style);
+        expect(track(tester).style, style);
+      }
+    });
+
+    testWidgets('Show Seek Handle shows or hides the playhead', (tester) async {
+      await pumpOptions(tester, handle: true);
+      expect(sliderTheme(tester).thumbShape, isA<PlayheadThumbShape>());
+      await pumpOptions(tester);
+      expect(sliderTheme(tester).thumbShape, SliderComponentShape.noThumb);
+    });
+
+    testWidgets('the waveform row is taller than the plain bar', (
+      tester,
+    ) async {
+      await pumpOptions(tester);
+      final wave = tester.getSize(seekLine).height;
+      await pumpOptions(tester, waveformSeekBar: 'off');
+      expect(wave, greaterThan(tester.getSize(seekLine).height));
+    });
+
+    testWidgets('Title Alignment: Aligned moves the title bars to the start', (
+      tester,
+    ) async {
+      final title = find.byKey(const ValueKey<String>('nowPlayingLayoutTitle'));
+      double gap() =>
+          tester.getTopLeft(title).dx - tester.getTopLeft(phone()).dx;
+      double bar() => tester
+          .getTopLeft(
+            find.descendant(of: title, matching: find.byType(Container)).first,
+          )
+          .dx;
+      await pumpOptions(tester);
+      final centred = bar() - tester.getTopLeft(title).dx;
+      expect(centred, greaterThan(0));
+      await pumpOptions(tester, titleAlign: 'start');
+      expect(bar() - tester.getTopLeft(title).dx, 0);
+      expect(gap(), greaterThan(0));
+    });
+
+    testWidgets('Show Full Cover: the cover becomes an inset card', (
+      tester,
+    ) async {
+      await pumpOptions(tester);
+      expect(card, findsNothing);
+      final edgeToEdge = tester.getSize(modernCover.first).width;
+      await pumpOptions(tester, fullCover: true);
+      expect(card, findsOneWidget);
+      expect(tester.getSize(modernCover.first).width, lessThan(edgeToEdge));
+    });
+
+    testWidgets('Card Effect: Shadow is black, Glow takes the cover colour', (
+      tester,
+    ) async {
+      BoxShadow shadow() =>
+          (tester.widget<DecoratedBox>(card).decoration as BoxDecoration)
+              .boxShadow!
+              .single;
+      await pumpOptions(tester, fullCover: true);
+      expect(shadow().color.withValues(alpha: 1), const Color(0xFF000000));
+      expect(shadow().offset, isNot(Offset.zero));
+      final shadowBlur = shadow().blurRadius;
+      await pumpOptions(
+        tester,
+        fullCover: true,
+        effect: NowPlayingCardEffect.glow,
+      );
+      expect(
+        shadow().color.withValues(alpha: 1),
+        isNot(const Color(0xFF000000)),
+      );
+      expect(shadow().offset, Offset.zero);
+      expect(shadow().blurRadius, isNot(shadowBlur));
+    });
+
+    testWidgets('Card Effect shows nothing without Show Full Cover', (
+      tester,
+    ) async {
+      await pumpOptions(tester, effect: NowPlayingCardEffect.glow);
+      expect(card, findsNothing);
+    });
+
+    testWidgets(
+      'Push Status Bar Down: a strip, and the cover starts below it',
+      (tester) async {
+        await pumpOptions(tester);
+        expect(strip, findsNothing);
+        final top = tester.getTopLeft(modernCover.first).dy;
+        await pumpOptions(tester, pushDown: true);
+        expect(strip, findsOneWidget);
+        final stripBottom = tester.getBottomLeft(strip).dy;
+        expect(
+          tester.getTopLeft(modernCover.first).dy,
+          greaterThanOrEqualTo(stripBottom),
+        );
+        expect(tester.getTopLeft(modernCover.first).dy, greaterThan(top));
+      },
+    );
+
+    testWidgets('Modern-only options leave Classic alone', (tester) async {
+      await pumpOptions(
+        tester,
+        layout: 'classic',
+        fullCover: true,
+        pushDown: true,
+      );
+      expect(card, findsNothing);
+      expect(strip, findsNothing);
+    });
+
+    testWidgets('the desktop column ignores the phone-only options', (
+      tester,
+    ) async {
+      await pumpOptions(
+        tester,
+        viewport: const Size(1280, 800),
+        fullCover: true,
+        pushDown: true,
+        titleAlign: 'start',
+      );
+      expect(card, findsNothing);
+      expect(strip, findsNothing);
+      // The waveform is an app-wide setting: the desktop draws it too.
+      expect(slider, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a 2x text scale keeps the schematic size', (tester) async {
+      await pumpOptions(tester, fullCover: true, pushDown: true, handle: true);
+      final normal = tester.getSize(phone());
+      await pumpOptions(
+        tester,
+        fullCover: true,
+        pushDown: true,
+        handle: true,
+        textScale: 2,
+      );
+      expect(tester.getSize(phone()), normal);
+      expect(tester.takeException(), isNull);
     });
   });
 

@@ -2005,7 +2005,17 @@ target-selection rules.
     draws a phone schematic of the selected layout over the selected
     background; with the Modern layout stored (`coverFirst`) on touch shells,
     Show Full Cover, Card Effect (Shadow / Glow, only while Full Cover is on)
-    and Push Status Bar Down follow Title Alignment, #1380), Navigation and Mini Player (phone only for the nav rows; both
+    and Push Status Bar Down follow Title Alignment, #1380, and the stage
+    draws them from the live settings (#1405): Full Cover an inset card with
+    the Shadow or a Glow in the sample cover's colour, Push Status Bar Down a
+    status strip with the cover band below it, Title Alignment the title bars
+    centred or at the start; the three touch-shell options stay off on the
+    desktop shell. The seek row is the real `WaveformTrackShape` and
+    `PlayheadThumbShape` in a `Slider` on a fixed sample (bar count from
+    `kWaveformBarsPhone`) in the chosen Waveform Style, with or without the
+    handle, and the plain bar when Waveform Seek Bar is Off, unsupported (iOS)
+    or Performance Mode is on. Lyrics Style stays unpreviewed: it changes the
+    lyrics view, not this schematic), Navigation and Mini Player (phone only for the nav rows; both
     sections share `MiniPlayerPreviewStage`, which on the phone draws the bottom
     as the shell does from the live Nav Bar Style, Floating Nav Labels, Player
     Separation, Mini Player Style and progress: the real `ShellNavBar`, the
