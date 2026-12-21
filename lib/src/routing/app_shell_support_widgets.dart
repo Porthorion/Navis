@@ -495,9 +495,10 @@ class _ScrollUnderInset extends StatelessWidget {
 }
 
 /// A page-colour halo around the floating card, so rows going under it do not
-/// end in a hard edge, plus a solid strip in the gap under the card. The halo
-/// hugs the card ([kDockHalo]) and paints above the slot too, so it is paint
-/// only there; the slot itself absorbs the taps the card's drag surface leaves
+/// end in a hard edge. The gap under the card stays open (#1404): the page
+/// shows through it, over every bar style. The halo hugs the card
+/// ([kDockHalo]) and paints above the slot too, so it is paint only there; the
+/// slot itself absorbs the taps the card's drag surface leaves
 /// through in its gaps. A non-null [merged] makes it dock-aware: it fades out
 /// while the one-dock card (merged) or the keyboard is there.
 class _DockVeil extends StatelessWidget {
@@ -624,15 +625,6 @@ class _DockVeil extends StatelessWidget {
                     ),
                     boxShadow: <BoxShadow>[dockHaloShadow(context)],
                   ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: g.bottom,
-                child: ColoredBox(
-                  color: Theme.of(context).scaffoldBackgroundColor,
                 ),
               ),
             ],

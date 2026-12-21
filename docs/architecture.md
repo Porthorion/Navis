@@ -3056,8 +3056,8 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     animate and follows `showPlayer`, not the sheet progress. A paint-only
     `_DockVeil` sits above the page and below the player sheet: a page-colour
     shadow halo around the card (`dockHaloShadow`, one knob `kDockHalo`: about
-    80 % at the card edge, 0 about 20 px out) plus a solid strip in the gap
-    under the card. The halo hugs the real card, so it follows Compact, the
+    80 % at the card edge, 0 about 20 px out); the gap under the card stays
+    open, so the page shows through it over every bar style (#1404). The halo hugs the real card, so it follows Compact, the
     tablet card and the rail card, and it is paint only above the slot; the
     veil absorbs taps in the slot only (the card's gaps), so rows in the halo
     stay tappable. Settings and Search draw the same halo around their page

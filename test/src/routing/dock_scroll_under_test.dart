@@ -1010,7 +1010,7 @@ void main() {
     const halo = ValueKey<String>('dockHalo');
 
     for (final style in <String>['floating', 'compact']) {
-      _testApp('$style: the halo hugs the card, the gap under it is solid, '
+      _testApp('$style: the halo hugs the card, the gap under it is open, '
           'no gradient', (tester) async {
         await _pump(
           tester,
@@ -1028,16 +1028,14 @@ void main() {
         expect(shadow.spreadRadius, kDockHalo.spread);
         expect(shadow.blurRadius, kDockHalo.blur);
         expect(decoration.borderRadius, isNotNull);
-        final strip = tester.getRect(
+        // #1404: no page-colour strip in the gap; the page shows through.
+        expect(
           find.descendant(
             of: find.byKey(_veilKey),
             matching: find.byType(ColoredBox),
           ),
+          findsNothing,
         );
-        expect(strip.left, 0);
-        expect(strip.width, 390);
-        expect(strip.top, closeTo(card.bottom, 0.5));
-        expect(strip.height, 8);
         expect(
           find.descendant(
             of: find.byKey(_veilKey),
