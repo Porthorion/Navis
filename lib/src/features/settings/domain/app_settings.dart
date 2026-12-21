@@ -144,7 +144,7 @@ class AppSettingsModel {
     this.desktopNavbarAutohide = false,
     this.nowPlayingLayout = 'coverFirst',
     this.miniPlayerStyle = 'floating',
-    this.navBarStyle = 'capsule',
+    this.navBarStyle = 'floating',
     this.playerSeparation = 'none',
     this.floatingNavLabels = 'labels',
     this.navHideOnScroll = false,
@@ -276,7 +276,7 @@ class AppSettingsModel {
       desktopNavbarAutohide = false,
       nowPlayingLayout = 'coverFirst',
       miniPlayerStyle = 'floating',
-      navBarStyle = 'capsule',
+      navBarStyle = 'floating',
       playerSeparation = 'none',
       floatingNavLabels = 'labels',
       navHideOnScroll = false,
@@ -487,16 +487,16 @@ class AppSettingsModel {
     _ => miniPlayerStyles.first,
   };
 
-  /// Phone nav bar styles, default first: Floating Capsule, Slim Bar, Icon
-  /// Only.
-  static const navBarStyles = ['capsule', 'slim', 'iconOnly'];
+  /// Phone nav bar styles, default first: Floating, Docked.
+  static const navBarStyles = ['floating', 'docked'];
 
   /// How the merged nav bar and mini player separate their two rows (only
   /// where the merge holds), default first: None, Divider, Plate.
   static const playerSeparations = ['none', 'divider', 'plate'];
 
-  /// Floating Capsule nav label modes, default first: With Labels, Icons Only.
-  static const floatingNavLabelModes = ['labels', 'icons'];
+  /// Phone nav bar label modes (both styles), default first: Labels, Icon
+  /// Only, Classic (a label under the current page only).
+  static const floatingNavLabelModes = ['labels', 'icons', 'classic'];
 
   /// Mini player progress displays, default first: Ring around Play, Edge
   /// Line, Fill, Cover Ring, Off.
@@ -538,7 +538,8 @@ class AppSettingsModel {
   /// One of [playerSeparations].
   final String playerSeparation;
 
-  /// One of [floatingNavLabelModes].
+  /// One of [floatingNavLabelModes]: the Labels mode of the phone nav bar, for
+  /// both styles (the name predates Docked).
   final String floatingNavLabels;
 
   /// Hide the phone nav bar while scrolling down.

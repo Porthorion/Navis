@@ -560,20 +560,12 @@ FocusNode _searchResultsFocusNode() => FocusNode(
               context,
               navBarStyle: ref.watch(
                 appSettingsProvider.select(
-                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                  (s) => s.asData?.value.navBarStyle ?? 'floating',
                 ),
               ),
               miniPlayerStyle: ref.watch(
                 appSettingsProvider.select(
                   (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-                ),
-              ),
-            ),
-            capsuleNav: showsFloatingNavLabelsRow(
-              context,
-              navBarStyle: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
                 ),
               ),
             ),

@@ -1,4 +1,4 @@
-// #1404: the Floating mini player over the Slim Bar and Icon Only nav styles
+// #1404: the Floating mini player over the Docked nav bar (Labels and Icon Only)
 // hovers over the page: the gap between the card and the bar shows the page
 // (under the halo), not a page-colour strip.
 import 'dart:ui' as ui;
@@ -46,7 +46,7 @@ void main() {
   const phone = Size(390, 800);
   const homeBar = EdgeInsets.only(bottom: 34);
 
-  for (final nav in <String>['slim', 'iconOnly']) {
+  for (final nav in <String>['docked', 'dockedIcons']) {
     for (final theme in <String>['dark', 'light']) {
       testDockApp('Floating over $nav ($theme): the gap shows the page', (
         tester,
@@ -55,7 +55,8 @@ void main() {
           tester,
           phone,
           padding: homeBar,
-          navStyle: nav,
+          navStyle: 'docked',
+          navLabels: nav == 'dockedIcons' ? 'icons' : 'labels',
           themeMode: theme,
         );
         // 7 dp under the card: inside the 8 dp gap, next to the bar.
@@ -88,14 +89,15 @@ void main() {
   });
 
   // Rows scrolling under the card and the gap, for the eye.
-  for (final nav in <String>['slim', 'iconOnly']) {
+  for (final nav in <String>['docked', 'dockedIcons']) {
     for (final theme in <String>['dark', 'light']) {
       testDockApp('golden: Floating over $nav ($theme)', (tester) async {
         await pumpDockShell(
           tester,
           phone,
           padding: homeBar,
-          navStyle: nav,
+          navStyle: 'docked',
+          navLabels: nav == 'dockedIcons' ? 'icons' : 'labels',
           themeMode: theme,
         );
         Navigator.of(tester.element(find.byType(HomeScreen).first)).push(

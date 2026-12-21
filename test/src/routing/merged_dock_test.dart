@@ -1,5 +1,5 @@
 // Merged floating nav + mini player (#1325 part 2, P2): one surface holds the
-// player row above the nav row when the phone shows the Floating Capsule nav
+// player row above the nav row when the phone shows the Floating nav
 // and the Floating or Compact mini player (#1389).
 import 'dart:async';
 
@@ -32,17 +32,16 @@ Finder _strip() => find
 
 void main() {
   group(
-    'layout gate: one object only for phone + capsule + floating/compact',
+    'layout gate: one object only for phone + Floating nav + floating/compact',
     () {
       for (final (label, style, nav, playing, merged)
           in <(String, String, String, bool, bool)>[
-            ('floating + capsule, playing', 'floating', 'capsule', true, true),
-            ('compact + capsule, playing', 'compact', 'capsule', true, true),
-            ('docked mini player', 'docked', 'capsule', true, false),
-            ('slim nav', 'floating', 'slim', true, false),
-            ('icon-only nav', 'floating', 'iconOnly', true, false),
+            ('floating + capsule, playing', 'floating', 'floating', true, true),
+            ('compact + capsule, playing', 'compact', 'floating', true, true),
+            ('docked mini player', 'docked', 'floating', true, false),
+            ('docked nav', 'floating', 'docked', true, false),
             // The surface draws the nav-only capsule the player row arrives in.
-            ('nothing playing', 'floating', 'capsule', false, true),
+            ('nothing playing', 'floating', 'floating', false, true),
           ]) {
         testDockApp(label, (tester) async {
           await pumpDockShell(
@@ -186,7 +185,7 @@ void main() {
       );
       expect(
         page.bottom,
-        navBarGeometry(NavBarStyle.capsule, gestureInset: 34).slotHeight + 64,
+        navBarGeometry(NavBarStyle.floating, gestureInset: 34).slotHeight + 64,
       );
     });
 
@@ -616,7 +615,7 @@ void main() {
     });
   }
 
-  group('Floating Nav Labels: Icons Only alone (P3b)', () {
+  group('Nav Bar Labels: Icon Only alone (P3b)', () {
     NavigationBar bar(WidgetTester t) =>
         t.widget<NavigationBar>(find.byType(NavigationBar));
     testDockApp('alone (Docked mini player): a 52 dp capsule with dots, no '
@@ -648,7 +647,7 @@ void main() {
     ('floating', 64),
     ('compact', 56),
   ]) {
-    group('Floating Nav Labels: Icons Only (P3b) [$style]', () {
+    group('Nav Bar Labels: Icon Only (P3b) [$style]', () {
       testDockApp('merged: player row + 48 nav row, 48 dp targets', (
         tester,
       ) async {
@@ -691,7 +690,7 @@ void main() {
           expect(
             page.bottom,
             navBarGeometry(
-                  NavBarStyle.capsule,
+                  NavBarStyle.floating,
                   gestureInset: 34,
                   iconsOnly: true,
                   merged: true,
@@ -858,7 +857,7 @@ void main() {
         padding: _homeBar,
         playback: dockPlaying,
         playbackStream: controller.stream,
-        navStyle: 'slim',
+        navStyle: 'docked',
         reduceMotion: true,
       );
       container.updateOverrides(
@@ -949,5 +948,60 @@ void main() {
         expect(844 - tucked, surface.top - 8);
       });
     });
+  });
+
+  // #1418: Style x Labels through the shell, with a Docked mini player so
+  // the bar stands alone (the Docked bar never merges with a player).
+  for (final (nav, labels, behavior, height)
+      in <(String, String, NavigationDestinationLabelBehavior, double)>[
+        ('docked', 'labels', NavigationDestinationLabelBehavior.alwaysShow, 56),
+        (
+          'docked',
+          'classic',
+          NavigationDestinationLabelBehavior.onlyShowSelected,
+          56,
+        ),
+        ('docked', 'icons', NavigationDestinationLabelBehavior.alwaysHide, 48),
+        (
+          'floating',
+          'classic',
+          NavigationDestinationLabelBehavior.onlyShowSelected,
+          64,
+        ),
+      ]) {
+    testDockApp('$nav + $labels: ${height.toInt()} dp bar, never merged '
+        'with a Docked player', (tester) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        style: 'docked',
+        navStyle: nav,
+        navLabels: labels,
+      );
+      expect(find.byKey(_surface), findsNothing);
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.labelBehavior, behavior);
+      expect(bar.height, height);
+    });
+  }
+
+  testDockApp('Docked nav with a Floating player: two objects, no merge', (
+    tester,
+  ) async {
+    await pumpDockShell(
+      tester,
+      _phone,
+      padding: _homeBar,
+      navStyle: 'docked',
+      navLabels: 'classic',
+    );
+    expect(find.byKey(_surface), findsNothing);
+    expect(
+      tester.getRect(find.byType(NavigationBar)).bottom,
+      844,
+      reason: 'the Docked bar runs to the edge',
+    );
+    expect(tester.getSize(find.byType(NavigationBar)).height, 56 + 34);
   });
 }

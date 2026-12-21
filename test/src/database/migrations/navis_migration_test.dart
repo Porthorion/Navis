@@ -4577,6 +4577,72 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('136 to 137 Nav Bar Style and Labels (#1418)', () {
+    Future<File> fixture136(String style, String labels) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v137_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute(
+          "UPDATE app_settings SET nav_bar_style = '$style', "
+          "floating_nav_labels = '$labels'",
+        );
+        raw.execute('PRAGMA user_version = 136');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get Floating with Labels', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'floating');
+      expect(settings.floatingNavLabels, 'labels');
+    });
+
+    for (final (style, labels, expectedStyle, expectedLabels) in [
+      ('capsule', 'labels', 'floating', 'labels'),
+      ('capsule', 'icons', 'floating', 'icons'),
+      ('slim', 'icons', 'docked', 'labels'),
+      ('iconOnly', 'labels', 'docked', 'icons'),
+      ('somethingNew', 'labels', 'somethingNew', 'labels'),
+    ]) {
+      test('upgrading $style + $labels stores $expectedStyle + '
+          '$expectedLabels, keeps values', () async {
+        final db = createTestDatabase(file: await fixture136(style, labels));
+        addTearDown(db.close);
+        final settings = (await db.appSettingsDao.getSettings())!;
+        expect(settings.navBarStyle, expectedStyle);
+        expect(settings.floatingNavLabels, expectedLabels);
+        expect(settings.hapticsEnabled, isFalse);
+        expect(
+          (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+            'user_version',
+          ),
+          NavisDatabase.currentSchemaVersion,
+        );
+        expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(137));
+      });
+    }
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture136('slim', 'labels'));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateNavBarStyle('docked');
+      await db.appSettingsDao.updateFloatingNavLabels('classic');
+      await db.from136To137(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'docked');
+      expect(settings.floatingNavLabels, 'classic');
+    });
+  }, skip: !sqliteAvailable);
+
   group('135 to 136 Full Cover settings (#1380)', () {
     const columns = [
       'now_playing_full_cover',
@@ -4627,7 +4693,7 @@ CREATE TABLE scrobble_queue (
         ),
         NavisDatabase.currentSchemaVersion,
       );
-      expect(NavisDatabase.currentSchemaVersion, 136);
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(136));
     });
 
     test('re-running keeps a later choice', () async {
@@ -4977,11 +5043,11 @@ CREATE TABLE scrobble_queue (
       return file;
     }
 
-    test('fresh profiles get the capsule, hide on scroll off', () async {
+    test('fresh profiles get Floating, hide on scroll off', () async {
       final db = createTestDatabase();
       addTearDown(db.close);
       final settings = (await db.appSettingsDao.getSettings())!;
-      expect(settings.navBarStyle, 'capsule');
+      expect(settings.navBarStyle, 'floating');
       expect(settings.navHideOnScroll, isFalse);
     });
 
@@ -4993,13 +5059,13 @@ CREATE TABLE scrobble_queue (
       ('somethingNew', 'somethingNew'),
     ]) {
       test(
-        'upgrading $old stores $expected, capsule nav, keeps values',
+        'upgrading $old stores $expected, Floating nav, keeps values',
         () async {
           final db = createTestDatabase(file: await fixture129(old));
           addTearDown(db.close);
           final settings = (await db.appSettingsDao.getSettings())!;
           expect(settings.miniPlayerStyle, expected);
-          expect(settings.navBarStyle, 'capsule');
+          expect(settings.navBarStyle, 'floating');
           expect(settings.navHideOnScroll, isFalse);
           expect(settings.hapticsEnabled, isFalse);
           expect(
@@ -5016,11 +5082,11 @@ CREATE TABLE scrobble_queue (
         file: await fixture129('dockedCompact', dropColumns: false),
       );
       addTearDown(db.close);
-      await db.appSettingsDao.updateNavBarStyle('slim');
+      await db.appSettingsDao.updateNavBarStyle('docked');
       await db.appSettingsDao.updateNavHideOnScroll(true);
       await db.from129To130(Migrator(db));
       final settings = (await db.appSettingsDao.getSettings())!;
-      expect(settings.navBarStyle, 'slim');
+      expect(settings.navBarStyle, 'docked');
       expect(settings.navHideOnScroll, isTrue);
       expect(settings.miniPlayerStyle, 'compact');
     });

@@ -1224,8 +1224,8 @@ booleans. The layout settings are `nowPlayingLayout`
 (classic/coverFirst (Modern)/upNext), `miniPlayerStyle`
 (floating/compact; the retired `docked` and `dockedCompact` are rejected here;
 drives the phone dock card, including through this endpoint, so runtime checks
-can flip it), `navBarStyle` (iconOnly/slim/capsule; the phone bottom nav bar)
-`playerSeparation` (none/divider/plate; merged nav and mini player rows), `floatingNavLabels` (labels/icons; the capsule's tab labels), and `navHideOnScroll` (boolean; the phone bar slides away on scroll down), `mutedNotices`
+can flip it), `navBarStyle` (floating/docked; the phone bottom nav bar)
+`playerSeparation` (none/divider/plate; merged nav and mini player rows), `floatingNavLabels` (labels/icons/classic; the phone nav bar's tab labels), and `navHideOnScroll` (boolean; the phone bar slides away on scroll down), `mutedNotices`
 (list of notice category names, e.g. `backOnline`; those notices stay silent), `miniPlayerProgress`
 (ring/edgeLine/fill/coverRing/off), `desktopSidePanelOpen` (boolean) and
 `desktopSidePanelTab` (queue/info) and `desktopSidePanelStyle`

@@ -1592,7 +1592,7 @@ class _AppShellState extends ConsumerState<AppShell>
         ? NavBarStyle.fromKey(
             ref.watch(
               appSettingsProvider.select(
-                (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                (s) => s.asData?.value.navBarStyle ?? 'floating',
               ),
             ),
           )
@@ -1614,7 +1614,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 (routePath == AppRoutes.settings ||
                     routePath == AppRoutes.downloadsManage)));
     final mergedDock = showPlayer && oneDockRoute;
-    // Floating Capsule nav + Floating mini player on a phone: one object, the
+    // Floating nav + Floating mini player on a phone: one object, the
     // player row over the nav row (#1325). The same gate as the Player
     // Separation setting, so the two never disagree. It wins over the one-dock
     // pages above: they keep their own field card, without the player, above
@@ -1627,19 +1627,17 @@ class _AppShellState extends ConsumerState<AppShell>
           miniPlayerStyle: dockStyle.name,
         );
     final pageCardWithPlayer = mergedDock && !mergedObject;
-    // Floating Nav Labels: Icons Only drops the label row (52 dp alone, 48 dp
-    // as the merged nav row).
-    final navIconsOnly =
-        navStyle == NavBarStyle.capsule &&
-        ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.floatingNavLabels ?? 'labels',
-              ),
-            ) ==
-            'icons';
-    // Every phone bar style: the capsule leaves the page showing behind the
-    // buttons, and Slim and Icon Only (which paint over the band while shown)
-    // slide away with Hide on Scroll.
+    // Nav Bar Labels (both styles): Icon Only drops the label row (Floating
+    // 52 dp alone, 48 dp as the merged nav row; Docked 48 dp).
+    final navLabels = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+      ),
+    );
+    final navIconsOnly = navLabels == 'icons';
+    // Every phone bar style: the Floating bar leaves the page showing behind
+    // the buttons, and the Docked bar (which paints over the band while shown)
+    // slides away with Hide on Scroll.
     final threeButtonBand = navStyle != null
         ? threeButtonBandHeight(
             platform: Theme.of(context).platform,
@@ -1648,7 +1646,7 @@ class _AppShellState extends ConsumerState<AppShell>
         : 0.0;
     final mergedNavRow = mergedObject
         ? navBarGeometry(
-            NavBarStyle.capsule,
+            NavBarStyle.floating,
             iconsOnly: navIconsOnly,
             merged: true,
           ).barHeight
@@ -3529,7 +3527,7 @@ class _AppShellState extends ConsumerState<AppShell>
                             child: ShellNavBar(
                               style: navStyle,
                               shape: ref.watch(miniPlayerArtShapeProvider),
-                              iconsOnly: navIconsOnly,
+                              labels: navLabels,
                               merged: mergedObject,
                               selectedIndex: selectedIndex,
                               onSelected: onDestinationSelected,

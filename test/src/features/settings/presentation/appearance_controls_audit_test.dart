@@ -1126,21 +1126,23 @@ void main() {
     // Navigation is not in the Look snapshot: no Look field changes.
     _Control(
       search: SettingsSearchItem.navBarStyle,
-      'Nav Bar Style: slim',
+      'Nav Bar Style: docked',
       page: _Page.layout,
       writers: {'updateNavBarStyle'},
       columns: {'navBarStyle'},
-      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Slim')),
-      effect: (c) =>
-          expect(c.read(appSettingsProvider).asData?.value.navBarStyle, 'slim'),
+      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Docked')),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.navBarStyle,
+        'docked',
+      ),
     ),
     _Control(
       search: SettingsSearchItem.floatingNavLabels,
-      'Floating Nav Labels: Icons Only',
+      'Nav Bar Labels: Icon Only',
       page: _Page.layout,
       writers: {'updateFloatingNavLabels'},
       columns: {'floatingNavLabels'},
-      act: (t) => tap(t, inSelector('floatingNavLabelsSelector', 'Icons Only')),
+      act: (t) => tap(t, inSelector('floatingNavLabelsSelector', 'Icon Only')),
       effect: (c) => expect(
         c.read(appSettingsProvider).asData?.value.floatingNavLabels,
         'icons',

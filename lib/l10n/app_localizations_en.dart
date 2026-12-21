@@ -731,11 +731,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsFloatingNavLabels =>
-      'floating capsule navigation bar labels icons only text tabs dot';
+      'navigation bar labels icon only classic icons text tabs dot floating docked';
 
   @override
   String get settingsSearchKeywordsNavBarStyle =>
-      'navigation bar tabs bottom icon only slim capsule floating docked floating capsule slim bar';
+      'navigation bar tabs bottom floating docked style capsule slim bar icon only';
 
   @override
   String get settingsSearchKeywordsWaveform =>
@@ -6150,25 +6150,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'How you move between Home, Library, Search and Settings.';
 
   @override
-  String get appearanceNavBarStyleIconOnly => 'Icon Only';
+  String get appearanceNavBarStyleFloating => 'Floating';
 
   @override
-  String get appearanceNavBarStyleIconOnlySub =>
-      'Icons only; a dot marks the page.';
+  String get appearanceNavBarStyleFloatingSub =>
+      'A floating bar. The page scrolls visibly around it.';
 
   @override
-  String get appearanceNavBarStyleSlim => 'Slim';
+  String get appearanceNavBarStyleDocked => 'Docked';
 
   @override
-  String get appearanceNavBarStyleSlimSub =>
-      'A full-width bar with a label under every icon.';
-
-  @override
-  String get appearanceNavBarStyleCapsule => 'Floating';
-
-  @override
-  String get appearanceNavBarStyleCapsuleSub =>
-      'A floating capsule. The page scrolls visibly around it.';
+  String get appearanceNavBarStyleDockedSub =>
+      'A full-width bar on the bottom edge.';
 
   @override
   String get appearancePlayerSeparationLabel => 'Player Separation';
@@ -6187,17 +6180,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearancePlayerSeparationNone => 'None';
 
   @override
-  String get appearanceFloatingNavLabelsLabel => 'Floating Nav Labels';
+  String get appearanceFloatingNavLabelsLabel => 'Nav Bar Labels';
 
   @override
   String get appearanceFloatingNavLabelsSub =>
-      'Show a label under every tab, or only the icons with a dot under the current one.';
+      'Labels under every tab, icons only with a dot under the current one, or Classic: icons with the label of the current tab only.';
 
   @override
-  String get appearanceFloatingNavLabelsLabels => 'With Labels';
+  String get appearanceFloatingNavLabelsLabels => 'Labels';
 
   @override
-  String get appearanceFloatingNavLabelsIcons => 'Icons Only';
+  String get appearanceFloatingNavLabelsIcons => 'Icon Only';
+
+  @override
+  String get appearanceFloatingNavLabelsClassic => 'Classic';
 
   @override
   String get appearanceWaveformSeekBarLabel => 'Waveform Seek Bar';
