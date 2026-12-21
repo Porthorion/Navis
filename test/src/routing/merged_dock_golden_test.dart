@@ -78,15 +78,16 @@ void main() {
         ),
       );
     });
-    // #1393: the Docked strip under each Nav Bar Style.
-    for (final nav in <String>['capsule', 'slim', 'iconOnly']) {
+    // #1393: the Docked strip under each nav bar (Docked with Icon Only too).
+    for (final nav in <String>['floating', 'docked', 'dockedIcons']) {
       testDockApp('${width.toInt()} Docked + $nav', (tester) async {
         await pumpDockShell(
           tester,
           size,
           padding: homeBar,
           style: 'docked',
-          navStyle: nav,
+          navStyle: nav == 'floating' ? 'floating' : 'docked',
+          navLabels: nav == 'dockedIcons' ? 'icons' : 'labels',
         );
         await expectLater(
           find.byKey(const ValueKey<String>('appShellScaffold')),

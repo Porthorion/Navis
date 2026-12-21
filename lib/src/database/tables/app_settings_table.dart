@@ -515,16 +515,19 @@ class AppSettingsTable extends Table {
   TextColumn get miniPlayerStyle =>
       text().withDefault(const Constant('floating'))();
 
-  /// Phone nav bar style: 'capsule' (Floating Capsule), 'slim' (Slim Bar) or
-  /// 'iconOnly' (Icon Only). Default 'capsule' for everyone, upgraders too.
-  TextColumn get navBarStyle => text().withDefault(const Constant('capsule'))();
+  /// Phone nav bar style: 'floating' or 'docked'. `from136To137` rewrote the
+  /// older 'capsule', 'slim' and 'iconOnly'. Default 'floating' for everyone,
+  /// upgraders too.
+  TextColumn get navBarStyle =>
+      text().withDefault(const Constant('floating'))();
 
   /// Separation of the merged nav bar and mini player rows: 'none',
   /// 'divider' or 'plate'. Default 'none' for everyone, upgraders too.
   TextColumn get playerSeparation =>
       text().withDefault(const Constant('none'))();
 
-  /// Floating Capsule nav labels: 'labels' (default) or 'icons' (Icons Only).
+  /// Phone nav bar labels, both styles: 'labels' (default), 'icons' (Icon
+  /// Only) or 'classic' (the current page's label only).
   TextColumn get floatingNavLabels =>
       text().withDefault(const Constant('labels'))();
 

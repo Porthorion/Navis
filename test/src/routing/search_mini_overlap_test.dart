@@ -189,7 +189,7 @@ List<Override> _overrides(
           // Floating or Compact + the capsule is ONE merged object (#1325,
           // #1389); this file is about the one-dock page card, so those cards
           // run over the slim bar, the two-object split.
-          navBarStyle: miniPlayerStyle == 'docked' ? 'capsule' : 'slim',
+          navBarStyle: miniPlayerStyle == 'docked' ? 'floating' : 'docked',
           themeMode: themeMode,
         ),
       ),

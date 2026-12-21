@@ -1351,13 +1351,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsFloatingNavLabels.
   ///
   /// In en, this message translates to:
-  /// **'floating capsule navigation bar labels icons only text tabs dot'**
+  /// **'navigation bar labels icon only classic icons text tabs dot floating docked'**
   String get settingsSearchKeywordsFloatingNavLabels;
 
   /// No description provided for @settingsSearchKeywordsNavBarStyle.
   ///
   /// In en, this message translates to:
-  /// **'navigation bar tabs bottom icon only slim capsule floating docked floating capsule slim bar'**
+  /// **'navigation bar tabs bottom floating docked style capsule slim bar icon only'**
   String get settingsSearchKeywordsNavBarStyle;
 
   /// No description provided for @settingsSearchKeywordsWaveform.
@@ -9699,41 +9699,29 @@ abstract class AppLocalizations {
   /// **'How you move between Home, Library, Search and Settings.'**
   String get appearanceNavBarStyleSub;
 
-  /// No description provided for @appearanceNavBarStyleIconOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Icon Only'**
-  String get appearanceNavBarStyleIconOnly;
-
-  /// No description provided for @appearanceNavBarStyleIconOnlySub.
-  ///
-  /// In en, this message translates to:
-  /// **'Icons only; a dot marks the page.'**
-  String get appearanceNavBarStyleIconOnlySub;
-
-  /// No description provided for @appearanceNavBarStyleSlim.
-  ///
-  /// In en, this message translates to:
-  /// **'Slim'**
-  String get appearanceNavBarStyleSlim;
-
-  /// No description provided for @appearanceNavBarStyleSlimSub.
-  ///
-  /// In en, this message translates to:
-  /// **'A full-width bar with a label under every icon.'**
-  String get appearanceNavBarStyleSlimSub;
-
-  /// No description provided for @appearanceNavBarStyleCapsule.
+  /// No description provided for @appearanceNavBarStyleFloating.
   ///
   /// In en, this message translates to:
   /// **'Floating'**
-  String get appearanceNavBarStyleCapsule;
+  String get appearanceNavBarStyleFloating;
 
-  /// No description provided for @appearanceNavBarStyleCapsuleSub.
+  /// No description provided for @appearanceNavBarStyleFloatingSub.
   ///
   /// In en, this message translates to:
-  /// **'A floating capsule. The page scrolls visibly around it.'**
-  String get appearanceNavBarStyleCapsuleSub;
+  /// **'A floating bar. The page scrolls visibly around it.'**
+  String get appearanceNavBarStyleFloatingSub;
+
+  /// No description provided for @appearanceNavBarStyleDocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Docked'**
+  String get appearanceNavBarStyleDocked;
+
+  /// No description provided for @appearanceNavBarStyleDockedSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A full-width bar on the bottom edge.'**
+  String get appearanceNavBarStyleDockedSub;
 
   /// No description provided for @appearancePlayerSeparationLabel.
   ///
@@ -9768,26 +9756,32 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceFloatingNavLabelsLabel.
   ///
   /// In en, this message translates to:
-  /// **'Floating Nav Labels'**
+  /// **'Nav Bar Labels'**
   String get appearanceFloatingNavLabelsLabel;
 
   /// No description provided for @appearanceFloatingNavLabelsSub.
   ///
   /// In en, this message translates to:
-  /// **'Show a label under every tab, or only the icons with a dot under the current one.'**
+  /// **'Labels under every tab, icons only with a dot under the current one, or Classic: icons with the label of the current tab only.'**
   String get appearanceFloatingNavLabelsSub;
 
   /// No description provided for @appearanceFloatingNavLabelsLabels.
   ///
   /// In en, this message translates to:
-  /// **'With Labels'**
+  /// **'Labels'**
   String get appearanceFloatingNavLabelsLabels;
 
   /// No description provided for @appearanceFloatingNavLabelsIcons.
   ///
   /// In en, this message translates to:
-  /// **'Icons Only'**
+  /// **'Icon Only'**
   String get appearanceFloatingNavLabelsIcons;
+
+  /// No description provided for @appearanceFloatingNavLabelsClassic.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get appearanceFloatingNavLabelsClassic;
 
   /// No description provided for @appearanceWaveformSeekBarLabel.
   ///

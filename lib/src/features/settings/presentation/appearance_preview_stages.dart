@@ -505,9 +505,9 @@ class _MiniPlayerSample extends StatelessWidget {
 const double _phoneBottomWidth = 288;
 
 /// The phone's bottom as the shell draws it from the live settings: the real
-/// [ShellNavBar] (Nav Bar Style, Floating Nav Labels) under the mini player
+/// [ShellNavBar] (Nav Bar Style, Nav Bar Labels) under the mini player
 /// sample (Mini Player Style, Progress), over a few page rows the dock floats
-/// on. A capsule with a Floating or Compact player is the one merged object
+/// on. A Floating bar with a Floating or Compact player is the one merged object
 /// of #1325 with Player Separation inside, the same gate and geometry as
 /// `app_shell.dart`.
 class _PhoneBottom extends StatelessWidget {
@@ -521,7 +521,7 @@ class _PhoneBottom extends StatelessWidget {
   });
 
   final NavBarStyle nav;
-  final bool labels;
+  final String labels;
   final String separation;
   final MiniDockStyle style;
   final MiniProgressStyle progress;
@@ -540,9 +540,12 @@ class _PhoneBottom extends StatelessWidget {
       navBarStyle: nav.name,
       miniPlayerStyle: style.name,
     );
-    final iconsOnly = nav == NavBarStyle.capsule && !labels;
     final player = miniDockGeometry(style, merged: merged);
-    final bar = navBarGeometry(nav, iconsOnly: iconsOnly, merged: merged);
+    final bar = navBarGeometry(
+      nav,
+      iconsOnly: labels == 'icons',
+      merged: merged,
+    );
     // Settings' real safe-area insets must not widen the drawing.
     final navBar = MediaQuery.removePadding(
       context: context,
@@ -554,7 +557,7 @@ class _PhoneBottom extends StatelessWidget {
               child: ShellNavBar(
                 style: nav,
                 shape: shape,
-                iconsOnly: iconsOnly,
+                labels: labels,
                 merged: merged,
                 selectedIndex: 0,
                 onSelected: (_) {},
@@ -718,17 +721,15 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
     final nav = NavBarStyle.fromKey(
       ref.watch(
         appSettingsProvider.select(
-          (s) => s.asData?.value.navBarStyle ?? 'capsule',
+          (s) => s.asData?.value.navBarStyle ?? 'floating',
         ),
       ),
     );
-    final labels =
-        ref.watch(
-          appSettingsProvider.select(
-            (s) => s.asData?.value.floatingNavLabels ?? 'labels',
-          ),
-        ) !=
-        'icons';
+    final labels = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+      ),
+    );
     final separation = ref.watch(
       appSettingsProvider.select(
         (s) => s.asData?.value.playerSeparation ?? 'none',

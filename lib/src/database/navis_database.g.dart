@@ -2558,7 +2558,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('capsule'),
+    defaultValue: const Constant('floating'),
   );
   static const VerificationMeta _playerSeparationMeta = const VerificationMeta(
     'playerSeparation',
@@ -5413,15 +5413,17 @@ class AppSettingsTableData extends DataClass
   /// 'floating', for upgraders too.
   final String miniPlayerStyle;
 
-  /// Phone nav bar style: 'capsule' (Floating Capsule), 'slim' (Slim Bar) or
-  /// 'iconOnly' (Icon Only). Default 'capsule' for everyone, upgraders too.
+  /// Phone nav bar style: 'floating' or 'docked'. `from136To137` rewrote the
+  /// older 'capsule', 'slim' and 'iconOnly'. Default 'floating' for everyone,
+  /// upgraders too.
   final String navBarStyle;
 
   /// Separation of the merged nav bar and mini player rows: 'none',
   /// 'divider' or 'plate'. Default 'none' for everyone, upgraders too.
   final String playerSeparation;
 
-  /// Floating Capsule nav labels: 'labels' (default) or 'icons' (Icons Only).
+  /// Phone nav bar labels, both styles: 'labels' (default), 'icons' (Icon
+  /// Only) or 'classic' (the current page's label only).
   final String floatingNavLabels;
 
   /// Hide the phone nav bar while scrolling down. Default off.

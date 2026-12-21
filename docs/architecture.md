@@ -2017,7 +2017,7 @@ target-selection rules.
     or Performance Mode is on. Lyrics Style stays unpreviewed: it changes the
     lyrics view, not this schematic), Navigation and Mini Player (phone only for the nav rows; both
     sections share `MiniPlayerPreviewStage`, which on the phone draws the bottom
-    as the shell does from the live Nav Bar Style, Floating Nav Labels, Player
+    as the shell does from the live Nav Bar Style, Nav Bar Labels, Player
     Separation, Mini Player Style and progress: the real `ShellNavBar`, the
     dock's progress painters and `mergedDockSeparation` from
     `mini_dock_card.dart`, and one merged object where the shell merges),
@@ -2990,14 +2990,19 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
 - **Nav Bar Style rows (#1325).** Settings > Appearance > Layout > Navigation holds
-  Nav Bar Style (`navBarStyle`: Icon Only, Slim, Floating) and Hide on
-  Scroll (`navHideOnScroll`). Both exist only on the phone bottom-nav shell
+  Nav Bar Style (`navBarStyle`: Floating, Docked; #1418), Nav Bar Labels
+  (`floatingNavLabels`: Icon Only, Labels, Classic) and Hide on
+  Scroll (`navHideOnScroll`). All exist only on the phone bottom-nav shell
   (`showsNavBarStyleRow`, search availability `phoneNav`); they are not in Looks.
-  `common_widgets/nav_bar_style.dart` holds the pure geometry (`navBarGeometry`: Icon
-  Only bar 48 dp, Slim and Floating 64 dp, the capsule 12 dp from the
-  sides and 8 dp above the gesture inset) and `routing/shell_nav_bar.dart` builds the
-  bar from it. The phone page runs under the bar (`_ScrollUnderInset` takes the bar
-  height plus the dock slot); Floating Shape sets the capsule's corners. The
+  `common_widgets/nav_bar_style.dart` holds the pure geometry (`navBarGeometry`:
+  Floating 64 dp, 12 dp from the sides and 8 dp above the gesture inset, 52 dp
+  Icon Only alone; Docked full width, 56 dp with Labels or Classic, 48 dp Icon
+  Only, no separation line) and `routing/shell_nav_bar.dart` builds the
+  bar from it. Classic is `onlyShowSelected`: icons, with the label of the
+  current page only (Labels is `alwaysShow`, Icon Only `alwaysHide` plus a dot).
+  `from136To137` rewrote the old styles: capsule to Floating, Slim to Docked
+  with Labels, Icon Only to Docked with Icon Only. The phone page runs under the bar (`_ScrollUnderInset` takes the bar
+  height plus the dock slot); Floating Shape sets the Floating bar's corners. The
   shell hides the bar paint-only, never relaying out the page or changing
   `_BottomNavInset`: the keyboard (`_KeyboardUp`) hides it at once and a
   `UserScrollNotification` listener (vertical axis only, Hide on Scroll on, not
@@ -3008,22 +3013,23 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   player to the gesture floor. A location change (tab, push, pop), expanding the
   player, the setting going off and reaching the page top show the bar again.
   Android 3-button navigation (#1406): the system bar is transparent, so under
-  the Floating Capsule the shell paints a page-colour band
+  every phone bar the shell paints a page-colour band
   (`_ThreeButtonBand`, `scaffoldBackgroundColor`) exactly the bottom
-  `viewPadding` high, between the page and the capsule/player; Slim and Icon
-  Only paint their own inset. `threeButtonBandHeight` (nav_bar_style.dart)
+  `viewPadding` high, between the page and the Floating bar/player; the Docked
+  bar paints its own inset over it while shown, so the band is what shows when
+  Hide on Scroll tucks it. `threeButtonBandHeight` (nav_bar_style.dart)
   detects it: Android and `viewPadding.bottom` >= 32 dp (3-button bar 40 to
   48 dp; 2-button and gesture handle 24 dp). The gesture inset is not used: it
   includes mandatory system gestures (48 dp in 3-button and 2-button). iOS and
-  desktop get no band; tablets and rail layouts never ask (no Floating Capsule).
+  desktop get no band; tablets and rail layouts never ask (no Floating bar).
 - **Player Separation (#1325, schema 134).** `playerSeparation` (`none` default,
   `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
   nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and
-  exists only where the merge holds: phone bottom-nav shell, Floating Capsule nav
+  exists only where the merge holds: phone bottom-nav shell, Floating nav
   and a Floating or Compact mini player (#1389; `showsPlayerSeparationRow`, one gate next to
   `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
   Looks.
-- **Merged nav and mini player (#1325).** On a phone with the Floating Capsule nav and
+- **Merged nav and mini player (#1325).** On a phone with the Floating nav and
   a Floating or Compact mini player (#1389), `app_shell.dart` draws one surface
   (`_MergedDockSurface`): the player row (64 dp Floating, 56 dp Compact, from
   `miniDockGeometry(style, merged: true)`) above the nav row, split by `playerSeparation`. The layout
@@ -3042,13 +3048,14 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   band) and in setup's more options, searchable as `controlColor`; Fine-Tune
   Colors no longer shows it, and its summary and Reset leave it alone. The
   Looks presets keep their explicit control colours.
-- **Floating Nav Labels (#1325, schema 134).** `floatingNavLabels` (`labels` default,
-  `icons`; column `floating_nav_labels`, added by the same `from133To134`) drops the
-  Floating Capsule's labels for the Icon Only dot. `navBarGeometry(capsule,
-  iconsOnly:, merged:)`: bar 64 dp with labels, 52 dp Icons Only alone, 48 dp as the
-  merged nav row (object 64 + 48 = 112, tabs keep 48 dp targets). Row only with the
-  capsule nav on a phone (`showsFloatingNavLabelsRow`; search availability
-  `capsuleNav`). Layout only, not in Looks.
+- **Nav Bar Labels (#1325, schema 134; both styles since #1418, schema 137).**
+  `floatingNavLabels` (`labels` default, `icons`, `classic`; column
+  `floating_nav_labels`, added by `from133To134`, the name predates Docked) picks
+  what the tabs show. `navBarGeometry(style, iconsOnly:, merged:)`: Floating bar
+  64 dp with Labels or Classic, 52 dp Icon Only alone, 48 dp as the merged nav row
+  (object 64 + 48 = 112, tabs keep 48 dp targets); Docked 56 dp, 48 dp Icon Only.
+  The row shows for both styles on a phone (`showsNavBarStyleRow`). Layout only,
+  not in Looks.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
@@ -3062,7 +3069,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   miniPlayerStyleFromStored` and the Look decoder map a stored `dockedCompact`
   to `compact`). The desktop, rail and compact-wide strips are always flat
   `MiniDockStyle.docked`. Docked is never merged with the nav bar (the merge
-  gate is capsule + Floating/Compact), sits on the bar, has no veil or halo,
+  gate is Floating nav + Floating/Compact), sits on the bar, has no veil or halo,
   and every Mini Player Progress style applies to it (Player Separation is
   hidden). On the phone bar the page runs behind the strip and the bar like it
   does for the cards (`_ScrollUnderInset` reports strip + bar + gesture inset as
@@ -3070,7 +3077,8 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   drops with the bar, rests its controls on the gesture inset (home bar) and
   `_DockedTuckFill` grows its fill down to the screen edge; the page is not laid
   out again. Notices rest 8 above the strip in both states. Schema 130
-  also adds `nav_bar_style` (`capsule` default, `slim`, `iconOnly`) and
+  also adds `nav_bar_style` (`floating` default, `docked`; schema 137 rewrote the
+  original `capsule`, `slim`, `iconOnly`) and
   `nav_hide_on_scroll` (off); the diagnostics API reads and writes both. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Mini
   Player Art Shape and stays concentric. Floating cards have a slot (76 / 68 px with
@@ -3086,7 +3094,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     `_DockVeil` sits above the page and below the player sheet: a page-colour
     shadow halo around the card (`dockHaloShadow`, one knob `kDockHalo`: about
     80 % at the card edge, 0 about 20 px out). Where the page runs behind the
-    bar (the phone's Slim Bar and Icon Only) the gap under the card stays open
+    bar (the phone's Docked bar) the gap under the card stays open
     and the page shows through it (#1404, `pageUnderBar`); where the page ends
     at the gap (tablet bottom bar, rail) a solid page-colour strip fills it.
     The halo hugs the real card, so it follows Compact, the

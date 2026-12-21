@@ -505,7 +505,7 @@ void main() {
   group('Phone bottom stage', () {
     Future<void> pumpBottom(
       WidgetTester tester, {
-      String nav = 'capsule',
+      String nav = 'floating',
       String labels = 'labels',
       String separation = 'none',
       String mini = 'floating',
@@ -534,8 +534,8 @@ void main() {
     }
 
     final bar = find.byType(ShellNavBar);
-    // Only the Floating capsule draws a card of its own around the bar.
-    final capsuleCard = find.descendant(
+    // Only the Floating bar draws a card of its own around the bar.
+    final floatingCard = find.descendant(
       of: bar,
       matching: find.byType(MiniDockCard),
     );
@@ -549,6 +549,7 @@ void main() {
         tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior!;
     const shown = NavigationDestinationLabelBehavior.alwaysShow;
     const hidden = NavigationDestinationLabelBehavior.alwaysHide;
+    const selectedOnly = NavigationDestinationLabelBehavior.onlyShowSelected;
 
     testWidgets('only the phone draws a nav bar', (tester) async {
       await pumpBottom(tester);
@@ -559,48 +560,48 @@ void main() {
     });
 
     testWidgets('Nav Bar Style: each value draws its own bar', (tester) async {
-      await pumpBottom(tester, nav: 'iconOnly', mini: 'docked');
-      expect(drawnBar(tester).style, NavBarStyle.iconOnly);
-      expect(dot, findsOneWidget);
-      expect(labelBehavior(tester), hidden);
-      expect(tester.getSize(find.byType(NavigationBar)).height, 48);
-      expect(capsuleCard, findsNothing);
-
-      await pumpBottom(tester, nav: 'slim', mini: 'docked');
-      expect(drawnBar(tester).style, NavBarStyle.slim);
+      await pumpBottom(tester, nav: 'docked', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.docked);
       expect(dot, findsNothing);
       expect(labelBehavior(tester), shown);
-      expect(tester.getSize(find.byType(NavigationBar)).height, 64);
-      expect(capsuleCard, findsNothing);
+      expect(tester.getSize(find.byType(NavigationBar)).height, 56);
+      expect(floatingCard, findsNothing);
 
-      await pumpBottom(tester, nav: 'capsule', mini: 'docked');
-      expect(drawnBar(tester).style, NavBarStyle.capsule);
+      await pumpBottom(tester, nav: 'floating', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.floating);
       expect(labelBehavior(tester), shown);
-      expect(capsuleCard, findsOneWidget);
-      // The capsule floats: inset from both sides of the phone.
-      final capsule = tester.getRect(capsuleCard);
+      expect(floatingCard, findsOneWidget);
+      // The Floating bar is inset from both sides of the phone.
+      final floating = tester.getRect(floatingCard);
       final screen = tester.getRect(find.byType(ShellNavBar));
-      expect(capsule.left - screen.left, closeTo(12 * capsule.width / 264, 1));
+      expect(
+        floating.left - screen.left,
+        closeTo(12 * floating.width / 264, 1),
+      );
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Floating Nav Labels: labels or icons only', (tester) async {
-      await pumpBottom(tester, labels: 'labels');
-      expect(labelBehavior(tester), shown);
-      expect(dot, findsNothing);
-      expect(drawnBar(tester).iconsOnly, isFalse);
-      final withLabels = tester.getSize(bar).height;
+    testWidgets('Nav Bar Labels: icon only, labels or classic, both styles', (
+      tester,
+    ) async {
+      for (final nav in <String>['floating', 'docked']) {
+        await pumpBottom(tester, nav: nav, labels: 'labels');
+        expect(labelBehavior(tester), shown, reason: nav);
+        expect(dot, findsNothing, reason: nav);
+        expect(drawnBar(tester).labels, 'labels', reason: nav);
+        final withLabels = tester.getSize(bar).height;
 
-      await pumpBottom(tester, labels: 'icons');
-      expect(labelBehavior(tester), hidden);
-      expect(dot, findsOneWidget);
-      expect(drawnBar(tester).iconsOnly, isTrue);
-      expect(tester.getSize(bar).height, lessThan(withLabels));
+        await pumpBottom(tester, nav: nav, labels: 'icons');
+        expect(labelBehavior(tester), hidden, reason: nav);
+        expect(dot, findsOneWidget, reason: nav);
+        expect(drawnBar(tester).labels, 'icons', reason: nav);
+        expect(tester.getSize(bar).height, lessThan(withLabels), reason: nav);
 
-      // Only the capsule has the setting.
-      await pumpBottom(tester, nav: 'slim', labels: 'icons');
-      expect(labelBehavior(tester), shown);
-      expect(drawnBar(tester).iconsOnly, isFalse);
+        await pumpBottom(tester, nav: nav, labels: 'classic');
+        expect(labelBehavior(tester), selectedOnly, reason: nav);
+        expect(dot, findsNothing, reason: nav);
+        expect(tester.getSize(bar).height, withLabels, reason: nav);
+      }
     });
 
     testWidgets('Player Separation: divider, plate or none inside one '
@@ -634,9 +635,9 @@ void main() {
     testWidgets('no merged object (and no separation) unless the shell '
         'merges', (tester) async {
       for (final (nav, mini) in <(String, String)>[
-        ('slim', 'floating'),
-        ('iconOnly', 'compact'),
-        ('capsule', 'docked'),
+        ('docked', 'floating'),
+        ('docked', 'compact'),
+        ('floating', 'docked'),
       ]) {
         await pumpBottom(tester, nav: nav, mini: mini, separation: 'plate');
         expect(merged, findsNothing, reason: '$nav + $mini');
@@ -654,7 +655,7 @@ void main() {
         ),
       );
 
-      await pumpBottom(tester, nav: 'slim', mini: 'floating');
+      await pumpBottom(tester, nav: 'docked', mini: 'floating');
       expect(playerCard().flat, isFalse);
       final floating = tester.getSize(
         find.ancestor(
@@ -663,7 +664,7 @@ void main() {
         ),
       );
 
-      await pumpBottom(tester, nav: 'slim', mini: 'compact');
+      await pumpBottom(tester, nav: 'docked', mini: 'compact');
       expect(playerCard().flat, isFalse);
       final compact = tester.getSize(
         find.ancestor(
@@ -674,7 +675,7 @@ void main() {
       expect(compact.height, lessThan(floating.height));
       expect(compact.width, floating.width);
 
-      await pumpBottom(tester, nav: 'slim', mini: 'docked');
+      await pumpBottom(tester, nav: 'docked', mini: 'docked');
       expect(playerCard().flat, isTrue);
       final docked = tester.getSize(
         find.ancestor(
@@ -689,9 +690,9 @@ void main() {
 
     testWidgets('the progress mark is kept in every bottom', (tester) async {
       for (final (nav, mini) in <(String, String)>[
-        ('capsule', 'floating'),
-        ('slim', 'compact'),
-        ('iconOnly', 'docked'),
+        ('floating', 'floating'),
+        ('docked', 'compact'),
+        ('docked', 'docked'),
       ]) {
         await pumpBottom(tester, nav: nav, mini: mini, progress: 'ring');
         expect(
@@ -706,7 +707,7 @@ void main() {
 
     testWidgets('every combination builds without overflow', (tester) async {
       for (final nav in AppSettingsModel.navBarStyles) {
-        for (final labels in const <String>['labels', 'icons']) {
+        for (final labels in AppSettingsModel.floatingNavLabelModes) {
           for (final separation in AppSettingsModel.playerSeparations) {
             for (final mini in AppSettingsModel.miniPlayerStyles) {
               await pumpBottom(

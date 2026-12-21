@@ -3111,20 +3111,16 @@ void main() {
       );
     }
 
-    testWidgets('phone: three segments, Floating selected, '
+    testWidgets('phone: two segments, Floating selected, '
         'description under the label', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 2800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceNavBarStyleLabel), findsOneWidget);
       final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments.map((s) => s.value), [
-        'iconOnly',
-        'slim',
-        'capsule',
-      ]);
-      expect(button.selected, {'capsule'});
+      expect(button.segments.map((s) => s.value), ['floating', 'docked']);
+      expect(button.selected, {'floating'});
       expect(
-        find.textContaining(l10n.appearanceNavBarStyleCapsuleSub),
+        find.textContaining(l10n.appearanceNavBarStyleFloatingSub),
         findsOneWidget,
       );
       expect(hideSwitch, findsOneWidget);
@@ -3143,28 +3139,23 @@ void main() {
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
-        navBarStyle: 'iconOnly',
+        navBarStyle: 'docked',
       );
       expect(
-        find.textContaining(l10n.appearanceNavBarStyleIconOnlySub),
+        find.textContaining(l10n.appearanceNavBarStyleDockedSub),
         findsOneWidget,
       );
     });
 
-    for (final (key, label) in <(String, String)>[
-      ('iconOnly', 'Icon Only'),
-      ('slim', 'Slim'),
-    ]) {
-      testWidgets('tapping $label writes $key', (tester) async {
-        setAdaptiveTestViewport(tester, const Size(390, 2400));
-        final c = await pumpAppearance(tester, page: AppearancePage.layout);
-        await tester.tap(
-          find.descendant(of: selector, matching: find.text(label)),
-        );
-        await tester.pump();
-        expect((await stored(tester, c))!.navBarStyle, key);
-      });
-    }
+    testWidgets('tapping Docked writes docked', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2400));
+      final c = await pumpAppearance(tester, page: AppearancePage.layout);
+      await tester.tap(
+        find.descendant(of: selector, matching: find.text('Docked')),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.navBarStyle, 'docked');
+    });
 
     testWidgets('the Hide on Scroll switch writes', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 2400));
@@ -3202,20 +3193,26 @@ void main() {
       });
     }
 
-    testWidgets('phone, capsule and floating: Player Separation is Divider, '
-        'Plate, None with None selected', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2800));
-      await pumpAppearance(tester, page: AppearancePage.layout);
-      expect(find.text(l10n.appearancePlayerSeparationLabel), findsOneWidget);
-      final button = tester.widget<SegmentedButton<String>>(separation);
-      expect(button.segments.map((s) => s.value), ['divider', 'plate', 'none']);
-      expect(button.selected, {'none'});
-    });
+    testWidgets(
+      'phone, Floating nav and mini player: Player Separation is Divider, '
+      'Plate, None with None selected',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(tester, page: AppearancePage.layout);
+        expect(find.text(l10n.appearancePlayerSeparationLabel), findsOneWidget);
+        final button = tester.widget<SegmentedButton<String>>(separation);
+        expect(button.segments.map((s) => s.value), [
+          'divider',
+          'plate',
+          'none',
+        ]);
+        expect(button.selected, {'none'});
+      },
+    );
 
     for (final (name, nav, mini) in <(String, String, String)>[
-      ('Slim', 'slim', 'floating'),
-      ('Icon Only', 'iconOnly', 'floating'),
-      ('Docked mini player', 'capsule', 'docked'),
+      ('Docked nav', 'docked', 'floating'),
+      ('Docked mini player', 'floating', 'docked'),
     ]) {
       testWidgets('$name: Player Separation is absent', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
@@ -3230,57 +3227,57 @@ void main() {
       });
     }
 
-    testWidgets('Compact mini player + capsule: Player Separation shows', (
+    testWidgets('Compact mini player + Floating nav: Player Separation shows', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 2800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
-        navBarStyle: 'capsule',
+        navBarStyle: 'floating',
         miniPlayerStyle: 'compact',
       );
       expect(separation, findsOneWidget);
     });
 
-    testWidgets('capsule: Floating Nav Labels is With Labels, Icons Only with '
-        'With Labels selected, and Compact mini player keeps it', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2800));
-      await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-        miniPlayerStyle: 'compact',
-      );
-      expect(find.text(l10n.appearanceFloatingNavLabelsLabel), findsOneWidget);
-      final button = tester.widget<SegmentedButton<String>>(navLabels);
-      expect(button.segments.map((s) => s.value), ['labels', 'icons']);
-      expect(button.selected, {'labels'});
-    });
-
-    for (final nav in <String>['slim', 'iconOnly']) {
-      testWidgets('$nav: Floating Nav Labels is absent', (tester) async {
+    for (final nav in <String>['floating', 'docked']) {
+      testWidgets('$nav: Nav Bar Labels is Icon Only, Labels, Classic with '
+          'Labels selected', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
         await pumpAppearance(
           tester,
           page: AppearancePage.layout,
           navBarStyle: nav,
+          miniPlayerStyle: 'compact',
         );
-        expect(selector, findsOneWidget);
-        expect(navLabels, findsNothing);
+        expect(
+          find.text(l10n.appearanceFloatingNavLabelsLabel),
+          findsOneWidget,
+        );
+        final button = tester.widget<SegmentedButton<String>>(navLabels);
+        expect(button.segments.map((s) => s.value), [
+          'icons',
+          'labels',
+          'classic',
+        ]);
+        expect(button.selected, {'labels'});
       });
     }
 
-    testWidgets('tapping Icons Only writes icons', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2800));
-      final c = await pumpAppearance(tester, page: AppearancePage.layout);
-      await tester.tap(
-        find.descendant(of: navLabels, matching: find.text('Icons Only')),
-      );
-      await tester.pump();
-      expect((await stored(tester, c))!.floatingNavLabels, 'icons');
-    });
+    for (final (label, key) in <(String, String)>[
+      ('Icon Only', 'icons'),
+      ('Classic', 'classic'),
+    ]) {
+      testWidgets('tapping $label writes $key', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        final c = await pumpAppearance(tester, page: AppearancePage.layout);
+        await tester.tap(
+          find.descendant(of: navLabels, matching: find.text(label)),
+        );
+        await tester.pump();
+        expect((await stored(tester, c))!.floatingNavLabels, key);
+      });
+    }
 
     testWidgets('tapping Plate writes plate', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 2800));

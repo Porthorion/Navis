@@ -13,7 +13,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required NavBarStyle? style,
   String shape = 'rounded',
-  bool iconsOnly = false,
+  String labels = 'labels',
   bool merged = false,
   double textScale = 1.0,
   TextDirection direction = TextDirection.ltr,
@@ -39,7 +39,7 @@ Future<void> _pump(
         bottomNavigationBar: ShellNavBar(
           style: style,
           shape: shape,
-          iconsOnly: iconsOnly,
+          labels: labels,
           merged: merged,
           selectedIndex: 1,
           onSelected: (_) {},
@@ -55,57 +55,77 @@ Future<void> _pump(
 }
 
 void main() {
-  for (final (merged, height) in <(bool, double)>[(false, 52), (true, 48)]) {
-    testWidgets('capsule Icons Only (merged: $merged): $height dp bar, dot, '
-        'no labels, labels kept as semantics', (tester) async {
-      final handle = tester.ensureSemantics();
-      await _pump(
-        tester,
-        style: NavBarStyle.capsule,
-        iconsOnly: true,
-        merged: merged,
-      );
-      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysHide);
-      expect(bar.height, height);
-      expect(tester.getSize(find.byType(NavigationBar)).height, height);
-      // The selected tab carries the dot.
-      expect(
-        find.byKey(const ValueKey<String>('navIconOnlyDot')),
-        findsOneWidget,
-      );
-      for (final l in _labels) {
-        expect(find.bySemanticsLabel(RegExp(l)), findsWidgets);
-      }
-      handle.dispose();
-    });
+  for (final style in NavBarStyle.values) {
+    for (final (merged, height) in <(bool, double)>[
+      if (style == NavBarStyle.floating) (false, 52) else (false, 48),
+      if (style == NavBarStyle.floating) (true, 48),
+    ]) {
+      testWidgets('${style.name} Icon Only (merged: $merged): $height dp bar, '
+          'dot, no labels, labels kept as semantics', (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pump(tester, style: style, labels: 'icons', merged: merged);
+        final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+        expect(
+          bar.labelBehavior,
+          NavigationDestinationLabelBehavior.alwaysHide,
+        );
+        expect(bar.height, height);
+        // Docked carries the system inset itself.
+        expect(
+          tester.getSize(find.byType(NavigationBar)).height,
+          style == NavBarStyle.floating ? height : height + 24,
+        );
+        // The selected tab carries the dot.
+        expect(
+          find.byKey(const ValueKey<String>('navIconOnlyDot')),
+          findsOneWidget,
+        );
+        for (final l in _labels) {
+          expect(find.bySemanticsLabel(RegExp(l)), findsWidgets);
+        }
+        handle.dispose();
+      });
+    }
   }
 
-  for (final (style, behavior, height)
-      in <(NavBarStyle, NavigationDestinationLabelBehavior, double)>[
+  for (final (style, mode, behavior, height)
+      in <(NavBarStyle, String, NavigationDestinationLabelBehavior, double)>[
         (
-          NavBarStyle.iconOnly,
-          NavigationDestinationLabelBehavior.alwaysHide,
-          48,
+          NavBarStyle.docked,
+          'labels',
+          NavigationDestinationLabelBehavior.alwaysShow,
+          56,
         ),
-        (NavBarStyle.slim, NavigationDestinationLabelBehavior.alwaysShow, 64),
         (
-          NavBarStyle.capsule,
+          NavBarStyle.docked,
+          'classic',
+          NavigationDestinationLabelBehavior.onlyShowSelected,
+          56,
+        ),
+        (
+          NavBarStyle.floating,
+          'labels',
           NavigationDestinationLabelBehavior.alwaysShow,
           64,
         ),
+        (
+          NavBarStyle.floating,
+          'classic',
+          NavigationDestinationLabelBehavior.onlyShowSelected,
+          64,
+        ),
       ]) {
-    testWidgets('$style: one NavigationBar, $behavior, slot at 24 inset', (
-      tester,
-    ) async {
-      await _pump(tester, style: style);
+    testWidgets('${style.name} $mode: one NavigationBar, $behavior, '
+        'slot at 24 inset', (tester) async {
+      await _pump(tester, style: style, labels: mode);
       expect(find.byType(NavigationBar), findsOneWidget);
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
       expect(bar.labelBehavior, behavior);
-      // Full-width bars carry the system inset themselves.
+      expect(bar.height, height);
+      // Docked carries the system inset itself.
       expect(
         tester.getSize(find.byType(NavigationBar)).height,
-        style == NavBarStyle.capsule ? height : height + 24,
+        style == NavBarStyle.floating ? height : height + 24,
       );
       // The scaffold's measured bar is the geometry's slot.
       expect(
@@ -114,38 +134,68 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey<String>('navIconOnlyDot')),
-        style == NavBarStyle.iconOnly ? findsOneWidget : findsNothing,
+        findsNothing,
       );
-      // Slim and Capsule label every tab; Icon Only keeps the name as a tooltip.
-      if (style != NavBarStyle.iconOnly) {
+      if (mode == 'labels') {
         for (final l in _labels) {
           expect(find.text(l), findsOneWidget);
         }
       } else {
-        expect(find.byType(Tooltip), findsNWidgets(_labels.length));
+        // Classic: only the current page shows its label; the others are
+        // faded out (kept for semantics).
+        double opacityOf(String l) => tester
+            .widget<FadeTransition>(
+              find
+                  .ancestor(
+                    of: find.text(l),
+                    matching: find.byType(FadeTransition),
+                  )
+                  .first,
+            )
+            .opacity
+            .value;
+        expect(opacityOf('Mix'), 1);
+        for (final l in _labels.where((l) => l != 'Mix')) {
+          expect(opacityOf(l), 0, reason: l);
+        }
       }
     });
   }
 
-  testWidgets('capsule floats 12 from the sides and 8 + inset above the edge', (
-    tester,
-  ) async {
-    await _pump(tester, style: NavBarStyle.capsule);
-    final r = tester.getRect(find.byType(NavigationBar));
-    expect(r.left, 12);
-    expect(r.right, 360 - 12);
-    expect(r.bottom, 800 - 8 - 24);
-    expect(r.height, 64);
-  });
+  testWidgets(
+    'Floating floats 12 from the sides and 8 + inset above the edge',
+    (tester) async {
+      await _pump(tester, style: NavBarStyle.floating);
+      final r = tester.getRect(find.byType(NavigationBar));
+      expect(r.left, 12);
+      expect(r.right, 360 - 12);
+      expect(r.bottom, 800 - 8 - 24);
+      expect(r.height, 64);
+    },
+  );
 
-  testWidgets('slim and icon only are full width and end under the inset', (
+  testWidgets('Docked is full width, ends under the inset, has no line', (
     tester,
   ) async {
-    for (final style in <NavBarStyle>[NavBarStyle.slim, NavBarStyle.iconOnly]) {
-      await _pump(tester, style: style);
+    for (final mode in <String>['labels', 'classic', 'icons']) {
+      await _pump(tester, style: NavBarStyle.docked, labels: mode);
       final r = tester.getRect(find.byType(NavigationBar));
       expect((r.left, r.right), (0.0, 360.0));
-      expect(r.bottom, 800, reason: '$style');
+      expect(r.bottom, 800, reason: mode);
+      // No separation line on the top edge (the old Slim hairline).
+      expect(
+        find.descendant(
+          of: find.byType(ShellNavBar),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).border != null,
+          ),
+        ),
+        findsNothing,
+        reason: mode,
+      );
     }
   });
 
@@ -162,37 +212,45 @@ void main() {
     },
   );
 
-  for (final scale in <double>[1.0, 1.3]) {
-    testWidgets('capsule at 360 dp, text x$scale: all labels, no overflow', (
-      tester,
-    ) async {
-      await _pump(tester, style: NavBarStyle.capsule, textScale: scale);
-      expect(tester.takeException(), isNull);
-      final bar = tester.getRect(find.byType(NavigationBar));
-      for (final l in _labels) {
-        // The glyph boxes, not the Text widget: the selected label's box is
-        // stretched to its slot.
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text(l), matching: find.byType(RichText)),
-        );
-        for (final box in paragraph.getBoxesForSelection(
-          TextSelection(baseOffset: 0, extentOffset: l.length),
-        )) {
-          final r = box.toRect().shift(paragraph.localToGlobal(Offset.zero));
-          expect(
-            bar.contains(r.topLeft) && bar.contains(r.bottomRight),
-            isTrue,
-            reason: '$l $r in $bar',
-          );
-        }
+  for (final style in NavBarStyle.values) {
+    for (final mode in <String>['labels', 'classic']) {
+      for (final scale in <double>[1.0, 1.3]) {
+        testWidgets('${style.name} $mode at 360 dp, text x$scale: no '
+            'overflow, labels inside the bar', (tester) async {
+          await _pump(tester, style: style, labels: mode, textScale: scale);
+          expect(tester.takeException(), isNull);
+          final bar = tester.getRect(find.byType(NavigationBar));
+          for (final l in mode == 'classic' ? <String>['Mix'] : _labels) {
+            // The glyph boxes, not the Text widget: the selected label's box
+            // is stretched to its slot.
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.text(l),
+                matching: find.byType(RichText),
+              ),
+            );
+            for (final box in paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: l.length),
+            )) {
+              final r = box.toRect().shift(
+                paragraph.localToGlobal(Offset.zero),
+              );
+              expect(
+                bar.contains(r.topLeft) && bar.contains(r.bottomRight),
+                isTrue,
+                reason: '$l $r in $bar',
+              );
+            }
+          }
+        });
       }
-    });
+    }
   }
 
   testWidgets('RTL mirrors the tab order', (tester) async {
     await _pump(
       tester,
-      style: NavBarStyle.capsule,
+      style: NavBarStyle.floating,
       direction: TextDirection.rtl,
     );
     expect(
@@ -201,13 +259,13 @@ void main() {
     );
   });
 
-  testWidgets('capsule corners follow Floating Shape', (tester) async {
+  testWidgets('Floating corners follow Floating Shape', (tester) async {
     for (final (shape, radius) in <(String, double)>[
       ('square', 8),
       ('rounded', 16),
       ('circle', 32),
     ]) {
-      await _pump(tester, style: NavBarStyle.capsule, shape: shape);
+      await _pump(tester, style: NavBarStyle.floating, shape: shape);
       final card = tester.widget<Material>(
         find
             .descendant(
@@ -225,17 +283,20 @@ void main() {
   });
 
   for (final style in NavBarStyle.values) {
-    testWidgets('${style.name} golden', (tester) async {
-      await _pump(
-        tester,
-        style: style,
-        size: const Size(390, 140),
-        bottomInset: 0,
-      );
-      await expectLater(
-        find.byType(Scaffold),
-        matchesGoldenFile('goldens/shell_nav_bar_${style.name}.png'),
-      );
-    });
+    for (final mode in <String>['icons', 'labels', 'classic']) {
+      testWidgets('${style.name} $mode golden', (tester) async {
+        await _pump(
+          tester,
+          style: style,
+          labels: mode,
+          size: const Size(390, 140),
+          bottomInset: 0,
+        );
+        await expectLater(
+          find.byType(Scaffold),
+          matchesGoldenFile('goldens/shell_nav_bar_${style.name}_$mode.png'),
+        );
+      });
+    }
   }
 }

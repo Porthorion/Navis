@@ -1,5 +1,5 @@
 // Android 3-button navigation: a page-colour band behind the system buttons
-// under the Floating Capsule (#1406). Gesture navigation keeps no band.
+// under the Floating bar (#1406). Gesture navigation keeps no band.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
@@ -128,8 +128,8 @@ void main() {
     expect(find.byKey(_bandKey), findsNothing);
   });
 
-  for (final style in ['slim', 'iconOnly']) {
-    testDockApp('3-button, $style bar shown: it covers the band', (
+  for (final labels in ['labels', 'icons']) {
+    testDockApp('3-button, Docked $labels bar shown: it covers the band', (
       tester,
     ) async {
       await pumpDockShell(
@@ -137,7 +137,8 @@ void main() {
         _phone,
         padding: const EdgeInsets.only(bottom: 48),
         gestureBottom: 48,
-        navStyle: style,
+        navStyle: 'docked',
+        navLabels: labels,
         playback: null,
       );
       final band = tester.getRect(find.byKey(_bandKey));
@@ -196,7 +197,7 @@ void main() {
       matching: find.byType(ColoredBox),
     );
 
-    for (final navStyle in ['slim', 'iconOnly', 'capsule']) {
+    for (final navStyle in ['docked', 'floating']) {
       testDockApp('$navStyle: band holds while the bar is tucked', (
         tester,
       ) async {

@@ -16,7 +16,9 @@ import '../../helpers/dock_shell_harness.dart';
 
 const _phone = Size(390, 844);
 const _homeBar = EdgeInsets.only(bottom: 34);
-const _navStyles = ['capsule', 'slim', 'iconOnly'];
+
+/// The bar under the strip: 'dockedIcons' is Docked with Icon Only labels.
+const _navStyles = ['floating', 'docked', 'dockedIcons'];
 
 Finder _strip() => find
     .ancestor(
@@ -51,11 +53,11 @@ Future<ProviderContainer> _pump(
   padding: padding,
   gestureBottom: gestureBottom,
   style: 'docked',
-  navStyle: nav,
+  navStyle: nav == 'floating' ? 'floating' : 'docked',
   hideOnScroll: hideOnScroll,
   accessibleNavigation: accessibleNavigation,
   keyboard: keyboard,
-  navLabels: navLabels,
+  navLabels: nav == 'dockedIcons' ? 'icons' : navLabels,
 );
 
 /// A pushed full-page list; returns its ListView.
@@ -310,7 +312,7 @@ void main() {
   testDockApp('capsule + Icons Only: a 52 dp capsule under the strip', (
     tester,
   ) async {
-    await _pump(tester, 'capsule', navLabels: 'icons');
+    await _pump(tester, 'floating', navLabels: 'icons');
     expect(tester.getSize(find.byType(NavigationBar)).height, 52);
     expect(_stripRect(tester).bottom, _nav(tester).top);
     expect(_stripRect(tester).width, 390);

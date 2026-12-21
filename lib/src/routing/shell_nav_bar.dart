@@ -4,18 +4,18 @@ import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
 /// The shell's bottom navigation: Material's [NavigationBar] (semantics, focus
-/// order, keys) in one of the three [NavBarStyle]s. A null [style] is the
-/// bottom-nav tablet bar, unchanged: the Material default size, only the
-/// selected label.
+/// order, keys) in one of the two [NavBarStyle]s and one of three label modes.
+/// A null [style] is the bottom-nav tablet bar, unchanged: the Material default
+/// size, only the selected label.
 ///
 /// The bar's own height is the style's `slotHeight` (it adds the system
-/// bottom inset itself, or the capsule does), so the scaffold's measured bar
-/// height is the one number the page, the sheet and the notices follow.
+/// bottom inset itself, or the floating bar does), so the scaffold's measured
+/// bar height is the one number the page, the sheet and the notices follow.
 class ShellNavBar extends StatelessWidget {
   const new({
     required this.style,
     required this.shape,
-    this.iconsOnly = false,
+    this.labels = 'labels',
     this.merged = false,
     required this.selectedIndex,
     required this.destinations,
@@ -25,11 +25,13 @@ class ShellNavBar extends StatelessWidget {
 
   final NavBarStyle? style;
 
-  /// Floating Shape key: the capsule's corners.
+  /// Floating Shape key: the floating bar's corners.
   final String shape;
 
-  /// The capsule's Icons Only label mode ([NavBarStyle.iconOnly] always is).
-  final bool iconsOnly;
+  /// One of `AppSettingsModel.floatingNavLabelModes`: `labels` under every
+  /// icon, `icons` for icons with a dot, `classic` for a label under the
+  /// current page only.
+  final String labels;
 
   /// Drawn as the nav row of the merged object (see [navBarGeometry]).
   final bool merged;
@@ -55,20 +57,16 @@ class ShellNavBar extends StatelessWidget {
         destinations: destinations,
       );
     }
-    final noLabels =
-        style == NavBarStyle.iconOnly ||
-        (style == NavBarStyle.capsule && iconsOnly);
-    final geometry = navBarGeometry(
-      style,
-      iconsOnly: iconsOnly,
-      merged: merged,
-    );
+    final noLabels = labels == 'icons';
+    final geometry = navBarGeometry(style, iconsOnly: noLabels, merged: merged);
     final bar = NavigationBar(
       animationDuration: motion,
       height: geometry.barHeight,
       selectedIndex: selectedIndex,
       labelBehavior: noLabels
           ? NavigationDestinationLabelBehavior.alwaysHide
+          : labels == 'classic'
+          ? NavigationDestinationLabelBehavior.onlyShowSelected
           : NavigationDestinationLabelBehavior.alwaysShow,
       onDestinationSelected: onSelected,
       destinations: noLabels
@@ -82,21 +80,7 @@ class ShellNavBar extends StatelessWidget {
             ]
           : destinations,
     );
-    if (style == NavBarStyle.slim) {
-      return DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant
-                  .withValues(alpha: 0.5),
-            ),
-          ),
-        ),
-        child: bar,
-      );
-    }
-    if (style == NavBarStyle.iconOnly) return bar;
+    if (style == NavBarStyle.docked) return bar;
     final padding = MediaQuery.paddingOf(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -107,7 +91,7 @@ class ShellNavBar extends StatelessWidget {
       ),
       child: MiniDockCard(
         radius: navCapsuleRadius(shape, geometry.barHeight),
-        // The capsule clears the system inset itself, not the bar inside.
+        // The floating bar clears the system inset itself, not the bar inside.
         child: MediaQuery.removePadding(
           context: context,
           removeBottom: true,

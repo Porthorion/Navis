@@ -181,14 +181,12 @@ void main() {
         required bool desktop,
         bool? phoneNav,
         bool? playerMerge,
-        bool? capsuleNav,
       }) => settingsSearchEntries(
         [appearance],
         _l10n,
         touchDock: touchDock,
         phoneNav: phoneNav ?? touchDock,
         playerMerge: playerMerge ?? phoneNav ?? touchDock,
-        capsuleNav: capsuleNav ?? phoneNav ?? touchDock,
         desktop: desktop,
       ).map((e) => e.item).toSet();
       final phone = items(touchDock: true, desktop: false);
@@ -202,7 +200,7 @@ void main() {
       );
       expect(phone, contains(SettingsSearchItem.floatingNavLabels));
       expect(
-        items(touchDock: true, desktop: false, capsuleNav: false),
+        items(touchDock: true, desktop: false, phoneNav: false),
         isNot(contains(SettingsSearchItem.floatingNavLabels)),
       );
       expect(phone, isNot(contains(SettingsSearchItem.lyricsModeStyle)));

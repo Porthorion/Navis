@@ -37,7 +37,7 @@ double _padBottom(WidgetTester tester) =>
 /// The phone capsule's slot over a [gesture] inset: the bar the page runs
 /// behind, on top of the dock slot.
 double _capsule(double gesture) =>
-    navBarGeometry(NavBarStyle.capsule, gestureInset: gesture).slotHeight;
+    navBarGeometry(NavBarStyle.floating, gestureInset: gesture).slotHeight;
 
 double _slot(
   String style, {
@@ -53,7 +53,7 @@ double _slot(
 
 /// Floating + the capsule is ONE merged object (#1325): the tests about the
 /// floating card on its own run it over the slim bar, the two-object split.
-String _splitNav(String style) => style == 'docked' ? 'capsule' : 'slim';
+String _splitNav(String style) => style == 'docked' ? 'floating' : 'docked';
 
 Matcher _near(Rect r) => isA<Rect>().having(
   (x) =>
@@ -405,7 +405,7 @@ void main() {
         t.getSize(find.byType(ShellNavBar)).height;
     // The capsule merges the floating card into its own object (#1325).
     double dockSlot(NavBarStyle s) =>
-        _slot('floating', merged: s == NavBarStyle.capsule);
+        _slot('floating', merged: s == NavBarStyle.floating);
 
     for (final style in NavBarStyle.values) {
       _testApp('${style.name}: one bar of the geometry height, page reads '
@@ -467,7 +467,7 @@ void main() {
         // The merged capsule object wins: the card clears it plus the gap.
         expect(
           frame.bottom,
-          style == NavBarStyle.capsule
+          style == NavBarStyle.floating
               ? navSlot(tester) + dockSlot(style) + 8
               : g.bottom + navSlot(tester),
         );
@@ -477,7 +477,7 @@ void main() {
     _testApp('tablet portrait keeps the bottom bar: page ends above it', (
       tester,
     ) async {
-      await _pump(tester, const Size(700, 1000), navStyle: 'slim');
+      await _pump(tester, const Size(700, 1000), navStyle: 'docked');
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
       expect(
         bar.labelBehavior,
@@ -496,7 +496,9 @@ void main() {
     bool hidden(WidgetTester t) => navTop(t) >= screen - 0.5;
     bool shown(WidgetTester t) =>
         navTop(t) <=
-        screen - navBarGeometry(NavBarStyle.iconOnly).slotHeight + 0.5;
+        screen -
+            navBarGeometry(NavBarStyle.docked, iconsOnly: true).slotHeight +
+            0.5;
     // The nearest IgnorePointer / ExcludeSemantics above the bar is the
     // reveal's.
     bool ignored(WidgetTester t) => t
@@ -626,7 +628,7 @@ void main() {
         tester,
         phone,
         padding: homeBar,
-        navStyle: 'slim',
+        navStyle: 'docked',
         hideOnScroll: true,
       );
       final list = await probe(tester);
@@ -642,7 +644,7 @@ void main() {
     });
 
     // #1388: the page-colour halo follows the unmerged card, not stays behind.
-    for (final nav in ['slim']) {
+    for (final nav in ['docked']) {
       for (final style in ['compact', 'floating']) {
         _testApp('$style + $nav: the halo drops with the card', (tester) async {
           await _pump(
@@ -960,7 +962,7 @@ void main() {
           tester,
           phone,
           padding: homeBar,
-          navStyle: 'slim',
+          navStyle: 'docked',
         );
         final veil = find.byKey(_veilKey);
         expect(veil, findsOneWidget);
@@ -1053,7 +1055,7 @@ void main() {
     _testApp('the slot absorbs, the halo above the card does not', (
       tester,
     ) async {
-      await _pump(tester, phone, padding: homeBar, navStyle: 'slim');
+      await _pump(tester, phone, padding: homeBar, navStyle: 'docked');
       final taps = <int>[];
       await _pushProbe(tester, taps: taps);
       final card = tester.getRect(find.byType(MiniDockCard).first);
@@ -1197,7 +1199,7 @@ void main() {
           tester,
           phone,
           padding: homeBar,
-          navStyle: 'slim',
+          navStyle: 'docked',
         );
         final taps = <int>[];
         await _pushProbe(tester, taps: taps);

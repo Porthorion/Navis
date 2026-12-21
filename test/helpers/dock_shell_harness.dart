@@ -111,7 +111,7 @@ List<Override> dockOverrides(
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
   String miniPlayerStyle = 'floating',
-  String navBarStyle = 'capsule',
+  String navBarStyle = 'floating',
   bool navHideOnScroll = false,
   String playerSeparation = 'none',
   String navLabels = 'labels',
@@ -207,7 +207,7 @@ Future<ProviderContainer> pumpDockShell(
   double keyboard = 0,
   PlaybackSnapshot? playback = dockPlaying,
   String style = 'floating',
-  String navStyle = 'capsule',
+  String navStyle = 'floating',
   bool desktopRuntime = false,
   bool reduceMotion = false,
   bool accessibleNavigation = false,

@@ -16,7 +16,6 @@ List<SettingsSearchEntry> _entries(
   bool touchDock = true,
   bool phoneNav = true,
   bool playerMerge = true,
-  bool capsuleNav = true,
   bool desktop = false,
   bool mobileData = true,
   bool casting = true,
@@ -42,7 +41,6 @@ List<SettingsSearchEntry> _entries(
   touchDock: touchDock,
   phoneNav: phoneNav,
   playerMerge: playerMerge,
-  capsuleNav: capsuleNav,
   desktop: desktop,
   mobileData: mobileData,
   casting: casting,
@@ -126,15 +124,15 @@ void main() {
     );
   });
 
-  test('Floating Nav Labels is found only on the capsule nav', () {
+  test('Nav Bar Labels is found on phone navs only', () {
     expect(
-      searchSettings('icons only', _entries(_phone)).map((h) => h.entry.item),
+      searchSettings('classic', _entries(_phone)).map((h) => h.entry.item),
       contains(SettingsSearchItem.floatingNavLabels),
     );
     expect(
       searchSettings(
-        'floating nav labels',
-        _entries(_phone, capsuleNav: false),
+        'nav bar labels',
+        _entries(_phone, phoneNav: false),
       ).where((h) => h.entry.item == SettingsSearchItem.floatingNavLabels),
       isEmpty,
     );

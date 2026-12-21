@@ -1157,7 +1157,7 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  /// Targeted update for the Floating Capsule nav's label mode.
+  /// Targeted update for the phone nav bar's label mode.
   Future<void> updateFloatingNavLabels(String labels) {
     return _writeSettings(
       AppSettingsTableCompanion(floatingNavLabels: Value(labels)),

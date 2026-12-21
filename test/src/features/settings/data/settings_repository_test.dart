@@ -138,17 +138,17 @@ void main() {
           await dao.updateMiniPlayerStyle(key);
           expect((await repository.getSettings()).miniPlayerStyle, read);
         }
-        // Nav bar style: stored, read back, unknown reads as the capsule.
-        expect(initial.navBarStyle, 'capsule');
+        // Nav bar style: stored, read back, unknown reads as Floating.
+        expect(initial.navBarStyle, 'floating');
         expect(initial.navHideOnScroll, isFalse);
-        expect(AppSettingsModel.navBarStyles.first, 'capsule');
-        await dao.updateNavBarStyle('iconOnly');
+        expect(AppSettingsModel.navBarStyles.first, 'floating');
+        await dao.updateNavBarStyle('docked');
         await dao.updateNavHideOnScroll(true);
         final nav = await repository.getSettings();
-        expect(nav.navBarStyle, 'iconOnly');
+        expect(nav.navBarStyle, 'docked');
         expect(nav.navHideOnScroll, isTrue);
         await dao.updateNavBarStyle('hexagon');
-        expect((await repository.getSettings()).navBarStyle, 'capsule');
+        expect((await repository.getSettings()).navBarStyle, 'floating');
         // Player separation: stored, read back, unknown reads as None.
         expect(initial.playerSeparation, 'none');
         expect(AppSettingsModel.playerSeparations, [
@@ -160,9 +160,15 @@ void main() {
         expect((await repository.getSettings()).playerSeparation, 'plate');
         await dao.updatePlayerSeparation('glow');
         expect((await repository.getSettings()).playerSeparation, 'none');
-        // Floating nav labels: stored, read back, unknown reads as labels.
+        // Nav bar labels: stored, read back, unknown reads as labels.
         expect(initial.floatingNavLabels, 'labels');
-        expect(AppSettingsModel.floatingNavLabelModes, ['labels', 'icons']);
+        expect(AppSettingsModel.floatingNavLabelModes, [
+          'labels',
+          'icons',
+          'classic',
+        ]);
+        await dao.updateFloatingNavLabels('classic');
+        expect((await repository.getSettings()).floatingNavLabels, 'classic');
         await dao.updateFloatingNavLabels('icons');
         expect((await repository.getSettings()).floatingNavLabels, 'icons');
         await dao.updateFloatingNavLabels('words');
@@ -275,7 +281,7 @@ void main() {
       final initial = await repository.getSettings();
       await dao.updateNowPlayingLayout('classic');
       await dao.updateMiniPlayerStyle('compact');
-      await dao.updateNavBarStyle('slim');
+      await dao.updateNavBarStyle('docked');
       await dao.updateMiniPlayerProgress('coverRing');
       await dao.updateDesktopSidePanel(open: true, tab: 'info');
       await dao.updateDesktopSidePanelStyle('floating');
@@ -288,7 +294,7 @@ void main() {
       expect(stored.fastSeekingEnabled, isFalse);
       expect(stored.nowPlayingLayout, 'classic');
       expect(stored.miniPlayerStyle, 'compact');
-      expect(stored.navBarStyle, 'slim');
+      expect(stored.navBarStyle, 'docked');
       expect(stored.miniPlayerProgress, 'coverRing');
       expect(stored.desktopSidePanelOpen, isTrue);
       expect(stored.desktopSidePanelTab, 'info');

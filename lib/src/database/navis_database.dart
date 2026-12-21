@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 136;
+  static const currentSchemaVersion = 137;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -497,6 +497,7 @@ class NavisDatabase extends _$NavisDatabase {
       from133To134,
       from134To135,
       from135To136,
+      from136To137,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -910,6 +911,26 @@ class NavisDatabase extends _$NavisDatabase {
         await migrator.addColumn(appSettingsTable, column);
       }
     }
+  }
+
+  /// Nav Bar Style x Labels (#1418): the three styles become Floating or
+  /// Docked plus a label mode. Capsule keeps its label mode; Slim becomes
+  /// Docked with Labels and Icon Only becomes Docked with Icon Only. Unknown
+  /// values are left as they are (the reader falls back); re-running changes
+  /// nothing, as no rewritten value matches again.
+  Future<void> from136To137(Migrator migrator) async {
+    await customStatement(
+      "UPDATE app_settings SET nav_bar_style = 'floating' "
+      "WHERE nav_bar_style = 'capsule'",
+    );
+    await customStatement(
+      "UPDATE app_settings SET nav_bar_style = 'docked', "
+      "floating_nav_labels = 'labels' WHERE nav_bar_style = 'slim'",
+    );
+    await customStatement(
+      "UPDATE app_settings SET nav_bar_style = 'docked', "
+      "floating_nav_labels = 'icons' WHERE nav_bar_style = 'iconOnly'",
+    );
   }
 
   /// Search ranking by Deezer popularity (`deezer.searchRanking`) is on by

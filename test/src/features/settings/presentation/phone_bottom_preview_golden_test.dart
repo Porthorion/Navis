@@ -18,63 +18,64 @@ import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
 /// #1405: the Navigation / Mini Player stage in the pinned preview band, one
-/// cell per main combination of Nav Bar Style, Floating Nav Labels, Player
-/// Separation and Mini Player Style. The bundled Inter and the SDK's icon font are loaded, so the labels and
-/// icons read (the default test font is Ahem blocks); shadows are drawn.
+/// cell per main combination of Nav Bar Style, Nav Bar Labels, Player
+/// Separation and Mini Player Style (all six Style x Labels pairs). The bundled
+/// Inter and the SDK's icon font are loaded, so the labels and icons read (the
+/// default test font is Ahem blocks); shadows are drawn.
 const _combos =
     <({String name, String nav, String labels, String sep, String mini})>[
       (
-        name: 'capsule-labels-divider-floating',
-        nav: 'capsule',
+        name: 'floating-labels-divider-floating',
+        nav: 'floating',
         labels: 'labels',
         sep: 'divider',
         mini: 'floating',
       ),
       (
-        name: 'capsule-icons-plate-compact',
-        nav: 'capsule',
+        name: 'floating-icons-plate-compact',
+        nav: 'floating',
         labels: 'icons',
         sep: 'plate',
         mini: 'compact',
       ),
       (
-        name: 'capsule-labels-none-floating',
-        nav: 'capsule',
+        name: 'floating-classic-none-floating',
+        nav: 'floating',
+        labels: 'classic',
+        sep: 'none',
+        mini: 'floating',
+      ),
+      (
+        name: 'docked-labels-floating',
+        nav: 'docked',
         labels: 'labels',
         sep: 'none',
         mini: 'floating',
       ),
       (
-        name: 'slim-floating',
-        nav: 'slim',
-        labels: 'labels',
-        sep: 'none',
-        mini: 'floating',
-      ),
-      (
-        name: 'iconOnly-compact',
-        nav: 'iconOnly',
-        labels: 'labels',
+        name: 'docked-icons-compact',
+        nav: 'docked',
+        labels: 'icons',
         sep: 'none',
         mini: 'compact',
       ),
       (
-        name: 'slim-docked',
-        nav: 'slim',
+        name: 'docked-classic-docked',
+        nav: 'docked',
+        labels: 'classic',
+        sep: 'none',
+        mini: 'docked',
+      ),
+      (
+        name: 'docked-labels-docked',
+        nav: 'docked',
         labels: 'labels',
         sep: 'none',
         mini: 'docked',
       ),
       (
-        name: 'iconOnly-docked',
-        nav: 'iconOnly',
-        labels: 'labels',
-        sep: 'none',
-        mini: 'docked',
-      ),
-      (
-        name: 'capsule-docked',
-        nav: 'capsule',
+        name: 'floating-labels-docked',
+        nav: 'floating',
         labels: 'labels',
         sep: 'none',
         mini: 'docked',

@@ -5381,7 +5381,9 @@ void main() {
           if (!hasSettings && !desktop)
             appSettingsProvider.overrideWithValue(
               AsyncData(
-                const AppSettingsModel.defaults().copyWith(navBarStyle: 'slim'),
+                const AppSettingsModel.defaults().copyWith(
+                  navBarStyle: 'docked',
+                ),
               ),
             ),
           ...extra,
@@ -5528,7 +5530,7 @@ void main() {
         final reserve = find.byKey(const ValueKey('bottomNavPlayerReserve'));
         final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
         expect(tester.getSize(reserve).height, 0);
-        expect(snPageInset(tester), snSlimSlot);
+        expect(snPageInset(tester), snDockedSlot);
         expect(host, findsNothing);
 
         await startPlayback(tester, playing);
@@ -5576,7 +5578,7 @@ void main() {
         expect(host, findsNothing);
         await tester.pumpAndSettle();
         expect(tester.getSize(reserve).height, 0);
-        expect(snPageInset(tester), snSlimSlot);
+        expect(snPageInset(tester), snDockedSlot);
       });
 
       testWidgets(
@@ -5616,7 +5618,7 @@ void main() {
         final styles = StreamController<AppSettingsModel>();
         addTearDown(styles.close);
         final base = const AppSettingsModel.defaults().copyWith(
-          navBarStyle: 'slim',
+          navBarStyle: 'docked',
         );
         styles.add(base.copyWith(miniPlayerStyle: 'floating'));
         await pumpShell(

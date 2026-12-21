@@ -238,8 +238,8 @@ class _PerformanceModeOption extends ConsumerWidget {
   }
 }
 
-/// Nav Bar Style: Icon Only, Slim or Floating. The sub-line is the
-/// selected style's description.
+/// Nav Bar Style: Floating or Docked. The sub-line is the selected style's
+/// description.
 class _NavBarStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -250,9 +250,8 @@ class _NavBarStyleOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final sub = switch (value) {
-      'iconOnly' => l10n.appearanceNavBarStyleIconOnlySub,
-      'slim' => l10n.appearanceNavBarStyleSlimSub,
-      _ => l10n.appearanceNavBarStyleCapsuleSub,
+      'docked' => l10n.appearanceNavBarStyleDockedSub,
+      _ => l10n.appearanceNavBarStyleFloatingSub,
     };
     return AppearanceChoiceSection(
       title: l10n.appearanceNavBarStyleLabel,
@@ -262,11 +261,10 @@ class _NavBarStyleOption extends StatelessWidget {
         selectorKey: const ValueKey<String>('navBarStyleSelector'),
         value: AppSettingsModel.navBarStyles.contains(value)
             ? value
-            : 'capsule',
+            : 'floating',
         segments: <(String, String, Widget?)>[
-          ('iconOnly', l10n.appearanceNavBarStyleIconOnly, null),
-          ('slim', l10n.appearanceNavBarStyleSlim, null),
-          ('capsule', l10n.appearanceNavBarStyleCapsule, null),
+          ('floating', l10n.appearanceNavBarStyleFloating, null),
+          ('docked', l10n.appearanceNavBarStyleDocked, null),
         ],
         onChanged: onChanged,
       ),
@@ -274,7 +272,7 @@ class _NavBarStyleOption extends StatelessWidget {
   }
 }
 
-/// Floating Nav Labels: the capsule's tabs with labels, or icons only.
+/// Nav Bar Labels (both styles): Icon Only, Labels or Classic.
 class _FloatingNavLabelsOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -294,8 +292,9 @@ class _FloatingNavLabelsOption extends StatelessWidget {
             ? value
             : 'labels',
         segments: <(String, String, Widget?)>[
-          ('labels', l10n.appearanceFloatingNavLabelsLabels, null),
           ('icons', l10n.appearanceFloatingNavLabelsIcons, null),
+          ('labels', l10n.appearanceFloatingNavLabelsLabels, null),
+          ('classic', l10n.appearanceFloatingNavLabelsClassic, null),
         ],
         onChanged: onChanged,
       ),
@@ -1133,36 +1132,28 @@ class _AppearancePageBody extends ConsumerWidget {
               child: _NavBarStyleOption(
                 value: ref.watch(
                   appSettingsProvider.select(
-                    (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                    (s) => s.asData?.value.navBarStyle ?? 'floating',
                   ),
                 ),
                 onChanged: dao.updateNavBarStyle,
               ),
             ),
-            if (showsFloatingNavLabelsRow(
-              context,
-              navBarStyle: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
-                ),
-              ),
-            ))
-              SettingsSearchTarget(
-                item: SettingsSearchItem.floatingNavLabels,
-                child: _FloatingNavLabelsOption(
-                  value: ref.watch(
-                    appSettingsProvider.select(
-                      (s) => s.asData?.value.floatingNavLabels ?? 'labels',
-                    ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.floatingNavLabels,
+              child: _FloatingNavLabelsOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.floatingNavLabels ?? 'labels',
                   ),
-                  onChanged: dao.updateFloatingNavLabels,
                 ),
+                onChanged: dao.updateFloatingNavLabels,
               ),
+            ),
             if (showsPlayerSeparationRow(
               context,
               navBarStyle: ref.watch(
                 appSettingsProvider.select(
-                  (s) => s.asData?.value.navBarStyle ?? 'capsule',
+                  (s) => s.asData?.value.navBarStyle ?? 'floating',
                 ),
               ),
               miniPlayerStyle: ref.watch(
