@@ -2158,6 +2158,7 @@ class DownloadService {
               .hasUnverifiedContainerPaths())) {
         continue;
       }
+      if (_stopped || _disposed) return; // the await above may outlive us
       final notBefore = _retryNotBefore[item.id];
       if (notBefore != null && notBefore.isAfter(now)) {
         if (nextRetry == null || notBefore.isBefore(nextRetry)) {
