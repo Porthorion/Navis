@@ -28,6 +28,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -6223,6 +6224,7 @@ void main() {
       Duration lastPlayedAgo = const Duration(hours: 3),
       TextDirection? direction,
       NavisShapeData? shape,
+      Widget Function(BuildContext, Widget)? wrapHome,
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
@@ -6230,10 +6232,12 @@ void main() {
         database: database,
         lastPlayedAgo: lastPlayedAgo,
         shape: shape,
-        wrapHome: direction == null
-            ? null
-            : (context, home) =>
-                  Directionality(textDirection: direction, child: home),
+        wrapHome:
+            wrapHome ??
+            (direction == null
+                ? null
+                : (context, home) =>
+                      Directionality(textDirection: direction, child: home)),
         appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
           homeSectionOrder: order,
           homeSectionsHidden: _hiddenExcept(order),
@@ -6434,8 +6438,9 @@ void main() {
     // and the chip's own clip draws the outer corners.
     group('Quick Picks art is flush with the chip', () {
       const kinds = <(String, String)>[
-        ('album', 'a4'),
+        ('album', 'a3'),
         ('liked', 'songs'),
+        ('downloaded', 'downloaded'),
         ('playlist', 'p1'),
         ('playlist', 'p2'),
         ('playlist', 'p3'),
@@ -6603,6 +6608,9 @@ void main() {
         tester,
         played: albums(4),
         order: const <String>[qp],
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
         size: const Size(412, 915),
       );
       expect(tester.takeException(), isNull);
@@ -6967,12 +6975,66 @@ void main() {
     testWidgets('Quick Picks with fewer than four tiles hides whole', (
       tester,
     ) async {
-      // Three albums after the Jump Back In one is removed.
-      await pump(tester, played: albums(4));
+      // Three albums after the Jump Back In one is removed (Downloaded, off
+      // here, would make the fourth).
+      await pump(
+        tester,
+        played: albums(4),
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
+      );
 
       expect(find.byKey(const ValueKey<String>('home-gap-$qp')), findsNothing);
       expect(anyPick(), findsNothing);
       expect(find.text('Quick Picks'), findsNothing);
+    });
+
+    testWidgets('Quick Picks offers Downloaded and it opens that page', (
+      tester,
+    ) async {
+      final router = _RecordingRouter();
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        size: const Size(1400, 1000),
+        wrapHome: (context, home) =>
+            InheritedGoRouter(goRouter: router, child: home),
+      );
+
+      expect(pick('downloaded', 'downloaded'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: pick('downloaded', 'downloaded'),
+          matching: find.text('Downloaded'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(pick('downloaded', 'downloaded'));
+      await tester.pumpAndSettle();
+
+      expect(router.went, <String>[
+        AppRoutes.librarySection(LibrarySection.downloaded.name),
+      ]);
+    });
+
+    testWidgets('Quick Picks leaves out Downloaded while its page is off', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
+        size: const Size(1400, 1000),
+      );
+
+      expect(pick('downloaded', 'downloaded'), findsNothing);
+      expect(anyPick(), findsNWidgets(8));
     });
 
     testWidgets(
@@ -8670,6 +8732,10 @@ void main() {
 /// Records the locations Home pushes; nothing else of the router is used.
 class _RecordingRouter implements GoRouter {
   final pushed = <String>[];
+  final went = <String>[];
+
+  @override
+  void go(String location, {Object? extra}) => went.add(location);
 
   @override
   Future<T?> push<T extends Object?>(String location, {Object? extra}) {

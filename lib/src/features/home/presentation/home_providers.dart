@@ -2093,7 +2093,7 @@ List<({SongsTableData song, DateTime playedAt})> homeOnThisDayPicks(
     .take(5)
     .toList(growable: false);
 
-enum HomeQuickPickKind { liked, playlist, album }
+enum HomeQuickPickKind { liked, downloaded, playlist, album }
 
 /// One Quick Picks tile.
 class HomeQuickPick {
@@ -2117,7 +2117,7 @@ class HomeQuickPick {
 const int kHomeQuickPicksMax = 8;
 const int kHomeQuickPicksMin = 4;
 
-/// Quick Picks tiles: Liked Songs, up to three of the user's playlists, then
+/// Quick Picks tiles: Liked Songs, Downloaded (while its page is on), up to three of the user's playlists, then
 /// recently played albums (without [excludedAlbumId], the Jump Back In card's
 /// album), to [kHomeQuickPicksMax]. Loading until every source of a shown page
 /// has a value; an error if one failed.
@@ -2154,6 +2154,12 @@ final homeQuickPicksProvider = Provider.autoDispose
             const HomeQuickPick(
               kind: HomeQuickPickKind.liked,
               id: 'songs',
+              title: '',
+            ),
+          if (ref.watch(showDownloadedPageProvider))
+            const HomeQuickPick(
+              kind: HomeQuickPickKind.downloaded,
+              id: 'downloaded',
               title: '',
             ),
           for (final playlist in yours)
