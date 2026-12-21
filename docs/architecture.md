@@ -3006,8 +3006,10 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   (`_ThreeButtonBand`, `scaffoldBackgroundColor`) exactly the bottom
   `viewPadding` high, between the page and the capsule/player; Slim and Icon
   Only paint their own inset. `threeButtonBandHeight` (nav_bar_style.dart)
-  detects it: Android, `viewPadding.bottom` >= 32 dp and above the gesture
-  inset; gesture navigation, iOS and desktop get no band.
+  detects it: Android and `viewPadding.bottom` >= 32 dp (3-button bar 40 to
+  48 dp; 2-button and gesture handle 24 dp). The gesture inset is not used: it
+  includes mandatory system gestures (48 dp in 3-button and 2-button). iOS and
+  desktop get no band; tablets and rail layouts never ask (no Floating Capsule).
 - **Player Separation (#1325, schema 134).** `playerSeparation` (`none` default,
   `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
   nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and

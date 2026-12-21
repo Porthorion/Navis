@@ -1644,8 +1644,6 @@ class _AppShellState extends ConsumerState<AppShell>
         ? threeButtonBandHeight(
             platform: Theme.of(context).platform,
             viewPaddingBottom: mediaViewPadding.bottom,
-            gestureInsetBottom: MediaQuery.systemGestureInsetsOf(context)
-                .bottom,
           )
         : 0.0;
     final mergedNavRow = mergedObject
