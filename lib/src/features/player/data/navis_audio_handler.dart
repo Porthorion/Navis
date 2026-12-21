@@ -422,6 +422,10 @@ class NavisAudioHandler extends BaseAudioHandler
   final Map<String, int> _persistContextCounts = <String, int>{};
   bool _equalizerPipelineEnabled = false;
 
+  /// Android float PCM output (#1428). Off for the rest of the session once a
+  /// float failure escaped the native fallback (`_rebuildPlayerWithoutFloat`).
+  bool _floatOutputEnabled = true;
+
   final StreamController<PlaybackSnapshot> _snapshotController =
       StreamController<PlaybackSnapshot>.broadcast();
   final StreamController<TransportVisualCue> _transportVisualCueController =
@@ -3689,6 +3693,13 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   Future<void> debugRebuildPlayerWithoutEqualizer() =>
       _rebuildPlayerWithoutEqualizer();
+
+  @visibleForTesting
+  Future<void> debugRebuildPlayerWithoutFloatOutput() =>
+      _rebuildPlayerWithoutFloatOutput();
+
+  @visibleForTesting
+  bool get debugFloatOutputEnabled => _floatOutputEnabled;
 
   @visibleForTesting
   void debugArmWarmMute(MediaItem? item) => _armWarmMute(item);

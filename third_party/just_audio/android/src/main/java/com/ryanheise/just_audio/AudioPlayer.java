@@ -17,7 +17,6 @@ import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.ForwardingAudioSink;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.LivePlaybackSpeedControl;
 import androidx.media3.exoplayer.LoadControl;
@@ -80,6 +79,8 @@ import java.util.Set;
 
 public class AudioPlayer implements MethodCallHandler, Player.Listener, MetadataOutput {
     private final NavisEqualizerProcessor navisEqualizer;
+    /** #1428: float PCM output (default on); Dart turns it off in the equalizer map after an escaped float failure. */
+    private final boolean floatOutput;
     public static final int ERROR_ABORT = 10000000;
 
     static final String TAG = "AudioPlayer";
@@ -177,6 +178,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         this.useLazyPreparation = useLazyPreparation;
         this.navisEqualizer = equalizerConfiguration == null ? null
                 : new NavisEqualizerProcessor(equalizerConfiguration);
+        this.floatOutput = equalizerConfiguration == null
+                || !Boolean.FALSE.equals(equalizerConfiguration.get("floatOutput"));
 
         if (audioOffloadPreferences != null) {
             this.audioOffloadPreferences = new AudioOffloadPreferences.Builder()
@@ -1040,8 +1043,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                         }
                         // A decoded PCM path is required even while bypassed so
                         // live enabling doesn't recreate playback or skip EQ.
-                        return new ForwardingAudioSink(new DefaultAudioSink.Builder(sinkContext)
-                                .setEnableFloatOutput(false)
+                        // #1428: NavisAudioSink runs the Navis chain on float output too (stock Media3 skips it).
+                        return new ForwardingAudioSink(new NavisAudioSink.Builder(sinkContext)
+                                .setEnableFloatOutput(floatOutput)
                                 .setEnableAudioTrackPlaybackParams(false)
                                 .setAudioProcessorChain(new NavisAudioProcessorChain(navisEqualizer))
                                 .build()) {

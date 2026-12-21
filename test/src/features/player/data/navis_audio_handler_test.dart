@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_platform_interface/equalizer.dart'
+    show EqualizerConfigurationMessage;
 import 'package:just_audio_media_kit/mediakit_player.dart' show MediaKitPlayer;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
@@ -1135,6 +1137,115 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    group('float output failure (#1428)', () {
+      final unhandled = PlatformException(
+        code: 'error',
+        message:
+            'ExoPlaybackException: UnhandledAudioFormatException: Unhandled '
+            'input format: AudioFormat[sampleRate=48000, channelCount=2, '
+            'encoding=4]',
+      );
+      final trackInit = PlatformException(
+        code: 'error',
+        message:
+            'AudioSink.InitializationException: AudioTrack init failed 0 '
+            'Config(48000, 12, 768000)',
+      );
+      final legacy = PlatformException(
+        code: 'error',
+        message: 'AudioEffect Equalizer cannot initialize effect engine',
+      );
+
+      test('matches an unhandled format and an AudioTrack init failure', () {
+        for (final error in [unhandled, trackInit]) {
+          expect(
+            navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: true),
+            isTrue,
+          );
+          expect(
+            navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: false),
+            isFalse,
+          );
+        }
+      });
+
+      test('the legacy AudioEffect strings still map only to the EQ path', () {
+        expect(
+          navisIsAndroidFloatOutputFailure(legacy, isAndroidRuntime: true),
+          isFalse,
+        );
+        expect(
+          navisDspRecoveryFor(
+            legacy,
+            isAndroidRuntime: true,
+            floatOutputEnabled: true,
+          ),
+          NavisDspRecovery.withoutEqualizer,
+        );
+        expect(
+          navisIsAndroidFloatOutputFailure(
+            StateError('network timeout'),
+            isAndroidRuntime: true,
+          ),
+          isFalse,
+        );
+      });
+
+      test('the first float failure drops float, the second the EQ', () {
+        expect(
+          navisDspRecoveryFor(
+            unhandled,
+            isAndroidRuntime: true,
+            floatOutputEnabled: true,
+          ),
+          NavisDspRecovery.withoutFloatOutput,
+        );
+        expect(
+          navisDspRecoveryFor(
+            unhandled,
+            isAndroidRuntime: true,
+            floatOutputEnabled: false,
+          ),
+          NavisDspRecovery.withoutEqualizer,
+        );
+        expect(
+          navisDspRecoveryFor(
+            StateError('network timeout'),
+            isAndroidRuntime: true,
+            floatOutputEnabled: true,
+          ),
+          NavisDspRecovery.none,
+        );
+      });
+
+      test('retries queue apply on direct sources after a float failure', () {
+        expect(
+          navisShouldRetryQueueApplyWithDirectSources(
+            sourceKinds: const [PlaybackSourceKind.directStream],
+            error: unhandled,
+            isAndroidRuntime: true,
+          ),
+          isTrue,
+        );
+      });
+
+      test('the equalizer map carries floatOutput only once it is off', () {
+        EqualizerConfigurationMessage message({required bool float}) =>
+            EqualizerConfigurationMessage(
+              enabled: true,
+              preampDb: 0,
+              autoHeadroom: false,
+              filters: const [],
+              floatOutput: float,
+            );
+        expect(
+          message(float: true).toMap().containsKey('floatOutput'),
+          isFalse,
+        );
+        expect(message(float: false).toMap()['floatOutput'], isFalse);
+      });
     });
 
     test('retries queue apply when lock-cached source setup fails', () {

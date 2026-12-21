@@ -1997,6 +1997,39 @@ void main() {
         expect(rebuilt.volume, closeTo(0.25 * cut, 0.00001));
       });
 
+      test('a float rebuild keeps the EQ and says nothing; a second failure '
+          'switches the EQ off (#1428)', () async {
+        final decks = <ControllableAudioPlayer>[];
+        final (handler, player) = await smart(
+          ['a', 'b'],
+          mode: 'track',
+          eq: processor,
+          decks: decks,
+        );
+        await handler.replaceQueue(ids(2), expandMatchFlows: false);
+        await pumpEventQueue();
+        final states = <EqApplicationState>[];
+        final sub = handler.equalizerStateStream.listen(states.add);
+        addTearDown(sub.cancel);
+        await pumpEventQueue();
+        states.clear(); // the stream replays its current value on listen
+        expect(handler.debugFloatOutputEnabled, isTrue);
+
+        await handler.debugRebuildPlayerWithoutFloatOutput();
+        await pumpEventQueue();
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        expect(handler.debugActivePlayer, isNot(same(player)));
+        expect(handler.equalizerCapabilities.supported, isTrue);
+        expect(handler.replayGainInPipeline, isTrue);
+        expect(states, isEmpty, reason: 'the listener is not told');
+
+        await handler.debugRebuildPlayerWithoutEqualizer();
+        await pumpEventQueue();
+        expect(handler.equalizerCapabilities.supported, isFalse);
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        expect(states, isNotEmpty);
+      });
+
       test('the status reports the key and gain native applies', () async {
         final (handler, player) = await smart(
           ['a'],
