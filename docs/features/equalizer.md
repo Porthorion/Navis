@@ -181,8 +181,11 @@ ramp) and `navis_tap_formats_test.c` (the format slots with a fake pitch unit,
 including concurrent pipelines, the boost and the layout checks the tap glue uses to
 pass an unsupported format or buffer list unchanged; under ThreadSanitizer too on macOS).
 
-The Android processor currently receives 16-bit PCM. Coefficients and filter
-history use doubles internally; this is not a bit-perfect high-resolution path.
+The Android processor accepts 16-bit and float PCM and outputs the encoding it
+receives (float output is clamped at |x| > 1; the raw native state map carries
+`encoding`, but `EqualizerStateMessage` and `tool/android_equalizer_diagnostics.py` do not read it); the sink still feeds it 16-bit until the float sink lands (#1428).
+Coefficients and filter history use doubles internally; this is not a
+bit-perfect high-resolution path.
 A physical Android listening check remains release validation. Emulator results
 do not establish Bluetooth, Android Auto/car, OEM offload, or physical-device
 latency behavior. Automatic device association is a later feature, not an
