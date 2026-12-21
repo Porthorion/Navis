@@ -44,7 +44,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 16
+        minSdk = 23
     }
 
     compileOptions {
@@ -68,8 +68,11 @@ android {
 }
 
 dependencies {
-    val exoplayerVersion = "1.4.1"
+    // Keep in step with the test pin in android/app/build.gradle.kts.
+    val exoplayerVersion = "1.11.2"
     implementation("androidx.media3:media3-exoplayer:$exoplayerVersion")
+    // MediaExtractorCompat moved here in 1.11 (NavisRenderAndroid).
+    implementation("androidx.media3:media3-inspector:$exoplayerVersion")
     implementation("androidx.media3:media3-exoplayer-dash:$exoplayerVersion")
     implementation("androidx.media3:media3-exoplayer-hls:$exoplayerVersion")
     implementation("androidx.media3:media3-exoplayer-smoothstreaming:$exoplayerVersion")

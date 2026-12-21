@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>The gain is one signed dB per queue entry, keyed by the just_audio source id
  * ({@code levels}). The renderer ({@link NavisAudioRenderer}) tells this stage which
  * entry the next samples belong to; the key becomes current at the A/B sample
- * boundary, which on Media3 1.4.1 is the first {@link #onFlush} after the new
+ * boundary, which (drain-before-flush, unchanged on 1.11.2) is the first {@link #onFlush} after the new
  * stream's offset event, or after the renderer hands over the new stream's first output buffer when
  * Media3 reports the stream late ({@link #outputBuffer}; opus). A natural join drains A through every
  * processor, then flushes. Threads: the method-channel thread calls {@link #replaceLevels},
@@ -171,7 +171,7 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
      * arrives after this call), so the key waits for that flush. With none queued since the last
      * flush (first song, explicit skip) nothing outgoing is left: switch now.
      *
-     * <p>ponytail: relies on the Media3 1.4.1 drain-before-flush at a join (D3), with these ceilings:
+     * <p>ponytail: relies on the Media3 drain-before-flush (1.4.1, unchanged in 1.11.2) at a join (D3), with these ceilings:
      * (1) a second offset event before the first flush replaces {@code pendingKey}, so an entry
      * shorter than the drain (about 60 ms same format, 480 ms on a format change) takes its
      * successor's gain; (2) at speed != 1 a seek within Sonic's latency (about 20 ms) of an entry's

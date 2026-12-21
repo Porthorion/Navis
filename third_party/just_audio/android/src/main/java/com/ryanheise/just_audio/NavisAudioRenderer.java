@@ -17,11 +17,10 @@ import java.nio.ByteBuffer;
 
 /**
  * Tells {@link NavisEqualizerProcessor} which queue entry the next samples belong to (ReplayGain
- * at the A/B sample boundary, #392). On Media3 1.4.1 the processor does not know the item, but
- * the renderer does: {@code onStreamChanged} carries the period (so the tag, the just_audio
- * source id) and {@code onOutputStreamOffsetUsChanged} marks where that stream's samples start.
+ * at the A/B sample boundary, #392). The renderer knows the item: {@code onStreamChanged} carries
+ * the period (so the tag, the just_audio source id) and {@code onOutputStreamOffsetUsChanged} marks where that stream's samples start.
  *
- * <p>ponytail: a renderer subclass for Media3 1.4.1. On Media3 1.11+ replace it with
+ * <p>ponytail: a renderer subclass. Follow-up (not L1): replace it with
  * {@code AudioProcessor.flush(StreamMetadata)} periodUid/timeline inside the processor.
  */
 final class NavisAudioRenderer extends MediaCodecAudioRenderer {
@@ -93,9 +92,10 @@ final class NavisAudioRenderer extends MediaCodecAudioRenderer {
 
     // Media3 discards its pending stream changes here, so the processor must too.
     @Override
-    protected void onPositionReset(long positionUs, boolean joining) throws ExoPlaybackException {
+    protected void onPositionReset(long positionUs, boolean joining, boolean sampleStreamIsResetToKeyFrame)
+            throws ExoPlaybackException {
         processor.dropPendingStreams();
-        super.onPositionReset(positionUs, joining);
+        super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame);
     }
 
     @Override
