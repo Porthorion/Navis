@@ -285,18 +285,21 @@ void main() {
     },
   );
 
-  test('a saved Look maps retired Docked keys to Floating and Compact', () {
-    for (final (key, applied) in [
-      ('compact', 'compact'),
-      ('floating', 'floating'),
-      ('dockedCompact', 'compact'),
-      ('docked', 'floating'),
-    ]) {
-      expect(AppearanceSnapshot.fromJson({'miniPlayerStyle': key}).toJson(), {
-        'miniPlayerStyle': applied,
-      });
-    }
-  });
+  test(
+    'a saved Look keeps Docked and maps the retired Docked Compact to Compact',
+    () {
+      for (final (key, applied) in [
+        ('compact', 'compact'),
+        ('floating', 'floating'),
+        ('dockedCompact', 'compact'),
+        ('docked', 'docked'),
+      ]) {
+        expect(AppearanceSnapshot.fromJson({'miniPlayerStyle': key}).toJson(), {
+          'miniPlayerStyle': applied,
+        });
+      }
+    },
+  );
 
   test('Now Playing keys decode leniently and stay optional', () {
     for (final raw in <Object?>['Classic', 'compact', 1, null]) {

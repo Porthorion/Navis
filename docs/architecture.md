@@ -3025,12 +3025,19 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
-  no heart, 48 px hit targets). Settings shows Floating | Compact; the stored
-  key is `floating` or `compact`. Docked and Docked Compact left the choice in
-  1.6 (schema 130, `from129To130`, rewrote them to `floating` and `compact`;
-  `AppSettingsModel.miniPlayerStyleFromStored` and the Look decoder map a
-  stored legacy key the same way). `MiniDockStyle.docked` stays for the
-  desktop, rail and compact-wide strips, which are always flat. Schema 130
+  no heart, 48 px hit targets), Docked the 64 px full-width flat strip. Settings
+  shows Floating | Compact | Docked (#1393); the stored key is `floating`,
+  `compact` or `docked`. Docked Compact left the choice in 1.6 (schema 130,
+  `from129To130`, also rewrote the then-retired `docked` to `floating`: that
+  migration is history, users re-pick Docked; `AppSettingsModel.
+  miniPlayerStyleFromStored` and the Look decoder map a stored `dockedCompact`
+  to `compact`). The desktop, rail and compact-wide strips are always flat
+  `MiniDockStyle.docked`. Docked is never merged with the nav bar (the merge
+  gate is capsule + Floating/Compact), keeps its own 64 px section above the
+  bar, has no veil or halo, and every Mini Player Progress style applies to it
+  (Player Separation is hidden). With Hide on Scroll the strip drops with the
+  bar to the screen edge and the page grows over the freed space
+  (`_BottomNavInsetPadding.tuck`), so no band is left; notices follow. Schema 130
   also adds `nav_bar_style` (`capsule` default, `slim`, `iconOnly`) and
   `nav_hide_on_scroll` (off); the diagnostics API reads and writes both. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Mini

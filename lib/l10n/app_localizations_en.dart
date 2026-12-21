@@ -723,7 +723,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
-      'dock floating compact mini player';
+      'dock floating docked compact mini player';
 
   @override
   String get settingsSearchKeywordsPlayerSeparation =>
@@ -6086,6 +6086,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceMiniPlayerStyleCompactSub =>
       'A slimmer player: cover, title and play.';
+
+  @override
+  String get appearanceMiniPlayerStyleDocked => 'Docked';
+
+  @override
+  String get appearanceMiniPlayerStyleDockedSub =>
+      'A full-width strip, sitting on the navigation bar.';
 
   @override
   String get appearanceMiniPlayerProgressLabel => 'Mini Player Progress';

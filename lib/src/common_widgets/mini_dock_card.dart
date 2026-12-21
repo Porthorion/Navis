@@ -8,7 +8,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 const double kMiniDockInset = 8;
 
 /// How the phone mini player sits above the navigation bar. The stored key is
-/// one of `AppSettingsModel.miniPlayerStyles` (floating or compact).
+/// one of `AppSettingsModel.miniPlayerStyles` (floating, compact or docked).
 enum MiniDockStyle {
   /// A rounded card that floats above the navigation bar.
   floating,
@@ -19,8 +19,8 @@ enum MiniDockStyle {
   /// A slimmer floating card: cover, title and play.
   compact;
 
-  /// Sits full width on the navigation bar. No longer a user choice (1.6):
-  /// desktop, rail and compact-wide strips still use it internally.
+  /// Sits full width on the navigation bar: a phone Mini Player Style choice,
+  /// also used by desktop, rail and compact-wide strips.
   bool get isDocked => this == docked;
 
   /// The slimmer floating card.

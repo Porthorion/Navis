@@ -2894,6 +2894,7 @@ class _AppShellState extends ConsumerState<AppShell>
                             leftInset: mediaPadding.left,
                             child: _BottomNavInsetPadding(
                               enabled: !underNav,
+                              tuck: navStyle != null ? _navHide : null,
                               child: Column(
                                 children: <Widget>[
                                   Expanded(
@@ -3457,7 +3458,11 @@ class _AppShellState extends ConsumerState<AppShell>
                                               12
                                         : null)
                                   : hasBottomNav && !(showPlayer && isExpanded)
-                                  ? _BottomNavInset.of(context) +
+                                  ? _BottomNavInset.of(context) *
+                                            (dockStyle.isDocked &&
+                                                    navStyle != null
+                                                ? 1 - _navHide.value
+                                                : 1) +
                                         (mergedObject
                                             ? _dockPresence.value *
                                                   (dockGeometry.slotHeight -

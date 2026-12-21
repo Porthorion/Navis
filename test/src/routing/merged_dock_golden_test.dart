@@ -78,6 +78,22 @@ void main() {
         ),
       );
     });
+    // #1393: the Docked strip under each Nav Bar Style.
+    for (final nav in <String>['capsule', 'slim', 'iconOnly']) {
+      testDockApp('${width.toInt()} Docked + $nav', (tester) async {
+        await pumpDockShell(
+          tester,
+          size,
+          padding: homeBar,
+          style: 'docked',
+          navStyle: nav,
+        );
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/docked_${nav}_${width.toInt()}.png'),
+        );
+      });
+    }
     testDockApp('${width.toInt()} nothing playing: the nav bar alone', (
       tester,
     ) async {

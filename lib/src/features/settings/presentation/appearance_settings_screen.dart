@@ -333,7 +333,7 @@ class _PlayerSeparationOption extends StatelessWidget {
   }
 }
 
-/// Mini Player Style: Floating or Compact. [value] and [onChanged] carry the
+/// Mini Player Style: Floating, Compact or Docked. [value] and [onChanged] carry the
 /// stored [MiniDockStyle] key.
 class _MiniPlayerStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
@@ -345,19 +345,22 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final style = MiniDockStyle.fromKey(value);
-    final sub = style.isCompact
-        ? l10n.appearanceMiniPlayerStyleCompactSub
-        : l10n.appearanceMiniPlayerStyleFloatingSub;
+    final sub = switch (style) {
+      MiniDockStyle.compact => l10n.appearanceMiniPlayerStyleCompactSub,
+      MiniDockStyle.docked => l10n.appearanceMiniPlayerStyleDockedSub,
+      MiniDockStyle.floating => l10n.appearanceMiniPlayerStyleFloatingSub,
+    };
     return AppearanceChoiceSection(
       title: l10n.appearanceMiniPlayerStyleLabel,
       description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
       insetSelector: false,
       selector: FullWidthSegments(
         selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
-        value: style.isCompact ? 'compact' : 'floating',
+        value: style.name,
         segments: <(String, String, Widget?)>[
           ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
           ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
+          ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
         ],
         onChanged: onChanged,
       ),

@@ -243,9 +243,13 @@ class _BottomNavInset extends InheritedWidget {
 
 /// Keeps [child] clear of the bottom navigation bar the body extends behind.
 class _BottomNavInsetPadding extends StatelessWidget {
-  const new({required this.child, this.enabled = true});
+  const new({required this.child, this.enabled = true, this.tuck});
 
   final Widget child;
+
+  /// Hide on Scroll (0 shown, 1 tucked) for the Docked strip: the page grows
+  /// into the bar's space as the bar and the strip drop, so no band is left.
+  final Animation<double>? tuck;
 
   /// False where the page runs behind the bar and reads it as padding instead.
   final bool enabled;
@@ -253,9 +257,21 @@ class _BottomNavInsetPadding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
-    return Padding(
-      padding: EdgeInsets.only(bottom: _BottomNavInset.of(context)),
+    final inset = _BottomNavInset.of(context);
+    final tuck = this.tuck;
+    if (tuck == null) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: inset),
+        child: child,
+      );
+    }
+    return AnimatedBuilder(
+      animation: tuck,
       child: child,
+      builder: (context, child) => Padding(
+        padding: EdgeInsets.only(bottom: inset * (1 - tuck.value)),
+        child: child,
+      ),
     );
   }
 }

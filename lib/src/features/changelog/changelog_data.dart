@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Docked mini player is back in Settings > Appearance > Layout, next to Floating and Compact: a full-width strip sitting right on the navigation bar. It works with every Nav Bar Style, and with Hide on Scroll the strip and the page slide down together with the bar.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Settings on desktop now say what they do: the mobile-data rows read Metered Connection, Floating Shape is Mini Player Shape, Now Playing Layout and Lyrics Style note that they apply to a wide window, Full-Screen Lyrics is hidden because desktop ignores it, and Settings search follows what each page shows, including Navigation Style, Collapse Sidebar and Panel Style.',
         type: ChangelogEntryType.fix,
       ),

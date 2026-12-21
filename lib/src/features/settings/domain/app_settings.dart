@@ -475,14 +475,13 @@ class AppSettingsModel {
   /// (`justTheMusic`) is not listed, so a stored one reads as the default.
   static const nowPlayingLayouts = ['coverFirst', 'classic', 'upNext'];
 
-  /// Mini player styles, default first. Docked and Docked Compact left the
-  /// choice in 1.6; [miniPlayerStyleFromStored] maps them.
-  static const miniPlayerStyles = ['floating', 'compact'];
+  /// Mini player styles, default first. Docked Compact left the choice in
+  /// 1.6; [miniPlayerStyleFromStored] maps it.
+  static const miniPlayerStyles = ['floating', 'compact', 'docked'];
 
-  /// A stored or Look mini player style: the retired `docked` reads as
-  /// `floating`, `dockedCompact` as `compact`, an unknown key as `floating`.
+  /// A stored or Look mini player style: the retired `dockedCompact` reads as
+  /// `compact`, an unknown key as `floating`.
   static String miniPlayerStyleFromStored(Object? key) => switch (key) {
-    'docked' => 'floating',
     'dockedCompact' => 'compact',
     final String s when miniPlayerStyles.contains(s) => s,
     _ => miniPlayerStyles.first,
