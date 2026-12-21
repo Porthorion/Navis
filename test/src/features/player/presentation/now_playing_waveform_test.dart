@@ -268,9 +268,9 @@ void main() {
       );
       expect(shape(tester).bars, bars);
     }
-    expect(kWaveformBarsPhone, 32);
-    expect(kWaveformBarsWide, 48);
-    expect(const NowPlayingWaveform(height: 36).bars, 32);
+    expect(kWaveformBarsPhone, 48);
+    expect(kWaveformBarsWide, 64);
+    expect(const NowPlayingWaveform(height: 36).bars, 48);
   });
 
   test('bars rise left to right: 224 ms start spread, 336 ms rise', () {

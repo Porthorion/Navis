@@ -290,7 +290,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'The waveform seek bar now draws a fixed 32 bars on a phone (48 on a tablet or desktop), wider and easier to read, and they grow in one after another from left to right (a short fade with Reduce Motion on). While you drag the seek bar the time over the cover is bigger, and the plus/minus change pill is gone.',
+        'The waveform seek bar now draws a fixed set of bars, and they grow in one after another from left to right (a short fade with Reduce Motion on). While you drag the seek bar the time over the cover is bigger, and the plus/minus change pill is gone.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The waveform seek bar now has more, finer bars: 48 on a phone and 64 on a tablet or desktop (it was 32 and 48), so the shape of the song reads in more detail.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

@@ -6186,8 +6186,8 @@ waiting or decoding the backfill does not start a song, and a running backfill d
 the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
 reports `running`, `done`, `pending` of the current pass.
 
-Drawing (#1373): `WaveformTrackShape` draws a fixed bar count, whatever the width: 32 on a
-phone row (36 dp), 48 on tablet and desktop rows (44 dp) and the desktop bottom bar
+Drawing (#1373): `WaveformTrackShape` draws a fixed bar count, whatever the width: 48 on a
+phone row (36 dp), 64 on tablet and desktop rows (44 dp) and the desktop bottom bar
 (`kWaveformBarsPhone` / `kWaveformBarsWide`, passed as `NowPlayingWaveform.bars`); bar width is 0.68
 of the pitch and a quiet bar is never thinner than wide. `WaveformPeaks.barHeights` resamples the
 stored buckets to that count: each bar is the loudest bucket of its span as linear amplitude
