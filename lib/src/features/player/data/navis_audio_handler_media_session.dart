@@ -222,15 +222,15 @@ extension _NavisMediaSession on NavisAudioHandler {
         return;
       }
       // A radio start refused float output: the native flag is set, so one
-      // reconnect on 16-bit plays the station. A start still applying retries
-      // itself (playRadioStream), so this event only marks the failure.
+      // reconnect on 16-bit plays the station. The refusal is sticky, so an
+      // event while float is already off (or while the start is still
+      // applying and retries itself) is stale: nothing more to do.
       if (_radioStation != null &&
-          (_radioStartApplying || _floatOutputEnabled) &&
           navisIsAndroidFloatOutputFailure(
             error,
             isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
           )) {
-        if (_radioStartApplying) return;
+        if (_radioStartApplying || !_floatOutputEnabled) return;
         _floatOutputEnabled = false;
         _anomalies.event('reload', {'via': 'floatOutput', 'radio': true});
         _beginRadioRecovery(reason: 'float output refused');

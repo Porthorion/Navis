@@ -5241,6 +5241,23 @@ void main() {
         },
       );
 
+      test('a stale refusal event after the retry keeps the station', () async {
+        final (handler, player) = await start(failures: 1);
+        await play(handler);
+        await pumpEventQueue(times: 100);
+        player.playbackEvents.add(
+          PlaybackEvent(
+            processingState: ProcessingState.idle,
+            errorCode: 5001,
+            errorMessage:
+                'MediaCodecAudioRenderer error [navis:float-output-init]',
+          ),
+        );
+        await pumpEventQueue(times: 100);
+        expect(handler.mediaItem.value?.id, 'radio:a');
+        expect(player.sourceLoads, 2);
+      });
+
       test('a second refusal takes the unavailable path', () async {
         final (handler, player) = await start(failures: 2, emitsEvent: true);
         await expectLater(
