@@ -1171,6 +1171,29 @@ void main() {
         }
       });
 
+      test('matches the Media3 error code a renderer error really carries', () {
+        // The native side forwards errorCode and ExoPlaybackException.getMessage(),
+        // which names the renderer but not the AudioTrack cause.
+        final renderer = PlayerException(
+          5001,
+          'MediaCodecAudioRenderer error, index=1, format=Format(1, null, '
+          'null, audio/raw, null, -1, null, [-1, -1, -1.0, null], '
+          '[48000, 2]), format_supported=YES',
+          1,
+        );
+        expect(
+          navisIsAndroidFloatOutputFailure(renderer, isAndroidRuntime: true),
+          isTrue,
+        );
+        expect(
+          navisIsAndroidFloatOutputFailure(
+            PlayerException(2004, 'Source error', 0),
+            isAndroidRuntime: true,
+          ),
+          isFalse,
+        );
+      });
+
       test('the legacy AudioEffect strings still map only to the EQ path', () {
         expect(
           navisIsAndroidFloatOutputFailure(legacy, isAndroidRuntime: true),

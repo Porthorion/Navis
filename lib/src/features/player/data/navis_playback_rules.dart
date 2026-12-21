@@ -714,6 +714,9 @@ bool navisIsAndroidDspInitializationFailure(
       normalized.contains('0bed4300-ddd6-11db-8f34-0002a5d5c51b');
 }
 
+/// `PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED` (Media3 1.11.2).
+const _media3AudioTrackInitFailedCode = 5001;
+
 /// Android float PCM output refused by the platform (#1428). The native sink
 /// falls back to 16-bit by itself; this only matches an error that escaped it:
 /// an unhandled audio format or an AudioTrack that would not initialize.
@@ -724,6 +727,13 @@ bool navisIsAndroidFloatOutputFailure(
 }) {
   if (!isAndroidRuntime) {
     return false;
+  }
+  // A renderer error reaches Dart as the Media3 code plus the exception's own
+  // message ("MediaCodecAudioRenderer error, index=0, format=..."), without the
+  // cause's text; a sink that cannot configure or initialize is 5001.
+  if (error is PlayerException &&
+      error.code == _media3AudioTrackInitFailedCode) {
+    return true;
   }
   final details = error is PlatformException
       ? '${error.code} ${error.message ?? ''} ${error.details ?? ''}'
