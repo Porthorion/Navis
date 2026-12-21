@@ -995,9 +995,17 @@ void main() {
       (tester) async {
         await pumpOptions(tester);
         expect(strip, findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('nowPlayingLayoutStatusBar')),
+          findsOneWidget,
+        );
         final top = tester.getTopLeft(modernCover.first).dy;
         await pumpOptions(tester, pushDown: true);
         expect(strip, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('nowPlayingLayoutStatusBar')),
+          findsOneWidget,
+        );
         final stripBottom = tester.getBottomLeft(strip).dy;
         expect(
           tester.getTopLeft(modernCover.first).dy,
