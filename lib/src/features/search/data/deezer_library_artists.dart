@@ -44,6 +44,7 @@ Future<SearchResult3> addLibraryArtistsDeezerFound(
             Artist(
               id: row.id,
               name: row.name,
+              albumCount: row.albumCount,
               coverArt: row.coverArt,
               starred: row.starred,
               isExternal: row.isExternal,

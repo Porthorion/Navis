@@ -23,8 +23,8 @@ Navis only talks to your server. Everything is on by default.
   server results are reordered (popularity breaks ties inside a text-match tier)
   and the best matched hits lead the screen as Top Results (a hero card and two rows: on All the hero and its own artist, album or top song, with a type filter the top three of that kind), never adding
   anything your library does not already return. Search waits at most 350 ms past
-  your server's answer; a later Deezer answer is ignored, so results never
-  reshuffle. Nothing is sent offline, while a Playlists or Radio filter is on,
+  your server's answer; a later Deezer answer is ignored, and results that
+  already showed keep their first artist, so they never flip. Nothing is sent offline, while a Playlists or Radio filter is on,
   or with the switch, Deezer or Online services off. A profile that already had
   Deezer or Online services off when this arrived starts with the switch off.
 - **Last.fm** — an optional Same Vibes source (chosen under **Instant Mix**
