@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
@@ -1134,7 +1135,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
           ),
           child: ExcludeFocus(
             child: IgnorePointer(
-              child: Slider(value: _sampleProgress, onChanged: (_) {}),
+              child: NavisSlider(value: _sampleProgress, onChanged: (_) {}),
             ),
           ),
         ),
@@ -1231,7 +1232,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
         child: DecoratedBox(
           key: const ValueKey<String>('nowPlayingLayoutFullCoverCard'),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(NavisRadius.xs),
             boxShadow: <BoxShadow>[
               glow
                   ? BoxShadow(
@@ -1250,7 +1251,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(NavisRadius.xs),
             child: _SampleCover(side, null),
           ),
         ),
