@@ -5,6 +5,7 @@ import 'package:navis/src/features/library/presentation/detail_load_states.dart'
 import 'package:navis/src/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:navis/src/common_widgets/external_album_card.dart';
 import 'package:navis/src/common_widgets/navis_menu_picker.dart';
+import 'package:navis/src/common_widgets/navis_slider.dart';
 
 import 'dart:io';
 
@@ -1075,19 +1076,7 @@ class DiagnosticsPresentationController {
       throw const DiagnosticsPresentationUnavailable();
     }
     final slider = element.widget as Slider;
-    final inherited = SliderTheme.of(element);
-    final theme = inherited.copyWith(
-      trackHeight: inherited.trackHeight ?? 4,
-      thumbShape: inherited.thumbShape ?? const RoundSliderThumbShape(),
-      overlayShape: inherited.overlayShape ?? const RoundSliderOverlayShape(),
-    );
-    final track = (theme.trackShape ?? const RoundedRectSliderTrackShape())
-        .getPreferredRect(
-          parentBox: box,
-          sliderTheme: theme,
-          isEnabled: true,
-          isDiscrete: false,
-        );
+    final track = sliderTrackRect(box, SliderTheme.of(element));
     Offset point(double value) => box.localToGlobal(
       Offset(
         Directionality.of(element) == TextDirection.ltr

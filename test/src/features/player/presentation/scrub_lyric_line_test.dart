@@ -375,6 +375,38 @@ void main() {
       expect(tester.getCenter(_bubble).dx, greaterThan(width / 2));
     });
 
+    testWidgets('a child that is not a slider draws no bubble', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appSettingsProvider.overrideWithValue(
+              AsyncData(AppSettingsModel.defaults()),
+            ),
+            lyricsProvider.overrideWith((ref, id) async => _plain),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ScrubBubbleAnchor(
+                songId: 's',
+                target: const Duration(milliseconds: 500),
+                duration: const Duration(seconds: 1),
+                alwaysShowTime: true,
+                child: const SizedBox(
+                  height: 48,
+                  child: ColoredBox(color: Colors.red),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(_bubble, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('has a pointer tail on the thumb', (tester) async {
       await pumpAnchor(tester, fraction: 0.5);
       expect(tail, findsOneWidget);

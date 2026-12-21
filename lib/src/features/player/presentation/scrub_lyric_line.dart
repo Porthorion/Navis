@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
 /// What the seek scrub shows for a lyric (#1422): the active line's text, or
@@ -129,7 +131,7 @@ class ScrubReadoutBubble extends ConsumerWidget {
         key: const ValueKey<String>('scrubLyricBubble'),
         color: theme.colorScheme.surfaceContainerHigh,
         elevation: 4,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: NavisRadius.lgAll,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Column(
@@ -209,24 +211,20 @@ class _ScrubBubbleAnchorState extends State<ScrubBubbleAnchor> {
       if (child == null) break;
       node = child;
     }
-    return node is RenderBox && node.hasSize ? node : null;
+    // Only the slider itself is a leaf of that chain with a size of its own;
+    // anything else means this child is not a slider: no bubble.
+    return node is RenderBox && node.hasSize && _isSlider(node) ? node : null;
   }
+
+  static bool _isSlider(RenderObject node) =>
+      node.runtimeType.toString() == '_RenderSlider';
 
   /// The thumb's x in [box] for [fraction] of the track.
   double _thumbX(RenderBox box, double fraction) {
-    final base = widget.sliderTheme ?? SliderTheme.of(context);
-    final theme = base.copyWith(
-      trackHeight: base.trackHeight ?? 4,
-      thumbShape: base.thumbShape ?? const RoundSliderThumbShape(),
-      overlayShape: base.overlayShape ?? const RoundSliderOverlayShape(),
+    final track = sliderTrackRect(
+      box,
+      widget.sliderTheme ?? SliderTheme.of(context),
     );
-    final track = (theme.trackShape ?? const RoundedRectSliderTrackShape())
-        .getPreferredRect(
-          parentBox: box,
-          sliderTheme: theme,
-          isEnabled: true,
-          isDiscrete: false,
-        );
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return track.left + (rtl ? 1 - fraction : fraction) * track.width;
   }
