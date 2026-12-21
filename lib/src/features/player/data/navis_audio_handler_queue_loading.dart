@@ -2086,7 +2086,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           AppLogger.warning(
             attempt == 0
                 ? 'Android DSP initialization failed during queue apply. '
-                      'Disabling DSP pipeline for this session and retrying. '
+                      'Rebuilding the player without the failed DSP stage and retrying. '
                       '$error\n$stackTrace'
                 : 'Android DSP fallback retry failed again. Rebuilding a plain player '
                       'instance and retrying one final time. '
