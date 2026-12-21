@@ -2253,10 +2253,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return <Widget>[
           _HomeSection<List<HomeRandomShowcaseItem>>(
             title: l10n.homeRandomTitle,
-            // The phone shelf has no colour wash; tablet keeps it.
+            // The phone shelf (portrait and landscape/car phones) has no
+            // colour wash; tablet keeps it.
             showcaseBackdrop:
                 desktopMode ||
-                adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
+                (adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact &&
+                    !compactWideLandscapeMode),
             desktopMode: desktopMode,
             adaptiveLayoutClass: adaptiveLayoutClass,
             compactWideLandscapeMode: compactWideLandscapeMode,
@@ -2290,6 +2292,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       freezeListUpdates: freezeListUpdates,
                       desktopMode: desktopMode,
                       adaptiveLayoutClass: adaptiveLayoutClass,
+                      compactWideLandscapeMode: compactWideLandscapeMode,
                     );
             },
             onRetry: () {
@@ -3881,6 +3884,7 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
     required this.albums,
     required this.desktopMode,
     required this.adaptiveLayoutClass,
+    this.compactWideLandscapeMode = false,
     this.density = _HomeSectionDensity.comfortable,
     this.freezeListUpdates = false,
   });
@@ -3888,6 +3892,10 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
   final List<HomeRandomShowcaseItem> albums;
   final bool desktopMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;
+
+  /// Landscape phones and short car displays (shortest side < 600): they use
+  /// the phone shelf although their width is classed as a tablet.
+  final bool compactWideLandscapeMode;
   final _HomeSectionDensity density;
   final bool freezeListUpdates;
 
@@ -3907,10 +3915,12 @@ class _RandomAlbumsHeroCarouselState
   late List<HomeRandomShowcaseItem> _displayedAlbums;
   late final RecommendationAutoAdvance _autoAdvance;
 
-  /// Phone: a left-aligned shelf of ~220 cards with captions below, no dots.
+  /// Phone (portrait or landscape): a left-aligned shelf of ~220 cards with
+  /// captions below, no dots.
   bool get _phoneShelf =>
       !widget.desktopMode &&
-      widget.adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact;
+      (widget.adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact ||
+          widget.compactWideLandscapeMode);
   static const double _phoneCardSide = 220;
   static const double _phonePageInset = 16;
   final GlobalKey _viewportKey = GlobalKey();

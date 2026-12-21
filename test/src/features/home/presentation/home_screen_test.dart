@@ -4013,6 +4013,59 @@ void main() {
       });
     });
 
+    group('landscape phone (car mode) shelf', () {
+      final carousel = find.byKey(
+        const ValueKey<String>('home-random-hero-carousel'),
+      );
+      Finder covers() =>
+          find.descendant(of: carousel, matching: find.byType(CoverArtImage));
+      final dots = find.byWidgetPredicate(
+        (w) => w is AnimatedContainer && w.constraints?.maxWidth == 16,
+      );
+
+      testWidgets('844x390 shows the phone shelf: no dots, no wash', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(844, 390));
+        await _pumpRandomSectionHome(
+          tester,
+          database: database,
+          nativeTouch: true,
+          overrides: overridesFor(),
+          randomAlbums: albumsFor('Midnight Drive', 'The Night Owls'),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(washKey), findsNothing);
+        expect(find.byType(Wrap), findsNothing);
+        expect(dots, findsNothing);
+        // Flat shelf: the neighbour is not scaled down, captions sit below.
+        expect(tester.getSize(covers().at(1)), tester.getSize(covers().first));
+        final info = find.byKey(const ValueKey<String>('home-showcase-info'));
+        expect(
+          tester.getRect(info).top,
+          greaterThan(tester.getRect(covers().first).bottom),
+        );
+        expect(
+          find.descendant(of: carousel, matching: find.byType(IconButton)),
+          findsWidgets,
+        );
+      });
+
+      testWidgets('a real tablet (1280x800) keeps the coverflow', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(1280, 800));
+        await _pumpRandomSectionHome(
+          tester,
+          database: database,
+          nativeTouch: true,
+          overrides: overridesFor(),
+          randomAlbums: albumsFor('Midnight Drive', 'The Night Owls'),
+        );
+        expect(find.byKey(washKey), findsOneWidget);
+      });
+    });
+
     testWidgets('toggling Flat keeps the desktop pager on its page', (
       tester,
     ) async {
@@ -4134,12 +4187,6 @@ void main() {
         expectCoversTitleAndPage(tester, size);
       });
 
-      testWidgets('short landscape: past the rail-side inset', (tester) async {
-        const size = Size(844, 390);
-        await pumpAt(tester, size, nativeTouch: true);
-        expectCoversTitleAndPage(tester, size);
-      });
-
       // A page edge beside a bare system inset fades into the page colour; an
       // edge beside a different surface (sidebar, rail, card) stays hard.
       const fadeLeft = ValueKey<String>('home-showcase-fade-left');
@@ -4158,33 +4205,6 @@ void main() {
           tester.view.resetViewPadding();
         });
       }
-
-      testWidgets('compact landscape: fades towards the right notch band', (
-        tester,
-      ) async {
-        const size = Size(932, 430);
-        setSideInsets(tester, left: 59, right: 59);
-        await pumpAt(tester, size, nativeTouch: true);
-        // The rail is on the left, so only the right edge borders the band.
-        expect(find.byKey(fadeLeft), findsNothing);
-        final fade = tester.getRect(find.byKey(fadeRight));
-        expect(fade.width, closeTo(40, 0.01));
-        expect(fade.right, greaterThanOrEqualTo(size.width));
-        final gradient =
-            (tester
-                            .widget<DecoratedBox>(
-                              find.descendant(
-                                of: find.byKey(fadeRight),
-                                matching: find.byType(DecoratedBox),
-                              ),
-                            )
-                            .decoration
-                        as BoxDecoration)
-                    .gradient!
-                as LinearGradient;
-        expect(gradient.colors.first.a, 0);
-        expect(gradient.colors.last.a, 1);
-      });
 
       testWidgets('no inset: no side fade', (tester) async {
         await pumpAt(tester, const Size(932, 430), nativeTouch: true);
