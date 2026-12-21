@@ -64,21 +64,22 @@ double navCapsuleRadius(String shape, double height) => switch (shape) {
   _ => 16,
 };
 
+// ponytail: 32 dp threshold between measured modes (24 vs 40-48); an OEM with a
+// >= 32 dp gesture inset or a < 32 dp 3-button bar would need a platform
+// channel reading Settings.Secure navigation_mode.
 /// Height of the page-colour band the Floating Capsule needs behind Android's
 /// 3-button bar (#1406), else 0. The system bar is transparent, so without it
 /// the page scrolls visibly behind back/home/recents.
 ///
-/// 3-button navigation is a tall bottom inset (the bar is 40 to 48 dp) with no
-/// gesture area; gesture navigation's handle inset is at most ~24 dp and its
-/// gesture area is at least as tall as the inset. Both insets describe the
-/// same edge, so a bar is "tall and not covered by a gesture area".
+/// Measured on Android 15 and 17 (logical px): the bottom navigation-bar inset
+/// is 40 to 48 dp in 3-button mode and 24 dp for the 2-button pill and the
+/// gesture handle. `systemGestureInsets.bottom` includes the mandatory system
+/// gestures (48 in 3-button and 2-button, 32 in gesture mode), so it cannot
+/// tell the modes apart and is not used. A tall bottom inset alone decides.
+/// Only phone layouts ask (tablets and rails have no Floating Capsule).
 double threeButtonBandHeight({
   required TargetPlatform platform,
   required double viewPaddingBottom,
-  required double gestureInsetBottom,
-}) =>
-    platform == TargetPlatform.android &&
-        viewPaddingBottom >= 32 &&
-        viewPaddingBottom > gestureInsetBottom
+}) => platform == TargetPlatform.android && viewPaddingBottom >= 32
     ? viewPaddingBottom
     : 0;

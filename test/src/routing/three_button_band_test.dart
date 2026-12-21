@@ -19,27 +19,26 @@ Color _pageColor(WidgetTester tester) =>
 
 void main() {
   group('threeButtonBandHeight', () {
-    test('Android with a tall bottom inset and no gesture area', () {
-      expect(
-        threeButtonBandHeight(
-          platform: TargetPlatform.android,
-          viewPaddingBottom: 48,
-          gestureInsetBottom: 0,
-        ),
-        48,
-      );
-    });
-
-    for (final (label, platform, view, gesture)
+    // Real readings (Android 15/16, logical px): the OS navigation bar inset
+    // and Flutter's systemGestureInsets.bottom, which includes the mandatory
+    // system gestures, so it is 48 in 3-button and 2-button modes alike.
+    for (final (label, platform, view, expected)
         in <(String, TargetPlatform, double, double)>[
           (
-            'gesture navigation (handle inset, gesture area)',
+            '3-button navigation (bar 48, gesture inset 48)',
+            TargetPlatform.android,
+            48,
+            48,
+          ),
+          ('3-button navigation, 40 dp bar', TargetPlatform.android, 40, 40),
+          (
+            '2-button navigation (bar 24, gesture inset 48)',
             TargetPlatform.android,
             24,
-            32,
+            0,
           ),
           (
-            'gesture navigation reporting no gesture area',
+            'gesture navigation (handle 24, gesture inset 32)',
             TargetPlatform.android,
             24,
             0,
@@ -48,14 +47,10 @@ void main() {
           ('iOS home bar', TargetPlatform.iOS, 48, 0),
           ('desktop', TargetPlatform.linux, 48, 0),
         ]) {
-      test('none for $label', () {
+      test('$label: band $expected', () {
         expect(
-          threeButtonBandHeight(
-            platform: platform,
-            viewPaddingBottom: view,
-            gestureInsetBottom: gesture,
-          ),
-          0,
+          threeButtonBandHeight(platform: platform, viewPaddingBottom: view),
+          expected,
         );
       });
     }
@@ -78,6 +73,7 @@ void main() {
             tester,
             _phone,
             padding: const EdgeInsets.only(bottom: 48),
+            gestureBottom: 48,
             playback: playing ? dockPlaying : null,
           );
           final band = find.byKey(_bandKey);
@@ -107,8 +103,19 @@ void main() {
       tester,
       _phone,
       padding: const EdgeInsets.only(bottom: 48),
+      gestureBottom: 48,
     );
     expect(tester.getRect(find.byType(HomeScreen).first).bottom, _phone.height);
+  });
+
+  testDockApp('2-button navigation: no band', (tester) async {
+    await pumpDockShell(
+      tester,
+      _phone,
+      padding: const EdgeInsets.only(bottom: 24),
+      gestureBottom: 48,
+    );
+    expect(find.byKey(_bandKey), findsNothing);
   });
 
   testDockApp('gesture navigation: no band', (tester) async {
@@ -129,6 +136,7 @@ void main() {
         tester,
         _phone,
         padding: const EdgeInsets.only(bottom: 48),
+        gestureBottom: 48,
         navStyle: style,
         playback: null,
       );
@@ -146,6 +154,7 @@ void main() {
       tester,
       _phone,
       padding: const EdgeInsets.only(bottom: 48),
+      gestureBottom: 48,
     );
     expect(find.byKey(_bandKey), findsOneWidget);
     setDockInsets(tester, const EdgeInsets.only(bottom: 48), 300);
@@ -195,6 +204,7 @@ void main() {
           tester,
           _phone,
           padding: const EdgeInsets.only(bottom: 48),
+          gestureBottom: 48,
           navStyle: navStyle,
           playback: null,
           hideOnScroll: true,
@@ -223,6 +233,7 @@ void main() {
         tester,
         _phone,
         padding: const EdgeInsets.only(bottom: 48),
+        gestureBottom: 48,
         style: 'docked',
         hideOnScroll: true,
       );
@@ -237,6 +248,7 @@ void main() {
       tester,
       _phone,
       padding: const EdgeInsets.only(bottom: 48),
+      gestureBottom: 48,
     );
     container.read(playerOverlayStackProvider.notifier).expand();
     await settleDock(tester, 12);
