@@ -9,6 +9,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -832,6 +833,77 @@ void main() {
         find.byKey(const ValueKey<String>('genreSongsSortControl')),
         findsOneWidget,
       );
+    });
+
+    testWidgets('song rows mark permanent downloads like the Library list', (
+      tester,
+    ) async {
+      SongsTableData song(String id) => SongsTableData(
+        isProvisional: false,
+        isExternal: false,
+        id: id,
+        title: 'Genre Song $id',
+        albumId: 'a',
+        artistName: 'Artist',
+        albumName: 'Album',
+        duration: 200,
+      );
+      Future<void> pump(SongDownloadState state) async {
+        setAdaptiveTestViewport(tester, const Size(390, 844));
+        await tester.pumpWidget(
+          _app(<Object?>[
+            ..._commonOverrides(genres: const [_hipHop]),
+            genreSummaryProvider.overrideWith((ref, k) async => _hipHop),
+            genreAlbumsProvider.overrideWith((ref, request) async => const []),
+            genreSongsProvider.overrideWith(
+              (ref, request) async => [song('g1'), song('g2')],
+            ),
+            songDownloadStateProvider.overrideWith(
+              (ref, songId) => songId == 'g1' ? state : SongDownloadState.none,
+            ),
+          ], initial: AppRoutes.genre('hiphop')),
+        );
+        await tester.pumpAndSettle();
+        await _openSongsTab(tester);
+      }
+
+      await pump(
+        const SongDownloadState(status: SongDownloadStatus.downloaded),
+      );
+      expect(find.byType(SongDownloadStatusGlyph), findsNWidgets(2));
+      expect(find.byIcon(Icons.download_for_offline), findsOneWidget);
+    });
+
+    testWidgets('a rolling-cached song gets no download mark', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        _app(<Object?>[
+          ..._commonOverrides(genres: const [_hipHop]),
+          genreSummaryProvider.overrideWith((ref, k) async => _hipHop),
+          genreAlbumsProvider.overrideWith((ref, request) async => const []),
+          genreSongsProvider.overrideWith(
+            (ref, request) async => [
+              const SongsTableData(
+                isProvisional: false,
+                isExternal: false,
+                id: 'g1',
+                title: 'Cached Song',
+                albumId: 'a',
+                artistName: 'Artist',
+                albumName: 'Album',
+                duration: 200,
+              ),
+            ],
+          ),
+          songDownloadStateProvider.overrideWith(
+            (ref, songId) =>
+                const SongDownloadState(status: SongDownloadStatus.cached),
+          ),
+        ], initial: AppRoutes.genre('hiphop')),
+      );
+      await tester.pumpAndSettle();
+      await _openSongsTab(tester);
+      expect(find.byIcon(Icons.download_for_offline), findsNothing);
     });
 
     testWidgets('a sync epoch change keeps the tab and typed search', (

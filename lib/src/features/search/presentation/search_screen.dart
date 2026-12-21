@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/database/daos/library_dao.dart' show GenreSummary;
 import 'package:navis/src/database/navis_database.dart' show PlaylistsTableData;
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
@@ -1354,7 +1355,7 @@ class _SongResultsSection extends ConsumerWidget {
             seeAllLabel: l10n.searchShowAll,
           ),
         if (expanded && visible.isNotEmpty)
-          AdaptiveTrackHeader(actionExtent: desktopMode ? null : 0),
+          AdaptiveTrackHeader(actionExtent: desktopMode ? null : 48),
         ...visible.asMap().entries.map((entry) {
           final song = entry.value;
           final playbackState = ref.watch(
@@ -1373,7 +1374,10 @@ class _SongResultsSection extends ConsumerWidget {
               duration: song.duration,
               selected: isSelected,
               isRemote: isRemote,
-              actionExtent: desktopMode ? null : 0,
+              actionExtent: desktopMode ? null : 48,
+              downloadStatus: desktopMode
+                  ? null
+                  : SongDownloadStatusGlyph(songId: song.id),
               leading: ArtworkPlaybackMarker(
                 state: playbackState,
                 child: CoverArtImage(
