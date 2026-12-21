@@ -681,3 +681,6 @@ Diagnostics builds (the Dart gate sends `diagnostics: true` in the equalizer map
 `debug.navis.force_float_fail`. While it is `1`, `NavisAudioSink.buildAudioOutput` fails every float `AudioOutput` init
 like a HAL rejection. Set: `adb shell setprop debug.navis.force_float_fail 1`; clear: `adb shell setprop debug.navis.force_float_fail ""`
 (`floatRejected` stays set until the process restarts). Release builds never pass the flag.
+A failed FLOAT `AudioOutput` init is tagged `navis:float-output-init` (`NavisAudioSink.FLOAT_INIT_FAILED_MARKER`, appended to
+the error message by `AudioPlayer.describeError`). Dart classifies a float failure only by that text (`navisFloatInitFailedMarker`);
+Media3's code 5001 alone also covers 16-bit route changes and configuration errors.

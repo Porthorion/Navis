@@ -592,6 +592,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     /** Navis: appends the HTTP status of a bad-status source error. */
     static String describeError(PlaybackException error) {
         for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) {
+            if (NavisAudioSink.FLOAT_INIT_FAILED_MARKER.equals(cause.getMessage())) {
+                return error.getMessage() + " [" + NavisAudioSink.FLOAT_INIT_FAILED_MARKER + "]";
+            }
             if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
                 return error.getMessage() + " (HTTP "
                         + ((HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";

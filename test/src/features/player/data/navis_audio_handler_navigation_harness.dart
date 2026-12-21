@@ -921,6 +921,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   /// A native failure, kept until the next load as on Android.
   int? errorCode;
+  String errorText = 'Source error';
 
   /// Loads succeed and then fail at once, as a stream that drops.
   bool failAfterLoad = false;
@@ -947,7 +948,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     duration: duration,
     currentIndex: index,
     errorCode: errorCode,
-    errorMessage: errorCode == null ? null : 'Source error',
+    errorMessage: errorCode == null ? null : errorText,
   );
 
   @override

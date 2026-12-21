@@ -291,6 +291,29 @@ class NavisAudioSinkTest {
         assertFalse(NavisAudioSink.floatRejected)
     }
 
+    /** The error text Dart sees for a renderer error caused by [e] (Media3's 5001). */
+    private fun describe(e: Exception): String = AudioPlayer.describeError(
+        androidx.media3.exoplayer.ExoPlaybackException.createForRenderer(
+            e, "MediaCodecAudioRenderer", 0, null, C.FORMAT_HANDLED, false,
+            androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+        ),
+    )
+
+    @Test fun aFloatInitFailureCarriesTheMarkerAndASixteenBitOneDoesNot() {
+        val floatErrors = mutableListOf<Exception>()
+        val s = forcedSink(FakeProvider(), errors = floatErrors)
+        configure(s, C.ENCODING_PCM_24BIT)
+        assertFalse(s.handleBuffer(sine(C.ENCODING_PCM_24BIT, 1), 0, 1))
+        assertTrue(describe(floatErrors.first()), describe(floatErrors.first()).contains(NavisAudioSink.FLOAT_INIT_FAILED_MARKER))
+        val p16 = FakeProvider(failuresLeft = 1_000)
+        val errors16 = mutableListOf<Exception>()
+        val s16 = forcedSink(p16, float = false, force = { false }, errors = errors16)
+        configure(s16, C.ENCODING_PCM_16BIT)
+        assertFalse(s16.handleBuffer(sine(C.ENCODING_PCM_16BIT, 1), 0, 1))
+        assertTrue(errors16.isNotEmpty())
+        assertFalse(describe(errors16.first()), describe(errors16.first()).contains(NavisAudioSink.FLOAT_INIT_FAILED_MARKER))
+    }
+
     /** Drift guard (D): the Media3 literal, the vendored sink's header tag and the app test pin must agree. */
     @Test fun theVendoredSinkTagMatchesTheMedia3Version() {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile

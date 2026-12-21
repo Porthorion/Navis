@@ -2441,6 +2441,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     error,
     isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
     floatOutputEnabled: _floatOutputEnabled,
+    equalizerEnabled: _equalizerPipelineEnabled,
   );
 
   bool _isAndroidDspRecoverableFailure(Object error) =>
@@ -2453,6 +2454,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _ => _rebuildPlayerWithoutEqualizer(),
       };
 
+  /// Whether a failure reported by [failedPlayer]'s error stream gets a DSP
+  /// recovery: something is left to drop, and this player is not itself the
+  /// product of a DSP recovery. Otherwise it takes the ordinary handling.
+  bool _canRecoverLateDspFailure(Object error, NavisPlayer failedPlayer) =>
+      !_remoteDeck &&
+      _radioStation == null &&
+      !identical(_dspRecoveredPlayer, failedPlayer) &&
+      _isAndroidDspRecoverableFailure(error);
+
   /// A DSP or float failure that arrived through [failedPlayer]'s error stream
   /// instead of an apply catch site. One failure gets one rebuild: a failure of
   /// a player that was already replaced (the catch site got there first) is
@@ -2463,7 +2473,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     Object error,
     NavisPlayer failedPlayer,
   ) async {
-    if (_remoteDeck || _radioStation != null) return;
+    if (!_canRecoverLateDspFailure(error, failedPlayer)) return;
     if (!identical(_player, failedPlayer)) {
       return;
     }
@@ -2533,6 +2543,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }
     }
     _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
+    _dspRecoveredPlayer = _player;
   }
 
   /// Maps a requested occurrence past rows the DAO could no longer resolve.

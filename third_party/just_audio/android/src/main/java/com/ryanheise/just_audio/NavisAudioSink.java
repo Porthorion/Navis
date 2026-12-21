@@ -128,6 +128,13 @@ public final class NavisAudioSink implements AudioSink {
   static volatile boolean floatRejected;
 
   /**
+   * NAVIS: the cause message that marks an {@link InitializationException} for a FLOAT output. Media3 reports every
+   * AudioTrack init or configuration failure as code 5001, so Dart classifies a float failure only by this text, which
+   * {@code AudioPlayer.describeError} appends to the error message.
+   */
+  static final String FLOAT_INIT_FAILED_MARKER = "navis:float-output-init";
+
+  /**
    * NAVIS: the Android system property a diagnostics build reads to force float init failures:
    * {@code adb shell setprop debug.navis.force_float_fail 1}; clear with {@code setprop debug.navis.force_float_fail ""}.
    * Read through reflection per call (a hidden API; any failure means "not set").
@@ -1046,7 +1053,7 @@ public final class NavisAudioSink implements AudioSink {
               outputConfig.bufferSize,
               configuration.inputFormat,
               /* isRecoverable= */ outputConfig.isOffload,
-              e);
+              outputConfig.encoding == C.ENCODING_PCM_FLOAT ? new Exception(FLOAT_INIT_FAILED_MARKER, e) : e);
       if (listener != null) {
         listener.onAudioSinkError(exception);
       }

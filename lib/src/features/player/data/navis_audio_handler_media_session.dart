@@ -217,8 +217,21 @@ extension _NavisMediaSession on NavisAudioHandler {
       );
       // A float or EQ engine failure that surfaced after the apply resolved
       // (#1428): the same recovery as the apply catch sites, once.
-      if (_radioStation == null && _isAndroidDspRecoverableFailure(error)) {
+      if (_canRecoverLateDspFailure(error, wiredPlayer)) {
         unawaited(_recoverFromLateDspFailure(error, wiredPlayer));
+        return;
+      }
+      // A radio start refused float output: the native flag is set, so one
+      // reconnect on 16-bit plays the station.
+      if (_radioStation != null &&
+          _floatOutputEnabled &&
+          navisIsAndroidFloatOutputFailure(
+            error,
+            isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
+          )) {
+        _floatOutputEnabled = false;
+        _anomalies.event('reload', {'via': 'floatOutput', 'radio': true});
+        _beginRadioRecovery(reason: 'float output refused');
         return;
       }
       // Network failures retain the station and its requested playback.

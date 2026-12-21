@@ -5142,6 +5142,45 @@ void main() {
       expect(player.sourceLoads, greaterThan(loads));
       expectNeutral(player);
     });
+
+    test(
+      'a radio start refused float output reconnects once on 16-bit (#1428)',
+      () async {
+        final directory = Directory.systemTemp.createTempSync('radio-float-');
+        final (handler, player, database) = await createHandler(
+          directory,
+          0,
+          reconcileNetwork: () async =>
+              (connected: true, serverReachable: true),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          directory.deleteSync(recursive: true);
+        });
+        handler.debugAndroidRuntime = true;
+        await handler.playRadioStream(
+          stationId: 'a',
+          stationName: 'A',
+          streamUrl: station,
+        );
+        final loads = player.sourceLoads;
+        player
+          ..state = ProcessingState.idle
+          ..isPlaying = false;
+        player.playbackEvents.add(
+          PlaybackEvent(
+            processingState: ProcessingState.idle,
+            errorCode: 5001,
+            errorMessage:
+                'MediaCodecAudioRenderer error [navis:float-output-init]',
+          ),
+        );
+        await pumpEventQueue(times: 100);
+        expect(player.sourceLoads, greaterThan(loads), reason: 'one reconnect');
+        expect(handler.debugFloatOutputEnabled, isFalse);
+      },
+    );
   });
 
   group('radio metadata lifecycle', () {

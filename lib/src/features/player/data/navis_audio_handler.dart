@@ -433,6 +433,11 @@ class NavisAudioHandler extends BaseAudioHandler
 
   bool? _debugAndroidRuntime;
 
+  /// The player the last DSP recovery built. A further DSP failure on it is not
+  /// recovered again (one recovery per player generation): it takes the
+  /// ordinary failure handling, so a failure that repeats cannot loop.
+  NavisPlayer? _dspRecoveredPlayer;
+
   final StreamController<PlaybackSnapshot> _snapshotController =
       StreamController<PlaybackSnapshot>.broadcast();
   final StreamController<TransportVisualCue> _transportVisualCueController =

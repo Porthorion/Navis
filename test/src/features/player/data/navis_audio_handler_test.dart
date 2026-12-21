@@ -1140,26 +1140,30 @@ void main() {
     });
 
     group('float output failure (#1428)', () {
-      final unhandled = PlatformException(
+      // The native sink appends the marker to a failed float init's error text.
+      final marked = PlatformException(
         code: 'error',
-        message:
-            'ExoPlaybackException: UnhandledAudioFormatException: Unhandled '
-            'input format: AudioFormat[sampleRate=48000, channelCount=2, '
-            'encoding=4]',
+        message: 'MediaCodecAudioRenderer error [$navisFloatInitFailedMarker]',
       );
-      final trackInit = PlatformException(
-        code: 'error',
-        message:
-            'AudioSink.InitializationException: AudioTrack init failed 0 '
-            'Config(48000, 12, 768000)',
+      // Media3's generic 5001, as a 16-bit route change or a bad configuration
+      // reports it: no marker.
+      final plain5001 = PlayerException(
+        5001,
+        'MediaCodecAudioRenderer error',
+        0,
+      );
+      final marked5001 = PlayerException(
+        5001,
+        'MediaCodecAudioRenderer error [$navisFloatInitFailedMarker]',
+        0,
       );
       final legacy = PlatformException(
         code: 'error',
         message: 'AudioEffect Equalizer cannot initialize effect engine',
       );
 
-      test('matches an unhandled format and an AudioTrack init failure', () {
-        for (final error in [unhandled, trackInit]) {
+      test('matches only a failure that carries the float marker', () {
+        for (final error in [marked, marked5001]) {
           expect(
             navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: true),
             isTrue,
@@ -1169,29 +1173,27 @@ void main() {
             isFalse,
           );
         }
-      });
-
-      test('matches the Media3 error code a renderer error really carries', () {
-        // The native side forwards errorCode and ExoPlaybackException.getMessage(),
-        // which names the renderer but not the AudioTrack cause.
-        final renderer = PlayerException(
-          5001,
-          'MediaCodecAudioRenderer error, index=1, format=Format(1, null, '
-          'null, audio/raw, null, -1, null, [-1, -1, -1.0, null], '
-          '[48000, 2]), format_supported=YES',
-          1,
-        );
-        expect(
-          navisIsAndroidFloatOutputFailure(renderer, isAndroidRuntime: true),
-          isTrue,
-        );
-        expect(
-          navisIsAndroidFloatOutputFailure(
-            PlayerException(2004, 'Source error', 0),
-            isAndroidRuntime: true,
+        // Media3's bare 5001 (a 16-bit route change, a bad configuration) and
+        // loose AudioTrack text are not float failures.
+        for (final error in [
+          plain5001,
+          PlayerException(2004, 'Source error', 0),
+          PlatformException(
+            code: 'error',
+            message: 'AudioTrack init failed 0 Config(48000, 12, 768000)',
           ),
-          isFalse,
-        );
+          PlatformException(
+            code: 'error',
+            message: 'UnhandledAudioFormatException: encoding=4',
+          ),
+          StateError('network timeout'),
+        ]) {
+          expect(
+            navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: true),
+            isFalse,
+            reason: '$error',
+          );
+        }
       });
 
       test('the legacy AudioEffect strings still map only to the EQ path', () {
@@ -1207,47 +1209,47 @@ void main() {
           ),
           NavisDspRecovery.withoutEqualizer,
         );
-        expect(
-          navisIsAndroidFloatOutputFailure(
-            StateError('network timeout'),
-            isAndroidRuntime: true,
-          ),
-          isFalse,
-        );
       });
 
-      test('the first float failure drops float, the second the EQ', () {
-        expect(
-          navisDspRecoveryFor(
-            unhandled,
+      test(
+        'a float failure drops float once; with nothing left it is none',
+        () {
+          NavisDspRecovery recovery(
+            Object error, {
+            required bool float,
+            bool eq = true,
+          }) => navisDspRecoveryFor(
+            error,
             isAndroidRuntime: true,
-            floatOutputEnabled: true,
-          ),
-          NavisDspRecovery.withoutFloatOutput,
-        );
-        expect(
-          navisDspRecoveryFor(
-            unhandled,
-            isAndroidRuntime: true,
-            floatOutputEnabled: false,
-          ),
-          NavisDspRecovery.withoutEqualizer,
-        );
-        expect(
-          navisDspRecoveryFor(
-            StateError('network timeout'),
-            isAndroidRuntime: true,
-            floatOutputEnabled: true,
-          ),
-          NavisDspRecovery.none,
-        );
-      });
+            floatOutputEnabled: float,
+            equalizerEnabled: eq,
+          );
+          expect(
+            recovery(marked5001, float: true),
+            NavisDspRecovery.withoutFloatOutput,
+          );
+          expect(recovery(marked5001, float: false), NavisDspRecovery.none);
+          expect(recovery(plain5001, float: true), NavisDspRecovery.none);
+          expect(
+            recovery(legacy, float: true, eq: false),
+            NavisDspRecovery.none,
+          );
+          expect(
+            recovery(legacy, float: false),
+            NavisDspRecovery.withoutEqualizer,
+          );
+          expect(
+            recovery(StateError('network timeout'), float: true),
+            NavisDspRecovery.none,
+          );
+        },
+      );
 
       test('retries queue apply on direct sources after a float failure', () {
         expect(
           navisShouldRetryQueueApplyWithDirectSources(
             sourceKinds: const [PlaybackSourceKind.directStream],
-            error: unhandled,
+            error: marked,
             isAndroidRuntime: true,
           ),
           isTrue,

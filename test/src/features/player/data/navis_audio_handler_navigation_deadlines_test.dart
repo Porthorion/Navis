@@ -2032,8 +2032,14 @@ void main() {
 
       group('a float failure that arrives through the error stream (#1428)', () {
         // Media3's AudioTrack init failure (5001), after setAudioSources resolved.
-        void failWith5001(ControllableAudioPlayer player) {
+        void failWith5001(
+          ControllableAudioPlayer player, {
+          bool marked = true,
+        }) {
           player.errorCode = 5001;
+          player.errorText = marked
+              ? 'MediaCodecAudioRenderer error [navis:float-output-init]'
+              : 'MediaCodecAudioRenderer error';
           // A retired player's stream is closed: its late events never arrive.
           if (!player.playbackEvents.isClosed) {
             player.playbackEvents.add(player.playbackEvent);
@@ -2111,17 +2117,42 @@ void main() {
           },
         );
 
-        test('two genuine failures switch the EQ off', () async {
-          final (handler, player, _, states) = await started();
-          failWith5001(player);
-          await pumpEventQueue();
-          final second = handler.debugActivePlayer as ControllableAudioPlayer;
-          expect(second, isNot(same(player)));
-          failWith5001(second); // the rebuilt player (or a crossfade deck that took over) fails too
-          await pumpEventQueue();
-          expect(handler.equalizerCapabilities.supported, isFalse);
-          expect(states, isNotEmpty);
-        });
+        test(
+          'an unmarked 5001 (a 16-bit route change) rebuilds nothing',
+          () async {
+            final (handler, player, decks, states) = await started();
+            final built = decks.length;
+            failWith5001(player, marked: false);
+            await pumpEventQueue();
+            expect(handler.debugActivePlayer, same(player));
+            expect(decks.length, built);
+            expect(handler.debugFloatOutputEnabled, isTrue);
+            expect(handler.equalizerCapabilities.supported, isTrue);
+            expect(states.where((s) => s.reason != null), isEmpty);
+          },
+        );
+
+        test(
+          'a further failure of the rebuilt player rebuilds nothing',
+          () async {
+            final (handler, player, decks, states) = await started();
+            failWith5001(player);
+            await pumpEventQueue();
+            final second = handler.debugActivePlayer as ControllableAudioPlayer;
+            expect(second, isNot(same(player)));
+            final built = decks.length;
+            for (var i = 0; i < 3; i++) {
+              failWith5001(second);
+              second.errorCode = null;
+              second.playbackEvents.add(second.playbackEvent); // recovered
+              await pumpEventQueue();
+            }
+            expect(handler.debugActivePlayer, same(second));
+            expect(decks.length, built);
+            expect(handler.equalizerCapabilities.supported, isTrue);
+            expect(states.where((s) => s.reason != null), isEmpty);
+          },
+        );
       });
 
       test('the status reports the key and gain native applies', () async {
