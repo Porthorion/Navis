@@ -2616,6 +2616,18 @@ abstract class AppLocalizations {
   /// **'Seeking ahead in a lossless song that is still downloading plays a high-quality compressed stream right away. Lossless returns on the next play.'**
   String get playbackSettingsFastSeekingSubtitle;
 
+  /// No description provided for @playbackSettingsLyricWhileSeekingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Lyric Line While Seeking'**
+  String get playbackSettingsLyricWhileSeekingTitle;
+
+  /// No description provided for @playbackSettingsLyricWhileSeekingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dragging the seek bar shows the lyric line at that position, when the song has synced lyrics.'**
+  String get playbackSettingsLyricWhileSeekingSubtitle;
+
   /// No description provided for @playbackSettingsPrefetchNextTitle.
   ///
   /// In en, this message translates to:
@@ -14442,6 +14454,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'seek scrub skip jump position faster'**
   String get settingsSearchKeywordsFastSeeking;
+
+  /// No description provided for @settingsSearchKeywordsLyricWhileSeeking.
+  ///
+  /// In en, this message translates to:
+  /// **'lyrics lyric line scrub seek drag subtitle karaoke preview synced'**
+  String get settingsSearchKeywordsLyricWhileSeeking;
 
   /// No description provided for @settingsSearchKeywordsResetPlayback.
   ///

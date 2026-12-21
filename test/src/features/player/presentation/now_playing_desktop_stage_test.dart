@@ -120,6 +120,26 @@ void main() {
       matching: find.byType(FilledButton),
     );
 
+    testWidgets('lyrics mode shows the lyric bubble over the seek thumb '
+        'while dragging, no veil (#1422)', (tester) async {
+      await pump(tester, stage, initialShowLyrics: true, lyrics: _synced);
+      final bubble = find.byKey(const ValueKey<String>('scrubLyricBubble'));
+      expect(bubble, findsNothing);
+      final slider = _key('nowPlayingSeekSlider');
+      final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await tester.pump();
+      expect(bubble, findsOneWidget);
+      expect(
+        find.descendant(of: bubble, matching: find.textContaining('Line ')),
+        findsOneWidget,
+      );
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(bubble, findsNothing);
+    });
+
     testWidgets('(a) chevron at the top start, no handle, cover left of the '
         'title and 439 px', (tester) async {
       await pump(tester, stage);

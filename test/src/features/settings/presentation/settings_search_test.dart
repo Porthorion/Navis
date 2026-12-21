@@ -515,6 +515,18 @@ void main() {
       }
     });
 
+    test('Lyric Line While Seeking is searchable on every shell (#1422)', () {
+      for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
+        for (final query in ['lyric while seeking', 'lyrics scrub']) {
+          expect(
+            _items(query, pages),
+            contains(SettingsSearchItem.lyricWhileSeeking),
+            reason: query,
+          );
+        }
+      }
+    });
+
     test('Full-Screen Lyrics is searchable on phones only', () {
       expect(entry(desktopEntries(), SettingsSearchItem.lyrics), isNull);
       expect([

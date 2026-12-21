@@ -179,6 +179,13 @@ class DiagnosticsPresentationController {
   static const playbackSettingToggles = <String, String>{
     'scrobble': 'playbackSettingsScrobbleToggle',
     'fastSeeking': 'playbackSettingsFastSeekingToggle',
+    'lyricWhileSeeking': 'playbackSettingsLyricWhileSeekingToggle',
+  };
+
+  /// The English row title of a toggle whose switch carries no key.
+  static const _playbackToggleTitles = <String, String>{
+    'fastSeeking': 'Fast Seeking',
+    'lyricWhileSeeking': 'Show Lyric Line While Seeking',
   };
 
   Future<void> activateArtistControl({required String action}) async {
@@ -902,11 +909,11 @@ class DiagnosticsPresentationController {
               (element) =>
                   element.widget is SwitchListTile &&
                   (element.widget.key == ValueKey<String>(key) ||
-                      (setting == 'fastSeeking' &&
+                      (_playbackToggleTitles[setting] != null &&
                           (element.widget as SwitchListTile).title is Text &&
                           ((element.widget as SwitchListTile).title! as Text)
                                   .data ==
-                              'Fast Seeking')),
+                              _playbackToggleTitles[setting])),
             )?.widget
             as SwitchListTile?;
     final onChanged = tile?.onChanged;

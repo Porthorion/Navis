@@ -1485,8 +1485,8 @@ screen (a targeted write), then Fast Seeking on Playback (the full-row
 autosave), and requires Scrobbling to keep its Integrations value and the three
 seeded settings to survive both writes and a clean restart. The authenticated
 clone-only `GET/POST /v1/presentation/playback-settings` endpoint accepts
-exactly one `toggle`, `scrobble` or `fastSeeking`, which invokes the keyed
-production switch's own callback; it returns only Scrobbling, Fast Seeking, unmetered-only
+exactly one `toggle`, `scrobble`, `fastSeeking` or `lyricWhileSeeking`, which
+invokes the production switch's own callback; it returns only Scrobbling, Fast Seeking, Lyric While Seeking, unmetered-only
 sync, ListenBrainz token validity, whether an account name is stored (never the
 name), and the persisted desktop volume. Primary certification rejects both
 methods. The scenario also requires that neither the desktop volume write nor

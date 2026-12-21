@@ -300,7 +300,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 137;
+  static const currentSchemaVersion = 138;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -498,6 +498,7 @@ class NavisDatabase extends _$NavisDatabase {
       from134To135,
       from135To136,
       from136To137,
+      from137To138,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -931,6 +932,17 @@ class NavisDatabase extends _$NavisDatabase {
       "UPDATE app_settings SET nav_bar_style = 'docked', "
       "floating_nav_labels = 'icons' WHERE nav_bar_style = 'iconOnly'",
     );
+  }
+
+  /// Lyric line while seeking (#1422): one `app_settings` column, no backfill
+  /// (the default, on, is the upgrade value). Re-running changes nothing.
+  Future<void> from137To138(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'lyric_while_seeking')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.lyricWhileSeeking,
+      );
+    }
   }
 
   /// Search ranking by Deezer popularity (`deezer.searchRanking`) is on by

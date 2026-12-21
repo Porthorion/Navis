@@ -173,6 +173,12 @@ void main() {
         expect((await repository.getSettings()).floatingNavLabels, 'icons');
         await dao.updateFloatingNavLabels('words');
         expect((await repository.getSettings()).floatingNavLabels, 'labels');
+        // Lyric line while seeking (#1422): on by default, saved with the row.
+        expect(nav.lyricWhileSeeking, isTrue);
+        await repository.saveSettings(nav.copyWith(lyricWhileSeeking: false));
+        expect((await repository.getSettings()).lyricWhileSeeking, isFalse);
+        await repository.saveSettings(nav.copyWith(lyricWhileSeeking: true));
+        expect((await repository.getSettings()).lyricWhileSeeking, isTrue);
         // Waveform seek bar: defaults, stored, unknown keys read as defaults.
         expect(nav.waveformSeekBar, 'always');
         expect(nav.waveformStyle, 'bars');

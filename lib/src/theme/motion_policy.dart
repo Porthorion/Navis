@@ -45,6 +45,9 @@ class MotionPolicy {
   /// under Reduce Motion.
   Duration get lyricLine => Duration(milliseconds: reduceMotion ? 0 : 220);
 
+  /// Cross-fade of the lyric line shown while the seek bar is dragged.
+  Duration get scrubLine => Duration(milliseconds: reduceMotion ? 0 : 130);
+
   /// Line to waveform appear of the Now Playing seek bar: bars rise left to
   /// right over 560 ms; a 200 ms cross-fade under Reduce Motion.
   Duration get waveformAppear =>

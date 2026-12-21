@@ -2553,7 +2553,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         fit: StackFit.passthrough,
         children: <Widget>[
           cover,
-          NowPlayingScrubVeil(scrub: _scrub, ignoreArtShape: ignoreArtShape),
+          NowPlayingScrubVeil(
+            scrub: _scrub,
+            ignoreArtShape: ignoreArtShape,
+            songId: playback.currentSongId,
+          ),
         ],
       );
     }
@@ -3338,6 +3342,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           ignoreArtShape: true,
                           // The controls cover the band's lower overlap.
                           bottomInset: bleed!.overlap,
+                          songId: playback.currentSongId,
                         ),
                     ],
                   ),
@@ -3784,7 +3789,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               onSkipPrevious: skipPrevious,
               onSkipNext: skipNext,
             ),
-            seek: _SeekBar(vm: vm, inlineTimes: true, scrub: _scrub),
+            seek: _SeekBar(
+              vm: vm,
+              inlineTimes: true,
+              scrub: _scrub,
+              lyricBubble: true,
+            ),
             actions: _ActionRow(
               vm: vm,
               showLyrics: true,

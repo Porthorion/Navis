@@ -30,12 +30,17 @@ class _SeekBar extends ConsumerStatefulWidget {
     this.inlineTimes = false,
     this.remaining = false,
     this.scrub,
+    this.lyricBubble = false,
   });
 
   final NowPlayingViewModel vm;
 
   /// Published while the slider is dragged (the art's scrub overlay).
   final ValueNotifier<NowPlayingScrub?>? scrub;
+
+  /// Shows the lyric bubble over the thumb while dragging (#1422): the lyrics
+  /// strip has no scrub veil.
+  final bool lyricBubble;
 
   /// The times flank the slider (the desktop lyrics strip).
   final bool inlineTimes;
@@ -118,6 +123,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     inlineTimes: widget.inlineTimes,
     showRemaining: widget.remaining,
     scrub: widget.scrub,
+    lyricBubble: widget.lyricBubble,
     waveform: _waveform(),
     unavailableReason: !widget.vm.canSeek && !widget.vm.isRadio
         ? AppLocalizations.of(context)!.castSeekUnsupported

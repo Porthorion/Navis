@@ -188,6 +188,62 @@ void main() {
     );
   });
 
+  group('lyricsActiveLine (#1422)', () {
+    final withGap = LyricsList(
+      structuredLyrics: [
+        StructuredLyrics(
+          synced: true,
+          line: [
+            LyricLine(start: 1000, value: 'one'),
+            LyricLine(start: 4000, value: '  '),
+            LyricLine(start: 9000, value: 'three'),
+          ],
+        ),
+      ],
+    );
+    LyricLine? line(int ms) =>
+        lyricsActiveLine(withGap, Duration(milliseconds: ms));
+
+    test('returns the line active at a position', () {
+      expect(line(1000)?.value, 'one');
+      expect(line(3999)?.value, 'one');
+      expect(line(4000)?.value, '  ');
+      expect(line(120000)?.value, 'three');
+    });
+
+    test(
+      'is null before the first line and for unsynced or missing lyrics',
+      () {
+        expect(line(0), isNull);
+        expect(line(999), isNull);
+        expect(lyricsActiveLine(null, const Duration(seconds: 5)), isNull);
+        expect(
+          lyricsActiveLine(
+            const LyricsList(value: 'plain text'),
+            const Duration(seconds: 5),
+          ),
+          isNull,
+        );
+      },
+    );
+
+    test('lyricsAreSynced is true only when a line has a start', () {
+      expect(lyricsAreSynced(withGap), isTrue);
+      expect(lyricsAreSynced(null), isFalse);
+      expect(lyricsAreSynced(const LyricsList(value: 'plain')), isFalse);
+      expect(
+        lyricsAreSynced(
+          LyricsList(
+            structuredLyrics: [
+              StructuredLyrics(line: [LyricLine(value: 'no start')]),
+            ],
+          ),
+        ),
+        isFalse,
+      );
+    });
+  });
+
   testWidgets('server plain lyrics (structured lines without start) show', (
     tester,
   ) async {
