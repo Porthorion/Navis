@@ -260,6 +260,33 @@ class _BottomNavInsetPadding extends StatelessWidget {
   }
 }
 
+/// The page-colour band behind Android's 3-button bar under the Floating
+/// Capsule (#1406): the system bar is transparent, so this keeps the page from
+/// scrolling visibly behind the buttons. It sits above the page and below the
+/// bar and the player. A [Positioned] for the shell body's stack; gone
+/// while the keyboard is up (the keyboard covers that edge).
+class _ThreeButtonBand extends StatelessWidget {
+  const new({required this.height, super.key});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_KeyboardUp.of(context)) return const SizedBox.shrink();
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: height,
+      child: IgnorePointer(
+        child: ExcludeSemantics(
+          child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+        ),
+      ),
+    );
+  }
+}
+
 /// The Docked phone strip while Hide on Scroll tucks it: it rests on the
 /// gesture inset ([extent], the home bar), so its fill grows down to the
 /// screen edge as it tucks and no control sits in the gesture zone.

@@ -1637,6 +1637,17 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
             ) ==
             'icons';
+    // Every phone bar style: the capsule leaves the page showing behind the
+    // buttons, and Slim and Icon Only (which paint over the band while shown)
+    // slide away with Hide on Scroll.
+    final threeButtonBand = navStyle != null
+        ? threeButtonBandHeight(
+            platform: Theme.of(context).platform,
+            viewPaddingBottom: mediaViewPadding.bottom,
+            gestureInsetBottom: MediaQuery.systemGestureInsetsOf(context)
+                .bottom,
+          )
+        : 0.0;
     final mergedNavRow = mergedObject
         ? navBarGeometry(
             NavBarStyle.capsule,
@@ -3052,6 +3063,11 @@ class _AppShellState extends ConsumerState<AppShell>
                                 ],
                               ),
                             ),
+                          ),
+                        if (threeButtonBand > 0)
+                          _ThreeButtonBand(
+                            key: const ValueKey<String>('threeButtonBand'),
+                            height: threeButtonBand,
                           ),
                         if (!useDesktopShell && !useRailNavigation)
                           _SlideUpPlayerTransition(

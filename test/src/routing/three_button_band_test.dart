@@ -1,0 +1,264 @@
+// Android 3-button navigation: a page-colour band behind the system buttons
+// under the Floating Capsule (#1406). Gesture navigation keeps no band.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
+
+import '../../helpers/dock_shell_harness.dart';
+
+const _phone = Size(390, 844);
+const _bandKey = ValueKey<String>('threeButtonBand');
+
+Color _pageColor(WidgetTester tester) =>
+    Theme.of(tester.element(find.byType(HomeScreen).first))
+        .scaffoldBackgroundColor;
+
+void main() {
+  group('threeButtonBandHeight', () {
+    test('Android with a tall bottom inset and no gesture area', () {
+      expect(
+        threeButtonBandHeight(
+          platform: TargetPlatform.android,
+          viewPaddingBottom: 48,
+          gestureInsetBottom: 0,
+        ),
+        48,
+      );
+    });
+
+    for (final (label, platform, view, gesture)
+        in <(String, TargetPlatform, double, double)>[
+          (
+            'gesture navigation (handle inset, gesture area)',
+            TargetPlatform.android,
+            24,
+            32,
+          ),
+          (
+            'gesture navigation reporting no gesture area',
+            TargetPlatform.android,
+            24,
+            0,
+          ),
+          ('no inset', TargetPlatform.android, 0, 0),
+          ('iOS home bar', TargetPlatform.iOS, 48, 0),
+          ('desktop', TargetPlatform.linux, 48, 0),
+        ]) {
+      test('none for $label', () {
+        expect(
+          threeButtonBandHeight(
+            platform: platform,
+            viewPaddingBottom: view,
+            gestureInsetBottom: gesture,
+          ),
+          0,
+        );
+      });
+    }
+  });
+
+  for (final dark in [true, false]) {
+    final mode = dark ? 'dark' : 'light';
+    for (final playing in [false, true]) {
+      testDockApp(
+        '3-button ($mode, ${playing ? 'player' : 'idle'}): page-colour band '
+        'at the bottom, capsule above it',
+        (tester) async {
+          tester.platformDispatcher.platformBrightnessTestValue = dark
+              ? Brightness.dark
+              : Brightness.light;
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
+          );
+          await pumpDockShell(
+            tester,
+            _phone,
+            padding: const EdgeInsets.only(bottom: 48),
+            playback: playing ? dockPlaying : null,
+          );
+          final band = find.byKey(_bandKey);
+          expect(band, findsOneWidget);
+          final rect = tester.getRect(band);
+          expect(rect.bottom, _phone.height);
+          expect(rect.height, 48);
+          expect(rect.width, _phone.width);
+          final fill = tester.widget<ColoredBox>(
+            find.descendant(of: band, matching: find.byType(ColoredBox)),
+          );
+          expect(fill.color, _pageColor(tester));
+          // The capsule floats above the band, not into it.
+          expect(
+            tester.getRect(find.byType(NavigationBar)).bottom,
+            lessThanOrEqualTo(rect.top),
+          );
+        },
+      );
+    }
+  }
+
+  testDockApp('3-button: the page still runs behind the capsule', (
+    tester,
+  ) async {
+    await pumpDockShell(
+      tester,
+      _phone,
+      padding: const EdgeInsets.only(bottom: 48),
+    );
+    expect(tester.getRect(find.byType(HomeScreen).first).bottom, _phone.height);
+  });
+
+  testDockApp('gesture navigation: no band', (tester) async {
+    await pumpDockShell(
+      tester,
+      _phone,
+      padding: const EdgeInsets.only(bottom: 24),
+      gestureBottom: 32,
+    );
+    expect(find.byKey(_bandKey), findsNothing);
+  });
+
+  for (final style in ['slim', 'iconOnly']) {
+    testDockApp('3-button, $style bar shown: it covers the band', (
+      tester,
+    ) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: const EdgeInsets.only(bottom: 48),
+        navStyle: style,
+        playback: null,
+      );
+      final band = tester.getRect(find.byKey(_bandKey));
+      expect(band.height, 48);
+      // The opaque bar spans the inset, so nothing changes while it shows.
+      final bar = tester.getRect(find.byType(NavigationBar));
+      expect(bar.bottom, _phone.height);
+      expect(bar.top, lessThanOrEqualTo(band.top));
+    });
+  }
+
+  testDockApp('3-button: the band leaves with the keyboard', (tester) async {
+    await pumpDockShell(
+      tester,
+      _phone,
+      padding: const EdgeInsets.only(bottom: 48),
+    );
+    expect(find.byKey(_bandKey), findsOneWidget);
+    setDockInsets(tester, const EdgeInsets.only(bottom: 48), 300);
+    await tester.pump();
+    await settleDock(tester, 8);
+    expect(
+      find.descendant(
+        of: find.byKey(_bandKey),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+  });
+
+  group('Hide on Scroll tucks the bar', () {
+    Future<Finder> pushList(WidgetTester tester) async {
+      Navigator.of(tester.element(find.byType(HomeScreen).first)).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: ListView(
+              children: <Widget>[
+                for (var i = 0; i < 30; i++) ListTile(title: Text('row $i')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await settleDock(tester, 8);
+      return find.byType(ListView).last;
+    }
+
+    Future<void> tuck(WidgetTester tester) async {
+      await tester.drag(await pushList(tester), const Offset(0, -300));
+      await settleDock(tester, 6);
+    }
+
+    Finder fill() => find.descendant(
+      of: find.byKey(_bandKey),
+      matching: find.byType(ColoredBox),
+    );
+
+    for (final navStyle in ['slim', 'iconOnly', 'capsule']) {
+      testDockApp('$navStyle: band holds while the bar is tucked', (
+        tester,
+      ) async {
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: const EdgeInsets.only(bottom: 48),
+          navStyle: navStyle,
+          playback: null,
+          hideOnScroll: true,
+        );
+        await tuck(tester);
+        // The bar is out of sight; the band is what the buttons sit on.
+        final bar = tester.widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byType(ShellNavBar),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        );
+        expect(bar.opacity, 0);
+        expect(tester.getRect(find.byKey(_bandKey)).bottom, _phone.height);
+        expect(tester.getSize(find.byKey(_bandKey)).height, 48);
+        expect(fill(), findsOneWidget);
+      });
+    }
+
+    testDockApp('docked + capsule, tucked: band behind the strip', (
+      tester,
+    ) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: const EdgeInsets.only(bottom: 48),
+        style: 'docked',
+        hideOnScroll: true,
+      );
+      await tuck(tester);
+      expect(tester.getRect(find.byKey(_bandKey)).bottom, _phone.height);
+      expect(fill(), findsOneWidget);
+    });
+  });
+
+  testDockApp('Now Playing expanded covers the band', (tester) async {
+    final container = await pumpDockShell(
+      tester,
+      _phone,
+      padding: const EdgeInsets.only(bottom: 48),
+    );
+    container.read(playerOverlayStackProvider.notifier).expand();
+    await settleDock(tester, 12);
+    final band = tester.getRect(find.byKey(_bandKey));
+    final sheet = tester.getRect(find.byType(ExpandablePlayerSheet));
+    expect(sheet.contains(band.center), isTrue);
+    expect(sheet.bottom, greaterThanOrEqualTo(band.bottom));
+    // Painted below the sheet: the band comes first in the body stack.
+    final stack = tester.widget<Stack>(
+      find
+          .ancestor(of: find.byKey(_bandKey), matching: find.byType(Stack))
+          .first,
+    );
+    final order = stack.children.map((w) => w.key).toList();
+    expect(order.contains(_bandKey), isTrue);
+    expect(
+      stack.children.indexWhere((w) => w.key == _bandKey),
+      lessThan(
+        stack.children.indexWhere(
+          (w) => w.runtimeType.toString() == '_SlideUpPlayerTransition',
+        ),
+      ),
+    );
+  });
+}

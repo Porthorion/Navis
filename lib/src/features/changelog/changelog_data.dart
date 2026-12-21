@@ -431,6 +431,13 @@ const List<ChangelogVersion> changelogs = [
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},
       ),
       ChangelogEntry(
+        'With Android\'s three-button navigation, the page no longer scrolls '
+        'visibly behind the back, home and recents buttons: a band in the page '
+        'colour sits there while the Floating Capsule floats above it.',
+        type: ChangelogEntryType.improvement,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
         'Home is more consistent: one title style for every section, track '
         'rows with a More button, larger Jump Back In and Quick Picks art, '
         'steadier Genre and Radio tiles, a By Decade row that opens on the '

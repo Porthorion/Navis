@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show TargetPlatform;
+
 /// How the phone bottom navigation looks. The stored key is one of
 /// `AppSettingsModel.navBarStyles`.
 enum NavBarStyle {
@@ -61,3 +63,22 @@ double navCapsuleRadius(String shape, double height) => switch (shape) {
   'circle' => height / 2,
   _ => 16,
 };
+
+/// Height of the page-colour band the Floating Capsule needs behind Android's
+/// 3-button bar (#1406), else 0. The system bar is transparent, so without it
+/// the page scrolls visibly behind back/home/recents.
+///
+/// 3-button navigation is a tall bottom inset (the bar is 40 to 48 dp) with no
+/// gesture area; gesture navigation's handle inset is at most ~24 dp and its
+/// gesture area is at least as tall as the inset. Both insets describe the
+/// same edge, so a bar is "tall and not covered by a gesture area".
+double threeButtonBandHeight({
+  required TargetPlatform platform,
+  required double viewPaddingBottom,
+  required double gestureInsetBottom,
+}) =>
+    platform == TargetPlatform.android &&
+        viewPaddingBottom >= 32 &&
+        viewPaddingBottom > gestureInsetBottom
+    ? viewPaddingBottom
+    : 0;
