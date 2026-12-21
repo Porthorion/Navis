@@ -1030,6 +1030,10 @@ void main() {
       );
       expect(card, findsNothing);
       expect(strip, findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('nowPlayingLayoutStatusBar')),
+        findsNothing,
+      );
       // The waveform is an app-wide setting: the desktop draws it too.
       expect(slider, findsOneWidget);
       expect(tester.takeException(), isNull);

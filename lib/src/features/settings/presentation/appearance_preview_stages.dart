@@ -1210,7 +1210,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
               ),
             ),
             // The phone status bar, which only Modern's body runs under.
-            if (layout == 'coverFirst') _statusBar(options),
+            if (layout == 'coverFirst' && options.touch) _statusBar(options),
           ],
         ),
       ),
@@ -1324,6 +1324,7 @@ class _NowPlayingOptions {
     required this.fullCover,
     required this.cardEffect,
     required this.pushDown,
+    required this.touch,
   });
 
   factory _NowPlayingOptions.watch(BuildContext context, WidgetRef ref) {
@@ -1340,12 +1341,16 @@ class _NowPlayingOptions {
       fullCover: touch && (v?.nowPlayingFullCover ?? false),
       cardEffect: v?.nowPlayingCardEffect ?? NowPlayingCardEffect.shadow,
       pushDown: touch && (v?.nowPlayingPushStatusBar ?? false),
+      touch: touch,
     );
   }
 
   /// `bars`, `mirrored` or `smooth`; null draws the plain bar.
   final String? waveformStyle;
   final bool waveformHandle;
+
+  /// The touch player (phone/tablet): it alone has the status bar row.
+  final bool touch;
   final bool titleStart;
   final bool fullCover;
   final NowPlayingCardEffect cardEffect;
