@@ -292,9 +292,14 @@ class _QuickPickTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final title = pick.kind == HomeQuickPickKind.liked
-        ? l10n.libraryLikedSongsSectionTitle
-        : pick.title;
+    final title = switch (pick.kind) {
+      HomeQuickPickKind.liked => l10n.libraryLikedSongsSectionTitle,
+      HomeQuickPickKind.downloaded => librarySectionLabel(
+        l10n,
+        LibrarySection.downloaded,
+      ),
+      _ => pick.title,
+    };
     // Square: the tile's own clip draws the outer corners, so the art meets
     // the chip edge without a second, mismatched radius.
     const flush = BorderRadius.zero;
@@ -306,6 +311,16 @@ class _QuickPickTile extends ConsumerWidget {
             Icons.favorite_rounded,
             size: 24,
             color: colors.onPrimaryContainer,
+          ),
+        ),
+      ),
+      HomeQuickPickKind.downloaded => ColoredBox(
+        color: colors.secondaryContainer,
+        child: Center(
+          child: Icon(
+            librarySectionIcon(LibrarySection.downloaded),
+            size: 24,
+            color: colors.onSecondaryContainer,
           ),
         ),
       ),
@@ -333,6 +348,11 @@ class _QuickPickTile extends ConsumerWidget {
             context,
             ref,
             LibrarySection.liked,
+          ),
+          HomeQuickPickKind.downloaded => NavService.openLibrarySection(
+            context,
+            ref,
+            LibrarySection.downloaded,
           ),
           HomeQuickPickKind.playlist => NavService.openPlaylistDetail(
             context,

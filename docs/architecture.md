@@ -5739,7 +5739,9 @@ upgraders get each one next to its default neighbour.
   flush art and titles on up to two lines; Genre and Radio tiles share `homeTileGradient` (six dark hues,
   white text, any theme); the By Decade row scrolls the selected chip into
   view.
-- **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own
+- **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, Downloaded (only
+  while `showDownloadedPageProvider` is on; it opens the Downloaded Library
+  page, and switching the page off just hides the tile), up to three own
   playlists, then recently played albums, at most 8 tiles. It stays loading until
   every source of a page that is on has a value, errors if one failed, and hides
   under 4 tiles.
