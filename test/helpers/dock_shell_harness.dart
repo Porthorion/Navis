@@ -116,6 +116,7 @@ List<Override> dockOverrides(
   String playerSeparation = 'none',
   String navLabels = 'labels',
   String shape = 'rounded',
+  String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
@@ -185,6 +186,7 @@ List<Override> dockOverrides(
         playerSeparation: playerSeparation,
         floatingNavLabels: navLabels,
         miniPlayerArtShape: shape,
+        themeMode: themeMode,
       ),
     ),
   ),
@@ -213,6 +215,7 @@ Future<ProviderContainer> pumpDockShell(
   String separation = 'none',
   String navLabels = 'labels',
   String shape = 'rounded',
+  String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
 }) async {
   tester.view.devicePixelRatio = dockRatio;
@@ -247,6 +250,7 @@ Future<ProviderContainer> pumpDockShell(
         playerSeparation: separation,
         navLabels: navLabels,
         shape: shape,
+        themeMode: themeMode,
         playbackStream: playbackStream,
       ),
     ],

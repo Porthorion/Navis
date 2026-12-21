@@ -2985,6 +2985,7 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 ),
                                                 height: dockGeometry.slotHeight,
                                                 navRow: mergedNavRow,
+                                                pageUnderBar: underNav,
                                                 bottomOffset: navInset,
                                                 presence: mergedObject
                                                     ? _dockPresence

@@ -495,9 +495,12 @@ class _ScrollUnderInset extends StatelessWidget {
 }
 
 /// A page-colour halo around the floating card, so rows going under it do not
-/// end in a hard edge, plus a solid strip in the gap under the card. The halo
-/// hugs the card ([kDockHalo]) and paints above the slot too, so it is paint
-/// only there; the slot itself absorbs the taps the card's drag surface leaves
+/// end in a hard edge. Where the page runs behind the bar ([pageUnderBar], the
+/// phone's styled bars) the gap under the card stays open (#1404) and the page
+/// shows through it; elsewhere the page ends at the gap, so a solid page-colour
+/// strip hides the rows it would clip there. The halo hugs the card
+/// ([kDockHalo]) and paints above the slot too, so it is paint only there; the
+/// slot itself absorbs the taps the card's drag surface leaves
 /// through in its gaps. A non-null [merged] makes it dock-aware: it fades out
 /// while the one-dock card (merged) or the keyboard is there.
 class _DockVeil extends StatelessWidget {
@@ -507,6 +510,7 @@ class _DockVeil extends StatelessWidget {
     required this.gestureFloor,
     required this.wide,
     required this.radius,
+    this.pageUnderBar = false,
     this.bottomOffset = 0,
     this.navRow = 0,
     this.progress,
@@ -529,6 +533,11 @@ class _DockVeil extends StatelessWidget {
   /// The nav row the merged object adds under the card: the halo (paint only)
   /// reaches down over it.
   final double navRow;
+
+  /// The page runs behind the bar (the phone's styled bars): the gap under the
+  /// card shows it. Otherwise the veil paints a page-colour strip there. An
+  /// explicit flag, not [bottomOffset], which drops to 0 mid Hide on Scroll.
+  final bool pageUnderBar;
 
   /// Where the slot starts above the window bottom: the bottom bar the page
   /// runs behind, 0 where the page ends above the bar.
@@ -596,7 +605,7 @@ class _DockVeil extends StatelessWidget {
     double arrival,
   ) {
     final veil = RepaintBoundary(
-      // The same card rect as the strip, so the pane and tablets line up.
+      // The same card rect as the mini player, so the pane and tablets line up.
       child: LayoutBuilder(
         builder: (context, box) {
           final g = miniDockGeometry(
@@ -626,15 +635,16 @@ class _DockVeil extends StatelessWidget {
                   ),
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: g.bottom,
-                child: ColoredBox(
-                  color: Theme.of(context).scaffoldBackgroundColor,
+              if (!pageUnderBar)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: g.bottom,
+                  child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                  ),
                 ),
-              ),
             ],
           );
         },
