@@ -1534,6 +1534,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final sectionDensity = homeDensity == 'compact'
         ? _HomeSectionDensity.compact
         : _HomeSectionDensity.comfortable;
+    // Shortest side < 600: portrait, landscape, car and split-screen phones.
+    final phoneFormFactor =
+        !desktopRuntime && resolveAdaptiveContextFor(context).isPhoneFormFactor;
     switch (sectionId) {
       case HomeSectionIds.recentlyLikedAlbums:
         final downloadedAlbumIds = downloadedOnly
@@ -2253,10 +2256,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return <Widget>[
           _HomeSection<List<HomeRandomShowcaseItem>>(
             title: l10n.homeRandomTitle,
-            // The phone shelf has no colour wash; tablet keeps it.
+            // The phone shelf (every phone view) has no colour wash; tablet
+            // keeps it.
             showcaseBackdrop:
                 desktopMode ||
-                adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
+                !(adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact ||
+                    phoneFormFactor),
             desktopMode: desktopMode,
             adaptiveLayoutClass: adaptiveLayoutClass,
             compactWideLandscapeMode: compactWideLandscapeMode,
@@ -2290,6 +2295,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       freezeListUpdates: freezeListUpdates,
                       desktopMode: desktopMode,
                       adaptiveLayoutClass: adaptiveLayoutClass,
+                      phoneFormFactor: phoneFormFactor,
+                      // The first card lines up with the section title: the
+                      // phone section pads its title by 16, the landscape
+                      // one by the title's own 2, the tablet-class card by 0.
+                      shelfInset:
+                          adaptiveLayoutClass ==
+                              AdaptiveLayoutClass.phoneCompact
+                          ? 16
+                          : (compactWideLandscapeMode ? 2 : 0),
                     );
             },
             onRetry: () {
@@ -3881,6 +3895,8 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
     required this.albums,
     required this.desktopMode,
     required this.adaptiveLayoutClass,
+    this.phoneFormFactor = false,
+    this.shelfInset = 16,
     this.density = _HomeSectionDensity.comfortable,
     this.freezeListUpdates = false,
   });
@@ -3888,6 +3904,14 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
   final List<HomeRandomShowcaseItem> albums;
   final bool desktopMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;
+
+  /// Shortest side < 600 on a non-desktop runtime: landscape phones, car
+  /// displays and split-screen views use the phone shelf although their
+  /// width is classed as a tablet.
+  final bool phoneFormFactor;
+
+  /// Left inset of the phone shelf's first card.
+  final double shelfInset;
   final _HomeSectionDensity density;
   final bool freezeListUpdates;
 
@@ -3899,7 +3923,14 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
 class _RandomAlbumsHeroCarouselState
     extends ConsumerState<_RandomAlbumsHeroCarousel>
     with WidgetsBindingObserver {
-  static const int _kVirtualLoopCycles = 10000;
+  /// Loops of headroom behind the start page. Kept small: at 10000 loops the
+  /// scroll offset passes 1e7 px, where double rounding in a fixed-extent
+  /// viewport trips SliverFixedExtentList's offset assertion once a narrow
+  /// fraction (landscape shelf) is laid out.
+  // ponytail: offset = albums x cycles x page extent must stay under ~4e6 px;
+  // fine for the 20-album fetch (_homeRandomShowcaseLimit 12), re-check if that
+  // cap grows past ~50 or re-centre the controller instead.
+  static const int _kVirtualLoopCycles = 100;
   late PageController _pageController;
   double _viewportFraction = 0.66;
   double? _pendingViewportFraction;
@@ -3907,12 +3938,14 @@ class _RandomAlbumsHeroCarouselState
   late List<HomeRandomShowcaseItem> _displayedAlbums;
   late final RecommendationAutoAdvance _autoAdvance;
 
-  /// Phone: a left-aligned shelf of ~220 cards with captions below, no dots.
+  /// Phone (portrait or landscape): a left-aligned shelf of ~220 cards with
+  /// captions below, no dots.
   bool get _phoneShelf =>
       !widget.desktopMode &&
-      widget.adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact;
+      (widget.adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact ||
+          widget.phoneFormFactor);
   static const double _phoneCardSide = 220;
-  static const double _phonePageInset = 16;
+  double get _phonePageInset => widget.shelfInset;
   final GlobalKey _viewportKey = GlobalKey();
   ScrollPosition? _homeScrollPosition;
   bool _visibilityCheckPending = false;
@@ -3940,10 +3973,20 @@ class _RandomAlbumsHeroCarouselState
       initialPage,
       _displayedAlbums.length,
     );
-    // The width is unknown here: start from a 390 phone's fraction so the
-    // swap to the measured one is invisible on common phones.
+    // The pane width is unknown here: start from the window's, so the swap
+    // to the measured fraction is invisible on phones and a wide window does
+    // not start with a far-off one.
     if (_phoneShelf) {
-      _viewportFraction = (_phoneCardSide + 12) / (390 - _phonePageInset);
+      final view = WidgetsBinding.instance.platformDispatcher.views.first;
+      final size = view.physicalSize / view.devicePixelRatio;
+      final side = math.min(
+        _phoneCardSide,
+        math.max(140.0, size.height * 0.42),
+      );
+      _viewportFraction = ((side + 12) / (size.width - _phonePageInset)).clamp(
+        0.2,
+        1.0,
+      );
     }
     _pageController = PageController(
       viewportFraction: _viewportFraction,

@@ -4013,6 +4013,104 @@ void main() {
       });
     });
 
+    group('every phone view uses the shelf', () {
+      final carousel = find.byKey(
+        const ValueKey<String>('home-random-hero-carousel'),
+      );
+      Finder covers() =>
+          find.descendant(of: carousel, matching: find.byType(CoverArtImage));
+      final dots = find.byWidgetPredicate(
+        (w) => w is AnimatedContainer && w.constraints?.maxWidth == 16,
+      );
+
+      Future<void> pumpAt(WidgetTester tester, Size size) async {
+        setAdaptiveTestViewport(tester, size);
+        await _pumpRandomSectionHome(
+          tester,
+          database: database,
+          nativeTouch: true,
+          overrides: overridesFor(),
+          randomAlbums: albumsFor('Midnight Drive', 'The Night Owls'),
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      // Landscape phones, car displays and split-screen phone-sized views.
+      for (final size in const <Size>[
+        Size(844, 390),
+        Size(932, 430),
+        Size(640, 500),
+        Size(1000, 560),
+      ]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}: shelf, '
+            'no dots, no wash', (tester) async {
+          await pumpAt(tester, size);
+          expect(find.byKey(washKey), findsNothing);
+          expect(find.byType(Wrap), findsNothing);
+          expect(dots, findsNothing);
+          // Flat shelf: the neighbour is not scaled down, captions sit below.
+          expect(
+            tester.getSize(covers().at(1)),
+            tester.getSize(covers().first),
+          );
+          final info = find.byKey(const ValueKey<String>('home-showcase-info'));
+          expect(
+            tester.getRect(info).top,
+            greaterThan(tester.getRect(covers().first).bottom),
+          );
+          expect(
+            find.descendant(of: carousel, matching: find.byType(IconButton)),
+            findsWidgets,
+          );
+        });
+      }
+
+      for (final size in const <Size>[
+        Size(390, 844),
+        Size(844, 390),
+        Size(932, 430),
+        Size(640, 500),
+        Size(1000, 560),
+      ]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}: the first '
+            'card lines up with the title', (tester) async {
+          await pumpAt(tester, size);
+          expect(
+            tester.getTopLeft(covers().first).dx,
+            tester.getTopLeft(find.text('You Might Like')).dx,
+          );
+        });
+      }
+
+      testWidgets('932x430 with 59 dp side insets: no overflow, card stays '
+          'on the title and clear of the right inset', (tester) async {
+        final padding = FakeViewPadding(left: 59, right: 59);
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        addTearDown(() {
+          tester.view.resetPadding();
+          tester.view.resetViewPadding();
+        });
+        await pumpAt(tester, const Size(932, 430));
+        expect(
+          tester.getTopLeft(covers().first).dx,
+          tester.getTopLeft(find.text('You Might Like')).dx,
+        );
+        // The rail owns the left inset; no card is drawn under the right one.
+        expect(
+          tester.getRect(covers().first).right,
+          lessThanOrEqualTo(932 - 59),
+        );
+      });
+
+      testWidgets('a real tablet (1280x800) keeps the coverflow', (
+        tester,
+      ) async {
+        await pumpAt(tester, const Size(1280, 800));
+        expect(find.byKey(washKey), findsOneWidget);
+      });
+    });
+
     testWidgets('toggling Flat keeps the desktop pager on its page', (
       tester,
     ) async {
@@ -4134,12 +4232,6 @@ void main() {
         expectCoversTitleAndPage(tester, size);
       });
 
-      testWidgets('short landscape: past the rail-side inset', (tester) async {
-        const size = Size(844, 390);
-        await pumpAt(tester, size, nativeTouch: true);
-        expectCoversTitleAndPage(tester, size);
-      });
-
       // A page edge beside a bare system inset fades into the page colour; an
       // edge beside a different surface (sidebar, rail, card) stays hard.
       const fadeLeft = ValueKey<String>('home-showcase-fade-left');
@@ -4158,33 +4250,6 @@ void main() {
           tester.view.resetViewPadding();
         });
       }
-
-      testWidgets('compact landscape: fades towards the right notch band', (
-        tester,
-      ) async {
-        const size = Size(932, 430);
-        setSideInsets(tester, left: 59, right: 59);
-        await pumpAt(tester, size, nativeTouch: true);
-        // The rail is on the left, so only the right edge borders the band.
-        expect(find.byKey(fadeLeft), findsNothing);
-        final fade = tester.getRect(find.byKey(fadeRight));
-        expect(fade.width, closeTo(40, 0.01));
-        expect(fade.right, greaterThanOrEqualTo(size.width));
-        final gradient =
-            (tester
-                            .widget<DecoratedBox>(
-                              find.descendant(
-                                of: find.byKey(fadeRight),
-                                matching: find.byType(DecoratedBox),
-                              ),
-                            )
-                            .decoration
-                        as BoxDecoration)
-                    .gradient!
-                as LinearGradient;
-        expect(gradient.colors.first.a, 0);
-        expect(gradient.colors.last.a, 1);
-      });
 
       testWidgets('no inset: no side fade', (tester) async {
         await pumpAt(tester, const Size(932, 430), nativeTouch: true);

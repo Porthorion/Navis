@@ -226,6 +226,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'You Might Like on Home now looks the same on a phone turned sideways or in car mode as in portrait: a left-aligned row of cards with the title and artist below and a Play button on each, without the page dots and colour wash that only tablets keep.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The preview at the top of each Appearance section now shows what your settings do: Navigation and Mini Player draw the real bottom of the app (Nav Bar Style, Floating Nav Labels, Player Separation and Mini Player Style), and Now Playing draws the waveform seek bar in its style with or without the handle, Title Alignment, Show Full Cover with its Shadow or Glow, and Push Status Bar Down.',
         type: ChangelogEntryType.improvement,
       ),

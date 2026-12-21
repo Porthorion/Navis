@@ -2445,15 +2445,21 @@ the last discovery, or the server-random and local fallbacks when there is
 none yet, and the row rebuilds when a refresh for the current shuffle seed
 finishes with enough results.
 
-**Phones: a left-aligned shelf.** `AdaptiveLayoutClass.phoneCompact` shows
+**Phones: a left-aligned shelf.** Every phone view shows it: any
+non-desktop window with a shortest side under 600 dp
+(`AdaptiveContext.isPhoneFormFactor`: portrait, landscape, car displays and
+split-screen views, though a landscape width is classed as a tablet). The
+first card lines up with the section title in every one of them. It shows
 ~220 px cards (capped at 42% of the screen height) starting at the 16 px page
 inset, 12 px apart, with the next card peeking. Each card has its title,
 artist and "year • songs" (or playlist source credit) below it
 (`_ShowcaseCaption`, the same three fixed-height lines) and its own Play
 button; there are no page dots, no neighbour scale or dimming and no colour
 wash (`showcaseBackdrop` is false). Paging, loop, auto-advance and the
-height rules below are unchanged. The cover radius follows the cover-art
-shape setting.
+height rules below are unchanged (in landscape the cover is 42% of the screen
+height, so 164 px at 390 dp tall). Real tablets (shortest side >= 600 dp) keep
+the cover flow below; the desktop pager is separate. The cover radius follows
+the cover-art shape setting.
 
 **Tablets: a focused cover flow.**
 - **Cover size:** square and uncropped, 62% of the width, capped at 260 px
