@@ -1531,6 +1531,52 @@ void main() {
       });
     }
 
+    for (final (width, scale) in const <(double, double)>[
+      (280, 2),
+      (280, 1.5),
+      (320, 3),
+      (360, 3),
+      (360, 1),
+    ]) {
+      testWidgets('a remote song with long lines fits at $width px, text '
+          '$scale', (tester) async {
+        if (!sqliteAvailable) return;
+        await pump(
+          tester,
+          [
+            const TopSongResult(
+              Song(
+                id: 'ext-deezer-song-1',
+                title: long,
+                artist: '$longName & Another Equally Long Artist',
+                album: longName,
+                duration: 3725,
+                isExternal: true,
+              ),
+            ),
+          ],
+          size: Size(width, 1400),
+          textScale: scale,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          inCard(find.byKey(RemoteSourceIndicator.semanticsKey)),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('a song relative row is read with its artist', (tester) async {
+      if (!sqliteAvailable) return;
+      final handle = tester.ensureSemantics();
+      await pump(tester, [_artist, _song]);
+      expect(
+        find.bySemanticsLabel('Creep, Radiohead, Song · Pablo Honey · 3:58'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
     testWidgets('an artist hero keeps its one-line subtitle', (tester) async {
       if (!sqliteAvailable) return;
       await pump(tester, [_artist]);

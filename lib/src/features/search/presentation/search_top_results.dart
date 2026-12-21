@@ -429,11 +429,24 @@ class _SongHeroText extends StatelessWidget {
             const RemoteSourceIndicator(
               variant: RemoteSourceIndicatorVariant.inline,
             )
+          else if (!view.isRemote)
+            detail()
           else
-            RemoteSourceMetadataLine(
-              metadata: detail(),
-              isRemote: view.isRemote,
+            // As _TopSubtitle: the Remote label drops under a long line, and
+            // scales down rather than overflow a very narrow card.
+            Wrap(
               spacing: 8,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                detail(),
+                const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: RemoteSourceIndicator(
+                    variant: RemoteSourceIndicatorVariant.inline,
+                  ),
+                ),
+              ],
             ),
         ],
       ],
@@ -689,7 +702,7 @@ class _TopRow extends ConsumerWidget {
           button: true,
           container: true,
           excludeSemantics: true,
-          label: view.semanticLabel(context),
+          label: view.semanticLabel(context, withArtist: true),
           onTap: view.open,
           onLongPress: () => view.menu(null, rowContext),
           child: ListTile(
