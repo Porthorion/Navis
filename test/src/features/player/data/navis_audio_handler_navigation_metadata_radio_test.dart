@@ -5181,6 +5181,89 @@ void main() {
         expect(handler.debugFloatOutputEnabled, isFalse);
       },
     );
+
+    group('a radio start refused float output at apply (#1428)', () {
+      final refused = PlayerException(
+        5001,
+        'MediaCodecAudioRenderer error [navis:float-output-init]',
+        0,
+      );
+
+      Future<(NavisAudioHandler, ControllableAudioPlayer)> start({
+        required int failures,
+        Object? error,
+        bool emitsEvent = false,
+      }) async {
+        final directory = Directory.systemTemp.createTempSync('radio-float-');
+        final (handler, player, database) = await createHandler(
+          directory,
+          0,
+          reconcileNetwork: () async =>
+              (connected: true, serverReachable: true),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          directory.deleteSync(recursive: true);
+        });
+        handler.debugAndroidRuntime = true;
+        player
+          ..loadErrorAfterApply = error ?? refused
+          ..loadErrorAfterApplyRepeats = failures - 1
+          ..loadErrorEmitsEvent = emitsEvent;
+        return (handler, player);
+      }
+
+      Future<void> play(NavisAudioHandler handler) => handler.playRadioStream(
+        stationId: 'a',
+        stationName: 'A',
+        streamUrl: station,
+      );
+
+      test('plays after one 16-bit retry in the same start', () async {
+        final (handler, player) = await start(failures: 1);
+        await play(handler);
+        await pumpEventQueue(times: 100);
+        expect(player.loadErrorsThrown, 1);
+        expect(player.sourceLoads, 2, reason: 'one retry');
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        expect(handler.mediaItem.value?.id, 'radio:a');
+      });
+
+      test(
+        'a stream error for the same failure adds no second reconnect',
+        () async {
+          final (handler, player) = await start(failures: 1, emitsEvent: true);
+          await play(handler);
+          await pumpEventQueue(times: 100);
+          expect(player.sourceLoads, 2, reason: 'one retry in total');
+          expect(handler.mediaItem.value?.id, 'radio:a');
+        },
+      );
+
+      test('a second refusal takes the unavailable path', () async {
+        final (handler, player) = await start(failures: 2, emitsEvent: true);
+        await expectLater(
+          play(handler),
+          throwsA(isA<RadioPlaybackUnavailableException>()),
+        );
+        await pumpEventQueue(times: 100);
+        expect(player.loadErrorsThrown, 2);
+      });
+
+      test('another failure is not retried', () async {
+        final (handler, player) = await start(
+          failures: 1,
+          error: StateError('station down'),
+        );
+        await expectLater(
+          play(handler),
+          throwsA(isA<RadioPlaybackUnavailableException>()),
+        );
+        expect(player.loadErrorsThrown, 1);
+        expect(handler.debugFloatOutputEnabled, isTrue);
+      });
+    });
   });
 
   group('radio metadata lifecycle', () {
