@@ -2526,6 +2526,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     beforeBuild();
     await _disposePlayerListeners();
     _player = _buildAudioPlayer(enableEqualizer: equalizer);
+    // Set before the awaits below, so a failure that lands meanwhile is budgeted.
+    _dspRecoveredPlayer = _player;
     _wirePlayerListeners();
     _rebindRadioMetadataServiceToActivePlayer();
 
@@ -2543,7 +2545,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }
     }
     _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
-    _dspRecoveredPlayer = _player;
   }
 
   /// Maps a requested occurrence past rows the DAO could no longer resolve.

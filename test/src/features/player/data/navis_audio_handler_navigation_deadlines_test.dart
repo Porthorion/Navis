@@ -2086,6 +2086,7 @@ void main() {
             expect(states.where((s) => s.reason != null), isEmpty);
             // One rebuilt player, not two.
             final built = decks.length - builtBefore;
+            expect(built, 1);
             // A repeat of the same event on the retired player is stale.
             failWith5001(player);
             await pumpEventQueue();
