@@ -212,8 +212,9 @@ typedef _Match = ({int position, int type, SearchTopResult item, Object hit});
 /// then the server's exact items decide, a song first. Otherwise the best hit
 /// of any kind, one named like the query first, then Deezer order.
 ///
-/// Two overrides follow the choice. [pinned] is the artist Search already
-/// showed first: it stays the hero (its relatives still come from [top]).
+/// Two overrides follow the choice, both only for an artist hero. [pinned] is
+/// the artist Search already showed first: it takes the hero slot (its
+/// relatives still come from [top]); a song or album hero is left alone.
 /// Otherwise an exact-named artist hero gives way to [promoted], the initials
 /// artist that outranks it by [promotedInitialsArtists] ("CAS" shows
 /// Cigarettes After Sex, though Deezer's answer holds only the artist CAS).
@@ -260,10 +261,14 @@ List<SearchTopResult> _topResultsOfAllKinds(
         : pool.whereType<TopSongResult>().firstOrNull ?? pool.firstOrNull;
   }
   hero ??= _bestHit(top, exact);
-  if (pinned != null) {
-    hero = TopArtistResult(pinned);
-  } else if (promoted != null && hero is TopArtistResult && exact(hero)) {
-    hero = TopArtistResult(promoted);
+  // Only an artist hero is overridden: pass 1 never showed a hero, so a song
+  // or album hero has nothing to protect.
+  if (hero is TopArtistResult) {
+    if (pinned != null) {
+      hero = TopArtistResult(pinned);
+    } else if (promoted != null && exact(hero)) {
+      hero = TopArtistResult(promoted);
+    }
   }
 
   final seen = <String>{};

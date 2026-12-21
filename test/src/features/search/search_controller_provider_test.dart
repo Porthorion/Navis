@@ -386,21 +386,31 @@ void main() {
       Future<
         ({List<SearchResultsState> emissions, ProviderContainer container})
       >
-      run({required Duration serverDelay}) async {
+      run({
+        Duration serverDelay = Duration.zero,
+        SearchResult3 server = const SearchResult3(),
+        bool serverFails = false,
+        bool localArtists = true,
+        Completer<void>? deezerGate,
+      }) async {
         final database = createTestDatabase();
-        await _insertArtist(database, id: 'a', name: 'Cache Artist');
-        await _insertArtist(database, id: 'b', name: 'Cache Beta');
+        if (localArtists) {
+          await _insertArtist(database, id: 'a', name: 'Cache Artist');
+          await _insertArtist(database, id: 'b', name: 'Cache Beta');
+        }
         final container = _createContainer(
           database,
           policy: const IntegrationPolicy(),
           api: _FakeSearchApiClient((_) async {
             await Future<void>.delayed(serverDelay);
-            return const SearchResult3();
+            if (serverFails) throw StateError('server down');
+            return server;
           }),
           overrides: <Override>[
             deezerCatalogProvider.overrideWithValue(
               _FakeDeezerCatalog(
                 artists: const [DeezerArtist(id: 1, name: 'Cache Beta')],
+                gate: deezerGate,
               ),
             ),
           ],
@@ -457,6 +467,67 @@ void main() {
           'b',
         );
       });
+      test('a fast server with a Deezer answer past the cap keeps the first '
+          'artist and shows no Top Results', () async {
+        if (!sqliteAvailable) return;
+        final gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        // 100 ms + the 350 ms Deezer cap lands just past the 400 ms budget.
+        final shown = await run(
+          serverDelay: const Duration(milliseconds: 100),
+          server: const SearchResult3(
+            artists: [Artist(id: 'x', name: 'Cache')],
+          ),
+          deezerGate: gate,
+        );
+        await _waitForSettled(shown.emissions);
+        expect(shown.emissions, hasLength(2));
+        expect(shown.emissions.first.isWaitingForApi, isTrue);
+        final last = shown.emissions.last;
+        expect(last.topResults, isEmpty);
+        // The server's exact "Cache" would lead; the shown first stays first.
+        expect(artistIds(last).first, 'a');
+        expect(artistIds(last), containsAll(<String>['a', 'b', 'x']));
+      });
+
+      test('pass 1 without artists pins nothing: pass 2 order and hero '
+          'are used', () async {
+        if (!sqliteAvailable) return;
+        final shown = await run(
+          serverDelay: const Duration(milliseconds: 600),
+          localArtists: false,
+          server: const SearchResult3(
+            artists: [
+              Artist(id: 'c', name: 'Cache Artist'),
+              Artist(id: 'd', name: 'Cache Beta'),
+            ],
+          ),
+        );
+        await _waitForSettled(shown.emissions);
+        expect(artistIds(shown.emissions.first), isEmpty);
+        final last = shown.emissions.last;
+        expect(artistIds(last).first, 'd');
+        expect((last.topResults.first as TopArtistResult).artist.id, 'd');
+      });
+
+      test(
+        'a server failure after the first paint keeps the local results',
+        () async {
+          if (!sqliteAvailable) return;
+          final shown = await run(
+            serverDelay: const Duration(milliseconds: 600),
+            serverFails: true,
+          );
+          await _waitForSettled(shown.emissions);
+          expect(shown.emissions, hasLength(2));
+          expect(shown.emissions.first.isWaitingForApi, isTrue);
+          final last = shown.emissions.last;
+          expect(last.remoteSearchFailed, isTrue);
+          expect(artistIds(last), ['a', 'b']);
+        },
+      );
     });
 
     group('Deezer ranking', () {

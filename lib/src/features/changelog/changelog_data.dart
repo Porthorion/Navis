@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Search no longer reshuffles after it shows: the first artist and the Top result stay put when the server and Deezer answer late, and a well-known artist you abbreviate (CAS for Cigarettes After Sex) now leads an obscure artist literally named CAS, unless that one is starred.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Floating mini player no longer sits on a black strip over the Slim Bar and Icon Only navigation styles: the card hovers above the bar and the page shows in the gap.',
         type: ChangelogEntryType.fix,
       ),

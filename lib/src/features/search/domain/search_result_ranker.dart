@@ -146,7 +146,20 @@ Set<String> promotedInitialsArtists(
   };
 }
 
-/// The most popular artist [promotedInitialsArtists] promotes, else null.
+/// Orders two promoted artists, the more popular first: Deezer fans, then
+/// library albums. The one order for the promoted tier of [rankSearchResult]
+/// and for [promotedInitialsArtist], so the list and the hero agree.
+int _comparePromoted(Artist a, Artist b, SearchPopularity? popularity) {
+  final byFans = (popularity?.artistFans[b.id] ?? -1).compareTo(
+    popularity?.artistFans[a.id] ?? -1,
+  );
+  return byFans != 0
+      ? byFans
+      : (b.albumCount ?? 0).compareTo(a.albumCount ?? 0);
+}
+
+/// The first artist [promotedInitialsArtists] promotes in [_comparePromoted]
+/// order, else null.
 Artist? promotedInitialsArtist(
   List<Artist> artists,
   String query, {
@@ -155,13 +168,8 @@ Artist? promotedInitialsArtist(
   final ids = promotedInitialsArtists(artists, query, popularity: popularity);
   Artist? best;
   for (final artist in artists) {
-    if (!ids.contains(artist.id)) continue;
-    if (best == null ||
-        (popularity?.artistFans[artist.id] ?? -1) >
-            (popularity?.artistFans[best.id] ?? -1) ||
-        ((popularity?.artistFans[artist.id] ?? -1) ==
-                (popularity?.artistFans[best.id] ?? -1) &&
-            (artist.albumCount ?? 0) > (best.albumCount ?? 0))) {
+    if (ids.contains(artist.id) &&
+        (best == null || _comparePromoted(artist, best, popularity) < 0)) {
       best = artist;
     }
   }
@@ -209,6 +217,7 @@ SearchResult3 rankSearchResult(
     required String Function(T) id,
     required int Function(T) tier,
     required bool? Function(T) isExternal,
+    int Function(T, T)? withinPromoted,
   }) {
     final indexed = List<(int, T)>.generate(
       items.length,
@@ -219,6 +228,10 @@ SearchResult3 rankSearchResult(
       final rightItem = right.$2;
       final relevanceDifference = tier(leftItem).compareTo(tier(rightItem));
       if (relevanceDifference != 0) return relevanceDifference;
+      if (withinPromoted != null && tier(leftItem) < 0) {
+        final byPromotion = withinPromoted(leftItem, rightItem);
+        if (byPromotion != 0) return byPromotion;
+      }
 
       if (ranks != null && ranks.isNotEmpty) {
         final popularityDifference = (ranks[id(leftItem)] ?? _unranked)
@@ -252,6 +265,7 @@ SearchResult3 rankSearchResult(
           ? -1
           : artistRelevanceTier(artist.name, query).index,
       isExternal: (artist) => artist.isExternal,
+      withinPromoted: (a, b) => _comparePromoted(a, b, popularity),
     ),
     albums: rank(
       result.albums,
