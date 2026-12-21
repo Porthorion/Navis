@@ -2119,6 +2119,8 @@ class DownloadService {
   Future<void> _fillWorkers() async {
     if (_stopped || _maintenanceInProgress || _standDown()) return;
     final queue = await _downloadQueueDao.getQueuedItems();
+    // Teardown during the await: the injected readers belong to a dead owner.
+    if (_stopped || _disposed) return;
     // In-flight workers may still requeue a no-space failure.
     if (queue.isEmpty &&
         _workers.isEmpty &&
@@ -2130,9 +2132,10 @@ class DownloadService {
       return;
     }
     if (queue.isNotEmpty && !await _checkDownloadFolder()) return;
+    if (_stopped || _disposed) return;
     if (_startupRecoveryPending) {
       await _recoverStartup();
-      if (_startupRecoveryPending) return;
+      if (_startupRecoveryPending || _stopped || _disposed) return;
     }
     if (_workers.length >= effectiveConcurrency) {
       if (effectiveConcurrency == 0) {
@@ -2145,7 +2148,7 @@ class DownloadService {
     DateTime? nextRetry;
     bool? pathsUnverified;
     for (final item in queue) {
-      if (_stopped || _maintenanceInProgress) return;
+      if (_stopped || _disposed || _maintenanceInProgress) return;
       if (_workers.length >= effectiveConcurrency) break;
       if (_workers.containsKey(item.id)) continue;
       // A finished-download journal at a path that may be stale waits for a
@@ -2155,6 +2158,7 @@ class DownloadService {
               .hasUnverifiedContainerPaths())) {
         continue;
       }
+      if (_stopped || _disposed) return; // the await above may outlive us
       final notBefore = _retryNotBefore[item.id];
       if (notBefore != null && notBefore.isAfter(now)) {
         if (nextRetry == null || notBefore.isBefore(nextRetry)) {

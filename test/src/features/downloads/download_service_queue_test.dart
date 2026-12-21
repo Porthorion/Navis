@@ -15,6 +15,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -29,6 +30,23 @@ class _MockCacheManager extends Mock implements BaseCacheManager;
 class _MockDio extends Mock implements Dio;
 
 class _MockLrclibClient extends Mock implements LrclibClient;
+
+/// Holds [getQueuedItems] until [release] so a test can tear down mid-await.
+class _GatedQueueDao extends DownloadQueueDao {
+  _GatedQueueDao(super.attachedDatabase);
+
+  final entered = Completer<void>();
+  final _gate = Completer<void>();
+
+  void release() => _gate.complete();
+
+  @override
+  Future<List<DownloadQueueTableData>> getQueuedItems() async {
+    if (!entered.isCompleted) entered.complete();
+    await _gate.future;
+    return super.getQueuedItems();
+  }
+}
 
 /// A server whose transfers finish only when the test releases them, and
 /// that honours cancellation like Dio does.
@@ -177,6 +195,8 @@ void main() {
   DownloadService buildService({
     PermanentArtworkStore? artworkStore,
     Dio? transport,
+    DownloadQueueDao? queueDao,
+    bool Function()? readOnline,
     bool Function()? customEnabled,
     String? Function()? customPath,
     Future<void> Function(Directory)? validateCustomRoot,
@@ -194,12 +214,12 @@ void main() {
     final service = DownloadService(
       appSettingsDao: database.appSettingsDao,
       cacheDao: database.cacheDao,
-      downloadQueueDao: database.downloadQueueDao,
+      downloadQueueDao: queueDao ?? database.downloadQueueDao,
       libraryDao: database.libraryDao,
       readApiClient: () => api,
       readWifiOnly: () => false,
       readIsWifi: () => onWifi,
-      readIsOnline: () => online,
+      readIsOnline: readOnline ?? () => online,
       readFreeBytes: readFreeBytes ?? (_) async => null,
       readCustomDownloadFolderEnabled: customEnabled ?? () => false,
       readCustomDownloadFolderPath: customPath ?? () => null,
@@ -247,6 +267,25 @@ void main() {
 
   Future<List<DownloadQueueTableData>> queue() =>
       database.downloadQueueDao.watchQueue().first;
+
+  test('disposing while the queue loads stops the pump before it reads connectivity', () async {
+    final queueDao = _GatedQueueDao(database);
+    var disposed = false;
+    final service = buildService(
+      queueDao: queueDao,
+      readOnline: () {
+        if (disposed) throw StateError('read after dispose');
+        return online;
+      },
+    );
+    final pump = service.processQueuedDownloads();
+    await queueDao.entered.future;
+    final disposal = service.dispose();
+    disposed = true;
+    queueDao.release();
+    await disposal;
+    await pump;
+  }, skip: !sqliteAvailable || Platform.isWindows);
 
   test('capacity reservations hold new workers while an admitted transfer finishes', () async {
     final service = buildService(readFreeBytes: (_) async => 30 * 1024 * 1024);
