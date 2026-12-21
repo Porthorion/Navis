@@ -89,6 +89,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 /**
  * Vendored from Media3 tag 1.11.2 (androidx.media3.exoplayer.audio.DefaultAudioSink, Apache-2.0), #1428.
@@ -125,6 +126,25 @@ public final class NavisAudioSink implements AudioSink {
    * static; sinks built afterwards use 16-bit output and {@code getFormatSupport(FLOAT)} stops saying "directly".
    */
   static volatile boolean floatRejected;
+
+  /**
+   * NAVIS: the Android system property a diagnostics build reads to force float init failures:
+   * {@code adb shell setprop debug.navis.force_float_fail 1}; clear with {@code setprop debug.navis.force_float_fail ""}.
+   * Read through reflection per call (a hidden API; any failure means "not set").
+   */
+  static final String FORCE_FLOAT_FAIL_PROPERTY = "debug.navis.force_float_fail";
+
+  static boolean forceFloatFailPropertySet() {
+    try {
+      Object value =
+          Class.forName("android.os.SystemProperties")
+              .getMethod("get", String.class, String.class)
+              .invoke(null, FORCE_FLOAT_FAIL_PROPERTY, "");
+      return "1".equals(value);
+    } catch (ReflectiveOperationException | RuntimeException e) {
+      return false;
+    }
+  }
 
   // NAVIS: the deprecated AudioTrackProvider interface is not vendored (Navis never sets it).
 
@@ -236,6 +256,7 @@ public final class NavisAudioSink implements AudioSink {
     @Nullable private androidx.media3.common.audio.AudioProcessorChain audioProcessorChain;
     private boolean enableFloatOutput;
     private boolean enableAudioOutputPlaybackParameters;
+    @Nullable private BooleanSupplier forceFloatInitFailure;
 
     private boolean buildCalled;
     private AudioOutputProvider audioOutputProvider;
@@ -339,6 +360,15 @@ public final class NavisAudioSink implements AudioSink {
       return this;
     }
 
+    /**
+     * NAVIS (#1428), diagnostics builds only: while the supplier says true, every float {@link AudioOutput} init fails
+     * as a real HAL rejection would, so a device run can prove the 16-bit fallback. Null (the default) is inert.
+     */
+    public Builder setForceFloatInitFailure(@Nullable BooleanSupplier forceFloatInitFailure) {
+      this.forceFloatInitFailure = forceFloatInitFailure;
+      return this;
+    }
+
     /** Builds the {@link NavisAudioSink}. Must only be called once per Builder instance. */
     public NavisAudioSink build() {
       checkState(!buildCalled);
@@ -404,6 +434,7 @@ public final class NavisAudioSink implements AudioSink {
   @Nullable private final Context context;
   private final androidx.media3.common.audio.AudioProcessorChain audioProcessorChain;
   private final boolean enableFloatOutput;
+  @Nullable private final BooleanSupplier forceFloatInitFailure; // NAVIS
   private final ChannelMappingAudioProcessor channelMappingAudioProcessor;
   private final TrimmingAudioProcessor trimmingAudioProcessor;
   private final ToInt16PcmAudioProcessor toInt16PcmAudioProcessor;
@@ -472,6 +503,7 @@ public final class NavisAudioSink implements AudioSink {
     audioAttributes = AudioAttributes.DEFAULT;
     audioProcessorChain = builder.audioProcessorChain;
     enableFloatOutput = builder.enableFloatOutput;
+    forceFloatInitFailure = builder.forceFloatInitFailure;
     preferAudioOutputPlaybackParameters = builder.enableAudioOutputPlaybackParameters;
     offloadMode = OFFLOAD_MODE_DISABLED;
     audioOutputProvider = builder.audioOutputProvider;
@@ -997,6 +1029,12 @@ public final class NavisAudioSink implements AudioSink {
 
   private AudioOutput buildAudioOutput(OutputConfig outputConfig) throws InitializationException {
     try {
+      // NAVIS: diagnostics hook; fails exactly like a refused float AudioTrack (same exception, same code path).
+      if (forceFloatInitFailure != null
+          && outputConfig.encoding == C.ENCODING_PCM_FLOAT
+          && forceFloatInitFailure.getAsBoolean()) {
+        throw new AudioOutputProvider.InitializationException();
+      }
       return audioOutputProvider.getAudioOutput(outputConfig);
     } catch (AudioOutputProvider.InitializationException e) {
       InitializationException exception =

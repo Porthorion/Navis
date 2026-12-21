@@ -175,15 +175,28 @@ class NavisAudioSinkTest {
         assertEquals("the playout maps back to the 2 s of media", 2_000_000.0, position.toDouble(), 80_000.0)
     }
 
-    @Test fun aPlusTwelveDbBoostOnAFullScaleFloatSineNeverExceedsUnity() {
-        val boost = listOf(mapOf("type" to "peaking", "frequencyHz" to 1000.0, "gainDb" to 12.0, "q" to 1.0, "enabled" to true))
+    private val boost12 = listOf(mapOf("type" to "peaking", "frequencyHz" to 1000.0, "gainDb" to 12.0, "q" to 1.0, "enabled" to true))
+
+    @Test fun aPlusTwelveDbBoostRaisesAMidLevelSineAboutFourfoldAndStaysBelowUnity() {
         val p = FakeProvider()
-        val s = sink(p, eq = eq(boost))
+        val s = sink(p, eq = eq(boost12))
+        configure(s, C.ENCODING_PCM_16BIT)
+        play(s, sine(C.ENCODING_PCM_16BIT, 1, amp = 0.1))
+        val out = p.floats()
+        val peak = out.maxOf { abs(it) }
+        // +12 dB is x3.98: 0.1 -> ~0.4. An EQ that did nothing leaves the peak at 0.1.
+        assertTrue("peak $peak", peak in 0.3f..1.0f)
+    }
+
+    @Test fun aPlusTwelveDbBoostOnAFullScaleFloatSineClipsAtUnityNotAbove() {
+        val p = FakeProvider()
+        val s = sink(p, eq = eq(boost12))
         configure(s, C.ENCODING_PCM_16BIT)
         play(s, sine(C.ENCODING_PCM_16BIT, 1, amp = 1.0))
         val out = p.floats()
-        assertTrue(out.isNotEmpty())
-        assertTrue("peak ${out.maxOf { abs(it) }}", out.all { abs(it) <= 1.0f })
+        val peak = out.maxOf { abs(it) }
+        assertTrue("peak $peak", peak <= 1.0f)
+        assertTrue("the boosted sine reaches full scale, peak $peak", peak >= 0.999f)
     }
 
     @Test fun floatRejectedSwitchesTheOutputAndTheFormatSupportToSixteenBit() {
@@ -230,6 +243,52 @@ class NavisAudioSinkTest {
         play(s, sine(C.ENCODING_PCM_16BIT, 1))
         assertFalse("a smaller buffer worked: float is fine", NavisAudioSink.floatRejected)
         assertEquals(C.ENCODING_PCM_FLOAT, retry.configs.single().encoding)
+    }
+
+    /** The debug hook (`debug.navis.force_float_fail`) fails the float init like a HAL rejection; never a 16-bit init. */
+    private fun forcedSink(p: FakeProvider, float: Boolean = true, force: () -> Boolean = { true }, errors: MutableList<Exception>? = null) =
+        NavisAudioSink.Builder(android.content.ContextWrapper(null))
+            .setAudioOutputProvider(p)
+            .setEnableFloatOutput(float)
+            .setAudioProcessorChain(NavisAudioProcessorChain(eq()))
+            .setForceFloatInitFailure(force)
+            .build().also { s ->
+                if (errors != null) s.setListener(object : AudioSink.Listener {
+                    override fun onAudioSinkError(audioSinkError: Exception) { errors += audioSinkError }
+                    override fun onPositionDiscontinuity() {}
+                    override fun onUnderrun(bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {}
+                    override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) {}
+                })
+            }
+
+    @Test fun theForceHookFailsTheFloatInitExactlyLikeARefusalAndNeverReachesTheOutput() {
+        val p = FakeProvider()
+        val errors = mutableListOf<Exception>()
+        val s = forcedSink(p, errors = errors)
+        configure(s, C.ENCODING_PCM_24BIT)
+        assertFalse(s.handleBuffer(sine(C.ENCODING_PCM_24BIT, 1), 0, 1))
+        assertTrue("same rejection bookkeeping as a real refusal", NavisAudioSink.floatRejected)
+        assertTrue("the provider was never asked", p.configs.isEmpty())
+        assertTrue("the listener got AudioSink.InitializationException: $errors", errors.isNotEmpty() && errors.all { it is AudioSink.InitializationException })
+        val s2 = forcedSink(p)
+        configure(s2, C.ENCODING_PCM_24BIT)
+        play(s2, sine(C.ENCODING_PCM_24BIT, 1))
+        assertEquals("the rebuilt sink plays 16-bit; the hook does not touch 16-bit", C.ENCODING_PCM_16BIT, p.configs.single().encoding)
+    }
+
+    @Test fun theForceHookFiresForBothCrossfadeDecksAndIsInertWhenOffOrWhenFloatIsOff() {
+        val p = FakeProvider()
+        val deckA = forcedSink(p); val deckB = forcedSink(p)
+        configure(deckA, C.ENCODING_PCM_24BIT); configure(deckB, C.ENCODING_PCM_24BIT)
+        assertFalse(deckA.handleBuffer(sine(C.ENCODING_PCM_24BIT, 1), 0, 1))
+        assertFalse("the second deck fails too, before any rebuild", deckB.handleBuffer(sine(C.ENCODING_PCM_24BIT, 1), 0, 1))
+        assertTrue(p.configs.isEmpty())
+        NavisAudioSink.floatRejected = false
+        val off = forcedSink(p, force = { false })
+        configure(off, C.ENCODING_PCM_24BIT)
+        play(off, sine(C.ENCODING_PCM_24BIT, 1))
+        assertEquals(C.ENCODING_PCM_FLOAT, p.configs.single().encoding)
+        assertFalse(NavisAudioSink.floatRejected)
     }
 
     /** Drift guard (D): the Media3 literal, the vendored sink's header tag and the app test pin must agree. */

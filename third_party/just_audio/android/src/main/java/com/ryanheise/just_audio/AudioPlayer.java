@@ -81,6 +81,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private final NavisEqualizerProcessor navisEqualizer;
     /** #1428: float PCM output (default on); Dart turns it off in the equalizer map after an escaped float failure. */
     private final boolean floatOutput;
+    /** Diagnostics builds only (the Dart gate sends it): enables the force-float-failure system property. */
+    private final boolean diagnostics;
     public static final int ERROR_ABORT = 10000000;
 
     static final String TAG = "AudioPlayer";
@@ -178,6 +180,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         this.useLazyPreparation = useLazyPreparation;
         this.navisEqualizer = equalizerConfiguration == null ? null
                 : new NavisEqualizerProcessor(equalizerConfiguration);
+        this.diagnostics = equalizerConfiguration != null
+                && Boolean.TRUE.equals(equalizerConfiguration.get("diagnostics"));
         this.floatOutput = equalizerConfiguration == null
                 || !Boolean.FALSE.equals(equalizerConfiguration.get("floatOutput"));
 
@@ -1046,6 +1050,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                         // #1428: NavisAudioSink runs the Navis chain on float output too (stock Media3 skips it).
                         return new ForwardingAudioSink(new NavisAudioSink.Builder(sinkContext)
                                 .setEnableFloatOutput(floatOutput)
+                                .setForceFloatInitFailure(diagnostics ? NavisAudioSink::forceFloatFailPropertySet : null)
                                 .setEnableAudioTrackPlaybackParams(false)
                                 .setAudioProcessorChain(new NavisAudioProcessorChain(navisEqualizer))
                                 .build()) {
