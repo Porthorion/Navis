@@ -197,6 +197,44 @@ class MiniDockCard extends StatelessWidget {
   }
 }
 
+/// What Player Separation draws inside the merged nav + player object
+/// (#1325), as children of a [Stack] the size of the object: `plate` is a
+/// tonal plate inset in the [playerRow] (dp tall), `divider` a hairline under
+/// it that fades with [both] (0..1, how much of the two rows shows), `none`
+/// nothing. [radius] is the object's corner radius. The shell and the
+/// Appearance preview share it.
+List<Widget> mergedDockSeparation(
+  ColorScheme cs, {
+  required String separation,
+  required double radius,
+  required double playerRow,
+  double both = 1,
+}) => <Widget>[
+  if (separation == 'plate')
+    Positioned(
+      key: const ValueKey<String>('mergedDockPlate'),
+      left: 4,
+      right: 4,
+      top: 4,
+      height: math.max(0, playerRow - 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.onSurface.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(math.max(radius - 4, 0)),
+        ),
+      ),
+    ),
+  if (separation == 'divider' && both > 0)
+    Positioned(
+      key: const ValueKey<String>('mergedDockDivider'),
+      left: radius,
+      right: radius,
+      top: playerRow - 0.5,
+      height: 1,
+      child: ColoredBox(color: cs.outlineVariant.withValues(alpha: 0.5 * both)),
+    ),
+];
+
 /// Where the phone mini player shows the song position. The stored key is one
 /// of `AppSettingsModel.miniPlayerProgressStyles`.
 enum MiniProgressStyle {

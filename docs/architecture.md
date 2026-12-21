@@ -2005,8 +2005,12 @@ target-selection rules.
     draws a phone schematic of the selected layout over the selected
     background; with the Modern layout stored (`coverFirst`) on touch shells,
     Show Full Cover, Card Effect (Shadow / Glow, only while Full Cover is on)
-    and Push Status Bar Down follow Title Alignment, #1380), Mini Player (style and progress; `MiniPlayerPreviewStage`
-    reuses the dock's own progress painters from `mini_dock_card.dart`),
+    and Push Status Bar Down follow Title Alignment, #1380), Navigation and Mini Player (phone only for the nav rows; both
+    sections share `MiniPlayerPreviewStage`, which on the phone draws the bottom
+    as the shell does from the live Nav Bar Style, Floating Nav Labels, Player
+    Separation, Mini Player Style and progress: the real `ShellNavBar`, the
+    dock's progress painters and `mergedDockSeparation` from
+    `mini_dock_card.dart`, and one merged object where the shell merges),
     Density (`DensityRowsPreviewStage`, rows at `NavisDensityData`) and
     Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
     result into the page scrolls its row below the pinned band

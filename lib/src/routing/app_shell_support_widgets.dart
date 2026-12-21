@@ -790,37 +790,13 @@ class _MergedDockSurface extends StatelessWidget {
                   child: MiniDockCard(
                     radius: r,
                     child: Stack(
-                      children: <Widget>[
-                        if (separation == 'plate')
-                          Positioned(
-                            key: const ValueKey<String>('mergedDockPlate'),
-                            left: 4,
-                            right: 4,
-                            top: 4,
-                            height: math.max(0, player - 8),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: cs.onSurface.withValues(alpha: 0.06),
-                                borderRadius: BorderRadius.circular(
-                                  math.max(r - 4, 0),
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (separation == 'divider' && both > 0)
-                          Positioned(
-                            key: const ValueKey<String>('mergedDockDivider'),
-                            left: r,
-                            right: r,
-                            top: player - 0.5,
-                            height: 1,
-                            child: ColoredBox(
-                              color: cs.outlineVariant.withValues(
-                                alpha: 0.5 * both,
-                              ),
-                            ),
-                          ),
-                      ],
+                      children: mergedDockSeparation(
+                        cs,
+                        separation: separation,
+                        radius: r,
+                        playerRow: player,
+                        both: both,
+                      ),
                     ),
                   ),
                 ),

@@ -15,6 +15,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
@@ -26,6 +27,7 @@ import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
@@ -489,6 +491,235 @@ void main() {
       expect(fade(), Duration.zero);
       await pumpMini(tester, reduced: false);
       expect(fade(), isNot(Duration.zero));
+    });
+  });
+
+  // #1405: the Navigation and Mini Player sections draw the phone's bottom as
+  // the shell does, from the live settings.
+  group('Phone bottom stage', () {
+    Future<void> pumpBottom(
+      WidgetTester tester, {
+      String nav = 'capsule',
+      String labels = 'labels',
+      String separation = 'none',
+      String mini = 'floating',
+      String progress = 'off',
+      Size viewport = const Size(390, 844),
+    }) {
+      setAdaptiveTestViewport(tester, viewport);
+      return pumpStage(
+        tester,
+        const MiniPlayerPreviewStage(),
+        reduced: true,
+        overrides: <Override>[
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                navBarStyle: nav,
+                floatingNavLabels: labels,
+                playerSeparation: separation,
+                miniPlayerStyle: mini,
+                miniPlayerProgress: progress,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final bar = find.byType(ShellNavBar);
+    // Only the Floating capsule draws a card of its own around the bar.
+    final capsuleCard = find.descendant(
+      of: bar,
+      matching: find.byType(MiniDockCard),
+    );
+    ShellNavBar drawnBar(WidgetTester tester) =>
+        tester.widget<ShellNavBar>(bar);
+    final dot = find.byKey(const ValueKey<String>('navIconOnlyDot'));
+    final plate = find.byKey(const ValueKey<String>('mergedDockPlate'));
+    final divider = find.byKey(const ValueKey<String>('mergedDockDivider'));
+    final merged = find.byKey(const ValueKey<String>('phoneBottomMerged'));
+    NavigationDestinationLabelBehavior labelBehavior(WidgetTester tester) =>
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior!;
+    const shown = NavigationDestinationLabelBehavior.alwaysShow;
+    const hidden = NavigationDestinationLabelBehavior.alwaysHide;
+
+    testWidgets('only the phone draws a nav bar', (tester) async {
+      await pumpBottom(tester);
+      expect(bar, findsOneWidget);
+      await pumpBottom(tester, viewport: const Size(1280, 800));
+      expect(bar, findsNothing);
+      expect(find.byType(MiniDockCard), findsOneWidget);
+    });
+
+    testWidgets('Nav Bar Style: each value draws its own bar', (tester) async {
+      await pumpBottom(tester, nav: 'iconOnly', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.iconOnly);
+      expect(dot, findsOneWidget);
+      expect(labelBehavior(tester), hidden);
+      expect(tester.getSize(find.byType(NavigationBar)).height, 48);
+      expect(capsuleCard, findsNothing);
+
+      await pumpBottom(tester, nav: 'slim', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.slim);
+      expect(dot, findsNothing);
+      expect(labelBehavior(tester), shown);
+      expect(tester.getSize(find.byType(NavigationBar)).height, 64);
+      expect(capsuleCard, findsNothing);
+
+      await pumpBottom(tester, nav: 'capsule', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.capsule);
+      expect(labelBehavior(tester), shown);
+      expect(capsuleCard, findsOneWidget);
+      // The capsule floats: inset from both sides of the phone.
+      final capsule = tester.getRect(capsuleCard);
+      final screen = tester.getRect(find.byType(ShellNavBar));
+      expect(capsule.left - screen.left, closeTo(12 * capsule.width / 264, 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Floating Nav Labels: labels or icons only', (tester) async {
+      await pumpBottom(tester, labels: 'labels');
+      expect(labelBehavior(tester), shown);
+      expect(dot, findsNothing);
+      expect(drawnBar(tester).iconsOnly, isFalse);
+      final withLabels = tester.getSize(bar).height;
+
+      await pumpBottom(tester, labels: 'icons');
+      expect(labelBehavior(tester), hidden);
+      expect(dot, findsOneWidget);
+      expect(drawnBar(tester).iconsOnly, isTrue);
+      expect(tester.getSize(bar).height, lessThan(withLabels));
+
+      // Only the capsule has the setting.
+      await pumpBottom(tester, nav: 'slim', labels: 'icons');
+      expect(labelBehavior(tester), shown);
+      expect(drawnBar(tester).iconsOnly, isFalse);
+    });
+
+    testWidgets('Player Separation: divider, plate or none inside one '
+        'object', (tester) async {
+      await pumpBottom(tester, separation: 'none');
+      expect(merged, findsOneWidget);
+      expect(plate, findsNothing);
+      expect(divider, findsNothing);
+
+      await pumpBottom(tester, separation: 'divider');
+      expect(divider, findsOneWidget);
+      expect(plate, findsNothing);
+
+      await pumpBottom(tester, separation: 'plate');
+      expect(plate, findsOneWidget);
+      expect(divider, findsNothing);
+
+      // The divider sits where the rows meet: the player row above the bar.
+      await pumpBottom(tester, separation: 'divider');
+      expect(
+        tester.getRect(divider).top,
+        closeTo(tester.getRect(find.byType(NavigationBar)).top, 1),
+      );
+
+      // Compact merges too; the shell gives the player row 56 dp then.
+      await pumpBottom(tester, separation: 'plate', mini: 'compact');
+      expect(merged, findsOneWidget);
+      expect(plate, findsOneWidget);
+    });
+
+    testWidgets('no merged object (and no separation) unless the shell '
+        'merges', (tester) async {
+      for (final (nav, mini) in <(String, String)>[
+        ('slim', 'floating'),
+        ('iconOnly', 'compact'),
+        ('capsule', 'docked'),
+      ]) {
+        await pumpBottom(tester, nav: nav, mini: mini, separation: 'plate');
+        expect(merged, findsNothing, reason: '$nav + $mini');
+        expect(plate, findsNothing, reason: '$nav + $mini');
+        expect(divider, findsNothing, reason: '$nav + $mini');
+      }
+    });
+
+    testWidgets('Mini Player Style: floating card, compact card, docked '
+        'strip', (tester) async {
+      MiniDockCard playerCard() => tester.widget<MiniDockCard>(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+
+      await pumpBottom(tester, nav: 'slim', mini: 'floating');
+      expect(playerCard().flat, isFalse);
+      final floating = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+
+      await pumpBottom(tester, nav: 'slim', mini: 'compact');
+      expect(playerCard().flat, isFalse);
+      final compact = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+      expect(compact.height, lessThan(floating.height));
+      expect(compact.width, floating.width);
+
+      await pumpBottom(tester, nav: 'slim', mini: 'docked');
+      expect(playerCard().flat, isTrue);
+      final docked = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+      // A strip runs edge to edge, the cards leave the side margins.
+      expect(docked.width, greaterThan(floating.width));
+      expect(docked.width, tester.getSize(bar).width);
+    });
+
+    testWidgets('the progress mark is kept in every bottom', (tester) async {
+      for (final (nav, mini) in <(String, String)>[
+        ('capsule', 'floating'),
+        ('slim', 'compact'),
+        ('iconOnly', 'docked'),
+      ]) {
+        await pumpBottom(tester, nav: nav, mini: mini, progress: 'ring');
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is MiniProgressRingPainter,
+          ),
+          findsOneWidget,
+          reason: '$nav + $mini',
+        );
+      }
+    });
+
+    testWidgets('every combination builds without overflow', (tester) async {
+      for (final nav in AppSettingsModel.navBarStyles) {
+        for (final labels in const <String>['labels', 'icons']) {
+          for (final separation in AppSettingsModel.playerSeparations) {
+            for (final mini in AppSettingsModel.miniPlayerStyles) {
+              await pumpBottom(
+                tester,
+                nav: nav,
+                labels: labels,
+                separation: separation,
+                mini: mini,
+                progress: 'edgeLine',
+              );
+              expect(
+                tester.takeException(),
+                isNull,
+                reason: '$nav $labels $separation $mini',
+              );
+            }
+          }
+        }
+      }
     });
   });
 

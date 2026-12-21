@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_section_label.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -18,7 +19,10 @@ import 'package:navis/src/features/library/presentation/library_section_count_pr
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart'
+    show showsNavBarStyleRow, showsPlayerSeparationRow;
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_density_scope.dart';
@@ -359,11 +363,13 @@ class _MiniPlayerSample extends StatelessWidget {
     required this.shape,
     required this.style,
     this.progress = MiniProgressStyle.off,
+    this.width = 200,
   });
 
   final String shape;
   final MiniDockStyle style;
   final MiniProgressStyle progress;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -473,14 +479,210 @@ class _MiniPlayerSample extends StatelessWidget {
       ],
     );
     return SizedBox(
-      width: 200,
-      child: MiniDockCard(radius: miniDockCardRadius(shape, slot), child: body),
+      width: width,
+      child: MiniDockCard(
+        radius: miniDockCardRadius(shape, slot),
+        flat: style.isDocked,
+        child: body,
+      ),
     );
   }
 }
 
-/// Mini Player Style and Progress: the dock as it will look, with a song 40 %
-/// played.
+/// Width of the phone bottom in the Navigation and Mini Player stages: a
+/// floating card of 264 plus the shell's two 12 dp side margins.
+const double _phoneBottomWidth = 288;
+
+/// The phone's bottom as the shell draws it from the live settings: the real
+/// [ShellNavBar] (Nav Bar Style, Floating Nav Labels) under the mini player
+/// sample (Mini Player Style, Progress), over a few page rows the dock floats
+/// on. A capsule with a Floating or Compact player is the one merged object
+/// of #1325 with Player Separation inside, the same gate and geometry as
+/// `app_shell.dart`.
+class _PhoneBottom extends StatelessWidget {
+  const new({
+    required this.nav,
+    required this.labels,
+    required this.separation,
+    required this.style,
+    required this.progress,
+    required this.shape,
+  });
+
+  final NavBarStyle nav;
+  final bool labels;
+  final String separation;
+  final MiniDockStyle style;
+  final MiniProgressStyle progress;
+  final String shape;
+
+  /// Page above the dock that the floating card overlaps.
+  static const double _pageAbove = 36;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final merged = showsPlayerSeparationRow(
+      context,
+      navBarStyle: nav.name,
+      miniPlayerStyle: style.name,
+    );
+    final iconsOnly = nav == NavBarStyle.capsule && !labels;
+    final player = miniDockGeometry(style, merged: merged);
+    final bar = navBarGeometry(nav, iconsOnly: iconsOnly, merged: merged);
+    // Settings' real safe-area insets must not widen the drawing.
+    final navBar = MediaQuery.removePadding(
+      context: context,
+      child: ExcludeSemantics(
+        child: ExcludeFocus(
+          child: IgnorePointer(
+            child: MiniDockSeam(
+              merged: merged,
+              child: ShellNavBar(
+                style: nav,
+                shape: shape,
+                iconsOnly: iconsOnly,
+                merged: merged,
+                selectedIndex: 0,
+                onSelected: (_) {},
+                destinations: <NavigationDestination>[
+                  for (final (icon, selected, label)
+                      in <(IconData, IconData, String)>[
+                        (Icons.home_outlined, Icons.home_rounded, l10n.navHome),
+                        (
+                          Icons.library_music_outlined,
+                          Icons.library_music_rounded,
+                          l10n.navLibrary,
+                        ),
+                        (Icons.search, Icons.search_rounded, l10n.navSearch),
+                        (
+                          Icons.settings_outlined,
+                          Icons.settings_rounded,
+                          l10n.navSettings,
+                        ),
+                      ])
+                    NavigationDestination(
+                      icon: Icon(icon),
+                      selectedIcon: Icon(selected),
+                      label: label,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final sample = Padding(
+      padding: EdgeInsets.fromLTRB(
+        player.side,
+        player.top,
+        player.side,
+        player.bottom,
+      ),
+      child: MiniDockSeam(
+        merged: merged,
+        child: _MiniPlayerSample(
+          shape: shape,
+          style: style,
+          progress: progress,
+          width: _phoneBottomWidth - 2 * player.side,
+        ),
+      ),
+    );
+    final objectHeight = player.cardHeight + bar.barHeight;
+    final dock = Stack(
+      children: <Widget>[
+        if (merged)
+          Positioned(
+            key: const ValueKey<String>('phoneBottomMerged'),
+            left: player.side,
+            right: player.side,
+            bottom: bar.bottomClear,
+            height: objectHeight,
+            child: MiniDockCard(
+              radius: math.min(
+                miniDockCardRadius(shape, player.coverExtent),
+                objectHeight / 2,
+              ),
+              child: Stack(
+                children: mergedDockSeparation(
+                  scheme,
+                  separation: separation,
+                  radius: math.min(
+                    miniDockCardRadius(shape, player.coverExtent),
+                    objectHeight / 2,
+                  ),
+                  playerRow: player.cardHeight,
+                ),
+              ),
+            ),
+          ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[sample, navBar],
+        ),
+      ],
+    );
+    final rows = _pageAbove + player.slotHeight + bar.slotHeight;
+    return Container(
+      width: _phoneBottomWidth,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(NavisRadius.xl),
+        ),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Stack(
+        children: <Widget>[
+          // The page runs under the dock, as the shell's does.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: rows,
+            child: Padding(
+              padding: const EdgeInsets.all(NavisSpace.sm),
+              child: Column(
+                spacing: NavisSpace.xs,
+                children: <Widget>[
+                  for (var i = 0; i < 3; i++)
+                    Row(
+                      spacing: NavisSpace.sm,
+                      children: <Widget>[
+                        _cover(28, ArtworkShapeRole.cover, index: i),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: NavisSpace.xxs,
+                          children: <Widget>[
+                            _bar(scheme, 90),
+                            _bar(scheme, 56),
+                          ],
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: _pageAbove),
+            child: dock,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Mini Player Style and Progress, Nav Bar Style, Floating Nav Labels and
+/// Player Separation: the dock as it will look, with a song 40 % played. On
+/// the phone it is drawn over the navigation bar (see [_PhoneBottom]);
+/// elsewhere the player card alone.
 class MiniPlayerPreviewStage extends ConsumerWidget {
   const new({super.key});
 
@@ -502,19 +704,52 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
       ),
     );
     final shape = ref.watch(miniPlayerArtShapeProvider);
+    final nav = NavBarStyle.fromKey(
+      ref.watch(
+        appSettingsProvider.select(
+          (s) => s.asData?.value.navBarStyle ?? 'capsule',
+        ),
+      ),
+    );
+    final labels =
+        ref.watch(
+          appSettingsProvider.select(
+            (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+          ),
+        ) !=
+        'icons';
+    final separation = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.playerSeparation ?? 'none',
+      ),
+    );
+    final phone = showsNavBarStyleRow(context);
     return _Stage(
       children: <Widget>[
         _Captioned(
-          caption: style.isCompact
-              ? l10n.appearanceMiniPlayerStyleCompact
-              : l10n.appearanceMiniPlayerStyleFloating,
+          caption: switch (style) {
+            MiniDockStyle.compact => l10n.appearanceMiniPlayerStyleCompact,
+            MiniDockStyle.docked => l10n.appearanceMiniPlayerStyleDocked,
+            MiniDockStyle.floating => l10n.appearanceMiniPlayerStyleFloating,
+          },
           child: _ShapeSwitcher(
-            shape: '${style.name}-${progress.name}-$shape',
-            child: _MiniPlayerSample(
-              shape: shape,
-              style: style,
-              progress: progress,
-            ),
+            shape:
+                '${style.name}-${progress.name}-$shape-$phone-${nav.name}-'
+                '$labels-$separation',
+            child: phone
+                ? _PhoneBottom(
+                    nav: nav,
+                    labels: labels,
+                    separation: separation,
+                    style: style,
+                    progress: progress,
+                    shape: shape,
+                  )
+                : _MiniPlayerSample(
+                    shape: shape,
+                    style: style,
+                    progress: progress,
+                  ),
           ),
         ),
       ],
