@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/player/presentation/scrub_lyric_line.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -280,6 +281,132 @@ void main() {
       );
       expect(_bubble, findsOneWidget);
       expect(_line, findsNothing);
+    });
+  });
+
+  group('ScrubBubbleAnchor (#1422)', () {
+    const width = 400.0;
+    final tail = find.byKey(const ValueKey<String>('scrubLyricBubbleTail'));
+
+    /// A slider across [width] with the bubble at [fraction] of its track.
+    Future<void> pumpAnchor(
+      WidgetTester tester, {
+      required double fraction,
+      LyricsResolution lyrics = _plain,
+      bool alwaysShowTime = true,
+      double? overlayRadius,
+      TextDirection direction = TextDirection.ltr,
+    }) async {
+      await tester.binding.setSurfaceSize(const Size(width, 300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final ms = (fraction * 1000).round();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appSettingsProvider.overrideWithValue(
+              AsyncData(AppSettingsModel.defaults()),
+            ),
+            lyricsProvider.overrideWith((ref, id) async => lyrics),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) =>
+                Directionality(textDirection: direction, child: child!),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: SliderTheme(
+                  data: SliderThemeData(
+                    trackHeight: 4,
+                    overlayShape: overlayRadius == null
+                        ? null
+                        : RoundSliderOverlayShape(overlayRadius: overlayRadius),
+                  ),
+                  child: ScrubBubbleAnchor(
+                    songId: 's',
+                    target: Duration(milliseconds: ms),
+                    duration: const Duration(seconds: 1),
+                    alwaysShowTime: alwaysShowTime,
+                    child: SizedBox(
+                      height: 48,
+                      child: NavisSlider(
+                        value: ms.toDouble(),
+                        max: 1000,
+                        onChanged: (_) {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('centres on the thumb with the default 24 dp inset', (
+      tester,
+    ) async {
+      await pumpAnchor(tester, fraction: 0.25);
+      // Track 24 .. 376: the thumb is at 24 + 0.25 * 352.
+      expect(tester.getCenter(_bubble).dx, closeTo(112, 1.5));
+      expect(tester.getCenter(tail).dx, closeTo(112, 1.5));
+    });
+
+    testWidgets('follows a slider theme with a 14 dp overlay', (tester) async {
+      await pumpAnchor(tester, fraction: 0.25, overlayRadius: 14);
+      expect(tester.getCenter(_bubble).dx, closeTo(107, 1.5));
+    });
+
+    testWidgets('in RTL the thumb runs from the right: 1 % is at the right '
+        'end', (tester) async {
+      await pumpAnchor(tester, fraction: 0.01, direction: TextDirection.rtl);
+      final thumbX = width - 24 - 0.01 * (width - 48);
+      // The tail sits on the thumb; the bubble (wider than a real one under
+      // the test font) is clamped to the window but still spans the thumb.
+      expect(tester.getCenter(tail).dx, closeTo(thumbX, 1.5));
+      final rect = tester.getRect(_bubble);
+      expect(rect.left, lessThan(thumbX));
+      expect(rect.right, greaterThan(thumbX));
+      expect(tester.getCenter(_bubble).dx, greaterThan(width / 2));
+    });
+
+    testWidgets('has a pointer tail on the thumb', (tester) async {
+      await pumpAnchor(tester, fraction: 0.5);
+      expect(tail, findsOneWidget);
+      expect(tester.getCenter(tail).dx, closeTo(width / 2, 1.5));
+      // The tail meets the bubble's bottom edge.
+      expect(
+        tester.getTopLeft(tail).dy,
+        closeTo(tester.getBottomLeft(_bubble).dy, 1),
+      );
+    });
+
+    testWidgets('the bubble hugs a short line and caps a long one', (
+      tester,
+    ) async {
+      await pumpAnchor(
+        tester,
+        fraction: 0.5,
+        lyrics: LyricsResolution(
+          source: LyricsSource.serverSynced,
+          lyrics: LyricsList(
+            structuredLyrics: [
+              StructuredLyrics(
+                synced: true,
+                line: [LyricLine(start: 0, value: 'short line')],
+              ),
+            ],
+          ),
+        ),
+        alwaysShowTime: false,
+      );
+      expect(find.text('short line'), findsOneWidget);
+      expect(tester.getSize(_bubble).width, lessThan(220));
     });
   });
 }

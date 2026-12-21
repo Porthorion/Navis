@@ -230,49 +230,50 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
       max: sliderMax,
     );
     final base = SliderTheme.of(context);
+    final sliderData = base.copyWith(
+      // Thicker while dragging, so the thumb under the finger reads.
+      trackHeight: _draggingValue != null && wave == null ? 8 : 4,
+      trackShape: wave == null
+          ? ahead
+          : WaveformTrackShape(
+              line:
+                  ahead ??
+                  base.trackShape ??
+                  const RoundedRectSliderTrackShape(),
+              peaks: wave.peaks,
+              style: wave.style,
+              bars: wave.bars,
+              reveal: _reveal.value,
+              stagger: !motion.reduceMotion,
+              // The veiled cover under Artwork, else the plain surface (the
+              // tint behind the controls is faint and fades into it).
+              background:
+                  NowPlayingArtworkLayerScope.backdropOf(context) ??
+                  Theme.of(context).colorScheme.surface,
+            ),
+      thumbShape: wave == null
+          ? RoundSliderThumbShape(
+              enabledThumbRadius: _draggingValue != null ? 9 : 6,
+            )
+          : wave.showHandle
+          ? PlayheadThumbShape(
+              height: wave.height,
+              outline: Theme.of(context).colorScheme.surface,
+              // Full height on a plain line (no peaks); the 40 % morph is
+              // only for an actual appear.
+              appear: wave.peaks == null
+                  ? 1
+                  : motion.reduceMotion
+                  ? _reveal.value
+                  : (_reveal.value / 0.4).clamp(0.0, 1.0),
+            )
+          : SliderComponentShape.noThumb,
+      overlayShape: wave == null
+          ? const RoundSliderOverlayShape(overlayRadius: 14)
+          : RowHeightOverlayShape(wave.height),
+    );
     final slider = SliderTheme(
-      data: base.copyWith(
-        // Thicker while dragging, so the thumb under the finger reads.
-        trackHeight: _draggingValue != null && wave == null ? 8 : 4,
-        trackShape: wave == null
-            ? ahead
-            : WaveformTrackShape(
-                line:
-                    ahead ??
-                    base.trackShape ??
-                    const RoundedRectSliderTrackShape(),
-                peaks: wave.peaks,
-                style: wave.style,
-                bars: wave.bars,
-                reveal: _reveal.value,
-                stagger: !motion.reduceMotion,
-                // The veiled cover under Artwork, else the plain surface (the
-                // tint behind the controls is faint and fades into it).
-                background:
-                    NowPlayingArtworkLayerScope.backdropOf(context) ??
-                    Theme.of(context).colorScheme.surface,
-              ),
-        thumbShape: wave == null
-            ? RoundSliderThumbShape(
-                enabledThumbRadius: _draggingValue != null ? 9 : 6,
-              )
-            : wave.showHandle
-            ? PlayheadThumbShape(
-                height: wave.height,
-                outline: Theme.of(context).colorScheme.surface,
-                // Full height on a plain line (no peaks); the 40 % morph is
-                // only for an actual appear.
-                appear: wave.peaks == null
-                    ? 1
-                    : motion.reduceMotion
-                    ? _reveal.value
-                    : (_reveal.value / 0.4).clamp(0.0, 1.0),
-              )
-            : SliderComponentShape.noThumb,
-        overlayShape: wave == null
-            ? const RoundSliderOverlayShape(overlayRadius: 14)
-            : RowHeightOverlayShape(wave.height),
-      ),
+      data: sliderData,
       child: Semantics(
         container: true,
         slider: true,
@@ -371,6 +372,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
                 ? null
                 : Duration(milliseconds: dragging.round()),
             duration: duration,
+            sliderTheme: sliderData,
             child: slider,
           )
         : slider;

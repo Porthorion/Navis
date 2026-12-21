@@ -46,11 +46,17 @@ class ScrubLyricLine extends ConsumerWidget {
     required this.songId,
     required this.target,
     this.color,
+    this.hug = false,
   });
 
   final String songId;
   final Duration target;
   final Color? color;
+
+  /// Takes the line's own size (no reserved height, no full width), for the
+  /// bubble: it is anchored by its bottom edge, so a taller line grows it
+  /// upwards and nothing jumps.
+  final bool hug;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,36 +70,33 @@ class ScrubLyricLine extends ConsumerWidget {
       height: _lineHeight,
     );
     final text = lyric.text;
+    final switcher = AnimatedSwitcher(
+      duration: MotionPolicy.of(context).scrubLine,
+      child: KeyedSubtree(
+        key: ValueKey<String>(text ?? '\u266A'),
+        child: text == null
+            ? Text(
+                '\u266A',
+                key: const ValueKey<String>('scrubLyricGap'),
+                style: style?.copyWith(color: base.withValues(alpha: 0.5)),
+              )
+            : Text(
+                text,
+                key: const ValueKey<String>('scrubLyricLine'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: style,
+              ),
+      ),
+    );
+    if (hug) return ExcludeSemantics(child: switcher);
     return ExcludeSemantics(
       child: SizedBox(
         width: double.infinity,
         height:
             MediaQuery.textScalerOf(context).scale(_lineSize) * _lineHeight * 2,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: MotionPolicy.of(context).scrubLine,
-            child: KeyedSubtree(
-              key: ValueKey<String>(text ?? '\u266A'),
-              child: text == null
-                  ? Text(
-                      '\u266A',
-                      key: const ValueKey<String>('scrubLyricGap'),
-                      style: style?.copyWith(
-                        color: base.withValues(alpha: 0.5),
-                      ),
-                    )
-                  : Text(
-                      text,
-                      key: const ValueKey<String>('scrubLyricLine'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: style,
-                    ),
-            ),
-          ),
-        ),
+        child: Align(alignment: Alignment.topCenter, child: switcher),
       ),
     );
   }
@@ -142,7 +145,7 @@ class ScrubReadoutBubble extends ConsumerWidget {
                   ],
                 ),
               ),
-              ScrubLyricLine(songId: songId, target: target),
+              ScrubLyricLine(songId: songId, target: target, hug: true),
             ],
           ),
         ),
@@ -154,7 +157,11 @@ class ScrubReadoutBubble extends ConsumerWidget {
 /// Shows a [ScrubReadoutBubble] above [child] (a seek slider) at the thumb
 /// while [target] is set. The bubble lives in the [Overlay], so it neither
 /// changes the bar's height nor is clipped by it, and it stays inside the
-/// window at both ends. [inset] is the slider's horizontal track inset.
+/// window at both ends; a small tail points at the thumb.
+///
+/// The thumb is found the way the slider finds it: from the track rect of
+/// [sliderTheme] (default: the ambient [SliderTheme], so place this inside the
+/// slider's theme), mirrored in right-to-left.
 class ScrubBubbleAnchor extends StatefulWidget {
   const new({
     super.key,
@@ -162,14 +169,14 @@ class ScrubBubbleAnchor extends StatefulWidget {
     required this.target,
     required this.duration,
     required this.child,
-    this.inset = 0,
+    this.sliderTheme,
     this.alwaysShowTime = false,
   });
 
   final String? songId;
   final Duration? target;
   final Duration duration;
-  final double inset;
+  final SliderThemeData? sliderTheme;
   final bool alwaysShowTime;
   final Widget child;
 
@@ -191,33 +198,99 @@ class _ScrubBubbleAnchorState extends State<ScrubBubbleAnchor> {
     });
   }
 
-  Widget _bubble(BuildContext context) {
+  /// The slider's own render box: [child] may wrap it in something larger
+  /// (its overlay fills a loose parent), and the slider is the leaf at the
+  /// bottom of that chain. (Elements cannot be walked while building.)
+  RenderBox? _sliderBox() {
+    var node = _slider.currentContext?.findRenderObject();
+    while (node != null) {
+      RenderObject? child;
+      node.visitChildren((c) => child ??= c);
+      if (child == null) break;
+      node = child;
+    }
+    return node is RenderBox && node.hasSize ? node : null;
+  }
+
+  /// The thumb's x in [box] for [fraction] of the track.
+  double _thumbX(RenderBox box, double fraction) {
+    final base = widget.sliderTheme ?? SliderTheme.of(context);
+    final theme = base.copyWith(
+      trackHeight: base.trackHeight ?? 4,
+      thumbShape: base.thumbShape ?? const RoundSliderThumbShape(),
+      overlayShape: base.overlayShape ?? const RoundSliderOverlayShape(),
+    );
+    final track = (theme.trackShape ?? const RoundedRectSliderTrackShape())
+        .getPreferredRect(
+          parentBox: box,
+          sliderTheme: theme,
+          isEnabled: true,
+          isDiscrete: false,
+        );
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return track.left + (rtl ? 1 - fraction : fraction) * track.width;
+  }
+
+  Widget _bubble(BuildContext overlayContext) {
     final target = widget.target;
     final songId = widget.songId;
-    final box = _slider.currentContext?.findRenderObject();
-    if (target == null || songId == null || box is! RenderBox || !box.hasSize) {
+    final box = _sliderBox();
+    if (target == null || songId == null || box == null) {
       return const SizedBox.shrink();
     }
     final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
+        Overlay.of(overlayContext).context.findRenderObject()! as RenderBox;
     final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
     final totalMs = widget.duration.inMilliseconds;
     final fraction = totalMs > 0
         ? (target.inMilliseconds / totalMs).clamp(0.0, 1.0)
         : 0.0;
-    final x =
-        origin.dx +
-        widget.inset +
-        fraction * math.max(0, box.size.width - 2 * widget.inset);
+    final anchor = Offset(origin.dx + _thumbX(box, fraction), origin.dy);
     return Positioned.fill(
       child: IgnorePointer(
-        child: CustomSingleChildLayout(
-          delegate: _BubbleLayout(Offset(x, origin.dy)),
-          child: ScrubReadoutBubble(
-            songId: songId,
-            target: target,
-            alwaysShowTime: widget.alwaysShowTime,
-          ),
+        child: Consumer(
+          builder: (context, ref, _) {
+            if (!widget.alwaysShowTime &&
+                watchScrubLyric(ref, songId, target) == null) {
+              return const SizedBox.shrink();
+            }
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final tailX = anchor.dx.clamp(
+                  _BubbleLayout.margin + _tailWidth / 2,
+                  math.max(
+                    _BubbleLayout.margin + _tailWidth / 2,
+                    constraints.maxWidth -
+                        _BubbleLayout.margin -
+                        _tailWidth / 2,
+                  ),
+                );
+                return Stack(
+                  children: <Widget>[
+                    CustomSingleChildLayout(
+                      delegate: _BubbleLayout(anchor),
+                      child: ScrubReadoutBubble(
+                        songId: songId,
+                        target: target,
+                        alwaysShowTime: widget.alwaysShowTime,
+                      ),
+                    ),
+                    Positioned(
+                      left: tailX - _tailWidth / 2,
+                      top: anchor.dy - _BubbleLayout.gap,
+                      child: CustomPaint(
+                        key: const ValueKey<String>('scrubLyricBubbleTail'),
+                        size: const Size(_tailWidth, _BubbleLayout.gap),
+                        painter: _TailPainter(
+                          Theme.of(context).colorScheme.surfaceContainerHigh,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ),
     );
@@ -231,33 +304,53 @@ class _ScrubBubbleAnchorState extends State<ScrubBubbleAnchor> {
   );
 }
 
+const _tailWidth = 16.0;
+
+/// A downward triangle in the bubble's colour.
+class _TailPainter extends CustomPainter {
+  const _TailPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+    Path()
+      ..moveTo(0, -1)
+      ..lineTo(size.width, -1)
+      ..lineTo(size.width / 2, size.height)
+      ..close(),
+    Paint()..color = color,
+  );
+
+  @override
+  bool shouldRepaint(_TailPainter oldDelegate) => oldDelegate.color != color;
+}
+
 /// Centres the bubble on [anchor] (the thumb, at the slider's top edge),
-/// above it, clamped inside the overlay.
+/// above it, clamped inside the overlay. It takes its content's width up to
+/// [_maxWidth].
 class _BubbleLayout extends SingleChildLayoutDelegate {
   const _BubbleLayout(this.anchor);
 
   final Offset anchor;
 
-  static const _margin = 8.0;
-  static const _gap = 10.0;
+  static const margin = 4.0;
+  static const gap = 10.0;
   static const _maxWidth = 340.0;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints(
-        maxWidth: math.min(constraints.maxWidth - 2 * _margin, _maxWidth),
+        maxWidth: math.min(constraints.maxWidth - 2 * margin, _maxWidth),
         maxHeight: constraints.maxHeight,
       );
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final x = (anchor.dx - childSize.width / 2)
-        .clamp(
-          _margin,
-          math.max(_margin, size.width - childSize.width - _margin),
-        )
+        .clamp(margin, math.max(margin, size.width - childSize.width - margin))
         .toDouble();
-    return Offset(x, math.max(_margin, anchor.dy - childSize.height - _gap));
+    return Offset(x, math.max(margin, anchor.dy - childSize.height - gap));
   }
 
   @override

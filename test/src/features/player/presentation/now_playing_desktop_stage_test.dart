@@ -140,6 +140,24 @@ void main() {
       expect(bubble, findsNothing);
     });
 
+    testWidgets('the lyrics-mode bubble and tail centre on the thumb at 50 % '
+        '(#1422)', (tester) async {
+      await pump(tester, stage, initialShowLyrics: true, lyrics: _synced);
+      final slider = _key('nowPlayingSeekSlider');
+      // Pressing the middle of the slider moves the thumb there.
+      final press = await tester.startGesture(tester.getCenter(slider));
+      await tester.pump();
+      await tester.pump();
+      final bubble = find.byKey(const ValueKey<String>('scrubLyricBubble'));
+      final tail = find.byKey(const ValueKey<String>('scrubLyricBubbleTail'));
+      expect(bubble, findsOneWidget);
+      final centre = tester.getCenter(slider).dx;
+      expect(tester.getCenter(bubble).dx, closeTo(centre, 2));
+      expect(tester.getCenter(tail).dx, closeTo(centre, 2));
+      await press.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    });
+
     testWidgets('(a) chevron at the top start, no handle, cover left of the '
         'title and 439 px', (tester) async {
       await pump(tester, stage);

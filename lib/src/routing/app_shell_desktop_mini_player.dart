@@ -545,8 +545,6 @@ class _DesktopMiniPlayerTightPlaybackState
                                         milliseconds: _dragSeekValue!.round(),
                                       ),
                                 duration: Duration(milliseconds: durationMs),
-                                // The Slider's 24 px overlay inset.
-                                inset: 24,
                                 // No other readout while dragging.
                                 alwaysShowTime: true,
                                 child: NavisSlider(

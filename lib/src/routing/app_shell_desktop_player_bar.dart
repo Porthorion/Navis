@@ -546,62 +546,61 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         isLive: playback.isRadioMode,
                         liveLabel: l10n.radioLive,
                         seekBar: canSeek
-                            ? ScrubBubbleAnchor(
-                                songId: playback.currentSongId,
-                                target: _dragSliderValue == null
-                                    ? null
-                                    : Duration(
-                                        milliseconds: _dragSliderValue!.round(),
-                                      ),
-                                duration: duration,
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    padding: EdgeInsets.zero,
-                                    trackHeight: sliderTrackHeight,
-                                    trackShape: showWave
-                                        ? WaveformTrackShape(
-                                            line:
-                                                resolveAheadTrackShape(
-                                                  context,
-                                                  currentSongId:
-                                                      playback.currentSongId,
-                                                  bufferState: bufferState,
-                                                  duration: duration,
-                                                  max: sliderMax,
-                                                ) ??
-                                                const RoundedRectSliderTrackShape(),
-                                            peaks: peaks,
-                                            style: waveSettings.style,
-                                            bars: kWaveformBarsWide,
-                                            background: barColor,
-                                          )
-                                        : resolveAheadTrackShape(
-                                            context,
-                                            currentSongId:
-                                                playback.currentSongId,
-                                            bufferState: bufferState,
-                                            duration: duration,
-                                            max: sliderMax,
-                                          ),
-                                    thumbShape: !showWave
-                                        ? RoundSliderThumbShape(
-                                            enabledThumbRadius:
-                                                sliderThumbRadius,
-                                          )
-                                        : waveSettings.handle
-                                        ? PlayheadThumbShape(
-                                            height: sliderOverlayRadius * 2,
-                                            outline: colors.surface,
-                                          )
-                                        : SliderComponentShape.noThumb,
-                                    overlayShape: showWave
-                                        ? const RowHeightOverlayShape(
-                                            sliderOverlayRadius * 2,
-                                          )
-                                        : RoundSliderOverlayShape(
-                                            overlayRadius: sliderOverlayRadius,
-                                          ),
-                                  ),
+                            ? SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  padding: EdgeInsets.zero,
+                                  trackHeight: sliderTrackHeight,
+                                  trackShape: showWave
+                                      ? WaveformTrackShape(
+                                          line:
+                                              resolveAheadTrackShape(
+                                                context,
+                                                currentSongId:
+                                                    playback.currentSongId,
+                                                bufferState: bufferState,
+                                                duration: duration,
+                                                max: sliderMax,
+                                              ) ??
+                                              const RoundedRectSliderTrackShape(),
+                                          peaks: peaks,
+                                          style: waveSettings.style,
+                                          bars: kWaveformBarsWide,
+                                          background: barColor,
+                                        )
+                                      : resolveAheadTrackShape(
+                                          context,
+                                          currentSongId: playback.currentSongId,
+                                          bufferState: bufferState,
+                                          duration: duration,
+                                          max: sliderMax,
+                                        ),
+                                  thumbShape: !showWave
+                                      ? RoundSliderThumbShape(
+                                          enabledThumbRadius: sliderThumbRadius,
+                                        )
+                                      : waveSettings.handle
+                                      ? PlayheadThumbShape(
+                                          height: sliderOverlayRadius * 2,
+                                          outline: colors.surface,
+                                        )
+                                      : SliderComponentShape.noThumb,
+                                  overlayShape: showWave
+                                      ? const RowHeightOverlayShape(
+                                          sliderOverlayRadius * 2,
+                                        )
+                                      : RoundSliderOverlayShape(
+                                          overlayRadius: sliderOverlayRadius,
+                                        ),
+                                ),
+                                child: ScrubBubbleAnchor(
+                                  songId: playback.currentSongId,
+                                  target: _dragSliderValue == null
+                                      ? null
+                                      : Duration(
+                                          milliseconds: _dragSliderValue!
+                                              .round(),
+                                        ),
+                                  duration: duration,
                                   child: NavisSlider(
                                     sliderKey: const ValueKey(
                                       'desktopPlayerSeekSlider',

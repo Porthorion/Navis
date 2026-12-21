@@ -44,10 +44,15 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
   /// The last scrub shown, kept while the veil fades out.
   NowPlayingScrub? _last;
 
+  /// The song when [_last] was shown: the fade-out must not look up the new
+  /// song's line after a song change.
+  String? _lastSongId;
+
   @override
   void initState() {
     super.initState();
     _last = widget.scrub.value;
+    _lastSongId = widget.songId;
     widget.scrub.addListener(_changed);
   }
 
@@ -71,6 +76,7 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
     setState(() {
       if (value != null) {
         _last = value;
+        _lastSongId = widget.songId;
       } else if (MotionPolicy.of(context).reduceMotion) {
         _last = null;
       }
@@ -141,7 +147,7 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                               ),
                             ),
                           ),
-                          if (widget.songId != null)
+                          if (_lastSongId != null)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(
                                 NavisSpace.md,
@@ -150,7 +156,7 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
                                 0,
                               ),
                               child: ScrubLyricLine(
-                                songId: widget.songId!,
+                                songId: _lastSongId!,
                                 target: scrub.target,
                                 color: onScrim,
                               ),
