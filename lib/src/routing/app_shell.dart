@@ -3139,8 +3139,16 @@ class _AppShellState extends ConsumerState<AppShell>
                                             rise: dockGeometry.slotHeight,
                                             child: _DockedTuckFill(
                                               tuck: _navHide,
+                                              // The home bar, or Android's
+                                              // gesture strip when the view
+                                              // reports no padding.
                                               extent: dockedPhone
-                                                  ? mediaViewPadding.bottom
+                                                  ? math.max<double>(
+                                                      mediaViewPadding.bottom,
+                                                      MediaQuery.systemGestureInsetsOf(
+                                                        context,
+                                                      ).bottom,
+                                                    )
                                                   : 0,
                                               child: MiniDockSeam(
                                                 merged:

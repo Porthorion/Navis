@@ -43,10 +43,13 @@ Future<ProviderContainer> _pump(
   bool accessibleNavigation = false,
   double keyboard = 0,
   String navLabels = 'labels',
+  EdgeInsets padding = _homeBar,
+  double gestureBottom = 0,
 }) => pumpDockShell(
   tester,
   _phone,
-  padding: _homeBar,
+  padding: padding,
+  gestureBottom: gestureBottom,
   style: 'docked',
   navStyle: nav,
   hideOnScroll: hideOnScroll,
@@ -132,6 +135,21 @@ void main() {
         expect(_stripRect(tester), stripBefore);
         expect(_pad(tester), padBefore);
         expect(tester.getSize(_fill()).height, 0);
+      });
+
+      testDockApp('no view padding but a gesture strip: the tucked controls '
+          'still clear it', (tester) async {
+        await _pump(
+          tester,
+          nav,
+          hideOnScroll: true,
+          padding: EdgeInsets.zero,
+          gestureBottom: 24,
+        );
+        final list = await _probe(tester);
+        await _scrollDown(tester, list);
+        expect(_stripRect(tester).bottom, closeTo(844 - 24, 0.5));
+        expect(tester.getRect(_fill()).bottom, closeTo(844, 0.5));
       });
 
       testDockApp('an interrupted tuck settles where the drag leaves it', (
