@@ -2987,6 +2987,13 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
   player to the gesture floor. A location change (tab, push, pop), expanding the
   player, the setting going off and reaching the page top show the bar again.
+  Android 3-button navigation (#1406): the system bar is transparent, so under
+  the Floating Capsule the shell paints a page-colour band
+  (`_ThreeButtonBand`, `scaffoldBackgroundColor`) exactly the bottom
+  `viewPadding` high, between the page and the capsule/player; Slim and Icon
+  Only paint their own inset. `threeButtonBandHeight` (nav_bar_style.dart)
+  detects it: Android, `viewPadding.bottom` >= 32 dp and above the gesture
+  inset; gesture navigation, iOS and desktop get no band.
 - **Player Separation (#1325, schema 134).** `playerSeparation` (`none` default,
   `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
   nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and

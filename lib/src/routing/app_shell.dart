@@ -1637,6 +1637,16 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
             ) ==
             'icons';
+    // Slim and Icon Only paint their own bar down through the system inset;
+    // the capsule leaves the page showing there.
+    final threeButtonBand = navStyle == NavBarStyle.capsule
+        ? threeButtonBandHeight(
+            platform: Theme.of(context).platform,
+            viewPaddingBottom: mediaViewPadding.bottom,
+            gestureInsetBottom: MediaQuery.systemGestureInsetsOf(context)
+                .bottom,
+          )
+        : 0.0;
     final mergedNavRow = mergedObject
         ? navBarGeometry(
             NavBarStyle.capsule,
@@ -3052,6 +3062,11 @@ class _AppShellState extends ConsumerState<AppShell>
                                 ],
                               ),
                             ),
+                          ),
+                        if (threeButtonBand > 0)
+                          _ThreeButtonBand(
+                            key: const ValueKey<String>('threeButtonBand'),
+                            height: threeButtonBand,
                           ),
                         if (!useDesktopShell && !useRailNavigation)
                           _SlideUpPlayerTransition(
