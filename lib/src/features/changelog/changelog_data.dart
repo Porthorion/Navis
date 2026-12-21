@@ -302,7 +302,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'On the waveform seek bar, the bars ahead of the playhead no longer fade into a grey or light background: they now keep enough contrast with whatever is behind them, in your accent\'s tint, while the played bars stay as they were.',
+        'On the waveform seek bar, the bars ahead of the playhead no longer fade into a grey or light background: they now keep enough contrast with whatever is behind them, while the played bars stay as they were.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

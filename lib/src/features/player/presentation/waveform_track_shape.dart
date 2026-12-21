@@ -139,11 +139,7 @@ class WaveformTrackShape extends SliderTrackShape {
     final background = this.background;
     final inactive = background == null
         ? sliderTheme.inactiveTrackColor!
-        : colorWithMinContrast(
-            sliderTheme.inactiveTrackColor!,
-            background,
-            kNonTextMinContrast,
-          );
+        : _inactiveFor(sliderTheme.inactiveTrackColor!, background);
     final mid = rect.center.dy;
     final lineH = rect.height;
     final maxHalf = (parentBox.size.height - 6) / 2;
@@ -405,4 +401,21 @@ class RowHeightOverlayShape extends SliderComponentShape {
     required double textScaleFactor,
     required Size sizeWithOverflow,
   }) {}
+}
+
+// The shape repaints every playhead tick; the contrast search costs ~100 µs,
+// so remember the last (colour, background) answer.
+(Color, Color, Color)? _inactiveCache;
+Color _inactiveFor(Color inactive, Color background) {
+  final cached = _inactiveCache;
+  if (cached != null && cached.$1 == inactive && cached.$2 == background) {
+    return cached.$3;
+  }
+  final result = colorWithMinContrast(
+    inactive,
+    background,
+    kNonTextMinContrast,
+  );
+  _inactiveCache = (inactive, background, result);
+  return result;
 }
