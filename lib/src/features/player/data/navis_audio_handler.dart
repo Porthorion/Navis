@@ -426,6 +426,13 @@ class NavisAudioHandler extends BaseAudioHandler
   /// float failure escaped the native fallback (`_rebuildPlayerWithoutFloat`).
   bool _floatOutputEnabled = true;
 
+  /// A float or EQ engine failure the native player reported after its queue
+  /// apply resolved (Media3 holds an AudioTrack init failure for 200 ms) while
+  /// a load was still running; the load end recovers it.
+  ({Object error, NavisPlayer player})? _lateDspFailure;
+
+  bool? _debugAndroidRuntime;
+
   final StreamController<PlaybackSnapshot> _snapshotController =
       StreamController<PlaybackSnapshot>.broadcast();
   final StreamController<TransportVisualCue> _transportVisualCueController =
@@ -3700,6 +3707,10 @@ class NavisAudioHandler extends BaseAudioHandler
 
   @visibleForTesting
   bool get debugFloatOutputEnabled => _floatOutputEnabled;
+
+  /// Makes the Android-only DSP failure detection run on the test host.
+  @visibleForTesting
+  set debugAndroidRuntime(bool value) => _debugAndroidRuntime = value;
 
   @visibleForTesting
   void debugArmWarmMute(MediaItem? item) => _armWarmMute(item);

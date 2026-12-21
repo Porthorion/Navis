@@ -215,6 +215,12 @@ extension _NavisMediaSession on NavisAudioHandler {
         error.runtimeType,
         stackTrace,
       );
+      // A float or EQ engine failure that surfaced after the apply resolved
+      // (#1428): the same recovery as the apply catch sites, once.
+      if (_radioStation == null && _isAndroidDspRecoverableFailure(error)) {
+        unawaited(_recoverFromLateDspFailure(error, wiredPlayer));
+        return;
+      }
       // Network failures retain the station and its requested playback.
       if (_radioStation != null && _isTransientRadioFailure(error)) {
         _beginRadioRecovery(reason: 'playback event stream error');

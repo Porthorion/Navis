@@ -322,6 +322,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // a 404 lands after the first ready). Recovery ignores a song that is
     // still loading and a failed load throws instead, so only this gap is
     // left unhandled: without this the song stays idle yet playing.
+    final lateDsp = _lateDspFailure;
+    _lateDspFailure = null;
+    if (!failed && lateDsp != null) {
+      unawaited(_recoverFromLateDspFailure(lateDsp.error, lateDsp.player));
+    }
     final failedAfterApply = _failedAfterApply;
     _loadedSourceApplied = false;
     _loadStartSource = null;
@@ -2434,7 +2439,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   NavisDspRecovery _dspRecoveryFor(Object error) => navisDspRecoveryFor(
     error,
-    isAndroidRuntime: _isAndroidRuntime,
+    isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
     floatOutputEnabled: _floatOutputEnabled,
   );
 
@@ -2447,6 +2452,33 @@ extension _NavisQueueLoading on NavisAudioHandler {
           _rebuildPlayerWithoutFloatOutput(),
         _ => _rebuildPlayerWithoutEqualizer(),
       };
+
+  /// A DSP or float failure that arrived through [failedPlayer]'s error stream
+  /// instead of an apply catch site. One failure gets one rebuild: a failure of
+  /// a player that was already replaced (the catch site got there first) is
+  /// stale, and one that lands mid-load waits for the load end, where the
+  /// load's own catch site may have rebuilt already. The rebuilt player then
+  /// reloads the queue where it stopped; the listener sees nothing.
+  Future<void> _recoverFromLateDspFailure(
+    Object error,
+    NavisPlayer failedPlayer,
+  ) async {
+    if (_remoteDeck || _radioStation != null) return;
+    if (!identical(_player, failedPlayer)) {
+      return;
+    }
+    if (_isLoading) {
+      _lateDspFailure = (error: error, player: failedPlayer);
+      return;
+    }
+    final capture = (
+      index: failedPlayer.currentIndex,
+      position: failedPlayer.position,
+      playing: _requestedPlaying,
+    );
+    await _rebuildPlayerAfterDspFailure(error);
+    await _reloadQueueAfterTimeout(capture);
+  }
 
   Future<void> _rebuildPlayerWithoutEqualizer() => _rebuildPlayer(
     via: 'equalizer',

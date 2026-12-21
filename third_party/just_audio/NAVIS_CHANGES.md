@@ -675,3 +675,9 @@ AudioTrack buffer (latency of EQ/volume response and crossfade timing); 1.9.0 ma
 (encoder delay/padding adjusted, ~25-60 ms shorter) and adds a 100 ms grace before the renderer reports not-ready. `AudioProcessor.onFlush()`/`flush()` and
 `setEnableAudioTrackPlaybackParams` are deprecated but still work; migrating `NavisAudioRenderer` to
 `flush(StreamMetadata)` is a separate follow-up.
+
+### Debug: forced float init failure (#1428)
+Diagnostics builds (the Dart gate sends `diagnostics: true` in the equalizer map) read the Android system property
+`debug.navis.force_float_fail`. While it is `1`, `NavisAudioSink.buildAudioOutput` fails every float `AudioOutput` init
+like a HAL rejection. Set: `adb shell setprop debug.navis.force_float_fail 1`; clear: `adb shell setprop debug.navis.force_float_fail ""`
+(`floatRejected` stays set until the process restarts). Release builds never pass the flag.
