@@ -263,7 +263,7 @@ class _BottomNavInsetPadding extends StatelessWidget {
 /// The page-colour band behind Android's 3-button bar under the Floating
 /// Capsule (#1406): the system bar is transparent, so this keeps the page from
 /// scrolling visibly behind the buttons. It sits above the page and below the
-/// capsule and the player. A [Positioned] for the shell body's stack; gone
+/// bar and the player. A [Positioned] for the shell body's stack; gone
 /// while the keyboard is up (the keyboard covers that edge).
 class _ThreeButtonBand extends StatelessWidget {
   const new({required this.height, super.key});
@@ -278,8 +278,10 @@ class _ThreeButtonBand extends StatelessWidget {
       right: 0,
       bottom: 0,
       height: height,
-      child: ExcludeSemantics(
-        child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+      child: IgnorePointer(
+        child: ExcludeSemantics(
+          child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+        ),
       ),
     );
   }

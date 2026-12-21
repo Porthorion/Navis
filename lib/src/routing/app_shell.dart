@@ -1637,9 +1637,10 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
             ) ==
             'icons';
-    // Slim and Icon Only paint their own bar down through the system inset;
-    // the capsule leaves the page showing there.
-    final threeButtonBand = navStyle == NavBarStyle.capsule
+    // Every phone bar style: the capsule leaves the page showing behind the
+    // buttons, and Slim and Icon Only (which paint over the band while shown)
+    // slide away with Hide on Scroll.
+    final threeButtonBand = navStyle != null
         ? threeButtonBandHeight(
             platform: Theme.of(context).platform,
             viewPaddingBottom: mediaViewPadding.bottom,

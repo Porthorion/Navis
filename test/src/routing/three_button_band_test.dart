@@ -3,7 +3,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 
 import '../../helpers/dock_shell_harness.dart';
 
@@ -119,7 +122,7 @@ void main() {
   });
 
   for (final style in ['slim', 'iconOnly']) {
-    testDockApp('3-button, $style bar paints its own inset: no band', (
+    testDockApp('3-button, $style bar shown: it covers the band', (
       tester,
     ) async {
       await pumpDockShell(
@@ -127,8 +130,14 @@ void main() {
         _phone,
         padding: const EdgeInsets.only(bottom: 48),
         navStyle: style,
+        playback: null,
       );
-      expect(find.byKey(_bandKey), findsNothing);
+      final band = tester.getRect(find.byKey(_bandKey));
+      expect(band.height, 48);
+      // The opaque bar spans the inset, so nothing changes while it shows.
+      final bar = tester.getRect(find.byType(NavigationBar));
+      expect(bar.bottom, _phone.height);
+      expect(bar.top, lessThanOrEqualTo(band.top));
     });
   }
 
@@ -148,6 +157,108 @@ void main() {
         matching: find.byType(ColoredBox),
       ),
       findsNothing,
+    );
+  });
+
+  group('Hide on Scroll tucks the bar', () {
+    Future<Finder> pushList(WidgetTester tester) async {
+      Navigator.of(tester.element(find.byType(HomeScreen).first)).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: ListView(
+              children: <Widget>[
+                for (var i = 0; i < 30; i++) ListTile(title: Text('row $i')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await settleDock(tester, 8);
+      return find.byType(ListView).last;
+    }
+
+    Future<void> tuck(WidgetTester tester) async {
+      await tester.drag(await pushList(tester), const Offset(0, -300));
+      await settleDock(tester, 6);
+    }
+
+    Finder fill() => find.descendant(
+      of: find.byKey(_bandKey),
+      matching: find.byType(ColoredBox),
+    );
+
+    for (final navStyle in ['slim', 'iconOnly', 'capsule']) {
+      testDockApp('$navStyle: band holds while the bar is tucked', (
+        tester,
+      ) async {
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: const EdgeInsets.only(bottom: 48),
+          navStyle: navStyle,
+          playback: null,
+          hideOnScroll: true,
+        );
+        await tuck(tester);
+        // The bar is out of sight; the band is what the buttons sit on.
+        final bar = tester.widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byType(ShellNavBar),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        );
+        expect(bar.opacity, 0);
+        expect(tester.getRect(find.byKey(_bandKey)).bottom, _phone.height);
+        expect(tester.getSize(find.byKey(_bandKey)).height, 48);
+        expect(fill(), findsOneWidget);
+      });
+    }
+
+    testDockApp('docked + capsule, tucked: band behind the strip', (
+      tester,
+    ) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: const EdgeInsets.only(bottom: 48),
+        style: 'docked',
+        hideOnScroll: true,
+      );
+      await tuck(tester);
+      expect(tester.getRect(find.byKey(_bandKey)).bottom, _phone.height);
+      expect(fill(), findsOneWidget);
+    });
+  });
+
+  testDockApp('Now Playing expanded covers the band', (tester) async {
+    final container = await pumpDockShell(
+      tester,
+      _phone,
+      padding: const EdgeInsets.only(bottom: 48),
+    );
+    container.read(playerOverlayStackProvider.notifier).expand();
+    await settleDock(tester, 12);
+    final band = tester.getRect(find.byKey(_bandKey));
+    final sheet = tester.getRect(find.byType(ExpandablePlayerSheet));
+    expect(sheet.contains(band.center), isTrue);
+    expect(sheet.bottom, greaterThanOrEqualTo(band.bottom));
+    // Painted below the sheet: the band comes first in the body stack.
+    final stack = tester.widget<Stack>(
+      find
+          .ancestor(of: find.byKey(_bandKey), matching: find.byType(Stack))
+          .first,
+    );
+    final order = stack.children.map((w) => w.key).toList();
+    expect(order.contains(_bandKey), isTrue);
+    expect(
+      stack.children.indexWhere((w) => w.key == _bandKey),
+      lessThan(
+        stack.children.indexWhere(
+          (w) => w.runtimeType.toString() == '_SlideUpPlayerTransition',
+        ),
+      ),
     );
   });
 }
