@@ -392,7 +392,7 @@ class JustAudioPitchQualityTest {
 
     @Test fun seekAfterQueueEndDropsTheTailThroughTheRendererReset() {
         // Queue end drains once; the seek's single flush is then identical to a gapless join, except that
-        // NavisAudioRenderer.onPositionReset calls dropPendingStreams() first (Media3 1.4.1 javap:
+        // NavisAudioRenderer.onPositionReset calls dropPendingStreams() first (Media3 1.4.1 javap, same in 1.11.2:
         // MediaCodecAudioRenderer.onPositionReset -> super, then AudioSink.flush()).
         for (r in floatArrayOf(1.25f, 0.8f)) {
             val b = tone(440.0, 44100, 12_000, 0.4, 1.0)
