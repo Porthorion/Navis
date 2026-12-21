@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Floating mini player no longer sits on a black strip over the Slim Bar and Icon Only navigation styles: the card hovers above the bar and the page shows in the gap.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Docked mini player is back in Settings > Appearance > Layout, next to Floating and Compact: a full-width strip sitting right on the navigation bar. It works with every Nav Bar Style, and with Hide on Scroll the strip and the page slide down together with the bar.',
         type: ChangelogEntryType.improvement,
       ),

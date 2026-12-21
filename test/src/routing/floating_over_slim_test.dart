@@ -12,6 +12,36 @@ import '../../helpers/dock_shell_harness.dart';
 
 const _red = Color(0xFFFF0000);
 
+/// Pushes a solid red page and returns the (red, green) channels of the pixel
+/// [below] dp under the mini card, on the card's centre line.
+Future<(int, int)> _gapPixel(
+  WidgetTester tester,
+  Size view,
+  double below,
+) async {
+  Navigator.of(tester.element(find.byType(HomeScreen).first)).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          const Scaffold(backgroundColor: _red, body: SizedBox.expand()),
+    ),
+  );
+  await settleDock(tester, 8);
+  final card = tester.getRect(find.byType(MiniDockCard).first);
+  final px = await tester.runAsync(() async {
+    final image = await captureImage(
+      tester.element(find.byKey(const ValueKey<String>('appShellScaffold'))),
+    );
+    final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    // The capture's scale is its own: derive it from the width.
+    final scale = image.width / view.width;
+    final x = (card.center.dx * scale).round();
+    final y = ((card.bottom + below) * scale).round();
+    final i = (y * image.width + x) * 4;
+    return (data.getUint8(i), data.getUint8(i + 1));
+  });
+  return px!;
+}
+
 void main() {
   const phone = Size(390, 800);
   const homeBar = EdgeInsets.only(bottom: 34);
@@ -28,38 +58,34 @@ void main() {
           navStyle: nav,
           themeMode: theme,
         );
-        // A page of solid red running behind the card and the bar.
-        Navigator.of(tester.element(find.byType(HomeScreen).first)).push(
-          MaterialPageRoute<void>(
-            builder: (_) =>
-                const Scaffold(backgroundColor: _red, body: SizedBox.expand()),
-          ),
-        );
-        await settleDock(tester, 8);
-        final card = tester.getRect(find.byType(MiniDockCard).first);
         // 7 dp under the card: inside the 8 dp gap, next to the bar.
-        final px = await tester.runAsync(() async {
-          final image = await captureImage(
-            tester.element(
-              find.byKey(const ValueKey<String>('appShellScaffold')),
-            ),
-          );
-          final data = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          ))!;
-          // The capture's scale is its own: derive it from the width.
-          final scale = image.width / phone.width;
-          final x = (195 * scale).round();
-          final y = ((card.bottom + 7) * scale).round();
-          final i = (y * image.width + x) * 4;
-          return (data.getUint8(i), data.getUint8(i + 1));
-        });
-        final (r, g) = px!;
+        final (r, g) = await _gapPixel(tester, phone, 7);
         // A page-colour strip is grey (r == g); the red page shows through.
         expect(r - g, greaterThan(40), reason: 'the gap paints the page');
       });
     }
   }
+
+  // The page ends above these bars (it does not run behind them), so the gap
+  // keeps its page-colour strip: rows must not show clipped under the halo.
+  testDockApp('tablet portrait bottom bar: the gap stays page colour', (
+    tester,
+  ) async {
+    const tablet = Size(834, 1112);
+    await pumpDockShell(tester, tablet);
+    // 14 dp under the 72 dp card: inside the 16 dp gap, past most of the halo.
+    final (r, g) = await _gapPixel(tester, tablet, 14);
+    expect(r - g, lessThan(10), reason: 'the strip hides the page');
+  });
+
+  testDockApp('tablet landscape rail: the gap stays page colour', (
+    tester,
+  ) async {
+    const rail = Size(1194, 834);
+    await pumpDockShell(tester, rail);
+    final (r, g) = await _gapPixel(tester, rail, 6);
+    expect(r - g, lessThan(10), reason: 'the strip hides the page');
+  });
 
   // Rows scrolling under the card and the gap, for the eye.
   for (final nav in <String>['slim', 'iconOnly']) {
