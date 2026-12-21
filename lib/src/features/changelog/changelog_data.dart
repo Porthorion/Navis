@@ -302,6 +302,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'On the waveform seek bar, the bars ahead of the playhead no longer fade into a grey or light background: they now keep enough contrast with whatever is behind them, in your accent\'s tint, while the played bars stay as they were.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The seek bar can now draw the song as a waveform. Songs that are downloaded or cached get it automatically (or never, with Waveform Seek Bar set to Off in Settings > Look & Feel > Appearance > Layout > Now Playing), in Rounded Bars, Mirrored or Smooth RMS, with an optional seek handle. The style travels with your Looks. Performance Mode turns it off, and on desktop the bottom player bar can show it too (Settings > Desktop). Downloaded songs get their waveform in the background, even when you are offline.',
         type: ChangelogEntryType.newFeature,
       ),

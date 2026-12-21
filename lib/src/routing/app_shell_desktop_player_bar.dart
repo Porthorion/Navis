@@ -565,6 +565,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                           peaks: peaks,
                                           style: waveSettings.style,
                                           bars: kWaveformBarsWide,
+                                          background: barColor,
                                         )
                                       : resolveAheadTrackShape(
                                           context,
