@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 
-/// Bar width over bar pitch (0.68: 6.6 dp bar, 3.1 dp gap at 312 dp, 32 bars).
+/// Bar width over bar pitch (0.68: 4.4 dp bar, 2.1 dp gap at 312 dp, 48 bars).
 const double _kBarFill = 0.68;
 
 /// Bars on a phone row and on a tablet or desktop row: a fixed count, so the
 /// shape is the same at every width and the bars simply scale.
-const int kWaveformBarsPhone = 32;
-const int kWaveformBarsWide = 48;
+const int kWaveformBarsPhone = 48;
+const int kWaveformBarsWide = 64;
 
 /// Appear animation: bar x starts at x * 224 ms and rises for 336 ms, 560 ms
 /// in all; a cross-fade of 200 ms under reduced motion (`MotionPolicy`).

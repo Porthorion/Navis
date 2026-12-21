@@ -422,7 +422,7 @@ void main() {
     ) async {
       await _pump(tester, waveform: 'always');
       expect(tester.getSize(_sliderKey).height, 36);
-      expect(_bars(tester), 32);
+      expect(_bars(tester), 48);
     }, skip: !sqliteAvailable);
 
     testWidgets('the waveform row is 44 dp on desktop', (tester) async {
@@ -433,13 +433,13 @@ void main() {
         size: const Size(1440, 900),
       );
       expect(tester.getSize(_sliderKey).height, 44);
-      expect(_bars(tester), 48);
+      expect(_bars(tester), 64);
     }, skip: !sqliteAvailable);
 
-    testWidgets('a tablet row is 44 dp with 48 bars', (tester) async {
+    testWidgets('a tablet row is 44 dp with 64 bars', (tester) async {
       await _pump(tester, waveform: 'always', size: const Size(820, 1180));
       expect(tester.getSize(_sliderKey).height, 44);
-      expect(_bars(tester), 48);
+      expect(_bars(tester), 64);
     }, skip: !sqliteAvailable);
 
     testWidgets('the slider thickens while dragging', (tester) async {
