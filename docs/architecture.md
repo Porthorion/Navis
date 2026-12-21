@@ -6203,7 +6203,10 @@ reports `running`, `done`, `pending` of the current pass.
 Drawing (#1373): `WaveformTrackShape` draws a fixed bar count, whatever the width: 48 on a
 phone row (36 dp), 64 on tablet and desktop rows (44 dp) and the desktop bottom bar
 (`kWaveformBarsPhone` / `kWaveformBarsWide`, passed as `NowPlayingWaveform.bars`); bar width is 0.68
-of the pitch and a quiet bar is never thinner than wide. `WaveformPeaks.barHeights` resamples the
+of the pitch and a quiet bar is never thinner than wide. The unplayed colour is lifted or lowered in HCT tone (`colorWithMinContrast`, hue and
+chroma kept) until it reaches 3:1 (`kNonTextMinContrast`, WCAG 1.4.11) over the opaque `background` the
+caller passes: the veiled cover (`NowPlayingArtworkLayerScope.backdropOf`) or the surface on Now Playing, the bar colour on the
+desktop bottom bar and the surface in the Appearance preview. The played colour is never changed (#1421). `WaveformPeaks.barHeights` resamples the
 stored buckets to that count: each bar is the loudest bucket of its span as linear amplitude
 (10^(dB/20)), divided by the track's p95 (floored at -50 dB) and curved `^0.7`, so loudness
 differences show. When the p10..p98 spread is under 6 dB the bars map p10..p98 to 0.15..1.0

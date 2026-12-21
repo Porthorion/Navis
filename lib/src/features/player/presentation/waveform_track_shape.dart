@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
+import 'package:navis/src/theme/caption_tint.dart';
 
 /// Bar width over bar pitch (0.68: 4.4 dp bar, 2.1 dp gap at 312 dp, 48 bars).
 const double _kBarFill = 0.68;
@@ -38,6 +39,7 @@ class WaveformTrackShape extends SliderTrackShape {
     this.bars = kWaveformBarsPhone,
     this.reveal = 1,
     this.stagger = true,
+    this.background,
   });
 
   final SliderTrackShape line;
@@ -48,6 +50,11 @@ class WaveformTrackShape extends SliderTrackShape {
   final int bars;
   final double reveal;
   final bool stagger;
+
+  /// The opaque colour behind the bars, when it is known. The unplayed colour
+  /// is then lifted or lowered (see [colorWithMinContrast]) until the bars
+  /// show at [kNonTextMinContrast] against it; the played colour is as given.
+  final Color? background;
 
   @override
   Rect getPreferredRect({
@@ -129,7 +136,10 @@ class WaveformTrackShape extends SliderTrackShape {
         ..scale(-1, 1);
     }
     final active = sliderTheme.activeTrackColor!;
-    final inactive = sliderTheme.inactiveTrackColor!;
+    final background = this.background;
+    final inactive = background == null
+        ? sliderTheme.inactiveTrackColor!
+        : _inactiveFor(sliderTheme.inactiveTrackColor!, background);
     final mid = rect.center.dy;
     final lineH = rect.height;
     final maxHalf = (parentBox.size.height - 6) / 2;
@@ -255,10 +265,12 @@ class WaveformTrackShape extends SliderTrackShape {
       other.style == style &&
       other.bars == bars &&
       other.reveal == reveal &&
-      other.stagger == stagger;
+      other.stagger == stagger &&
+      other.background == background;
 
   @override
-  int get hashCode => Object.hash(line, peaks, style, bars, reveal, stagger);
+  int get hashCode =>
+      Object.hash(line, peaks, style, bars, reveal, stagger, background);
 }
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
@@ -389,4 +401,21 @@ class RowHeightOverlayShape extends SliderComponentShape {
     required double textScaleFactor,
     required Size sizeWithOverflow,
   }) {}
+}
+
+// The shape repaints every playhead tick; the contrast search costs ~100 µs,
+// so remember the last (colour, background) answer.
+(Color, Color, Color)? _inactiveCache;
+Color _inactiveFor(Color inactive, Color background) {
+  final cached = _inactiveCache;
+  if (cached != null && cached.$1 == inactive && cached.$2 == background) {
+    return cached.$3;
+  }
+  final result = colorWithMinContrast(
+    inactive,
+    background,
+    kNonTextMinContrast,
+  );
+  _inactiveCache = (inactive, background, result);
+  return result;
 }

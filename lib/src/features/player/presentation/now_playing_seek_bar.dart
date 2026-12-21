@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
 import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
@@ -239,6 +240,11 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
                 bars: wave.bars,
                 reveal: _reveal.value,
                 stagger: !motion.reduceMotion,
+                // The veiled cover under Artwork, else the plain surface (the
+                // tint behind the controls is faint and fades into it).
+                background:
+                    NowPlayingArtworkLayerScope.backdropOf(context) ??
+                    Theme.of(context).colorScheme.surface,
               ),
         thumbShape: wave == null
             ? RoundSliderThumbShape(

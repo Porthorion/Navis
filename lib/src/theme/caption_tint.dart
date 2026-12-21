@@ -133,3 +133,26 @@ Color inkWithContrast(
   }
   return from;
 }
+
+/// Minimum contrast for non-text UI such as the waveform's unplayed bars:
+/// WCAG 1.4.11 asks 3:1 for graphics a user needs to see. 3:1 is reachable on
+/// every opaque background (the worst case, a mid grey, still gives 4.6:1).
+const double kNonTextMinContrast = 3;
+
+/// [color] with its HCT tone moved (hue and chroma kept) just far enough to
+/// reach [minContrast] over the opaque [background], going whichever way
+/// needs the smaller tone change. A [color] that already passes (judged after
+/// compositing, so a translucent one counts as it looks) is returned as is;
+/// an adjusted one is opaque.
+Color colorWithMinContrast(Color color, Color background, double minContrast) {
+  if (captionContrast(color, background) >= minContrast) return color;
+  final source = Hct.fromInt(color.toARGB32() | 0xFF000000);
+  for (var d = 1.0; d <= 100; d++) {
+    for (final tone in <double>[source.tone - d, source.tone + d]) {
+      if (tone < 0 || tone > 100) continue;
+      final c = Color(Hct.from(source.hue, source.chroma, tone).toInt());
+      if (captionContrast(c, background) >= minContrast) return c;
+    }
+  }
+  return color;
+}

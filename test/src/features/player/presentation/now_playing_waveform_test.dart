@@ -8,7 +8,9 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
+import 'package:navis/src/theme/caption_tint.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 
@@ -329,6 +331,42 @@ void main() {
     }
     expect(different, lessThan(w * h ~/ 100));
     expect(different, lessThan(w * h), reason: 'sanity');
+  });
+
+  testWidgets('unplayed bars keep 3:1 over a grey Artwork backdrop; the '
+      'played colour is untouched', (tester) async {
+    const grey = Color(0xFF8A8A8A);
+    final theme = ThemeData(platform: TargetPlatform.android);
+    await tester.pumpWidget(
+      _app(
+        NowPlayingArtworkLayerScope(
+          active: true,
+          backdrop: grey,
+          child: bar(waveform: NowPlayingWaveform(height: 36, peaks: _peaks())),
+        ),
+        theme: theme,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    final active = theme.colorScheme.primary;
+    final colors = <Color>{};
+    expect(
+      tester.renderObject(_slider),
+      paints..everything((name, args) {
+        if (name == #drawPath) colors.add((args[1] as Paint).color);
+        return true;
+      }),
+    );
+    // Paint stores 8-bit channels.
+    expect(colors.map((c) => c.toARGB32()), contains(active.toARGB32()));
+    final unplayed = colors.where((c) => c.toARGB32() != active.toARGB32());
+    expect(unplayed, isNotEmpty);
+    for (final c in unplayed) {
+      expect(
+        captionContrast(c, grey),
+        greaterThanOrEqualTo(kNonTextMinContrast),
+      );
+    }
   });
 
   group('goldens, one per style', () {

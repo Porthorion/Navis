@@ -1124,6 +1124,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
               peaks: _samplePeaks,
               style: style,
               bars: kWaveformBarsPhone,
+              background: scheme.surface,
             ),
             thumbShape: options.waveformHandle
                 ? PlayheadThumbShape(
