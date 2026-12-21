@@ -1339,7 +1339,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
   ///
   /// In en, this message translates to:
-  /// **'dock floating compact mini player'**
+  /// **'dock floating docked compact mini player'**
   String get settingsSearchKeywordsMiniPlayerStyle;
 
   /// No description provided for @settingsSearchKeywordsPlayerSeparation.
@@ -9590,6 +9590,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A slimmer player: cover, title and play.'**
   String get appearanceMiniPlayerStyleCompactSub;
+
+  /// No description provided for @appearanceMiniPlayerStyleDocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Docked'**
+  String get appearanceMiniPlayerStyleDocked;
+
+  /// No description provided for @appearanceMiniPlayerStyleDockedSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A full-width strip, sitting on the navigation bar.'**
+  String get appearanceMiniPlayerStyleDockedSub;
 
   /// No description provided for @appearanceMiniPlayerProgressLabel.
   ///

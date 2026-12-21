@@ -260,6 +260,40 @@ class _BottomNavInsetPadding extends StatelessWidget {
   }
 }
 
+/// The Docked phone strip while Hide on Scroll tucks it: it rests on the
+/// gesture inset ([extent], the home bar), so its fill grows down to the
+/// screen edge as it tucks and no control sits in the gesture zone.
+class _DockedTuckFill extends StatelessWidget {
+  const new({required this.tuck, required this.extent, required this.child});
+
+  final Animation<double> tuck;
+  final double extent;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (extent <= 0) return child;
+    return AnimatedBuilder(
+      animation: tuck,
+      child: child,
+      builder: (context, child) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          child!,
+          ColoredBox(
+            key: const ValueKey<String>('dockedTuckFill'),
+            color: dockedStripFill(context),
+            child: SizedBox(
+              width: double.infinity,
+              height: extent * tuck.value,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Whether the soft keyboard is up, as seen below the shell's [Scaffold]
 /// (which removes the insets from its body). It folds on the first frame the
 /// inset is above 0 and unfolds only after the inset has stayed 0 for
@@ -436,7 +470,10 @@ class _ScrollUnderInset extends StatelessWidget {
     if (frame case final g?) {
       page = DockFrame(
         side: g.side,
-        bottom: g.bottom + navInset + (keyboardUp ? 0 : lift),
+        // Docked: the field rests on the strip, whatever the page runs behind.
+        bottom: docked
+            ? effective
+            : g.bottom + navInset + (keyboardUp ? 0 : lift),
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
         docked: docked,

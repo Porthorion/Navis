@@ -32,6 +32,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -374,8 +375,8 @@ void main() {
     }
   }
 
-  // Docked reserve: the strip must be exactly the 64 px the shell reserves,
-  // also at large text, or the player grows upward over the page.
+  // Docked strip: exactly 64 px, also at large text, or the player grows
+  // upward over the page.
   for (final scale in <double>[1, 2]) {
     for (final keyboard in <double>[0, 260]) {
       _testApp('phone 320x568 docked text $scale keyboard=${keyboard.toInt()}: '
@@ -396,21 +397,12 @@ void main() {
           await _settle(tester, 8);
         }
         final mini = _miniPlayer(tester);
-        final reserve = tester.getRect(
-          find.byKey(const ValueKey<String>('bottomNavPlayerReserve')),
-        );
         final field = tester.getRect(find.byType(TextField).first);
         if (keyboard > 0) {
-          // Folded: the strip hides and its reserve is gone.
-          expect(reserve.height, 0);
+          // Folded: the strip hides.
           expect(_fold(tester).opacity, 0);
         } else {
-          expect(
-            mini.height,
-            reserve.height,
-            reason: 'strip $mini reserve $reserve',
-          );
-          expect(mini.height, 64);
+          expect(mini.height, 64, reason: 'strip $mini');
           expect(
             field.overlaps(mini),
             isFalse,
@@ -459,7 +451,6 @@ void main() {
       expect(_fold(tester).ignoring, isTrue);
       await _settle(tester, 8);
       expect(_fold(tester), (opacity: 1.0, ignoring: false));
-      if (style == 'docked') expect(tester.getSize(reserve).height, 64);
     });
   }
 
@@ -1038,9 +1029,11 @@ void main() {
         goTo(tester, route);
         await _settle(tester, 15);
         final card = tester.getRect(pageCard);
-        final reserve = tester.getRect(reserveFinder);
-        expect(reserve.height, 0);
-        expect(card.bottom, closeTo(reserve.top, 0.5));
+        expect(tester.getSize(reserveFinder).height, 0);
+        expect(
+          card.bottom,
+          closeTo(tester.getRect(find.byType(ShellNavBar)).top, 0.5),
+        );
         expect(card.width, 390);
         expect(
           find.descendant(of: pageCard, matching: find.byType(Divider)),
@@ -1093,7 +1086,7 @@ void main() {
               findsNothing,
             );
           } else {
-            expect(tester.getSize(reserveFinder).height, height);
+            expect(tester.getSize(reserveFinder).height, 0);
             expect(pageFrame(tester).miniHeight, height);
           }
         }

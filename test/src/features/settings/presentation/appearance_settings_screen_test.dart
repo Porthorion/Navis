@@ -3317,24 +3317,30 @@ void main() {
       return row!.miniPlayerStyle;
     }
 
-    testWidgets('phone Layout shows two segments, Floating and Compact', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2800));
-      await pumpAppearance(tester, page: AppearancePage.layout);
-      expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
-      final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments.map((s) => s.value), ['floating', 'compact']);
-      expect(button.selected, {'floating'});
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
-        findsOneWidget,
-      );
-      expect(compactSwitch, findsNothing);
-    });
+    testWidgets(
+      'phone Layout shows three segments, Floating, Compact and Docked',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(tester, page: AppearancePage.layout);
+        expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
+        final button = tester.widget<SegmentedButton<String>>(selector);
+        expect(button.segments.map((s) => s.value), [
+          'floating',
+          'compact',
+          'docked',
+        ]);
+        expect(button.selected, {'floating'});
+        expect(
+          find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
+          findsOneWidget,
+        );
+        expect(compactSwitch, findsNothing);
+      },
+    );
 
     // Legacy keys are mapped by the repository, so only these reach the UI.
     for (final (stored, selected) in <(String, String)>[
+      ('docked', 'docked'),
       ('compact', 'compact'),
       ('floating', 'floating'),
     ]) {
@@ -3354,6 +3360,8 @@ void main() {
     for (final (from, tap, to) in <(String, String, String)>[
       ('floating', 'compact', 'compact'),
       ('compact', 'floating', 'floating'),
+      ('floating', 'docked', 'docked'),
+      ('docked', 'compact', 'compact'),
     ]) {
       testWidgets('$from: tapping $tap writes $to', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
@@ -3365,11 +3373,11 @@ void main() {
         await tester.tap(
           find.descendant(
             of: selector,
-            matching: find.text(
-              tap == 'compact'
-                  ? l10n.appearanceMiniPlayerStyleCompact
-                  : l10n.appearanceMiniPlayerStyleFloating,
-            ),
+            matching: find.text(switch (tap) {
+              'compact' => l10n.appearanceMiniPlayerStyleCompact,
+              'docked' => l10n.appearanceMiniPlayerStyleDocked,
+              _ => l10n.appearanceMiniPlayerStyleFloating,
+            }),
           ),
         );
         expect(await storedStyle(tester, container), to);
@@ -3607,7 +3615,7 @@ void main() {
           of: miniStyle,
           matching: find.byType(Text),
         );
-        expect(texts, findsNWidgets(2));
+        expect(texts, findsNWidgets(3));
         for (final text in texts.evaluate()) {
           final paragraph = tester.renderObject<RenderParagraph>(
             find.byWidget(text.widget),

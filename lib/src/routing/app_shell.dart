@@ -1706,14 +1706,15 @@ class _AppShellState extends ConsumerState<AppShell>
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
     // The merged object keeps its slot and veil while the player row leaves.
+    final dockedPhone = dockStyle.isDocked && navStyle != null;
     final scrollUnder =
         touchDock &&
-        !dockStyle.isDocked &&
+        (!dockStyle.isDocked || dockedPhone) &&
         (showPlayer || (mergedObject && _dockPresence.value > 0));
     // The styled phone page runs behind the bar too (the capsule's side and
     // bottom gaps and a hidden bar must not show a blank band), so the bar is
     // part of the page's bottom padding instead of space beside the page.
-    final underNav = navStyle != null && !dockStyle.isDocked;
+    final underNav = navStyle != null;
     final dockCardRadius = miniDockCardRadius(
       ref.watch(miniPlayerArtShapeProvider),
       dockGeometry.coverExtent,
@@ -2977,7 +2978,7 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 ),
                                               ),
                                             ),
-                                            if (scrollUnder)
+                                            if (scrollUnder && !dockedPhone)
                                               _DockVeil(
                                                 key: const ValueKey<String>(
                                                   'dockScrollUnderVeil',
@@ -3136,50 +3137,65 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 ? _dockPresence
                                                 : kAlwaysCompleteAnimation,
                                             rise: dockGeometry.slotHeight,
-                                            child: MiniDockSeam(
-                                              merged:
-                                                  pageCardWithPlayer ||
-                                                  mergedObject,
-                                              child: _MiniPlayerStrip(
-                                                playback: playback,
-                                                // Bottom-nav tablets are below
-                                                // 840 dp: never the flat wide
-                                                // strip, skip buttons on the
-                                                // Floating card only.
-                                                flattenWideStyle: false,
-                                                wide: wideDock,
-                                                showSkipButtons:
-                                                    wideDock &&
-                                                    dockStyle ==
-                                                        MiniDockStyle.floating,
-                                                enableVerticalExpandGesture:
-                                                    false,
-                                                songTitle: songTitle,
-                                                songArtist: songArtist,
-                                                coverArtId: coverArtId,
-                                                coverArtUrl: coverArtUrl,
-                                                isExternalSource:
-                                                    isExternalSource,
-                                                isRadio: playback.isRadioMode,
-                                                radioArtUrl: playback
-                                                    .radioStation
-                                                    ?.nowPlayingArtUrl,
-                                                dockStyle: dockStyle,
-                                                progressStyle: dockProgress,
-                                                gestureFloor: dockFloor,
-                                                merged: mergedObject,
-                                                onTap: () {
-                                                  // Dismiss keyboard before expanding.
-                                                  NavService.dismissKeyboard(
-                                                    context,
-                                                  );
-                                                  ref
-                                                      .read(
-                                                        playerOverlayStackProvider
-                                                            .notifier,
-                                                      )
-                                                      .expand();
-                                                },
+                                            child: _DockedTuckFill(
+                                              tuck: _navHide,
+                                              // The home bar, or Android's
+                                              // gesture strip when the view
+                                              // reports no padding.
+                                              extent: dockedPhone
+                                                  ? math.max<double>(
+                                                      mediaViewPadding.bottom,
+                                                      MediaQuery.systemGestureInsetsOf(
+                                                        context,
+                                                      ).bottom,
+                                                    )
+                                                  : 0,
+                                              child: MiniDockSeam(
+                                                merged:
+                                                    pageCardWithPlayer ||
+                                                    mergedObject,
+                                                child: _MiniPlayerStrip(
+                                                  playback: playback,
+                                                  // Bottom-nav tablets are below
+                                                  // 840 dp: never the flat wide
+                                                  // strip, skip buttons on the
+                                                  // Floating card only.
+                                                  flattenWideStyle: false,
+                                                  wide: wideDock,
+                                                  showSkipButtons:
+                                                      wideDock &&
+                                                      dockStyle ==
+                                                          MiniDockStyle
+                                                              .floating,
+                                                  enableVerticalExpandGesture:
+                                                      false,
+                                                  songTitle: songTitle,
+                                                  songArtist: songArtist,
+                                                  coverArtId: coverArtId,
+                                                  coverArtUrl: coverArtUrl,
+                                                  isExternalSource:
+                                                      isExternalSource,
+                                                  isRadio: playback.isRadioMode,
+                                                  radioArtUrl: playback
+                                                      .radioStation
+                                                      ?.nowPlayingArtUrl,
+                                                  dockStyle: dockStyle,
+                                                  progressStyle: dockProgress,
+                                                  gestureFloor: dockFloor,
+                                                  merged: mergedObject,
+                                                  onTap: () {
+                                                    // Dismiss keyboard before expanding.
+                                                    NavService.dismissKeyboard(
+                                                      context,
+                                                    );
+                                                    ref
+                                                        .read(
+                                                          playerOverlayStackProvider
+                                                              .notifier,
+                                                        )
+                                                        .expand();
+                                                  },
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -3458,6 +3474,15 @@ class _AppShellState extends ConsumerState<AppShell>
                                         : null)
                                   : hasBottomNav && !(showPlayer && isExpanded)
                                   ? _BottomNavInset.of(context) +
+                                        // The Docked strip rests on the
+                                        // gesture inset once tucked.
+                                        (dockedPhone
+                                            ? (mediaViewPadding.bottom -
+                                                      _BottomNavInset.of(
+                                                        context,
+                                                      )) *
+                                                  _navHide.value
+                                            : 0) +
                                         (mergedObject
                                             ? _dockPresence.value *
                                                   (dockGeometry.slotHeight -

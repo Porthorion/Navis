@@ -106,6 +106,12 @@ void main() {
     );
   });
 
+  test('docked finds Mini Player Style', () {
+    expect({
+      for (final h in searchSettings('docked', _entries(_phone))) h.entry.item,
+    }, contains(SettingsSearchItem.miniPlayerStyle));
+  });
+
   test('Player Separation is found only while the merge gate holds', () {
     expect(
       searchSettings('player separation', _entries(_phone)).first.entry.item,

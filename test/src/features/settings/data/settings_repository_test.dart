@@ -125,10 +125,10 @@ void main() {
         expect(stored.miniPlayerArtShape, 'circle');
         expect(stored.desktopSidePanelOpen, isTrue);
         expect(stored.desktopSidePanelTab, 'info');
-        // Retired Docked keys read as Floating and Compact; unknown keys as
-        // the default.
+        // Docked is a choice again; the retired Docked Compact reads as
+        // Compact; unknown keys as the default.
         for (final (key, read) in [
-          ('docked', 'floating'),
+          ('docked', 'docked'),
           ('dockedCompact', 'compact'),
           ('compact', 'compact'),
           ('floating', 'floating'),

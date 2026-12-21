@@ -1093,7 +1093,7 @@ void main() {
         expect(changed.body[key], value);
       }
     }
-    // Retired Docked keys are rejected by the allow-list.
+    // The retired Docked Compact key is rejected by the allow-list.
     expect(AppSettingsModel.miniPlayerStyles, isNot(contains('dockedCompact')));
     for (final open in [true, false]) {
       final changed = await fixture.post(path, {'desktopSidePanelOpen': open});
@@ -1120,7 +1120,7 @@ void main() {
     expect(both.statusCode, HttpStatus.ok);
     final stored = {
       'nowPlayingLayout': 'upNext',
-      'miniPlayerStyle': 'compact',
+      'miniPlayerStyle': 'docked',
       'miniPlayerProgress': 'off',
       'navBarStyle': 'iconOnly',
       'navHideOnScroll': false,
@@ -1139,7 +1139,6 @@ void main() {
     for (final invalid in <Map<String, Object?>>[
       {'miniPlayerStyle': 'Floating'},
       {'miniPlayerStyle': 'DockedCompact'},
-      {'miniPlayerStyle': 'docked'},
       {'miniPlayerStyle': 'dockedCompact'},
       {'navBarStyle': 'hexagon'},
       {'playerSeparation': 'glow'},
@@ -1177,7 +1176,7 @@ void main() {
     await expectLayout(stored);
     final db = fixture.container.read(navisDatabaseProvider);
     final row = (await db.appSettingsDao.getSettings())!;
-    expect(row.miniPlayerStyle, 'compact');
+    expect(row.miniPlayerStyle, 'docked');
     expect(row.desktopSidePanelTab, 'info');
   });
 

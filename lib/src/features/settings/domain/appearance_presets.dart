@@ -173,7 +173,6 @@ class AppearanceSnapshot {
         'plain',
       ]),
       miniPlayerStyle: switch (raw['miniPlayerStyle']) {
-        'docked' => 'floating',
         'dockedCompact' => 'compact',
         final Object? key => _choice(key, AppSettingsModel.miniPlayerStyles),
       },

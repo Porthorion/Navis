@@ -3326,10 +3326,10 @@ void main() {
 
     // style: (card left, card width, height, gap above the bar, reserve, page
     // inset). A floating card has no reserve: the page runs under it and reads
-    // the slot as its bottom padding (S2d). Docked keeps its section.
+    // the slot as its bottom padding (S2d). So does the phone Docked strip.
     const table = <String, (double, double, double, double, double, double)>{
       'floating': (12, 366, 64, 8, 0, 76),
-      'docked': (0, 390, 64, 0, 64, 0),
+      'docked': (0, 390, 64, 0, 0, 64),
       'compact': (12, 366, 56, 8, 0, 68),
     };
     for (final MapEntry(key: style, value: t) in table.entries) {
@@ -3348,11 +3348,7 @@ void main() {
         expect(tester.getSize(reserve()).height, t.$5);
         expect(
           snPageInset(tester),
-          t.$6 +
-              switch (style) {
-                'docked' => 0,
-                _ => snSlimSlot,
-              },
+          t.$6 + (style == 'docked' ? snCapsuleSlot : snSlimSlot),
         );
       });
 
@@ -3698,10 +3694,6 @@ void main() {
             await pumpDock(tester, style: style, size: size, textScale: scale);
             expect(tester.takeException(), isNull);
             expect(tester.getRect(radioStrip()).height, height);
-            // The strip fills the page's bottom reserve exactly.
-            if (style.startsWith('docked')) {
-              expect(tester.getSize(reserve()).height, height);
-            }
             final lines = find.descendant(of: radioStrip(), matching: marquees);
             expect(
               lines,
