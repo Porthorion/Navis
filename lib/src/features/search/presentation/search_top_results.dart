@@ -119,6 +119,7 @@ class _TopView {
     required this.cover,
     required this.open,
     required this.menu,
+    this.song,
   });
 
   final String title;
@@ -131,11 +132,28 @@ class _TopView {
   final Widget Function(double extent) cover;
 
   /// What a screen reader says: the indicator in the subtitle is not read.
-  String semanticLabel(BuildContext context) => isRemote
-      ? '$title, $subtitle, ${AppLocalizations.of(context)!.externalSourceBadgeLabel}'
-      : '$title, $subtitle';
+  String semanticLabel(BuildContext context, {bool withArtist = false}) {
+    final artist = withArtist ? song?.artist : null;
+    final head = artist == null ? title : '$title, $artist';
+    return isRemote
+        ? '$head, $subtitle, ${AppLocalizations.of(context)!.externalSourceBadgeLabel}'
+        : '$head, $subtitle';
+  }
+
   final VoidCallback open;
   final void Function(Offset? anchor, BuildContext anchorContext) menu;
+
+  /// A song's own lines for the hero card (null for an artist or album); blank
+  /// values are null so the card leaves no gap.
+  final _SongLines? song;
+}
+
+typedef _SongLines = ({String? artist, String? album, String? duration});
+
+/// [value] trimmed, or null when it is missing or blank.
+String? _text(String? value) {
+  final trimmed = value?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
 }
 
 _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
@@ -224,7 +242,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         id: song.id,
         apiIsExternal: song.isExternal,
       );
-      final album = song.album?.trim() ?? '';
+      final album = _text(song.album) ?? '';
       final seconds = song.duration ?? 0;
       final duration = formatSeconds(seconds);
       return _TopView(
@@ -235,6 +253,11 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
           (false, true) => l10n.searchTopSongDuration(duration),
           (false, false) => l10n.searchTopSong,
         },
+        song: (
+          artist: _text(song.artist),
+          album: _text(song.album),
+          duration: seconds > 0 ? duration : null,
+        ),
         coverArtId: song.coverArt,
         isRemote: isRemote,
         cover: (extent) => CoverArtImage(
@@ -329,6 +352,108 @@ class _TopSubtitle extends StatelessWidget {
   }
 }
 
+/// The song hero's text: a SONG overline, the title (two lines at most), the
+/// artist, then the album with the duration. Missing lines are left out.
+class _SongHeroText extends StatelessWidget {
+  const new({required this.view});
+
+  final _TopView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final lines = view.song!;
+    final album = lines.album;
+    final duration = lines.duration;
+    final hasDetail = album != null || duration != null;
+    // The album gives way first; the duration never takes more than half the
+    // line, so a long time at large text cannot push the album out.
+    Widget detail() => LayoutBuilder(
+      builder: (context, constraints) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (album != null)
+            Flexible(
+              child: Text(
+                album,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+              ),
+            ),
+          if (duration != null)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+              child: Text(
+                album == null ? duration : ' · $duration',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+              ),
+            ),
+        ],
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          l10n.searchTopSong.toUpperCase(),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: muted,
+            letterSpacing: 0.6,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          view.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleLarge,
+        ),
+        if (lines.artist != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            lines.artist!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall,
+          ),
+        ],
+        if (hasDetail || view.isRemote) ...<Widget>[
+          const SizedBox(height: 2),
+          if (!hasDetail)
+            const RemoteSourceIndicator(
+              variant: RemoteSourceIndicatorVariant.inline,
+            )
+          else if (!view.isRemote)
+            detail()
+          else
+            // As _TopSubtitle: the Remote label drops under a long line, and
+            // scales down rather than overflow a very narrow card.
+            Wrap(
+              spacing: 8,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                detail(),
+                const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: RemoteSourceIndicator(
+                    variant: RemoteSourceIndicatorVariant.inline,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ],
+    );
+  }
+}
+
 class _TopHero extends ConsumerWidget {
   const new({required this.result, this.inline = false});
 
@@ -344,7 +469,7 @@ class _TopHero extends ConsumerWidget {
       MediaQuery.textScalerOf(context).scale(1) >= 2
       ? 64
       : result is TopSongResult
-      ? 72
+      ? 88
       : 104;
 
   @override
@@ -419,10 +544,14 @@ class _TopHero extends ConsumerWidget {
                     button: true,
                     container: true,
                     excludeSemantics: true,
-                    label: view.semanticLabel(context),
+                    label: view.semanticLabel(context, withArtist: true),
                     onTap: view.open,
                     onLongPress: () => view.menu(null, cardContext),
                     child: Row(
+                      // A song's text is taller than its art: art stays on top.
+                      crossAxisAlignment: view.song == null
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
                       children: <Widget>[
                         KeyedSubtree(
                           key: const ValueKey<String>('search-top-art'),
@@ -430,18 +559,20 @@ class _TopHero extends ConsumerWidget {
                         ),
                         const SizedBox(width: 16),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Text(
-                                view.title,
-                                style: theme.textTheme.titleLarge,
-                              ),
-                              const SizedBox(height: 4),
-                              _TopSubtitle(view: view, wraps: true),
-                            ],
-                          ),
+                          child: view.song == null
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Text(
+                                      view.title,
+                                      style: theme.textTheme.titleLarge,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    _TopSubtitle(view: view, wraps: true),
+                                  ],
+                                )
+                              : _SongHeroText(view: view),
                         ),
                       ],
                     ),
@@ -571,7 +702,7 @@ class _TopRow extends ConsumerWidget {
           button: true,
           container: true,
           excludeSemantics: true,
-          label: view.semanticLabel(context),
+          label: view.semanticLabel(context, withArtist: true),
           onTap: view.open,
           onLongPress: () => view.menu(null, rowContext),
           child: ListTile(
