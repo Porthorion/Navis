@@ -79,8 +79,9 @@ class EqualizerFloatTest {
         assertTrue("worst difference ${worst / lsb} LSB", worst <= lsb)
     }
 
-    @Test fun floatClampsAtUnityAndCountsClips() {
-        // +6 dB ReplayGain on a 0 dBFS sine: the limiter's lookahead holds it under the ceiling, so |x| <= 1.
+    @Test fun limiterHoldsAPlusSixDbBoostUnderUnity() {
+        // +6 dB ReplayGain on a 0 dBFS sine: the limiter's lookahead holds it under its ceiling, so
+        // nothing reaches the clamp and no clip is counted (as on the 16-bit path).
         val p = started(eq(false), C.ENCODING_PCM_FLOAT)
         p.replaceLevels(mapOf("t" to 6.0))
         p.noteStream(0, "t", C.TIME_UNSET)
@@ -88,18 +89,52 @@ class EqualizerFloatTest {
         val out = runFloat(p, sine(4800, 1.0))
         assertTrue(out.all { abs(it) <= 1f })
         assertTrue("limited", (p.state()["limitedFrames"] as Number).toLong() > 0)
-        // What the limiter cannot see is clamped and counted: an infinite sample, like the 16-bit rule.
-        val q = started(eq(false), C.ENCODING_PCM_FLOAT)
-        q.replaceLevels(mapOf("t" to 6.0))
-        q.noteStream(0, "t", C.TIME_UNSET)
-        q.streamOffsetChanged(0)
-        val x = FloatArray(40) { 0.1f }
-        x[10] = Float.POSITIVE_INFINITY
-        x[11] = Float.NaN
-        val y = runFloat(q, x)
-        assertEquals(1f, y[10], 0f)
-        assertEquals("NaN plays as silence", 0f, y[11], 0f)
-        assertTrue("clips counted", (q.state()["boostClipSamples"] as Number).toLong() > 0)
+        assertEquals(0L, (p.state()["boostClipSamples"] as Number).toLong())
+    }
+
+    @Test fun floatClampsAtUnityBeyondFullScale() {
+        // A float source can exceed full scale; with no boost armed nothing limits it, so the clamp does.
+        val p = started(eq(false), C.ENCODING_PCM_FLOAT)
+        val x = FloatArray(40) { if (it % 2 == 0) 1.5f else -2.5f }
+        assertArrayEquals(FloatArray(40) { if (it % 2 == 0) 1f else -1f }, runFloat(p, x), 0f)
+    }
+
+    @Test fun nonFiniteInputNeverPoisonsTheFilterState() {
+        val bank = listOf(peaking(1000.0, 6.0), peaking(200.0, -4.0))
+        val p = started(eq(true, bank), C.ENCODING_PCM_FLOAT)
+        val frames = 4800
+        val x = sine(frames, 0.3)
+        x[2 * 10] = Float.NaN // left, frame 10
+        x[2 * 20 + 1] = Float.POSITIVE_INFINITY // right, frame 20
+        x[2 * 30] = Float.NEGATIVE_INFINITY
+        val y = runFloat(p, x)
+        assertTrue("finite", y.all { it.isFinite() && abs(it) <= 1f })
+        for (channel in 0..1) {
+            var energy = 0.0
+            for (f in frames - 1000 until frames) energy += y[2 * f + channel].toDouble() * y[2 * f + channel]
+            assertTrue("channel $channel keeps playing after the bad samples (energy $energy)", energy > 0.5)
+        }
+    }
+
+    @Test fun theEncodingFollowsTheFlushAcrossSixteenFloatSixteen() {
+        val p = eq(false) // identity: every output must equal its input exactly
+        val x = sine(480, 0.4)
+        val s16 = ShortArray(x.size) { (x[it] * 32768).toInt().toShort() }
+        fun fmt(e: Int) = AudioProcessor.AudioFormat(rate, 2, e)
+        p.configure(fmt(C.ENCODING_PCM_16BIT)); p.flush()
+        assertEquals("s16", p.state()["encoding"])
+        assertArrayEquals(s16, runShort(p, s16))
+        // Media3 configures the next format while the old stream's bytes are still being queued.
+        assertEquals(C.ENCODING_PCM_FLOAT, p.configure(fmt(C.ENCODING_PCM_FLOAT)).encoding)
+        assertArrayEquals("old-format bytes are still read as 16-bit", s16, runShort(p, s16))
+        p.flush()
+        assertEquals("float", p.state()["encoding"])
+        assertArrayEquals(x, runFloat(p, x), 0f)
+        assertEquals(C.ENCODING_PCM_16BIT, p.configure(fmt(C.ENCODING_PCM_16BIT)).encoding)
+        assertArrayEquals("old-format bytes are still read as float", x, runFloat(p, x), 0f)
+        p.flush()
+        assertEquals("s16", p.state()["encoding"])
+        assertArrayEquals(s16, runShort(p, s16))
     }
 
     @Test fun floatKeeps24BitDetail() {

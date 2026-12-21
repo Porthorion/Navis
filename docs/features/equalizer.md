@@ -182,8 +182,8 @@ including concurrent pipelines, the boost and the layout checks the tap glue use
 pass an unsupported format or buffer list unchanged; under ThreadSanitizer too on macOS).
 
 The Android processor accepts 16-bit and float PCM and outputs the encoding it
-receives (float output is clamped at full scale, the EQ diagnostics report
-`encoding`); the sink still feeds it 16-bit until the float sink lands (#1428).
+receives (float output is clamped at |x| > 1; the raw native state map carries
+`encoding`, but `EqualizerStateMessage` and `tool/android_equalizer_diagnostics.py` do not read it); the sink still feeds it 16-bit until the float sink lands (#1428).
 Coefficients and filter history use doubles internally; this is not a
 bit-perfect high-resolution path.
 A physical Android listening check remains release validation. Emulator results

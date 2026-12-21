@@ -16,7 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * auto-headroom would cancel a boost), then the peak limiter (#846, armed for a block with any frame
  * above unity gain, zero latency, only releasing otherwise) and the clamp. It takes PCM_16BIT or
  * PCM_FLOAT and outputs the encoding it receives (#1428): the DSP is double either way, only the
- * reads, the writes and the clamp (full scale, +-1.0 in float) differ.
+ * reads, the writes and the clamp differ. The 16-bit path counts a clip when {@code round(x * 32768)}
+ * leaves [-32768, 32767]; the float path clamps at {@code |x| > 1} and counts the same way (boosted
+ * blocks only). Float input is sanitized first (NaN to 0, an infinity to +-1). The format is latched
+ * in {@link #onFlush}, because Media3 may configure the next format while the old stream is still
+ * being queued.
  *
  * <p>The gain is one signed dB per queue entry, keyed by the just_audio source id
  * ({@code levels}). The renderer ({@link NavisAudioRenderer}) tells this stage which
@@ -227,21 +231,22 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
         if (input.encoding != C.ENCODING_PCM_16BIT && input.encoding != C.ENCODING_PCM_FLOAT) {
             throw new UnhandledAudioFormatException(input);
         }
-        floatEncoding = input.encoding == C.ENCODING_PCM_FLOAT;
-        synchronized (configurationLock) {
-            sampleRate = input.sampleRate;
-            channels = input.channelCount;
-            requested = new EqualizerDsp.Bank(configuration, sampleRate, channels);
-        }
-        limiter = new EqualizerDsp.Limiter(sampleRate, LIMITER_FRAMES);
-        limiterBuffer = new float[LIMITER_FRAMES * channels];
-        return input;
+        return input; // the format is latched in onFlush: Media3 configures before the old stream's bytes are queued
     }
 
     @Override
     protected void onFlush() {
+        AudioFormat format = inputAudioFormat;
         synchronized (configurationLock) {
-            if (sampleRate > 0) {
+            if (format.sampleRate > 0) {
+                boolean resized = format.sampleRate != sampleRate || format.channelCount != channels;
+                floatEncoding = format.encoding == C.ENCODING_PCM_FLOAT;
+                sampleRate = format.sampleRate;
+                channels = format.channelCount;
+                if (resized || limiter == null) {
+                    limiter = new EqualizerDsp.Limiter(sampleRate, LIMITER_FRAMES);
+                    limiterBuffer = new float[LIMITER_FRAMES * channels];
+                }
                 requested = new EqualizerDsp.Bank(configuration, sampleRate, channels);
             }
             applied = requested;
@@ -293,7 +298,7 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
                 boosted |= gain > 1;
                 double mix = fadeRemaining == 0 ? 1 : 1 - (double) fadeRemaining / fadeFrames;
                 for (int channel = 0; channel < channels; channel++) {
-                    double value = isFloat ? input.getFloat() : input.getShort() / 32768.0;
+                    double value = isFloat ? finite(input.getFloat()) : input.getShort() / 32768.0;
                     double next = current == null ? value : current.process(value, channel);
                     if (fadeRemaining > 0) {
                         double old = outgoing.process(value, channel);
@@ -310,8 +315,6 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
                     if (v > 1f || v < -1f) {
                         if (boosted) clipped++;
                         v = v > 0 ? 1f : -1f;
-                    } else if (v != v) {
-                        v = 0f; // NaN plays as silence, like the 16-bit rounding does
                     }
                     output.putFloat(v);
                     continue;
@@ -328,6 +331,12 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
         appliedDb = ramp.db();
         if (clipped > 0) boostClipSamples += clipped;
         if (limited > 0) limitedFrames += limited;
+    }
+
+    /** NaN plays as silence and an infinity as full scale, so one bad sample never poisons the filter state. */
+    private static float finite(float v) {
+        if (v != v) return 0f;
+        return v > Float.MAX_VALUE ? 1f : v < -Float.MAX_VALUE ? -1f : v;
     }
 
     @Override

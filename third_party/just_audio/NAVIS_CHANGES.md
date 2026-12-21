@@ -577,8 +577,9 @@ frame, not zeros. Tests:
 for the types).
 
 Float-capable processors (#1428 P2). `NavisEqualizerProcessor` and `NavisPitchResampler` accept PCM_16BIT and
-PCM_FLOAT and output the encoding they receive (float: full-scale clamp at +-1.0, clips counted by the same
-rule, `encoding` in the EQ state map). `NavisAudioProcessorChain` is a bare `SonicAudioProcessor`, the
+PCM_FLOAT and output the encoding they receive (float: clamp at |x| > 1; the 16-bit path counts a clip when
+round(x * 32768) > 32767; NaN and infinities are sanitized to 0 and +-1 before the filters; the encoding is
+latched in `onFlush`; `encoding` is in the raw native state map only). `NavisAudioProcessorChain` is a bare `SonicAudioProcessor`, the
 resampler and the EQ: it no longer wraps `DefaultAudioProcessorChain`, whose silence skipper is 16-bit only;
 skip-silence is reported off and no frames are skipped. The sink is unchanged (still 16-bit), and the cast
 render chain (`NavisTrackRenderer`: ToInt16, Sonic, EQ) is untouched. Tests: `EqualizerFloatTest`,
