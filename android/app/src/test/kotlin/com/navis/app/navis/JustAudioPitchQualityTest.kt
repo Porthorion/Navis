@@ -35,8 +35,8 @@ class JustAudioPitchQualityTest {
 
     // ---- rig
 
-    private fun format(rate: Int, channels: Int = 1) =
-        AudioProcessor.AudioFormat(rate, channels, C.ENCODING_PCM_16BIT)
+    private fun format(rate: Int, channels: Int = 1, encoding: Int = C.ENCODING_PCM_16BIT) =
+        AudioProcessor.AudioFormat(rate, channels, encoding)
 
     private fun equalizer(preampDb: Double = 0.0, enabled: Boolean = false) = NavisEqualizerProcessor(
         mapOf("enabled" to enabled, "autoHeadroom" to false, "preampDb" to preampDb, "filters" to emptyList<Any>()),
@@ -49,6 +49,17 @@ class JustAudioPitchQualityTest {
         ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder()).also {
             it.asShortBuffer().put(samples)
         }
+
+    private fun directFloat(samples: FloatArray): ByteBuffer =
+        ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder()).also {
+            it.asFloatBuffer().put(samples)
+        }
+
+    private fun floatsOf(bytes: ByteArray): FloatArray {
+        val f = FloatArray(bytes.size / 4)
+        ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder()).asFloatBuffer().get(f)
+        return f
+    }
 
     private fun shortsOf(bytes: ByteArray): ShortArray {
         val s = ShortArray(bytes.size / 2)
@@ -67,6 +78,7 @@ class JustAudioPitchQualityTest {
         }
 
         val shorts: ShortArray get() = shortsOf(out.toByteArray())
+        val floats: FloatArray get() = floatsOf(out.toByteArray())
         val frames: Int get() = out.size() / (2 * format.channelCount)
 
         private fun drain() {
@@ -84,14 +96,27 @@ class JustAudioPitchQualityTest {
             var offset = 0
             while (offset < samples.size) {
                 val n = min(chunkFrames * stride, samples.size - offset)
-                val buffer = direct(samples.copyOfRange(offset, offset + n))
-                while (buffer.hasRemaining()) {
-                    val before = buffer.remaining()
-                    pipeline.queueInput(buffer)
-                    drain()
-                    check(buffer.remaining() < before) { "pipeline made no progress" }
-                }
+                push(direct(samples.copyOfRange(offset, offset + n)))
                 offset += n
+            }
+        }
+
+        fun feedFloat(samples: FloatArray, chunkFrames: Int = 4096) {
+            val stride = format.channelCount
+            var offset = 0
+            while (offset < samples.size) {
+                val n = min(chunkFrames * stride, samples.size - offset)
+                push(directFloat(samples.copyOfRange(offset, offset + n)))
+                offset += n
+            }
+        }
+
+        private fun push(buffer: ByteBuffer) {
+            while (buffer.hasRemaining()) {
+                val before = buffer.remaining()
+                pipeline.queueInput(buffer)
+                drain()
+                check(buffer.remaining() < before) { "pipeline made no progress" }
             }
         }
 
@@ -167,7 +192,10 @@ class JustAudioPitchQualityTest {
     }
 
     /** Amplitude at an exact frequency (Hann window), so there is no scalloping loss. */
-    private fun amplitudeAt(y: ShortArray, from: Int, n: Int, cyclesPerSample: Double): Double {
+    private fun amplitudeAt(y: ShortArray, from: Int, n: Int, cyclesPerSample: Double): Double =
+        amplitudeAt(doubles(y, 0, y.size), from, n, cyclesPerSample)
+
+    private fun amplitudeAt(y: DoubleArray, from: Int, n: Int, cyclesPerSample: Double): Double {
         var re = 0.0; var im = 0.0; var wsum = 0.0
         for (i in 0 until n) {
             val w = 0.5 - 0.5 * cos(2 * PI * i / n)
@@ -267,6 +295,59 @@ class JustAudioPitchQualityTest {
             assertTrue("rate $rate ratio $r leaves ${"%.1f".format(spur)} dBFS", spur < -90)
         }
         println("BE33 image worst spur = %.1f dBFS".format(worst))
+    }
+
+    // ---- float (#1428 P2): the same stage on PCM_FLOAT, same thresholds
+
+    private fun lockFloat(ratio: Float, rate: Int, input: FloatArray): FloatArray {
+        val c = chain(ratio, ratio)
+        val rig = Rig(c.audioProcessors, format(rate, 1, C.ENCODING_PCM_FLOAT))
+        assertEquals(C.ENCODING_PCM_FLOAT, rig.pipeline.outputAudioFormat.encoding)
+        rig.feedFloat(input)
+        rig.end()
+        return rig.floats
+    }
+
+    @Test fun floatPitchMatchesTheS16StageWithinOneLsb() {
+        for (rate in intArrayOf(44100, 96000)) for (r in floatArrayOf(0.8f, 1.25f, 2f)) {
+            val s16 = tone(3000.0, rate, 30000)
+            val expected = lock(r, rate, s16)
+            val actual = lockFloat(r, rate, FloatArray(s16.size) { s16[it] / 32768f })
+            assertEquals("rate $rate ratio $r", expected.size, actual.size)
+            var worst = 0.0
+            for (i in expected.indices) worst = max(worst, abs(expected[i] - actual[i] * fullScale))
+            assertTrue("rate $rate ratio $r worst ${"%.3f".format(worst)} LSB", worst <= 1.0)
+        }
+    }
+
+    @Test fun floatPassbandAndAliasingMeetTheS16Thresholds() {
+        var worstGain = 0.0
+        var worstSpur = -300.0
+        for (rate in intArrayOf(44100, 48000, 96000)) for (r in floatArrayOf(0.8f, 1.25f, 1.5f, 2f)) {
+            val ratio = r.toDouble()
+            val f = 0.85 * min(rate / 2.0, rate / (2 * ratio)) * 0.5
+            val frames = ceil((4096 + 16384 + 512) * ratio).toInt() + 1024
+            val y = lockFloat(r, rate, FloatArray(frames) { (0.5 * sin(2 * PI * f * it / rate)).toFloat() })
+            val yd = DoubleArray(y.size) { y[it] * fullScale }
+            val gain = gainDb(amplitudeAt(yd, 4096, 16384, f * ratio / rate))
+            worstGain = max(worstGain, abs(gain))
+            assertEquals("passband rate $rate ratio $r", 0.0, gain, 0.2)
+            if (r >= 1.1f) { // above Nyquist once resampled: must vanish, not alias
+                val high = 0.98 * rate / 2
+                val ya = lockFloat(r, rate, FloatArray(frames) { (0.5 * sin(2 * PI * high * it / rate)).toFloat() })
+                val peak = spectrumDb(DoubleArray(16384) { ya[4096 + it] * fullScale }, hann = true).drop(2).max()
+                worstSpur = max(worstSpur, peak)
+                assertTrue("rate $rate ratio $r leaves ${"%.1f".format(peak)} dBFS", peak < -90)
+            }
+        }
+        println("BE33 float passband worst |gain| = %.3f dB, alias worst spur = %.1f dBFS".format(worstGain, worstSpur))
+    }
+
+    @Test fun floatKeepsTonesBelowTheS16Floor() {
+        val amp = 0.2 / 32768 // a fifth of an LSB: the s16 stage rounds it away
+        val y = lockFloat(1.25f, 48000, FloatArray(30000) { (amp * sin(2 * PI * 1000.0 * it / 48000)).toFloat() })
+        val gain = gainDb(amplitudeAt(DoubleArray(y.size) { y[it] * fullScale }, 4096, 16384, 1000.0 * 1.25 / 48000), 0.2)
+        assertEquals(0.0, gain, 0.2)
     }
 
     // ---- 6: multitone noise plus distortion. Today's Sonic: -23.6 dB at lock 1.25.

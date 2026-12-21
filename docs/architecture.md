@@ -7777,7 +7777,7 @@ Desktop volume follows a parallel local-settings path:
    - Android: `NavisEqualizerProcessor` multiplies each frame by the gain of
      the queue entry its samples belong to (`EqualizerDsp.GainRamp`, 20 ms
      ramps, cuts allowed, +12 dB max) after the EQ bank and before the 16-bit
-     clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
+     (or, for float input, full-scale) clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
      entry's source-id tag in `onStreamChanged` and marks the sample boundary in
      `onOutputStreamOffsetUsChanged`; the key becomes current at the first
      flush after that event (at once if no input is queued), and a flush with no new key (a seek) keeps the

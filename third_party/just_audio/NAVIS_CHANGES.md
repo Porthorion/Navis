@@ -576,6 +576,15 @@ frame, not zeros. Tests:
 `JustAudioPitchQualityTest` (the app module takes `media3-exoplayer` as `testImplementation`
 for the types).
 
+Float-capable processors (#1428 P2). `NavisEqualizerProcessor` and `NavisPitchResampler` accept PCM_16BIT and
+PCM_FLOAT and output the encoding they receive (float: clamp at |x| > 1; the 16-bit path counts a clip when
+round(x * 32768) > 32767; NaN and infinities are sanitized to 0 and +-1 before the filters; the encoding is
+latched in `onFlush`; `encoding` is in the raw native state map only). `NavisAudioProcessorChain` is a bare `SonicAudioProcessor`, the
+resampler and the EQ: it no longer wraps `DefaultAudioProcessorChain`, whose silence skipper is 16-bit only;
+skip-silence is reported off and no frames are skipped. The sink is unchanged (still 16-bit), and the cast
+render chain (`NavisTrackRenderer`: ToInt16, Sonic, EQ) is untouched. Tests: `EqualizerFloatTest`,
+`NavisAudioProcessorChainTest`, and the float cases of `JustAudioPitchQualityTest`.
+
 Android offline track render (BE-32 A, casting R3). A second method channel,
 `com.navis.just_audio/render`, registered next to the main one by `JustAudioPlugin` (detach cancels
 every job in flight and releases its codec), renders one track to a canonical 44-byte 16-bit WAV at the
