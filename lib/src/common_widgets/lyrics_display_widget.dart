@@ -45,6 +45,26 @@ Duration lyricsActiveLinePosition(LyricsList? lyrics, Duration position) {
   return Duration(milliseconds: lines[active].start ?? 0);
 }
 
+/// Whether [lyrics] have timed lines (the first structured set, as the
+/// display widget reads it).
+bool lyricsAreSynced(LyricsList? lyrics) =>
+    lyrics?.structuredLyrics.firstOrNull?.line.any(
+      (line) => line.start != null,
+    ) ??
+    false;
+
+/// The synced line active at [position], or null before the first line and
+/// for unsynced or missing lyrics. Built on [lyricsActiveLinePosition], so it
+/// picks the same line as the display widget.
+LyricLine? lyricsActiveLine(LyricsList? lyrics, Duration position) {
+  if (!lyricsAreSynced(lyrics)) return null;
+  final start = lyricsActiveLinePosition(lyrics, position);
+  if (start.isNegative) return null;
+  return lyrics!.structuredLyrics.first.line.firstWhere(
+    (line) => (line.start ?? 0) == start.inMilliseconds,
+  );
+}
+
 /// Contrast the active line and the other lines keep over the Artwork
 /// background (LY2): AA for text, and AA for large text for the faded rest.
 const double lyricsActiveMinContrast = kCaptionMinContrast;
@@ -320,9 +340,7 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   }
 
   bool get _hasSyncedLyrics {
-    final structured = widget.lyrics.structuredLyrics;
-    if (structured.isEmpty) return false;
-    return structured.first.line.any((line) => line.start != null);
+    return lyricsAreSynced(widget.lyrics);
   }
 
   bool get _hasUnsyncedLyrics {

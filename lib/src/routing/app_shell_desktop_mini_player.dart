@@ -537,39 +537,52 @@ class _DesktopMiniPlayerTightPlaybackState
                                 ref,
                                 playback,
                               );
-                              return NavisSlider(
-                                sliderKey: const ValueKey<String>(
-                                  'desktopMiniPlayerSeekSlider',
-                                ),
-                                value: canSeek
-                                    ? (_dragSeekValue ??
-                                              position.inMilliseconds
-                                                  .toDouble())
-                                          .clamp(0, durationMs)
-                                          .toDouble()
-                                    : 0.0,
-                                max: canSeek ? durationMs.toDouble() : 1,
-                                onChanged: canSeek && castSeekOk
-                                    ? (value) {
-                                        _seekDrag.changed(value);
-                                        setState(() => _dragSeekValue = value);
-                                      }
-                                    : null,
-                                onChangeEnd: canSeek && castSeekOk
-                                    ? (value) {
-                                        _seekDrag.finish();
-                                        setState(() => _dragSeekValue = null);
-                                        unawaited(
-                                          ref
-                                              .read(audioHandlerProvider)
-                                              ?.seek(
-                                                Duration(
-                                                  milliseconds: value.round(),
+                              return ScrubBubbleAnchor(
+                                songId: playback.currentSongId,
+                                target: _dragSeekValue == null
+                                    ? null
+                                    : Duration(
+                                        milliseconds: _dragSeekValue!.round(),
+                                      ),
+                                duration: Duration(milliseconds: durationMs),
+                                // No other readout while dragging.
+                                alwaysShowTime: true,
+                                child: NavisSlider(
+                                  sliderKey: const ValueKey<String>(
+                                    'desktopMiniPlayerSeekSlider',
+                                  ),
+                                  value: canSeek
+                                      ? (_dragSeekValue ??
+                                                position.inMilliseconds
+                                                    .toDouble())
+                                            .clamp(0, durationMs)
+                                            .toDouble()
+                                      : 0.0,
+                                  max: canSeek ? durationMs.toDouble() : 1,
+                                  onChanged: canSeek && castSeekOk
+                                      ? (value) {
+                                          _seekDrag.changed(value);
+                                          setState(
+                                            () => _dragSeekValue = value,
+                                          );
+                                        }
+                                      : null,
+                                  onChangeEnd: canSeek && castSeekOk
+                                      ? (value) {
+                                          _seekDrag.finish();
+                                          setState(() => _dragSeekValue = null);
+                                          unawaited(
+                                            ref
+                                                .read(audioHandlerProvider)
+                                                ?.seek(
+                                                  Duration(
+                                                    milliseconds: value.round(),
+                                                  ),
                                                 ),
-                                              ),
-                                        );
-                                      }
-                                    : null,
+                                          );
+                                        }
+                                      : null,
+                                ),
                               );
                             },
                           ),

@@ -29,6 +29,10 @@ class AppSettingsTable extends Table {
   BoolColumn get fastSeekingEnabled =>
       boolean().withDefault(const Constant(true))();
 
+  /// The synced lyric line shown while the seek bar is dragged (#1422).
+  BoolColumn get lyricWhileSeeking =>
+      boolean().withDefault(const Constant(true))();
+
   BoolColumn get prefetchNextOnMobileData =>
       boolean().withDefault(const Constant(true))();
 

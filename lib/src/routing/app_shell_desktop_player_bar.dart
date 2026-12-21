@@ -592,43 +592,53 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                           overlayRadius: sliderOverlayRadius,
                                         ),
                                 ),
-                                child: NavisSlider(
-                                  sliderKey: const ValueKey(
-                                    'desktopPlayerSeekSlider',
-                                  ),
-                                  value: sliderValue,
-                                  secondaryTrackValue: bufferedValue,
-                                  secondaryActiveColor:
-                                      resolveBufferedSeekColor(context),
-                                  max: sliderMax,
-                                  onChangeStart: (value) {
-                                    setState(() {
-                                      _dragSliderValue = value;
-                                    });
-                                  },
-                                  onChanged: !castSeekOk
+                                child: ScrubBubbleAnchor(
+                                  songId: playback.currentSongId,
+                                  target: _dragSliderValue == null
                                       ? null
-                                      : (value) {
-                                          _seekDrag.changed(value);
-                                          setState(() {
-                                            _dragSliderValue = value;
-                                          });
-                                        },
-                                  onChangeEnd: (value) {
-                                    _seekDrag.finish();
-                                    setState(() {
-                                      _dragSliderValue = null;
-                                    });
-                                    unawaited(
-                                      ref
-                                          .read(audioHandlerProvider)
-                                          ?.seek(
-                                            Duration(
-                                              milliseconds: value.round(),
+                                      : Duration(
+                                          milliseconds: _dragSliderValue!
+                                              .round(),
+                                        ),
+                                  duration: duration,
+                                  child: NavisSlider(
+                                    sliderKey: const ValueKey(
+                                      'desktopPlayerSeekSlider',
+                                    ),
+                                    value: sliderValue,
+                                    secondaryTrackValue: bufferedValue,
+                                    secondaryActiveColor:
+                                        resolveBufferedSeekColor(context),
+                                    max: sliderMax,
+                                    onChangeStart: (value) {
+                                      setState(() {
+                                        _dragSliderValue = value;
+                                      });
+                                    },
+                                    onChanged: !castSeekOk
+                                        ? null
+                                        : (value) {
+                                            _seekDrag.changed(value);
+                                            setState(() {
+                                              _dragSliderValue = value;
+                                            });
+                                          },
+                                    onChangeEnd: (value) {
+                                      _seekDrag.finish();
+                                      setState(() {
+                                        _dragSliderValue = null;
+                                      });
+                                      unawaited(
+                                        ref
+                                            .read(audioHandlerProvider)
+                                            ?.seek(
+                                              Duration(
+                                                milliseconds: value.round(),
+                                              ),
                                             ),
-                                          ),
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
                                 ),
                               )
                             : Align(

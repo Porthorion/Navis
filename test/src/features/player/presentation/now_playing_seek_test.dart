@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -90,6 +92,21 @@ CastSessionState _casting({required bool seek}) => CastSessionState(
   queueOnReceiver: false,
 );
 
+final _syncedLyrics = LyricsResolution(
+  source: LyricsSource.serverSynced,
+  lyrics: LyricsList(
+    structuredLyrics: [
+      StructuredLyrics(
+        synced: true,
+        line: [LyricLine(start: 0, value: 'the long road home')],
+      ),
+    ],
+  ),
+);
+const _plainLyrics = LyricsResolution(
+  source: LyricsSource.serverPlain,
+  lyrics: LyricsList(value: 'plain words'),
+);
 final _sliderKey = find.byKey(const ValueKey<String>('nowPlayingSeekSlider'));
 
 Slider _slider(WidgetTester tester) => tester.widget<Slider>(_sliderKey);
@@ -122,6 +139,8 @@ Future<_Rig> _pump(
   bool desktop = false,
   String layout = 'classic',
   String waveform = 'off',
+  LyricsResolution? lyrics,
+  bool lyricWhileSeeking = true,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final handler = _Handler();
@@ -160,12 +179,15 @@ Future<_Rig> _pump(
           AppSettingsModel.defaults().copyWith(
             nowPlayingLayout: layout,
             waveformSeekBar: waveform,
+            lyricWhileSeeking: lyricWhileSeeking,
             nowPlayingBackground: NowPlayingBackground.tinted,
           ),
         ),
       ),
       castingEnabledProvider.overrideWithValue(castingEnabled),
       castControllerProvider.overrideWithValue(fake),
+      if (lyrics != null)
+        lyricsProvider.overrideWith((ref, id) async => lyrics),
     ],
   );
   emitNowPlayingPlayback(container, playback);
@@ -414,6 +436,55 @@ void main() {
         expect(veil, findsNothing);
         expect(time, findsNothing);
         expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final layout in const <String>['classic', 'coverFirst']) {
+      testWidgets('$layout: the veil shows the lyric line under the time and '
+          'a gap shows a music note (#1422)', (tester) async {
+        await _pump(tester, layout: layout, lyrics: _syncedLyrics);
+        final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        await tester.pump();
+        final target = Duration(milliseconds: _slider(tester).value.round());
+        expect(target, greaterThan(const Duration(seconds: 42)));
+        // Everything in the fixture lyrics is one line from 0:00.
+        final line = find.descendant(
+          of: veil,
+          matching: find.byKey(const ValueKey<String>('scrubLyricLine')),
+        );
+        expect(line, findsOneWidget);
+        expect(tester.widget<Text>(line).data, 'the long road home');
+        expect(
+          tester.getTopLeft(line).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(time).dy - 1),
+        );
+        // The veil's time still fits (the 1.3 text-scale test covers h:mm:ss).
+        expect(tester.takeException(), isNull);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(line, findsNothing);
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final (name, lyrics, enabled) in [
+      ('the setting off', _syncedLyrics, false),
+      ('plain lyrics', _plainLyrics, true),
+    ]) {
+      testWidgets('the veil draws no line with $name (#1422)', (tester) async {
+        await _pump(tester, lyrics: lyrics, lyricWhileSeeking: enabled);
+        final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        await tester.pump();
+        expect(veil, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('scrubLyricLine')),
+          findsNothing,
+        );
+        await drag.up();
+        await tester.pumpAndSettle();
       }, skip: !sqliteAvailable);
     }
 

@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Dragging the seek bar now shows the lyric line at that position when the song has synced lyrics: under the big time on the Now Playing art, and in a bubble over the seek bar on the desktop player bar, the desktop Mini Player and in lyrics mode. Instrumental breaks show a music note. Turn it off in Settings > Playback > Lyrics > Show Lyric Line While Seeking.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The phone navigation bar now has two settings in Settings > Appearance > Layout > Navigation: Nav Bar Style, Floating or Docked, and Nav Bar Labels, Icon Only, Labels or Classic (icons with only the current page labelled). Docked replaces the Slim Bar and Icon Only styles and is shorter, with no line above it; your old choice carries over.',
         type: ChangelogEntryType.improvement,
       ),

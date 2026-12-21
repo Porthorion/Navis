@@ -1711,6 +1711,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Seeking ahead in a lossless song that is still downloading plays a high-quality compressed stream right away. Lossless returns on the next play.';
 
   @override
+  String get playbackSettingsLyricWhileSeekingTitle =>
+      'Show Lyric Line While Seeking';
+
+  @override
+  String get playbackSettingsLyricWhileSeekingSubtitle =>
+      'Dragging the seek bar shows the lyric line at that position, when the song has synced lyrics.';
+
+  @override
   String get playbackSettingsPrefetchNextTitle =>
       'Prefetch the next song on mobile data';
 
@@ -9057,6 +9065,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSearchKeywordsFastSeeking =>
       'seek scrub skip jump position faster';
+
+  @override
+  String get settingsSearchKeywordsLyricWhileSeeking =>
+      'lyrics lyric line scrub seek drag subtitle karaoke preview synced';
 
   @override
   String get settingsSearchKeywordsResetPlayback =>

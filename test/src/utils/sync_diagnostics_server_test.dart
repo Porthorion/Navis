@@ -4069,6 +4069,9 @@ void main() {
       final presentation = _MockPresentationController();
       when(() => presentation.togglePlaybackSetting(setting: 'scrobble'))
           .thenAnswer((_) async {});
+      when(
+        () => presentation.togglePlaybackSetting(setting: 'lyricWhileSeeking'),
+      ).thenAnswer((_) async {});
       final fixture = await _startFixture(
         SyncDiagnosticsMode.clone,
         presentationController: presentation,
@@ -4131,10 +4134,19 @@ void main() {
       expect(toggled.statusCode, HttpStatus.ok);
       verify(() => presentation.togglePlaybackSetting(setting: 'scrobble'))
           .called(1);
+      final lyricToggle = await fixture.post(
+        '/v1/presentation/playback-settings',
+        const {'toggle': 'lyricWhileSeeking'},
+      );
+      expect(lyricToggle.statusCode, HttpStatus.ok);
+      verify(
+        () => presentation.togglePlaybackSetting(setting: 'lyricWhileSeeking'),
+      ).called(1);
       final observed = await fixture.get('/v1/presentation/playback-settings');
       expect(observed.body, {
         'scrobbleEnabled': false,
         'fastSeekingEnabled': true,
+        'lyricWhileSeeking': true,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,

@@ -3039,6 +3039,26 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   keeps the player row at the object's bottom; the keyboard hides the whole object;
   Reduce Motion makes arrival, departure and tuck instant. Tablet and desktop keep
   the split bar and strip.
+- **Lyric line while seeking (#1422, schema 138).** The synced lyric line at
+  the drag position shows under the seek time while scrubbing.
+  `AppSettingsModel.lyricWhileSeeking` (`lyric_while_seeking`, default on,
+  added by `from137To138`) is the row Settings > Playback > Lyrics > Show Lyric
+  Line While Seeking (also on desktop; searchable as `lyricWhileSeeking`,
+  saved by the Playback autosave, in the diagnostics `playback-settings` read
+  and toggle). `lyricsActiveLine` (next to `lyricsActiveLinePosition`, which
+  it builds on) returns the active `LyricLine`; `watchScrubLyric`
+  (`scrub_lyric_line.dart`) resolves the lyric for a song and position and
+  draws nothing for the setting off, loading or failed lyrics, instrumental
+  songs and unsynced lyrics; a gap line or the intro is a dim music note.
+  `ScrubLyricLine` is variant B: up to two lines at 17 sp w600, the height of
+  two lines reserved, a 130 ms cross-fade (`MotionPolicy.scrubLine`, instant
+  under reduced motion). The scrub veil (every layout, the Modern band and the
+  desktop stage) shows it under the 112 sp time via `songId`. Bars with no
+  veil show a `ScrubReadoutBubble` (time and line) over the thumb, placed by
+  `ScrubBubbleAnchor` in the `Overlay` so the bar's height does not change and
+  the bubble stays inside the window: the desktop player bar (only with a line
+  to show), the desktop Mini Player (always the time, as it had no readout)
+  and the lyrics-mode strip. The phone Mini Player cannot scrub.
 - **White controls by default (#1374, schema 135).** `control_color` now
   defaults to `white` (`NavisControlColor.parse` falls back to it; Accent is
   opt-in). `from134To135` runs `UPDATE app_settings SET control_color = 'white'

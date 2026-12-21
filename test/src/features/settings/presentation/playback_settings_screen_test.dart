@@ -202,7 +202,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Fullscreen Mode Lyrics'), findsNothing);
-      expect(find.text('Lyrics'), findsNothing);
+      // The Lyrics section stays for Show Lyric Line While Seeking (#1422).
+      expect(find.text('Lyrics'), findsOneWidget);
       expect(find.textContaining('On a metered connection a cached'), findsOne);
       expect(find.textContaining('On a metered connection it only'), findsOne);
       expect(find.textContaining('mobile data'), findsNothing);
@@ -2250,6 +2251,60 @@ void main() {
 
       expect(savedModel?.skipSilenceEnabled, isTrue);
     });
+
+    for (final desktop in [false, true]) {
+      testWidgets(
+        'Show Lyric Line While Seeking is on by default, persists, desktop=$desktop',
+        (tester) async {
+          debugDesktopRuntimeOverride = desktop;
+          setAdaptiveTestViewport(tester, const Size(800, 6000));
+          AppSettingsModel? saved;
+          when(() => repository.saveSettings(any())).thenAnswer((
+            invocation,
+          ) async {
+            saved = invocation.positionalArguments.first as AppSettingsModel;
+          });
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                serverConfigStateProvider.overrideWithValue(
+                  const AsyncData(null),
+                ),
+                replayGainLibraryGainsProvider.overrideWith(
+                  (ref) async =>
+                      (count: 0, median: null, total: 0, withData: 0),
+                ),
+                settingsRepositoryProvider.overrideWithValue(repository),
+                appSettingsProvider.overrideWithValue(
+                  const AsyncData(initialSettings),
+                ),
+                playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+                equalizerProvider.overrideWith(_FakeEq.new),
+              ],
+              child: _buildTestApp(desktopMode: desktop),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final toggle = find.widgetWithText(
+            SwitchListTile,
+            'Show Lyric Line While Seeking',
+          );
+          await tester.ensureVisible(toggle);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+          // The desktop page keeps hiding the other Lyrics row.
+          expect(
+            find.widgetWithText(SwitchListTile, 'Fullscreen Mode Lyrics'),
+            desktop ? findsNothing : findsOneWidget,
+          );
+          await tester.tap(toggle);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pumpAndSettle();
+          expect(saved?.lyricWhileSeeking, isFalse);
+        },
+      );
+    }
 
     testWidgets('autosave preserves settings owned by other screens', (
       tester,

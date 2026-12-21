@@ -11,6 +11,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
+import 'package:navis/src/features/player/presentation/scrub_lyric_line.dart';
 import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/theme/motion_policy.dart';
@@ -71,10 +72,15 @@ class NowPlayingSeekBar extends StatefulWidget {
     this.unavailableReason,
     this.scrub,
     this.waveform,
+    this.lyricBubble = false,
   });
 
   /// Null: the plain line.
   final NowPlayingWaveform? waveform;
+
+  /// Shows the time and lyric line over the thumb while dragging (#1422), for
+  /// a layout with no scrub veil.
+  final bool lyricBubble;
 
   /// Receives the drag while it lasts (null otherwise), for the overlay a
   /// layout shows over its art.
@@ -224,49 +230,50 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
       max: sliderMax,
     );
     final base = SliderTheme.of(context);
+    final sliderData = base.copyWith(
+      // Thicker while dragging, so the thumb under the finger reads.
+      trackHeight: _draggingValue != null && wave == null ? 8 : 4,
+      trackShape: wave == null
+          ? ahead
+          : WaveformTrackShape(
+              line:
+                  ahead ??
+                  base.trackShape ??
+                  const RoundedRectSliderTrackShape(),
+              peaks: wave.peaks,
+              style: wave.style,
+              bars: wave.bars,
+              reveal: _reveal.value,
+              stagger: !motion.reduceMotion,
+              // The veiled cover under Artwork, else the plain surface (the
+              // tint behind the controls is faint and fades into it).
+              background:
+                  NowPlayingArtworkLayerScope.backdropOf(context) ??
+                  Theme.of(context).colorScheme.surface,
+            ),
+      thumbShape: wave == null
+          ? RoundSliderThumbShape(
+              enabledThumbRadius: _draggingValue != null ? 9 : 6,
+            )
+          : wave.showHandle
+          ? PlayheadThumbShape(
+              height: wave.height,
+              outline: Theme.of(context).colorScheme.surface,
+              // Full height on a plain line (no peaks); the 40 % morph is
+              // only for an actual appear.
+              appear: wave.peaks == null
+                  ? 1
+                  : motion.reduceMotion
+                  ? _reveal.value
+                  : (_reveal.value / 0.4).clamp(0.0, 1.0),
+            )
+          : SliderComponentShape.noThumb,
+      overlayShape: wave == null
+          ? const RoundSliderOverlayShape(overlayRadius: 14)
+          : RowHeightOverlayShape(wave.height),
+    );
     final slider = SliderTheme(
-      data: base.copyWith(
-        // Thicker while dragging, so the thumb under the finger reads.
-        trackHeight: _draggingValue != null && wave == null ? 8 : 4,
-        trackShape: wave == null
-            ? ahead
-            : WaveformTrackShape(
-                line:
-                    ahead ??
-                    base.trackShape ??
-                    const RoundedRectSliderTrackShape(),
-                peaks: wave.peaks,
-                style: wave.style,
-                bars: wave.bars,
-                reveal: _reveal.value,
-                stagger: !motion.reduceMotion,
-                // The veiled cover under Artwork, else the plain surface (the
-                // tint behind the controls is faint and fades into it).
-                background:
-                    NowPlayingArtworkLayerScope.backdropOf(context) ??
-                    Theme.of(context).colorScheme.surface,
-              ),
-        thumbShape: wave == null
-            ? RoundSliderThumbShape(
-                enabledThumbRadius: _draggingValue != null ? 9 : 6,
-              )
-            : wave.showHandle
-            ? PlayheadThumbShape(
-                height: wave.height,
-                outline: Theme.of(context).colorScheme.surface,
-                // Full height on a plain line (no peaks); the 40 % morph is
-                // only for an actual appear.
-                appear: wave.peaks == null
-                    ? 1
-                    : motion.reduceMotion
-                    ? _reveal.value
-                    : (_reveal.value / 0.4).clamp(0.0, 1.0),
-              )
-            : SliderComponentShape.noThumb,
-        overlayShape: wave == null
-            ? const RoundSliderOverlayShape(overlayRadius: 14)
-            : RowHeightOverlayShape(wave.height),
-      ),
+      data: sliderData,
       child: Semantics(
         container: true,
         slider: true,
@@ -357,6 +364,18 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
         ),
       ),
     );
+    final dragging = _draggingValue;
+    final seekBar = widget.lyricBubble
+        ? ScrubBubbleAnchor(
+            songId: widget.vm.songId,
+            target: dragging == null
+                ? null
+                : Duration(milliseconds: dragging.round()),
+            duration: duration,
+            sliderTheme: sliderData,
+            child: slider,
+          )
+        : slider;
     final elapsed = formatDuration(
       _draggingValue != null
           ? Duration(milliseconds: _draggingValue!.round())
@@ -368,7 +387,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
       return DesktopPlaybackProgress(
         elapsed: elapsed,
         total: formatDuration(duration),
-        seekBar: slider,
+        seekBar: seekBar,
         liveLabel: '',
       );
     }
@@ -390,7 +409,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
     );
     return Column(
       children: <Widget>[
-        slider,
+        seekBar,
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
