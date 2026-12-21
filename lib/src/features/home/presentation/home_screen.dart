@@ -3923,7 +3923,14 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
 class _RandomAlbumsHeroCarouselState
     extends ConsumerState<_RandomAlbumsHeroCarousel>
     with WidgetsBindingObserver {
-  static const int _kVirtualLoopCycles = 10000;
+  /// Loops of headroom behind the start page. Kept small: at 10000 loops the
+  /// scroll offset passes 1e7 px, where double rounding in a fixed-extent
+  /// viewport trips SliverFixedExtentList's offset assertion once a narrow
+  /// fraction (landscape shelf) is laid out.
+  // ponytail: offset = albums x cycles x page extent must stay under ~4e6 px;
+  // fine for the 20-album fetch (_homeRandomShowcaseLimit 12), re-check if that
+  // cap grows past ~50 or re-centre the controller instead.
+  static const int _kVirtualLoopCycles = 100;
   late PageController _pageController;
   double _viewportFraction = 0.66;
   double? _pendingViewportFraction;
