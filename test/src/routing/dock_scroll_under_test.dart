@@ -171,7 +171,16 @@ void main() {
             true,
             _capsule(0) + _slot('floating', merged: true),
           ),
-          ('docked 390x844', phone, homeBar, 0, 'docked', false, true, 0),
+          (
+            'docked 390x844',
+            phone,
+            homeBar,
+            0,
+            'docked',
+            false,
+            true,
+            _capsule(34) + _slot('docked'),
+          ),
           (
             'tablet 700x1000',
             const Size(700, 1000),
@@ -377,14 +386,16 @@ void main() {
       });
     }
 
-    _testApp('docked: page ends at the reserve', (tester) async {
+    _testApp('docked: the page runs behind the strip and the bar', (
+      tester,
+    ) async {
       await _pump(tester, phone, padding: homeBar, style: 'docked');
       final page = tester.getRect(find.byType(HomeScreen).first);
       final reserve = tester.getRect(
         find.byKey(const ValueKey('bottomNavPlayerReserve')),
       );
-      expect(reserve.height, 64);
-      expect(page.bottom, reserve.top);
+      expect(reserve.height, 0);
+      expect(page.bottom, 844);
     });
   });
 
@@ -874,13 +885,14 @@ void main() {
       WidgetTester tester,
       String style, {
       bool reduceMotion = false,
+      Size size = phone,
     }) async {
       final controller = StreamController<PlaybackSnapshot>();
       addTearDown(controller.close);
       controller.add(const PlaybackSnapshot.idle());
       await _pump(
         tester,
-        phone,
+        size,
         padding: homeBar,
         style: style,
         navStyle: _splitNav(style),
@@ -891,8 +903,12 @@ void main() {
       return controller;
     }
 
-    _testApp('docked: the reserve grows over 260 ms', (tester) async {
-      final controller = await pumpIdle(tester, 'docked');
+    // The phone Docked strip has no reserve (the page runs behind it); the
+    // tablet bottom-nav layout keeps its own row.
+    const tablet = Size(700, 1000);
+
+    _testApp('tablet docked: the reserve grows over 260 ms', (tester) async {
+      final controller = await pumpIdle(tester, 'docked', size: tablet);
       controller.add(_playing);
       // Two frames to deliver the track and start the animation.
       await tester.pump();
@@ -905,10 +921,15 @@ void main() {
       expect(reserve(tester), 64);
     });
 
-    _testApp('docked with reduced motion: the reserve is instant', (
+    _testApp('tablet docked with reduced motion: the reserve is instant', (
       tester,
     ) async {
-      final controller = await pumpIdle(tester, 'docked', reduceMotion: true);
+      final controller = await pumpIdle(
+        tester,
+        'docked',
+        reduceMotion: true,
+        size: tablet,
+      );
       controller.add(_playing);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1));
@@ -1086,6 +1107,22 @@ void main() {
       },
     );
 
+    _testApp('docked: content ends at the strip top, the surface does not '
+        'move', (tester) async {
+      await _pump(tester, phone, padding: homeBar, style: 'docked');
+      final inList = await _pushProbe(tester);
+      await _openSheet(tester, inList);
+      final navBottom = _rectOfElement(
+        tester,
+        Navigator.of(inList).context as Element,
+      ).bottom;
+      expect(
+        tester.getRect(find.text('last action')).bottom,
+        lessThanOrEqualTo(navBottom - _capsule(34) - _slot('docked')),
+      );
+      expect(tester.getRect(find.byType(BottomSheet)).bottom, navBottom);
+    });
+
     _testApp('tablet floating 834x1194: content ends at the slot top', (
       tester,
     ) async {
@@ -1104,7 +1141,6 @@ void main() {
     });
 
     for (final (label, size, style, desktop) in <(String, Size, String, bool)>[
-      ('docked', phone, 'docked', false),
       ('tablet docked', const Size(700, 1000), 'docked', false),
       ('desktop', const Size(1280, 800), 'floating', true),
     ]) {

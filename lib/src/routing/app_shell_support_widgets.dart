@@ -243,13 +243,9 @@ class _BottomNavInset extends InheritedWidget {
 
 /// Keeps [child] clear of the bottom navigation bar the body extends behind.
 class _BottomNavInsetPadding extends StatelessWidget {
-  const new({required this.child, this.enabled = true, this.tuck});
+  const new({required this.child, this.enabled = true});
 
   final Widget child;
-
-  /// Hide on Scroll (0 shown, 1 tucked) for the Docked strip: the page grows
-  /// into the bar's space as the bar and the strip drop, so no band is left.
-  final Animation<double>? tuck;
 
   /// False where the page runs behind the bar and reads it as padding instead.
   final bool enabled;
@@ -257,20 +253,42 @@ class _BottomNavInsetPadding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!enabled) return child;
-    final inset = _BottomNavInset.of(context);
-    final tuck = this.tuck;
-    if (tuck == null) {
-      return Padding(
-        padding: EdgeInsets.only(bottom: inset),
-        child: child,
-      );
-    }
+    return Padding(
+      padding: EdgeInsets.only(bottom: _BottomNavInset.of(context)),
+      child: child,
+    );
+  }
+}
+
+/// The Docked phone strip while Hide on Scroll tucks it: it rests on the
+/// gesture inset ([extent], the home bar), so its fill grows down to the
+/// screen edge as it tucks and no control sits in the gesture zone.
+class _DockedTuckFill extends StatelessWidget {
+  const new({required this.tuck, required this.extent, required this.child});
+
+  final Animation<double> tuck;
+  final double extent;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (extent <= 0) return child;
     return AnimatedBuilder(
       animation: tuck,
       child: child,
-      builder: (context, child) => Padding(
-        padding: EdgeInsets.only(bottom: inset * (1 - tuck.value)),
-        child: child,
+      builder: (context, child) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          child!,
+          ColoredBox(
+            key: const ValueKey<String>('dockedTuckFill'),
+            color: dockedStripFill(context),
+            child: SizedBox(
+              width: double.infinity,
+              height: extent * tuck.value,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -452,7 +470,10 @@ class _ScrollUnderInset extends StatelessWidget {
     if (frame case final g?) {
       page = DockFrame(
         side: g.side,
-        bottom: g.bottom + navInset + (keyboardUp ? 0 : lift),
+        // Docked: the field rests on the strip, whatever the page runs behind.
+        bottom: docked
+            ? effective
+            : g.bottom + navInset + (keyboardUp ? 0 : lift),
         radius: radius,
         miniHeight: merged && !keyboardUp ? g.cardHeight : 0,
         docked: docked,

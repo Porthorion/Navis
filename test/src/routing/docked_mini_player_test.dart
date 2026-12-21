@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/shell_nav_bar.dart';
 
 import '../../helpers/dock_shell_harness.dart';
@@ -26,6 +28,13 @@ Finder _strip() => find
 Rect _nav(WidgetTester t) => t.getRect(find.byType(ShellNavBar));
 Rect _stripRect(WidgetTester t) => t.getRect(_strip());
 Rect _pageRect(WidgetTester t) => t.getRect(find.byType(Scaffold).last);
+
+/// The tucked fill under the strip (reaches the screen edge).
+Finder _fill() => find.byKey(const ValueKey<String>('dockedTuckFill'));
+
+/// The bottom padding the pushed probe page reads: strip + bar + gesture bar.
+double _pad(WidgetTester t) =>
+    MediaQuery.paddingOf(t.element(find.byType(ListView).last)).bottom;
 
 Future<ProviderContainer> _pump(
   WidgetTester tester,
@@ -87,30 +96,136 @@ void main() {
         expect(strip.height, 64);
         expect(strip.bottom, _nav(tester).top);
         expect(_nav(tester).bottom, 844);
-        // The page keeps a section of its own above the strip.
-        expect(_pageRect(tester).bottom, strip.top);
+        // The page runs behind the strip and the bar, like the cards do.
+        expect(_pageRect(tester).bottom, 844);
+        expect(
+          MediaQuery.paddingOf(tester.element(find.byType(Scaffold).last))
+              .bottom,
+          844 - strip.top,
+        );
       });
 
-      testDockApp('Hide on Scroll: the strip and page follow the bar down, '
-          'no gap, and come back', (tester) async {
+      testDockApp('Hide on Scroll: the strip follows the bar down onto the '
+          'gesture inset, paint only for the page, and comes back', (
+        tester,
+      ) async {
         await _pump(tester, nav, hideOnScroll: true);
         final list = await _probe(tester);
         final navBefore = _nav(tester);
         final stripBefore = _stripRect(tester);
-        final pageBefore = _pageRect(tester);
+        final padBefore = _pad(tester);
+        expect(padBefore, 844 - stripBefore.top);
         await _scrollDown(tester, list);
         expect(_nav(tester).top, greaterThanOrEqualTo(844 - 0.5));
         final strip = _stripRect(tester);
-        expect(strip.bottom, closeTo(844, 0.5));
+        // The controls clear the home bar; the fill runs on to the edge.
+        expect(strip.bottom, closeTo(844 - 34, 0.5));
         expect(strip.height, 64);
-        // No band between the page and the strip.
-        expect(_pageRect(tester).bottom, closeTo(strip.top, 0.5));
+        expect(tester.getRect(_fill()).top, closeTo(strip.bottom, 0.5));
+        expect(tester.getRect(_fill()).bottom, closeTo(844, 0.5));
         expect(find.byKey(const ValueKey<String>('dockHalo')), findsNothing);
+        // Paint only for the page: nothing is laid out again.
+        expect(_pad(tester), padBefore);
         await tester.drag(list, const Offset(0, 120));
         await settleDock(tester, 6);
         expect(_nav(tester), navBefore);
         expect(_stripRect(tester), stripBefore);
-        expect(_pageRect(tester), pageBefore);
+        expect(_pad(tester), padBefore);
+        expect(tester.getSize(_fill()).height, 0);
+      });
+
+      testDockApp('an interrupted tuck settles where the drag leaves it', (
+        tester,
+      ) async {
+        await _pump(tester, nav, hideOnScroll: true);
+        final list = await _probe(tester);
+        final stripBefore = _stripRect(tester);
+        final padBefore = _pad(tester);
+        await tester.drag(list, const Offset(0, -300));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final mid = _stripRect(tester);
+        expect(mid.top, greaterThan(stripBefore.top));
+        expect(_pad(tester), padBefore);
+        await tester.drag(list, const Offset(0, 120));
+        await settleDock(tester, 8);
+        expect(_stripRect(tester), stripBefore);
+        expect(_pad(tester), padBefore);
+        expect(tester.getSize(_fill()).height, 0);
+      });
+
+      testDockApp('leaving and re-entering the phone layout never sticks a '
+          'tuck', (tester) async {
+        await _pump(tester, nav, hideOnScroll: true);
+        final list = await _probe(tester);
+        final stripBefore = _stripRect(tester);
+        await _scrollDown(tester, list);
+        tester.view.physicalSize = const Size(700, 1000) * dockRatio;
+        await settleDock(tester, 8);
+        tester.view.physicalSize = _phone * dockRatio;
+        await settleDock(tester, 8);
+        expect(_stripRect(tester), stripBefore);
+        expect(_nav(tester).bottom, 844);
+      });
+
+      testDockApp('switching the style while tucked leaves no gap', (
+        tester,
+      ) async {
+        final container = await _pump(tester, nav, hideOnScroll: true);
+        final list = await _probe(tester);
+        await _scrollDown(tester, list);
+        final db = container.read(navisDatabaseProvider);
+        container.updateOverrides(
+          dockOverrides(
+            db,
+            dockPlaying,
+            miniPlayerStyle: 'floating',
+            navBarStyle: nav,
+            navHideOnScroll: true,
+          ),
+        );
+        await settleDock(tester, 8);
+        expect(_fill(), findsNothing);
+        container.updateOverrides(
+          dockOverrides(
+            db,
+            dockPlaying,
+            miniPlayerStyle: 'docked',
+            navBarStyle: nav,
+            navHideOnScroll: true,
+          ),
+        );
+        await settleDock(tester, 8);
+        expect(_stripRect(tester).bottom, closeTo(844 - 34, 0.5));
+        expect(tester.getRect(_fill()).bottom, closeTo(844, 0.5));
+      });
+
+      testDockApp('nothing playing while tucked: no strip, no fill, the page '
+          'keeps its padding', (tester) async {
+        final controller = StreamController<PlaybackSnapshot>();
+        addTearDown(controller.close);
+        controller.add(dockPlaying);
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: _homeBar,
+          style: 'docked',
+          navStyle: nav,
+          hideOnScroll: true,
+          playback: null,
+          playbackStream: controller.stream,
+        );
+        final list = await _probe(tester);
+        final padBefore = _pad(tester);
+        await _scrollDown(tester, list);
+        controller.add(const PlaybackSnapshot.idle());
+        await settleDock(tester, 8);
+        expect(find.byIcon(Icons.pause_rounded), findsNothing);
+        expect(_nav(tester).top, greaterThanOrEqualTo(844 - 0.5));
+        expect(_pad(tester), lessThanOrEqualTo(padBefore));
+        await tester.drag(list, const Offset(0, 120));
+        await settleDock(tester, 8);
+        expect(_nav(tester).bottom, 844);
       });
 
       testDockApp('Hide on Scroll off: nothing moves', (tester) async {

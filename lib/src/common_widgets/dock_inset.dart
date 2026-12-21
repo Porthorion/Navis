@@ -104,7 +104,7 @@ class DockFieldCard extends StatelessWidget {
     final frame = DockFrame.maybeOf(context);
     final docked = frame?.docked ?? false;
     final side = docked ? 0.0 : frame?.side ?? 12;
-    final bottom = docked ? 0.0 : frame?.bottom ?? 8;
+    final bottom = frame?.bottom ?? 8;
     final miniHeight = frame?.miniHeight ?? 0;
     final radius = frame?.radius ?? miniDockCardRadius('rounded', 48);
     final reduceMotion = MotionPolicy.of(context).reduceMotion;
