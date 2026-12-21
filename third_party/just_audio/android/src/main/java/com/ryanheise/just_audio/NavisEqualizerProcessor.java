@@ -14,7 +14,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Always present in the PCM chain so bypass/enabling never reloads media. It
  * also carries ReplayGain (#392), applied after the EQ bank (whose
  * auto-headroom would cancel a boost), then the peak limiter (#846, armed for a block with any frame
- * above unity gain, zero latency, only releasing otherwise) and the 16-bit clamp.
+ * above unity gain, zero latency, only releasing otherwise) and the clamp. It takes PCM_16BIT or
+ * PCM_FLOAT and outputs the encoding it receives (#1428): the DSP is double either way, only the
+ * reads, the writes and the clamp (full scale, +-1.0 in float) differ.
  *
  * <p>The gain is one signed dB per queue entry, keyed by the just_audio source id
  * ({@code levels}). The renderer ({@link NavisAudioRenderer}) tells this stage which
@@ -35,6 +37,7 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
     private volatile EqualizerDsp.Bank applied;
     private EqualizerDsp.Bank outgoing;
     private int sampleRate, channels, fadeRemaining, fadeFrames;
+    private volatile boolean floatEncoding;
     private volatile double appliedDb;
     private volatile long boostClipSamples, limitedFrames;
     // Sized in onConfigure so queueInput allocates nothing. Playback thread only.
@@ -215,14 +218,16 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
         result.put("replayGainAppliedDb", appliedDb);
         result.put("boostClipSamples", boostClipSamples);
         result.put("limitedFrames", limitedFrames);
+        result.put("encoding", floatEncoding ? "float" : "s16");
         return result;
     }
 
     @Override
     protected AudioFormat onConfigure(AudioFormat input) throws UnhandledAudioFormatException {
-        if (input.encoding != C.ENCODING_PCM_16BIT) {
+        if (input.encoding != C.ENCODING_PCM_16BIT && input.encoding != C.ENCODING_PCM_FLOAT) {
             throw new UnhandledAudioFormatException(input);
         }
+        floatEncoding = input.encoding == C.ENCODING_PCM_FLOAT;
         synchronized (configurationLock) {
             sampleRate = input.sampleRate;
             channels = input.channelCount;
@@ -278,15 +283,17 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
         long clipped = 0, limited = 0;
         ByteBuffer output = replaceOutputBuffer(input.remaining());
         float[] buffer = limiterBuffer;
-        while (input.remaining() >= channels * 2) {
-            int frames = Math.min(LIMITER_FRAMES, input.remaining() / (channels * 2));
+        boolean isFloat = floatEncoding;
+        int frameBytes = channels * (isFloat ? 4 : 2);
+        while (input.remaining() >= frameBytes) {
+            int frames = Math.min(LIMITER_FRAMES, input.remaining() / frameBytes);
             boolean boosted = false;
             for (int f = 0; f < frames; f++) {
                 double gain = ramp.next();
                 boosted |= gain > 1;
                 double mix = fadeRemaining == 0 ? 1 : 1 - (double) fadeRemaining / fadeFrames;
                 for (int channel = 0; channel < channels; channel++) {
-                    double value = input.getShort() / 32768.0;
+                    double value = isFloat ? input.getFloat() : input.getShort() / 32768.0;
                     double next = current == null ? value : current.process(value, channel);
                     if (fadeRemaining > 0) {
                         double old = outgoing.process(value, channel);
@@ -298,6 +305,17 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
             }
             limited += limiter.process(buffer, channels, frames, boosted);
             for (int i = 0; i < frames * channels; i++) {
+                if (isFloat) {
+                    float v = buffer[i];
+                    if (v > 1f || v < -1f) {
+                        if (boosted) clipped++;
+                        v = v > 0 ? 1f : -1f;
+                    } else if (v != v) {
+                        v = 0f; // NaN plays as silence, like the 16-bit rounding does
+                    }
+                    output.putFloat(v);
+                    continue;
+                }
                 long scaled = Math.round(buffer[i] * 32768.0);
                 if (scaled > 32767 || scaled < -32768) {
                     if (boosted) clipped++;
@@ -320,6 +338,7 @@ final class NavisEqualizerProcessor extends BaseAudioProcessor {
         }
         limiter = null;
         limiterBuffer = new float[0];
+        floatEncoding = false;
         outgoing = null;
         fadeRemaining = 0;
         ramp = new EqualizerDsp.GainRamp(1);
