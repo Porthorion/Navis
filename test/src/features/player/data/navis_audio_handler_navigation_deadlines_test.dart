@@ -7661,6 +7661,144 @@ void main() {
         expect(active(handler), isNot(same(player)));
         expect(idle.disposeCount, 1);
       });
+
+      for (final via in ['DSP recovery', 'output switch']) {
+        test('paused, a failed list tap then a $via stays paused', () async {
+          final (handler, player, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          final rows = await db.libraryDao.getSongsByIds(['song-2']);
+          player.failLoadSongId = 'song-2';
+          // What QueueController.replaceWithSongs does for a tapped song.
+          handler.beginPlaybackSelection(
+            'song-2',
+            isExternal: false,
+            song: rows.single,
+          );
+          await handler
+              .replaceQueueWithData(rows, expandMatchFlows: false)
+              .catchError((Object _) {});
+          await calm(handler);
+          expect(active(handler).isPlaying, isFalse, reason: 'right after');
+          player.failLoadSongId = null;
+          if (via == 'DSP recovery') {
+            await recoverDsp(handler);
+          } else {
+            await handler.switchOutput(ControllableAudioPlayer.new);
+            await calm(handler);
+          }
+          expect(active(handler).isPlaying, isFalse, reason: 'later');
+        });
+      }
+
+      test(
+        'paused, a station replaced by a failing queue stays paused',
+        () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          player.failLoadSongId = 'song-2';
+          final radio = handler
+              .playRadioStream(
+                stationId: 's',
+                stationName: 'S',
+                streamUrl: 'https://radio.example/stream',
+              )
+              .catchError((Object _) {});
+          final next = replace(handler, ['song-2']);
+          await radio;
+          await next;
+          await calm(handler);
+          player.failLoadSongId = null;
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isFalse);
+        },
+      );
+
+      test(
+        'a landed, interrupted station stays wanted after a failed queue',
+        () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          await handler.playRadioStream(
+            stationId: 's',
+            stationName: 'S',
+            streamUrl: 'https://radio.example/stream',
+          );
+          await calm(handler);
+          expect(active(handler).isPlaying, isTrue, reason: 'station plays');
+          active(handler).isPlaying = false; // system interruption
+          player.failLoadSongId = 'song-2';
+          await replace(handler, ['song-2']);
+          await calm(handler);
+          player.failLoadSongId = null;
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isTrue, reason: 'kept');
+        },
+      );
+
+      test(
+        'paused, a failing queue behind an output switch stays paused',
+        () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          player.failLoadSongId = 'song-2';
+          final deck = ControllableAudioPlayer()..failLoadSongId = 'song-2';
+          final switching = handler
+              .switchOutput(() => deck)
+              .catchError((Object _) {});
+          await replace(handler, ['song-2']);
+          await switching;
+          await calm(handler);
+          expect(active(handler).isPlaying, isFalse);
+        },
+      );
+
+      test(
+        'a landed, interrupted tap stays wanted after a failed tap',
+        () async {
+          final (handler, player, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          await handler.playFromIndex(1);
+          await calm(handler);
+          expect(active(handler).audibleSongId, 'song-1');
+          active(handler).isPlaying = false;
+          await (db.delete(
+            db.songsTable,
+          )..where((t) => t.id.equals('song-3'))).go();
+          player.failLoadSongId = 'song-5';
+          player.rejectNextSeek = true;
+          await handler.playFromIndex(3);
+          await calm(handler);
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isTrue);
+        },
+      );
+
+      test('Pause pressed while retired ids resolve stays paused', () async {
+        final (handler, _, _, db, _) = await started(float: false, ids: songs);
+        final rows = await db.libraryDao.getSongsByIds(['song-3']);
+        await handler.applySongIdentityAliases({'song-3': 'song-2'});
+        await calm(handler);
+        final next = handler.replaceQueueWithData(rows);
+        await handler.pause();
+        await next;
+        await calm(handler);
+        expect(active(handler).isPlaying, isFalse);
+      });
     });
   });
 }

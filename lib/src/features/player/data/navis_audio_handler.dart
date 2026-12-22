@@ -617,9 +617,10 @@ class NavisAudioHandler extends BaseAudioHandler
   int _navigationTimeoutCount = 0;
   int? _navigationInFlightRevision;
 
-  /// Whether playback was wanted before the song loads (navigations and new
-  /// queues) that have not landed yet. Null when none is waiting to land, or
-  /// Play or Pause was pressed since: the latest intent then stands.
+  /// Whether playback was wanted before the song loads (navigations, new
+  /// queues and stations) that have not landed yet. Null when none is waiting
+  /// to land, or Play or Pause was pressed since: the latest intent then
+  /// stands.
   bool? _wantedBeforeLoad;
   String _queueRestoreOutcome = 'not_attempted';
 
@@ -900,7 +901,7 @@ class NavisAudioHandler extends BaseAudioHandler
       // loader. A failed provisional write has not changed the playing source.
       _pendingLogicalQueueSongs = [song];
       _navigationIntent.reset();
-      _supersedeTransportIntent(shouldPlay: true);
+      _admitLoadIntent(shouldPlay: true);
       _cancelCrossfade();
       _supersedeQueueWork(isLoading: true, loadingSongId: songId);
       _setQueueReplacementMetadataAnchor(
@@ -4139,7 +4140,7 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
-    _supersedeTransportIntent(shouldPlay: true);
+    _admitLoadIntent(shouldPlay: true);
     // A stall timer armed for the previous connection must not reconnect
     // over this new selection.
     _cancelRemotePlaybackStallWatchdog();
@@ -4244,6 +4245,8 @@ class NavisAudioHandler extends BaseAudioHandler
           stationShortName: azuraInfo?.$2,
         );
 
+        // Landed: a later failure must leave the station wanted.
+        _wantedBeforeLoad = null;
         unawaited(_playWithFocusRecovery());
         _broadcastPlaybackState();
         _completeQueueLoad(generation);
