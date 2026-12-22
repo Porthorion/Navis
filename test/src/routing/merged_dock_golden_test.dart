@@ -2,7 +2,7 @@
 // three Player Separations x three Floating Shapes (and the Compact player
 // x three Separations, #1389), and the nav bar alone
 // with nothing playing, at 360 and 412 dp, dark. Icons Only (Floating Nav
-// Labels): the 52 dp capsule alone (Docked mini player, nothing playing) and
+// Labels): the bar alone (stored Docked mini player, nothing playing) and
 // the merged object.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,7 +49,7 @@ void main() {
         );
       });
     }
-    testDockApp('${width.toInt()} Icons Only: the 52 dp capsule alone', (
+    testDockApp('${width.toInt()} Icons Only: nothing playing, stored Docked', (
       tester,
     ) async {
       await pumpDockShell(
@@ -78,7 +78,8 @@ void main() {
         ),
       );
     });
-    // #1393: the Docked strip under each nav bar (Docked with Icon Only too).
+    // #1393: the Docked strip under the Docked bar (Icon Only too). Under the
+    // Floating bar a stored Docked is drawn as the merged Floating object.
     for (final nav in <String>['floating', 'docked', 'dockedIcons']) {
       testDockApp('${width.toInt()} Docked + $nav', (tester) async {
         await pumpDockShell(

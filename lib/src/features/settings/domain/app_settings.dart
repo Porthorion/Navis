@@ -492,6 +492,15 @@ class AppSettingsModel {
     _ => miniPlayerStyles.first,
   };
 
+  /// The mini player style to draw. The Docked strip looks incomplete over the
+  /// Floating nav bar, so where that bar is in use ([phoneNavBar], the phone
+  /// bottom-nav shell) a Docked choice draws Floating. Storage keeps the
+  /// choice: tablets and desktop have no Nav Bar Style and still draw it.
+  String miniPlayerStyleFor({required bool phoneNavBar}) =>
+      phoneNavBar && navBarStyle == 'floating' && miniPlayerStyle == 'docked'
+      ? miniPlayerStyles.first
+      : miniPlayerStyle;
+
   /// Phone nav bar styles, default first: Floating, Docked.
   static const navBarStyles = ['floating', 'docked'];
 

@@ -1580,7 +1580,9 @@ bool showsNavBarStyleRow(BuildContext context) {
   final adaptive = resolveAdaptiveContextFor(context);
   return adaptive.isPhoneFormFactor &&
       !adaptive.useDesktopShell &&
-      !adaptive.useRailNavigation;
+      !adaptive.useRailNavigation &&
+      // The side strip hosts the navigation there: no bottom bar.
+      adaptive.adaptiveShellMode != AdaptiveShellMode.sideStripNav;
 }
 
 /// Whether the nav bar and mini player merge into one floating object

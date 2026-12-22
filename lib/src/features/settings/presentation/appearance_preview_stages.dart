@@ -703,10 +703,13 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final phoneNavBar = showsNavBarStyleRow(context);
     final style = MiniDockStyle.fromKey(
       ref.watch(
         appSettingsProvider.select(
-          (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+          (s) =>
+              s.asData?.value.miniPlayerStyleFor(phoneNavBar: phoneNavBar) ??
+              'floating',
         ),
       ),
     );
@@ -735,7 +738,6 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
         (s) => s.asData?.value.playerSeparation ?? 'none',
       ),
     );
-    final phone = showsNavBarStyleRow(context);
     return _Stage(
       children: <Widget>[
         _Captioned(
@@ -746,9 +748,9 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
           },
           child: _ShapeSwitcher(
             shape:
-                '${style.name}-${progress.name}-$shape-$phone-${nav.name}-'
+                '${style.name}-${progress.name}-$shape-$phoneNavBar-${nav.name}-'
                 '$labels-$separation',
-            child: phone
+            child: phoneNavBar
                 ? _PhoneBottom(
                     nav: nav,
                     labels: labels,
@@ -1395,10 +1397,13 @@ class MiniScreenPreviewStage extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final shape = ref.watch(miniPlayerArtShapeProvider);
+    final phoneNavBar = showsNavBarStyleRow(context);
     final style = MiniDockStyle.fromKey(
       ref.watch(
         appSettingsProvider.select(
-          (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+          (s) =>
+              s.asData?.value.miniPlayerStyleFor(phoneNavBar: phoneNavBar) ??
+              'floating',
         ),
       ),
     );

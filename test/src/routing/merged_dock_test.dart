@@ -3,6 +3,7 @@
 // and the Floating or Compact mini player (#1389).
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import '../../helpers/dock_shell_harness.dart';
 
 const _surface = ValueKey<String>('mergedDockSurface');
+const _navClip = ValueKey<String>('navCollapseClip');
 const _phone = Size(390, 844);
 const _homeBar = EdgeInsets.only(bottom: 34);
 
@@ -38,7 +40,7 @@ void main() {
           in <(String, String, String, bool, bool)>[
             ('floating + capsule, playing', 'floating', 'floating', true, true),
             ('compact + capsule, playing', 'compact', 'floating', true, true),
-            ('docked mini player', 'docked', 'floating', true, false),
+            ('stored docked draws floating', 'docked', 'floating', true, true),
             ('docked nav', 'floating', 'docked', true, false),
             // The surface draws the nav-only capsule the player row arrives in.
             ('nothing playing', 'floating', 'floating', false, true),
@@ -510,14 +512,123 @@ void main() {
         );
         final list = await probe(tester);
         await scrollDown(tester, list);
-        expect(
-          tester.getRect(find.byKey(_surface)).top,
-          greaterThanOrEqualTo(screen),
-        );
+        // It collapses into its own bottom edge instead of leaving the screen.
+        expect(tester.getRect(find.byKey(_surface)).height, 0);
+        expect(tester.getRect(find.byKey(_surface)).bottom, screen - 34 - 8);
         await tester.drag(list, const Offset(0, 120));
         await settleDock(tester, 6);
         expect(tester.getRect(find.byKey(_surface)).height, 64);
         expect(tester.getRect(find.byKey(_surface)).bottom, screen - 34 - 8);
+      });
+
+      for (final (name, playback) in <(String, PlaybackSnapshot?)>[
+        ('playing', dockPlaying),
+        ('nothing playing', null),
+      ]) {
+        testDockApp('$name: the icons hide and return inside the capsule', (
+          tester,
+        ) async {
+          await pumpDockShell(
+            tester,
+            _phone,
+            padding: _homeBar,
+            style: style,
+            playback: playback,
+            hideOnScroll: true,
+          );
+          final list = await probe(tester);
+          final icons = find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.byType(Icon),
+          );
+          List<Rect> iconRects() => <Rect>[
+            for (var i = 0; i < icons.evaluate().length; i++)
+              tester.getRect(icons.at(i)),
+          ];
+          final rest = iconRects();
+          expect(rest, hasLength(4));
+
+          for (final drag in <double>[-300, 120]) {
+            await tester.drag(list, Offset(0, drag));
+            await tester.pump();
+            for (var frame = 0; frame < 3; frame++) {
+              await tester.pump(const Duration(milliseconds: 50));
+              final surface = tester.getRect(find.byKey(_surface));
+              // Nothing slides: the capsule's edge passes over still icons.
+              expect(iconRects(), rest, reason: 'drag $drag frame $frame');
+              final box = tester.renderObject<RenderClipRect>(
+                find.byKey(_navClip),
+              );
+              final clip = box.clipper!
+                  .getClip(box.size)
+                  .shift(box.localToGlobal(Offset.zero));
+              expect(clip.left, greaterThanOrEqualTo(surface.left - 0.01));
+              expect(clip.right, lessThanOrEqualTo(surface.right + 0.01));
+              expect(clip.top, greaterThanOrEqualTo(surface.top - 0.01));
+              expect(clip.bottom, lessThanOrEqualTo(surface.bottom + 0.01));
+              if (playback != null) {
+                expect(
+                  clip.top,
+                  greaterThanOrEqualTo(tester.getRect(_strip()).bottom - 0.01),
+                );
+              }
+              expect(
+                find.descendant(of: find.byKey(_navClip), matching: icons),
+                findsNWidgets(4),
+              );
+            }
+            await settleDock(tester, 6);
+          }
+        });
+      }
+
+      testDockApp('reduced motion: hidden at once, nothing slides', (
+        tester,
+      ) async {
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: _homeBar,
+          style: style,
+          hideOnScroll: true,
+          reduceMotion: true,
+        );
+        final list = await probe(tester);
+        final icon = find
+            .descendant(
+              of: find.byType(NavigationBar),
+              matching: find.byType(Icon),
+            )
+            .first;
+        final rest = tester.getRect(icon);
+        await tester.drag(list, const Offset(0, -300));
+        await tester.pump();
+        expect(tester.getRect(find.byKey(_surface)).height, row);
+        expect(tester.getRect(icon), rest);
+      });
+
+      testDockApp('the Docked bar still slides down', (tester) async {
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: _homeBar,
+          style: style,
+          navStyle: 'docked',
+          hideOnScroll: true,
+        );
+        final list = await probe(tester);
+        final icon = find
+            .descendant(
+              of: find.byType(NavigationBar),
+              matching: find.byType(Icon),
+            )
+            .first;
+        final rest = tester.getRect(icon);
+        await tester.drag(list, const Offset(0, -300));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.getRect(icon).top, greaterThan(rest.top));
+        expect(find.byKey(_navClip), findsNothing);
       });
 
       testDockApp('TalkBack keeps Hide on Scroll off', (tester) async {
@@ -614,34 +725,6 @@ void main() {
       });
     });
   }
-
-  group('Nav Bar Labels: Icon Only alone (P3b)', () {
-    NavigationBar bar(WidgetTester t) =>
-        t.widget<NavigationBar>(find.byType(NavigationBar));
-    testDockApp('alone (Docked mini player): a 52 dp capsule with dots, no '
-        'labels, page slot follows', (tester) async {
-      await pumpDockShell(
-        tester,
-        _phone,
-        padding: _homeBar,
-        style: 'docked',
-        navLabels: 'icons',
-      );
-      expect(find.byKey(_surface), findsNothing);
-      expect(
-        bar(tester).labelBehavior,
-        NavigationDestinationLabelBehavior.alwaysHide,
-      );
-      expect(tester.getSize(find.byType(NavigationBar)).height, 52);
-      expect(
-        find.byKey(const ValueKey<String>('navIconOnlyDot')),
-        findsOneWidget,
-      );
-      // 8 dp clear + the home bar under the capsule. The Docked strip keeps a
-      // section of its own, so the page reads no under-bar padding.
-      expect(tester.getRect(find.byType(NavigationBar)).bottom, 844 - 34 - 8);
-    });
-  });
 
   for (final (style, row) in <(String, double)>[
     ('floating', 64),
@@ -962,12 +1045,6 @@ void main() {
           56,
         ),
         ('docked', 'icons', NavigationDestinationLabelBehavior.alwaysHide, 48),
-        (
-          'floating',
-          'classic',
-          NavigationDestinationLabelBehavior.onlyShowSelected,
-          64,
-        ),
       ]) {
     testDockApp('$nav + $labels: ${height.toInt()} dp bar, never merged '
         'with a Docked player', (tester) async {

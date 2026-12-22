@@ -122,6 +122,18 @@ Future<void> _openSheet(
   await _settle(tester, 8);
 }
 
+/// The reveal's fade over the bar.
+double _navOpacity(WidgetTester t) => t
+    .widget<Opacity>(
+      find
+          .ancestor(
+            of: find.byType(ShellNavBar),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    )
+    .opacity;
+
 void main() {
   const phone = Size(390, 844);
   const homeBar = EdgeInsets.only(bottom: 34);
@@ -493,12 +505,14 @@ void main() {
   group('keyboard and Hide on Scroll hide the nav bar (#1325)', () {
     const screen = 844.0;
     double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
-    bool hidden(WidgetTester t) => navTop(t) >= screen - 0.5;
+    // Faded out: the Docked bar also slid off, the Floating one collapsed.
+    bool hidden(WidgetTester t) => _navOpacity(t) == 0;
     bool shown(WidgetTester t) =>
+        _navOpacity(t) == 1 &&
         navTop(t) <=
-        screen -
-            navBarGeometry(NavBarStyle.docked, iconsOnly: true).slotHeight +
-            0.5;
+            screen -
+                navBarGeometry(NavBarStyle.docked, iconsOnly: true).slotHeight +
+                0.5;
     // The nearest IgnorePointer / ExcludeSemantics above the bar is the
     // reveal's.
     bool ignored(WidgetTester t) => t
@@ -835,9 +849,6 @@ void main() {
   });
 
   group('a hidden bar comes back when Hide on Scroll stops applying', () {
-    const screen = 844.0;
-    double navTop(WidgetTester t) => t.getTopLeft(find.byType(ShellNavBar)).dy;
-
     _testApp('TalkBack turning on shows a hidden bar', (tester) async {
       await _pump(
         style: 'compact',
@@ -849,11 +860,11 @@ void main() {
       await _pushProbe(tester);
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await _settle(tester, 6);
-      expect(navTop(tester), greaterThanOrEqualTo(screen - 0.5));
+      expect(_navOpacity(tester), 0);
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(accessibleNavigation: true);
       await _settle(tester, 8);
-      expect(navTop(tester), lessThan(screen - 20));
+      expect(_navOpacity(tester), 1);
     });
 
     _testApp('the tablet gate dropping the style shows the bar again', (
@@ -869,12 +880,12 @@ void main() {
       await _pushProbe(tester);
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await _settle(tester, 6);
-      expect(navTop(tester), greaterThanOrEqualTo(screen - 0.5));
+      expect(_navOpacity(tester), 0);
       tester.view.physicalSize = const Size(700, 1000) * _ratio;
       await _settle(tester, 8);
       tester.view.physicalSize = phone * _ratio;
       await _settle(tester, 8);
-      expect(navTop(tester), lessThan(screen - 20));
+      expect(_navOpacity(tester), 1);
     });
   });
 
@@ -989,6 +1000,7 @@ void main() {
           phone,
           padding: homeBar,
           style: style,
+          navStyle: style == 'docked' ? 'docked' : 'floating',
           playback: playing ? _playing : null,
         );
         expect(find.byKey(_veilKey), findsNothing);

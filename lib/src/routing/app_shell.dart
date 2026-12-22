@@ -369,7 +369,7 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
-  /// Slides the bar away or back; at once under reduced motion.
+  /// Hides or shows the bar; at once under reduced motion.
   void _setNavHidden(bool hidden) {
     final target = hidden ? 1.0 : 0.0;
     if (_navHide.value == target && !_navHide.isAnimating) return;
@@ -1574,15 +1574,6 @@ class _AppShellState extends ConsumerState<AppShell>
     final touchDock = !useDesktopShell && !useCompactWideLandscape;
     // A tablet or rail card is taller, wider-margined and shows skip and Queue.
     final wideDock = touchDock && (useRailNavigation || !isPhoneFormFactor);
-    final dockStyle = touchDock
-        ? MiniDockStyle.fromKey(
-            ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-              ),
-            ),
-          )
-        : MiniDockStyle.docked;
     // The phone bottom-nav shell takes a Nav Bar Style; the bottom-nav tablet
     // keeps its own bar (null), and rails, strips and desktop have none.
     final navStyle =
@@ -1598,6 +1589,20 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           )
         : null;
+    final phoneNavBar = navStyle != null;
+    final dockStyle = touchDock
+        ? MiniDockStyle.fromKey(
+            ref.watch(
+              appSettingsProvider.select(
+                (s) =>
+                    s.asData?.value.miniPlayerStyleFor(
+                      phoneNavBar: phoneNavBar,
+                    ) ??
+                    'floating',
+              ),
+            ),
+          )
+        : MiniDockStyle.docked;
     // Settings, Search and the Downloads manager draw one card with the mini
     // player under their bottom field (S-M1, DL1); the shell then makes its
     // own card transparent. Only the compact phone layout draws it (wider
@@ -3017,7 +3022,6 @@ class _AppShellState extends ConsumerState<AppShell>
                                                     dockGeometry.slotHeight,
                                                 navRow: mergedNavRow,
                                                 bottom: navInset - mergedNavRow,
-                                                slide: navInset,
                                                 presence: _dockPresence,
                                                 tuck: _navHide,
                                                 side: dockGeometry.side,
@@ -3521,6 +3525,9 @@ class _AppShellState extends ConsumerState<AppShell>
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
                           scrollHide: navStyle == null ? null : _navHide,
+                          // Merged: the capsule closes over the bar, which
+                          // therefore stays put.
+                          scrollSlides: !mergedObject,
                           // Merged: the object's surface is the capsule, so
                           // the bar paints no card of its own.
                           child: MiniDockSeam(
@@ -3530,6 +3537,7 @@ class _AppShellState extends ConsumerState<AppShell>
                               shape: ref.watch(miniPlayerArtShapeProvider),
                               labels: navLabels,
                               merged: mergedObject,
+                              collapse: mergedObject ? _navHide : null,
                               selectedIndex: selectedIndex,
                               onSelected: onDestinationSelected,
                               destinations: <NavigationDestination>[

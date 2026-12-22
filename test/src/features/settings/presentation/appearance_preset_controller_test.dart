@@ -970,6 +970,18 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('a Look holding Docked stays on under the Floating nav bar', () async {
+      final t = await open();
+      await t.database.appSettingsDao.updateMiniPlayerStyle('docked');
+      final mine = (await t.controller.saveAsNew('Mine')).value!;
+      await t.controller.apply(mine.id);
+      final settings = await t.repository.getSettings();
+      expect(settings.navBarStyle, 'floating');
+      expect(settings.miniPlayerStyle, 'docked');
+      expect(matchingAppearanceLookId(settings, prefer: mine.id), mine.id);
+      expect(isAppearanceLookModified(settings), isFalse);
+    });
+
     test('revert without a baseline applies the Look', () async {
       final t = await open();
       await t.container.read(appSettingsProvider.future);

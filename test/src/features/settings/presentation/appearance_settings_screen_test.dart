@@ -3212,7 +3212,6 @@ void main() {
 
     for (final (name, nav, mini) in <(String, String, String)>[
       ('Docked nav', 'docked', 'floating'),
-      ('Docked mini player', 'floating', 'docked'),
     ]) {
       testWidgets('$name: Player Separation is absent', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
@@ -3335,6 +3334,42 @@ void main() {
       },
     );
 
+    for (final (nav, allowed) in <(String, bool)>[
+      ('floating', false),
+      ('docked', true),
+    ]) {
+      testWidgets('phone, $nav bar: stored Docked, enabled is $allowed', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          miniPlayerStyle: 'docked',
+          navBarStyle: nav,
+        );
+        final button = tester.widget<SegmentedButton<String>>(selector);
+        expect(
+          button.segments.singleWhere((s) => s.value == 'docked').enabled,
+          allowed,
+        );
+        expect(button.selected, {allowed ? 'docked' : 'floating'});
+        expect(
+          find.textContaining(l10n.appearanceMiniPlayerStyleDockedNeedsNavBar),
+          allowed ? findsNothing : findsOneWidget,
+        );
+        // Player Separation follows the style that is drawn.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SettingsSearchTarget &&
+                w.item == SettingsSearchItem.playerSeparation,
+          ),
+          allowed ? findsNothing : findsOneWidget,
+        );
+      });
+    }
+
     // Legacy keys are mapped by the repository, so only these reach the UI.
     for (final (stored, selected) in <(String, String)>[
       ('docked', 'docked'),
@@ -3347,6 +3382,7 @@ void main() {
           tester,
           page: AppearancePage.layout,
           miniPlayerStyle: stored,
+          navBarStyle: 'docked',
         );
         expect(tester.widget<SegmentedButton<String>>(selector).selected, {
           selected,
@@ -3366,6 +3402,7 @@ void main() {
           tester,
           page: AppearancePage.layout,
           miniPlayerStyle: from,
+          navBarStyle: 'docked',
         );
         await tester.tap(
           find.descendant(

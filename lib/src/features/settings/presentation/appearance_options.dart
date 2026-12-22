@@ -1399,10 +1399,14 @@ class FullWidthSegments<T> extends StatelessWidget {
     this.selectorKey,
     this.iconWidth = 18,
     this.fallback,
+    this.disabled = const {},
     super.key,
   });
 
   final List<(T value, String label, Widget? icon)> segments;
+
+  /// Segments shown greyed out and not tappable.
+  final Set<T> disabled;
 
   /// Key of the [SegmentedButton], for tests and search targets.
   final Key? selectorKey;
@@ -1460,6 +1464,7 @@ class FullWidthSegments<T> extends StatelessWidget {
               for (final e in segments)
                 ButtonSegment<T>(
                   value: e.$1,
+                  enabled: !disabled.contains(e.$1),
                   label: Text(
                     e.$2,
                     maxLines: 1,

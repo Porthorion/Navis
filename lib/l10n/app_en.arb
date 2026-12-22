@@ -2882,6 +2882,7 @@
   "appearanceMiniPlayerStyleCompactSub": "A slimmer player: cover, title and play.",
   "appearanceMiniPlayerStyleDocked": "Docked",
   "appearanceMiniPlayerStyleDockedSub": "A full-width strip, sitting on the navigation bar.",
+  "appearanceMiniPlayerStyleDockedNeedsNavBar": "Docked needs the Docked Nav Bar.",
   "appearanceMiniPlayerProgressLabel": "Mini Player Progress",
   "appearanceMiniPlayerProgressSub": "Where the song position shows. Radio never shows one.",
   "appearanceMiniPlayerProgressRing": "Play Ring",
