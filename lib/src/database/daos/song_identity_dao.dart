@@ -189,8 +189,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         'WHERE p.id = $id AND p.is_external = 1) '
         'AND (EXISTS (SELECT 1 FROM ${kind}s p '
         'WHERE p.id = $id AND (p.starred IS NOT NULL$rated)) '
-        'OR EXISTS (SELECT 1 FROM star_sync_queue q '
-        "WHERE q.item_type = '$kind' AND q.item_id = $id))";
+        'OR $id IN (SELECT q.item_id FROM star_sync_queue q '
+        "WHERE q.item_type = '$kind'))";
   }
 
   /// Keeps which parents [songIds] belonged to before they leave the library;
@@ -263,9 +263,12 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     await customUpdate(
       'DELETE FROM parent_moves WHERE '
       '${only == null ? '' : 'parent_type = ? AND old_id = ? AND '}'
-      'NOT EXISTS (SELECT 1 FROM '
-      'star_sync_queue q WHERE q.item_type = parent_moves.parent_type '
-      'AND q.item_id = parent_moves.old_id) '
+      // One plain list per type: a lookup of both columns at once scans the
+      // whole queue for every row.
+      "NOT (parent_type = 'album' AND old_id IN "
+      "(SELECT item_id FROM star_sync_queue WHERE item_type = 'album')) "
+      "AND NOT (parent_type = 'artist' AND old_id IN "
+      "(SELECT item_id FROM star_sync_queue WHERE item_type = 'artist')) "
       "AND NOT EXISTS (SELECT 1 FROM albums a WHERE parent_type = 'album' "
       'AND a.id = old_id '
       'AND (a.starred IS NOT NULL OR a.user_rating IS NOT NULL)) '
