@@ -14,10 +14,10 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.audio.ForwardingAudioSink;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.LivePlaybackSpeedControl;
 import androidx.media3.exoplayer.LoadControl;
@@ -80,6 +80,10 @@ import java.util.Set;
 
 public class AudioPlayer implements MethodCallHandler, Player.Listener, MetadataOutput {
     private final NavisEqualizerProcessor navisEqualizer;
+    /** #1428: float PCM output, off unless the build sets NAVIS_FLOAT_OUTPUT (a missing map key is off); Dart also turns it off after an escaped float failure. */
+    private final boolean floatOutput;
+    /** Diagnostics builds only (the Dart gate sends it): enables the force-float-failure system property. */
+    private final boolean diagnostics;
     public static final int ERROR_ABORT = 10000000;
 
     static final String TAG = "AudioPlayer";
@@ -177,6 +181,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         this.useLazyPreparation = useLazyPreparation;
         this.navisEqualizer = equalizerConfiguration == null ? null
                 : new NavisEqualizerProcessor(equalizerConfiguration);
+        this.diagnostics = equalizerConfiguration != null
+                && Boolean.TRUE.equals(equalizerConfiguration.get("diagnostics"));
+        this.floatOutput = floatOutputOf(equalizerConfiguration);
 
         if (audioOffloadPreferences != null) {
             this.audioOffloadPreferences = new AudioOffloadPreferences.Builder()
@@ -582,9 +589,38 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         sendError(error.errorCode, describeError(error), mapOf("index", currentIndex));
     }
 
+    /** #1428: float output is off unless the equalizer map turns it on. */
+    static boolean floatOutputOf(Map<?, ?> equalizerConfiguration) {
+        return equalizerConfiguration != null && Boolean.TRUE.equals(equalizerConfiguration.get("floatOutput"));
+    }
+
+    /**
+     * The sink under the Navis EQ. Float off is Media3's own 16-bit {@link DefaultAudioSink}; float on is
+     * {@link NavisAudioSink}, which runs the Navis chain on float output too (stock Media3 skips it, #1428).
+     */
+    static AudioSink buildEqualizerSink(Context sinkContext, boolean floatOutput, boolean diagnostics,
+            NavisEqualizerProcessor equalizer) {
+        if (!floatOutput) {
+            return new DefaultAudioSink.Builder(sinkContext)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioProcessorChain(new NavisAudioProcessorChain(equalizer))
+                    .build();
+        }
+        return new NavisAudioSink.Builder(sinkContext)
+                .setEnableFloatOutput(true)
+                .setForceFloatInitFailure(diagnostics ? NavisAudioSink::forceFloatFailPropertySet : null)
+                .setEnableAudioTrackPlaybackParams(false)
+                .setAudioProcessorChain(new NavisAudioProcessorChain(equalizer))
+                .build();
+    }
+
     /** Navis: appends the HTTP status of a bad-status source error. */
     static String describeError(PlaybackException error) {
         for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) {
+            if (NavisAudioSink.FLOAT_INIT_FAILED_MARKER.equals(cause.getMessage())) {
+                return error.getMessage() + " [" + NavisAudioSink.FLOAT_INIT_FAILED_MARKER + "]";
+            }
             if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
                 return error.getMessage() + " (HTTP "
                         + ((HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";
@@ -1040,11 +1076,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                         }
                         // A decoded PCM path is required even while bypassed so
                         // live enabling doesn't recreate playback or skip EQ.
-                        return new ForwardingAudioSink(new DefaultAudioSink.Builder(sinkContext)
-                                .setEnableFloatOutput(false)
-                                .setEnableAudioTrackPlaybackParams(false)
-                                .setAudioProcessorChain(new NavisAudioProcessorChain(navisEqualizer))
-                                .build()) {
+                        return new ForwardingAudioSink(
+                                buildEqualizerSink(sinkContext, floatOutput, diagnostics, navisEqualizer)) {
                             @Override public boolean supportsFormat(Format format) {
                                 return getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED;
                             }

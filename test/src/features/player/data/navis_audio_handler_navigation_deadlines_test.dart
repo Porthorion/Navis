@@ -1997,6 +1997,191 @@ void main() {
         expect(rebuilt.volume, closeTo(0.25 * cut, 0.00001));
       });
 
+      test('a float rebuild keeps the EQ and says nothing; a second failure '
+          'switches the EQ off (#1428)', () async {
+        final decks = <ControllableAudioPlayer>[];
+        final (handler, player) = await smart(
+          ['a', 'b'],
+          mode: 'track',
+          eq: processor,
+          decks: decks,
+        );
+        await handler.replaceQueue(ids(2), expandMatchFlows: false);
+        await pumpEventQueue();
+        final states = <EqApplicationState>[];
+        final sub = handler.equalizerStateStream.listen(states.add);
+        addTearDown(sub.cancel);
+        await pumpEventQueue();
+        states.clear(); // the stream replays its current value on listen
+        handler.debugFloatOutputEnabled = true;
+
+        await handler.debugRebuildPlayerWithoutFloatOutput();
+        await pumpEventQueue();
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        expect(handler.debugActivePlayer, isNot(same(player)));
+        expect(handler.equalizerCapabilities.supported, isTrue);
+        expect(handler.replayGainInPipeline, isTrue);
+        expect(states, isEmpty, reason: 'the listener is not told');
+
+        await handler.debugRebuildPlayerWithoutEqualizer();
+        await pumpEventQueue();
+        expect(handler.equalizerCapabilities.supported, isFalse);
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        expect(states, isNotEmpty);
+      });
+
+      test('float output is off unless NAVIS_FLOAT_OUTPUT is set, and then a '
+          'float failure rebuilds nothing (#1428)', () async {
+        final decks = <ControllableAudioPlayer>[];
+        final (handler, player) = await smart(
+          ['a', 'b'],
+          mode: 'track',
+          eq: processor,
+          decks: decks,
+        );
+        handler.debugAndroidRuntime = true;
+        await handler.replaceQueue(ids(2), expandMatchFlows: false);
+        await pumpEventQueue();
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        final built = decks.length;
+        player
+          ..errorCode = 5001
+          ..errorText =
+              'MediaCodecAudioRenderer error [navis:float-output-init]';
+        player.playbackEvents.add(player.playbackEvent);
+        await pumpEventQueue();
+        expect(handler.debugActivePlayer, same(player));
+        expect(decks.length, built);
+        expect(handler.equalizerCapabilities.supported, isTrue);
+      });
+
+      group('a float failure that arrives through the error stream (#1428)', () {
+        // Media3's AudioTrack init failure (5001), after setAudioSources resolved.
+        void failWith5001(
+          ControllableAudioPlayer player, {
+          bool marked = true,
+        }) {
+          player.errorCode = 5001;
+          player.errorText = marked
+              ? 'MediaCodecAudioRenderer error [navis:float-output-init]'
+              : 'MediaCodecAudioRenderer error';
+          // A retired player's stream is closed: its late events never arrive.
+          if (!player.playbackEvents.isClosed) {
+            player.playbackEvents.add(player.playbackEvent);
+          }
+        }
+
+        Future<
+          (
+            NavisAudioHandler,
+            ControllableAudioPlayer,
+            List<ControllableAudioPlayer>,
+            List<EqApplicationState>,
+          )
+        >
+        started() async {
+          final decks = <ControllableAudioPlayer>[];
+          final (handler, player) = await smart(
+            ['a', 'b'],
+            mode: 'track',
+            eq: processor,
+            decks: decks,
+          );
+          handler.debugAndroidRuntime = true;
+          handler.debugFloatOutputEnabled = true;
+          await handler.replaceQueue(ids(2), expandMatchFlows: false);
+          await pumpEventQueue();
+          final states = <EqApplicationState>[];
+          final sub = handler.equalizerStateStream.listen(states.add);
+          addTearDown(sub.cancel);
+          await pumpEventQueue();
+          states.clear();
+          return (handler, player, decks, states);
+        }
+
+        test(
+          'rebuilds once without float, keeps the EQ and says nothing',
+          () async {
+            final (handler, player, decks, states) = await started();
+            final builtBefore = decks.length;
+            failWith5001(player);
+            await pumpEventQueue();
+            expect(handler.debugFloatOutputEnabled, isFalse);
+            expect(handler.debugActivePlayer, isNot(same(player)));
+            expect(handler.equalizerCapabilities.supported, isTrue);
+            expect(states.where((s) => s.reason != null), isEmpty);
+            // One rebuilt player, not two.
+            final built = decks.length - builtBefore;
+            expect(built, 1);
+            // A repeat of the same event on the retired player is stale.
+            failWith5001(player);
+            await pumpEventQueue();
+            expect(decks.length - builtBefore, built);
+            expect(handler.equalizerCapabilities.supported, isTrue);
+          },
+        );
+
+        test(
+          'the same failure at a catch site and the stream gives one rebuild',
+          () async {
+            final (handler, player, decks, _) = await started();
+            await handler
+                .debugRebuildPlayerWithoutFloatOutput(); // the catch site
+            final rebuilt = handler.debugActivePlayer;
+            final builtAfterCatch = decks.length;
+            failWith5001(
+              player,
+            ); // the same failure, on the player it came from
+            await pumpEventQueue();
+            expect(handler.debugActivePlayer, same(rebuilt));
+            expect(decks.length, builtAfterCatch);
+            expect(handler.debugFloatOutputEnabled, isFalse);
+            expect(
+              handler.equalizerCapabilities.supported,
+              isTrue,
+              reason: 'not counted as a second failure',
+            );
+          },
+        );
+
+        test(
+          'an unmarked 5001 (a 16-bit route change) rebuilds nothing',
+          () async {
+            final (handler, player, decks, states) = await started();
+            final built = decks.length;
+            failWith5001(player, marked: false);
+            await pumpEventQueue();
+            expect(handler.debugActivePlayer, same(player));
+            expect(decks.length, built);
+            expect(handler.debugFloatOutputEnabled, isTrue);
+            expect(handler.equalizerCapabilities.supported, isTrue);
+            expect(states.where((s) => s.reason != null), isEmpty);
+          },
+        );
+
+        test(
+          'a further failure of the rebuilt player rebuilds nothing',
+          () async {
+            final (handler, player, decks, states) = await started();
+            failWith5001(player);
+            await pumpEventQueue();
+            final second = handler.debugActivePlayer as ControllableAudioPlayer;
+            expect(second, isNot(same(player)));
+            final built = decks.length;
+            for (var i = 0; i < 3; i++) {
+              failWith5001(second);
+              second.errorCode = null;
+              second.playbackEvents.add(second.playbackEvent); // recovered
+              await pumpEventQueue();
+            }
+            expect(handler.debugActivePlayer, same(second));
+            expect(decks.length, built);
+            expect(handler.equalizerCapabilities.supported, isTrue);
+            expect(states.where((s) => s.reason != null), isEmpty);
+          },
+        );
+      });
+
       test('the status reports the key and gain native applies', () async {
         final (handler, player) = await smart(
           ['a'],
@@ -3342,7 +3527,10 @@ void main() {
         await pumpEventQueue();
         seen.clear();
         for (var i = 0; i < 3; i++) {
-          player.emitPlayerEvent();
+          // A retired player's stream is closed: its late events never arrive.
+          if (!player.playbackEvents.isClosed) {
+            player.playbackEvents.add(player.playbackEvent);
+          }
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
         expect(identical(handler.debugActivePlayer, player), isTrue);
@@ -3481,13 +3669,19 @@ void main() {
         addTearDown(subscription.cancel);
         for (var wrap = 0; wrap < 2; wrap++) {
           player.simulatedPosition = const Duration(seconds: 175);
-          player.emitPlayerEvent();
+          // A retired player's stream is closed: its late events never arrive.
+          if (!player.playbackEvents.isClosed) {
+            player.playbackEvents.add(player.playbackEvent);
+          }
           handler.debugCheckCrossfadeTrigger(player.position);
           await Future<void>.delayed(const Duration(milliseconds: 350));
           expect(fade(handler)['active'], isFalse);
           expect(handler.debugInactiveDeck!.playing, isFalse);
           player.simulatedPosition = Duration.zero;
-          player.emitPlayerEvent();
+          // A retired player's stream is closed: its late events never arrive.
+          if (!player.playbackEvents.isClosed) {
+            player.playbackEvents.add(player.playbackEvent);
+          }
           await Future<void>.delayed(const Duration(milliseconds: 350));
           expect(positions.last, lessThan(const Duration(seconds: 1)));
           final before = positions.last;

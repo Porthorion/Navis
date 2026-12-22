@@ -183,7 +183,19 @@ pass an unsupported format or buffer list unchanged; under ThreadSanitizer too o
 
 The Android processor accepts 16-bit and float PCM and outputs the encoding it
 receives (float output is clamped at |x| > 1; the raw native state map carries
-`encoding`, but `EqualizerStateMessage` and `tool/android_equalizer_diagnostics.py` do not read it); the sink still feeds it 16-bit until the float sink lands (#1428).
+`encoding`, but `EqualizerStateMessage` and `tool/android_equalizer_diagnostics.py` do not read it).
+
+Float output is off by default (#1428): the sink is Media3's own and feeds the processor 16-bit. A build with
+`--dart-define=NAVIS_FLOAT_OUTPUT=true` uses the vendored `NavisAudioSink`, which runs Sonic, the pitch stage and this
+processor on float, so a 24-bit source keeps its low bits through the EQ (not FLAC inside MP4 or 20-bit FLAC, which
+Media3 does not report as high resolution and which decode as 16-bit). Only a high-resolution source asks its
+decoder for float: Samsung's FLAC decoder labels the output of a 16-bit file float while writing 16-bit samples,
+which plays as full-scale noise. As a backstop the sink checks every float-labelled decoder buffer and refuses one
+with a non-finite sample or one above +24 dBFS (a genuine float source that loud falls back to 16-bit too; a
+mislabelled buffer with a silent right channel can pass the check). On that, or when the platform refuses float
+output, later sinks use 16-bit for the rest of the process and the handler rebuilds the player once without float
+(EQ kept, no notice).
+
 Coefficients and filter history use doubles internally; this is not a
 bit-perfect high-resolution path.
 A physical Android listening check remains release validation. Emulator results

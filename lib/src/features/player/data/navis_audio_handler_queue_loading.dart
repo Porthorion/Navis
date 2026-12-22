@@ -322,6 +322,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // a 404 lands after the first ready). Recovery ignores a song that is
     // still loading and a failed load throws instead, so only this gap is
     // left unhandled: without this the song stays idle yet playing.
+    final lateDsp = _lateDspFailure;
+    _lateDspFailure = null;
+    if (!failed && lateDsp != null) {
+      unawaited(_recoverFromLateDspFailure(lateDsp.error, lateDsp.player));
+    }
     final failedAfterApply = _failedAfterApply;
     _loadedSourceApplied = false;
     _loadStartSource = null;
@@ -1108,17 +1113,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
           error: error,
           isAndroidRuntime: _isAndroidRuntime,
         );
-        final isDspFailure = _isAndroidDspInitializationFailure(error);
+        final isDspFailure = _isAndroidDspRecoverableFailure(error);
         if (!shouldRetry) {
           rethrow;
         }
         if (isDspFailure) {
           AppLogger.warning(
-            'Queue apply failed due to Android DSP initialization. '
-            'Disabling DSP for this session and rebuilding queue with direct '
+            'Queue apply failed due to Android DSP or float output '
+            'initialization. Rebuilding the player and the queue with direct '
             'stream sources. $error\n$stackTrace',
           );
-          await _rebuildPlayerWithoutEqualizer();
+          await _rebuildPlayerAfterDspFailure(error);
         } else {
           _markPreparedLockCachingBypassed(
             prepared,
@@ -1136,15 +1141,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
           await apply();
         } on Object catch (retryError, retryStackTrace) {
           token?.checkCancelled();
-          if (!_isAndroidDspInitializationFailure(retryError)) {
+          if (!_isAndroidDspRecoverableFailure(retryError)) {
             rethrow;
           }
           AppLogger.warning(
-            'Direct-stream queue apply still hit Android DSP initialization '
+            'Direct-stream queue apply still hit Android DSP or float output '
             'failure. Forcing plain player rebind and retrying once more. '
             '$retryError\n$retryStackTrace',
           );
-          await _rebuildPlayerWithoutEqualizer();
+          await _rebuildPlayerAfterDspFailure(retryError);
           await apply();
         }
       }
@@ -2077,17 +2082,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
         } on Object catch (error, stackTrace) {
           if (attempt == operations.length - 1) rethrow;
           token?.checkCancelled();
-          if (!_isAndroidDspInitializationFailure(error)) rethrow;
+          if (!_isAndroidDspRecoverableFailure(error)) rethrow;
           AppLogger.warning(
             attempt == 0
                 ? 'Android DSP initialization failed during queue apply. '
-                      'Disabling DSP pipeline for this session and retrying. '
+                      'Rebuilding the player without the failed DSP stage and retrying. '
                       '$error\n$stackTrace'
                 : 'Android DSP fallback retry failed again. Rebuilding a plain player '
                       'instance and retrying one final time. '
                       '$error\n$stackTrace',
           );
-          await _rebuildPlayerWithoutEqualizer();
+          await _rebuildPlayerAfterDspFailure(error);
         }
       }
     } finally {
@@ -2432,29 +2437,97 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem);
   }
 
-  bool _isAndroidDspInitializationFailure(Object error) {
-    return navisIsAndroidDspInitializationFailure(
-      error,
-      isAndroidRuntime: _isAndroidRuntime,
+  NavisDspRecovery _dspRecoveryFor(Object error) => navisDspRecoveryFor(
+    error,
+    isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
+    floatOutputEnabled: _floatOutputEnabled,
+    equalizerEnabled: _equalizerPipelineEnabled,
+  );
+
+  bool _isAndroidDspRecoverableFailure(Object error) =>
+      _dspRecoveryFor(error) != NavisDspRecovery.none;
+
+  Future<void> _rebuildPlayerAfterDspFailure(Object error) =>
+      switch (_dspRecoveryFor(error)) {
+        NavisDspRecovery.withoutFloatOutput =>
+          _rebuildPlayerWithoutFloatOutput(),
+        _ => _rebuildPlayerWithoutEqualizer(),
+      };
+
+  /// Whether a failure reported by [failedPlayer]'s error stream gets a DSP
+  /// recovery: something is left to drop, and this player is not itself the
+  /// product of a DSP recovery. Otherwise it takes the ordinary handling.
+  bool _canRecoverLateDspFailure(Object error, NavisPlayer failedPlayer) =>
+      !_remoteDeck &&
+      _radioStation == null &&
+      !identical(_dspRecoveredPlayer, failedPlayer) &&
+      _isAndroidDspRecoverableFailure(error);
+
+  /// A DSP or float failure that arrived through [failedPlayer]'s error stream
+  /// instead of an apply catch site. One failure gets one rebuild: a failure of
+  /// a player that was already replaced (the catch site got there first) is
+  /// stale, and one that lands mid-load waits for the load end, where the
+  /// load's own catch site may have rebuilt already. The rebuilt player then
+  /// reloads the queue where it stopped; the listener sees nothing.
+  Future<void> _recoverFromLateDspFailure(
+    Object error,
+    NavisPlayer failedPlayer,
+  ) async {
+    if (!_canRecoverLateDspFailure(error, failedPlayer)) return;
+    if (!identical(_player, failedPlayer)) {
+      return;
+    }
+    if (_isLoading) {
+      _lateDspFailure = (error: error, player: failedPlayer);
+      return;
+    }
+    final capture = (
+      index: failedPlayer.currentIndex,
+      position: failedPlayer.position,
+      playing: _requestedPlaying,
     );
+    await _rebuildPlayerAfterDspFailure(error);
+    await _reloadQueueAfterTimeout(capture);
   }
 
-  Future<void> _rebuildPlayerWithoutEqualizer() async {
+  Future<void> _rebuildPlayerWithoutEqualizer() => _rebuildPlayer(
+    via: 'equalizer',
+    equalizer: false,
+    beforeBuild: () {
+      _emitEqualizerState(
+        const EqualizerStateMessage(
+          enabled: false,
+          reason: 'EQ was bypassed because the audio engine could not initialize it.',
+        ),
+      );
+    },
+  );
+
+  /// Float PCM output failed past the native 16-bit fallback (#1428): rebuild
+  /// with 16-bit output. The EQ stays on and no state message is posted; the
+  /// listener sees nothing but an anomaly entry.
+  Future<void> _rebuildPlayerWithoutFloatOutput() => _rebuildPlayer(
+    via: 'floatOutput',
+    equalizer: _equalizerPipelineEnabled,
+    beforeBuild: () => _floatOutputEnabled = false,
+  );
+
+  Future<void> _rebuildPlayer({
+    required String via,
+    required bool equalizer,
+    required void Function() beforeBuild,
+  }) async {
     if (_remoteDeck) return; // a remote deck has no local DSP to bypass
-    _anomalies.event('reload', {'via': 'equalizer'});
+    _anomalies.event('reload', {'via': via});
     final previousPlayer = _player;
     final previousLoopMode = previousPlayer.loopMode;
 
-    _equalizerPipelineEnabled = false;
-    _emitEqualizerState(
-      const EqualizerStateMessage(
-        enabled: false,
-        reason:
-            'EQ was bypassed because the audio engine could not initialize it.',
-      ),
-    );
+    _equalizerPipelineEnabled = equalizer;
+    beforeBuild();
     await _disposePlayerListeners();
-    _player = _buildAudioPlayer(enableEqualizer: false);
+    _player = _buildAudioPlayer(enableEqualizer: equalizer);
+    // Set before the awaits below, so a failure that lands meanwhile is budgeted.
+    _dspRecoveredPlayer = _player;
     _wirePlayerListeners();
     _rebindRadioMetadataServiceToActivePlayer();
 

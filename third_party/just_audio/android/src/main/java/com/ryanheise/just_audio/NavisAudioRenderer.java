@@ -1,10 +1,13 @@
 package com.ryanheise.just_audio;
 
 import android.content.Context;
+import android.media.AudioFormat;
+import android.media.MediaFormat;
 import android.os.Handler;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.Timeline;
+import androidx.media3.common.util.Util;
 import androidx.media3.decoder.DecoderInputBuffer;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.audio.AudioRendererEventListener;
@@ -42,6 +45,30 @@ final class NavisAudioRenderer extends MediaCodecAudioRenderer {
         Timeline.Window window = timeline.getWindow(period.windowIndex, new Timeline.Window());
         Object tag = window.mediaItem.localConfiguration == null ? null : window.mediaItem.localConfiguration.tag;
         return tag instanceof String ? (String) tag : null;
+    }
+
+    /**
+     * #1428: Media3 asks every codec for float output once the sink takes float. Samsung's FLAC decoder then labels
+     * the output of a 16-bit file float while writing 16-bit samples, which plays as full-scale noise. So only a
+     * high-resolution source keeps the request; the sink still converts 16-bit to float for output. A source of
+     * unknown depth (MP3, AAC, Opus) asks for 16-bit. A depth change never reuses the codec
+     * ({@code DISCARD_REASON_AUDIO_ENCODING_CHANGED}). This is the primary protection, see
+     * {@link NavisAudioSink#isMislabelledFloat}.
+     */
+    @Override
+    protected MediaFormat getMediaFormat(Format format, String codecMimeType, int codecMaxInputSize,
+            float codecOperatingRate) {
+        MediaFormat mediaFormat = super.getMediaFormat(format, codecMimeType, codecMaxInputSize, codecOperatingRate);
+        if (mediaFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+            mediaFormat.setInteger(MediaFormat.KEY_PCM_ENCODING,
+                    pcmRequest(mediaFormat.getInteger(MediaFormat.KEY_PCM_ENCODING), format));
+        }
+        return mediaFormat;
+    }
+
+    static int pcmRequest(int requested, Format source) {
+        return requested == AudioFormat.ENCODING_PCM_FLOAT && !Util.isEncodingHighResolutionPcm(source.pcmEncoding)
+                ? AudioFormat.ENCODING_PCM_16BIT : requested;
     }
 
     @Override
