@@ -944,6 +944,15 @@ class NavisAudioHandler extends BaseAudioHandler
           loadingSongId: trace?.songId,
           failed: true,
         );
+        // A dead station that is still wanted reconnects now: its reconnect
+        // waited for this load, or the tap dropped it.
+        if (_radioStation != null &&
+            _requestedPlaying &&
+            (_player.processingState == ProcessingState.idle ||
+                _player.processingState == ProcessingState.completed)) {
+          _networkRetryTimer?.cancel();
+          _beginRadioRecovery(reason: 'newer load failed');
+        }
       }
     }
   }
@@ -2790,9 +2799,9 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
-    // A stuck-buffering station is left to the stall watchdog.
+    // A stuck-buffering station is left to the stall watchdog. While a newer
+    // load is owed, the reconnect waits for it.
     if (_radioStation != null &&
-        !_isLoading &&
         (_player.processingState == ProcessingState.idle ||
             _player.processingState == ProcessingState.completed)) {
       _pendingRadioRecovery = (
@@ -2892,11 +2901,20 @@ class NavisAudioHandler extends BaseAudioHandler
       'userAction',
       () => <String, Object?>{'action': 'pause'},
     );
-    _invalidatePendingStartupSelection();
     final transportGeneration = _supersedeTransportIntent(
       shouldPlay: false,
       preserveSeek: true,
     );
+    // A tapped song still being saved is dropped here, so its load ends here:
+    // nothing else would end it (#1474). After the Pause, so ending it cannot
+    // start anything.
+    final abandoned = _activeStartupTrace;
+    if (abandoned != null &&
+        abandoned.awaitingHandler &&
+        _loadingSongId == abandoned.songId) {
+      _completeQueueLoad(_activeLoadGeneration);
+    }
+    _invalidatePendingStartupSelection();
     await _ready;
     if (!_isCurrentTransportIntent(transportGeneration)) return;
     _cancelCrossfade();
@@ -4263,9 +4281,14 @@ class NavisAudioHandler extends BaseAudioHandler
         // Landed: a later failure must leave the station wanted.
         _wantedBeforeLoad = null;
         // A reconnect asked for during the start would reload this station.
-        _pendingRadioRecovery = null;
-        _networkRetryTimer?.cancel();
-        _networkRetries = 0;
+        // One this source needs itself (it already failed or ended) stays.
+        if ((_player.processingState != ProcessingState.idle &&
+                _player.processingState != ProcessingState.completed) ||
+            !_isSameStation(_pendingRadioRecovery?.station, _radioStation)) {
+          _pendingRadioRecovery = null;
+          _networkRetryTimer?.cancel();
+          _networkRetries = 0;
+        }
         // Pause may have been pressed while the station loaded.
         if (_requestedPlaying) unawaited(_playWithFocusRecovery());
         _broadcastPlaybackState();
