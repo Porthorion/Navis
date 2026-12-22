@@ -460,17 +460,28 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   corrected retry to reuse its fully hydrated candidate. Promotion completes
   the durable broad work item in the same transaction, so a restart cannot
   repeat the catalog scan while independent auxiliary hydration is unfinished.
-- Schema v140 adds `parent_moves` (`from139To140`, table only). When a server
-  song write (`upsertSongs`, album reconciliation) moves a song off a liked or
-  rated album or artist, or one with a queued like or rating, the same
-  transaction records `(parent_type, old_id, song_id, target_id)`. A later move
-  updates the target, a return removes the row, remapping the old id forgets
-  it, and both sign-out modes clear the table. `settled` (default false) marks
-  album rows whose old album still listed songs, on a relink check or a later
-  listing: that may be half of a retag, so the rows are kept. An album whose
-  rows are all settled is inactive: never asked about, protecting nothing. A
-  song that leaves wakes it (a song already on the new target was only
-  re-pointed by a remap and does not), and then all its rows count.
+- Schema v140 (`from139To140`) adds `parent_moves` and `albums.max_song_count`.
+  When a server song write (`upsertSongs`, album reconciliation) moves a song
+  off a liked or rated album or artist, or one with a queued like or rating,
+  the same transaction records `(parent_type, old_id, song_id, target_id)`. A
+  song removed or detached from such a parent (`retainOrRemoveServerSongs`, so
+  every caller) is recorded first, with an empty `target_id`: it left, where to
+  is unknown. A sync can list the rest of an album batches before the album the
+  other songs went to, so this is the only trace of them. A later move updates
+  the target, a return removes the row, remapping the old id forgets it, and
+  both sign-out modes clear the table. An empty target is never a destination:
+  the row only counts towards the old album's size, as not moved.
+  `settled` (default false) marks rows that are asleep: those with an empty
+  target, and album rows whose old album still listed songs, on a relink check
+  or a later listing, since that may be half of a retag. A parent whose rows are
+  all settled is not read at all (`idx_parent_moves_awake`): never asked about,
+  protecting nothing. A song that leaves wakes it (a song already on the new
+  target was only re-pointed by a remap and does not, unless its row had no
+  target yet), and then all its rows count.
+  `max_song_count` is the largest song count ever stored for the album id,
+  liked or not, so a like set after most songs left is still compared with the
+  whole album. Every write of `song_count` calls `raiseMaxSongCounts`; a test
+  fails when a new write to `albums` appears.
   Incremental runs relink from it; see "Album/artist relinking" (#1454).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
@@ -10275,9 +10286,9 @@ contract.
   answer in the same run (a proxy's 404 looks like not-found). A transaction
   then decides: there must be one recorded target, no recorded song now
   elsewhere, a live target row, and either an equal folded name (for albums
-  with more than half of the stored song count moved; rows left behind count
+  with more than half of the old size moved; rows left behind count
   as not moved) or, albums only, the `membershipFullCoverage` size rule. The
-  old size in both album rules is the larger of the stored song count and the
+  old size in both album rules is the larger of `max_song_count` and the
   number of rows on record. The size rule
   needs no song left on the old id and uses the song count the server just
   gave for the target, never the stored one. It then calls
