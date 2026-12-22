@@ -61,6 +61,9 @@ flows and platform contracts.
   direct stream. Read the playback section of `docs/architecture.md` first.
 - Preserve the router's narrow auth refresh contract; do not rebuild it from
   broad/timestamped configuration state.
+- Work on every Subsonic-compatible server. Decide from protocol answers;
+  never require one server product, its behavior, or other tools in a user's
+  setup. This includes changes that cope with retagged or renamed music.
 - Navigate through `NavService` and build locations with `AppRoutes`
   (`lib/src/routing/`); never write route strings or call GoRouter directly
   from features. A source guard test enforces this.
