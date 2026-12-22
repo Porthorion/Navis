@@ -2862,6 +2862,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                             'compact-wide-inline-lyrics-$nowPlayingVisualKey',
                           ),
                           songId: playback.currentSongId!,
+                          scrub: _scrub,
                           maxSize: artMaxSize,
                         )
                       : KeyedSubtree(
@@ -3274,6 +3275,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         Widget inlineLyricsContent() => PlaybackLyricsContent(
           key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
           songId: playback.currentSongId!,
+          scrub: _scrub,
           fadeEdges: true,
         );
         // The layer that fills the room above the title block on the phone
@@ -3368,6 +3370,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               final content = PlaybackLyricsContent(
                 key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
                 songId: playback.currentSongId!,
+                scrub: _scrub,
                 maxSize: wideLyrics ? null : size,
                 fadeEdges: true,
               );
@@ -3832,6 +3835,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 lyrics: (g) => PlaybackLyricsContent(
                   key: ValueKey<String>('stage-lyrics-$nowPlayingVisualKey'),
                   songId: playback.currentSongId!,
+                  scrub: _scrub,
                   stageStyle: LyricsStageStyle(
                     currentSize: g.currentSize,
                     currentHeight: g.currentHeight,
@@ -4374,7 +4378,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           ?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                   )
-                : PlaybackLyricsContent(songId: playback.currentSongId!),
+                : PlaybackLyricsContent(
+                    songId: playback.currentSongId!,
+                    scrub: _scrub,
+                  ),
           ),
         );
         final splitTopInfo = Padding(
