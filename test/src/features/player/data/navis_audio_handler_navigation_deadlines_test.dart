@@ -7482,7 +7482,7 @@ void main() {
               ),
             );
             ready.complete((handler, player));
-          }, (error, _) => errors.add(error))!,
+          }, (error, _) => errors.add(error)),
         );
         final (handler, player) = await ready.future;
         await handler.pause();
