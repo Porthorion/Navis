@@ -2425,6 +2425,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       }),
     );
     final fullscreenLyricsMode = ref.watch(fullscreenModeLyricsProvider);
+    // Lyrics that follow a drag already show its line.
+    final lyricsFollowSeek = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.lyricFollowSeeking ?? true,
+      ),
+    );
     ref.listen<AsyncValue<TransportVisualCue>>(transportVisualCueProvider, (
       _,
       next,
@@ -2537,6 +2543,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       Key? key,
       bool ignoreArtShape = false,
       bool veil = true,
+      bool lyricsBeside = false,
     }) {
       final cover = NowPlayingCover(
         key: key,
@@ -2556,7 +2563,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           NowPlayingScrubVeil(
             scrub: _scrub,
             ignoreArtShape: ignoreArtShape,
-            songId: playback.currentSongId,
+            songId: lyricsBeside && lyricsFollowSeek
+                ? null
+                : playback.currentSongId,
           ),
         ],
       );
@@ -2862,6 +2871,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                             'compact-wide-inline-lyrics-$nowPlayingVisualKey',
                           ),
                           songId: playback.currentSongId!,
+                          scrub: _scrub,
                           maxSize: artMaxSize,
                         )
                       : KeyedSubtree(
@@ -3274,6 +3284,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         Widget inlineLyricsContent() => PlaybackLyricsContent(
           key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
           songId: playback.currentSongId!,
+          scrub: _scrub,
           fadeEdges: true,
         );
         // The layer that fills the room above the title block on the phone
@@ -3368,6 +3379,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               final content = PlaybackLyricsContent(
                 key: ValueKey<String>('inline-lyrics-$nowPlayingVisualKey'),
                 songId: playback.currentSongId!,
+                scrub: _scrub,
                 maxSize: wideLyrics ? null : size,
                 fadeEdges: true,
               );
@@ -3793,7 +3805,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               vm: vm,
               inlineTimes: true,
               scrub: _scrub,
-              lyricBubble: true,
+              lyricBubble: !lyricsFollowSeek,
             ),
             actions: _ActionRow(
               vm: vm,
@@ -3832,6 +3844,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 lyrics: (g) => PlaybackLyricsContent(
                   key: ValueKey<String>('stage-lyrics-$nowPlayingVisualKey'),
                   songId: playback.currentSongId!,
+                  scrub: _scrub,
                   stageStyle: LyricsStageStyle(
                     currentSize: g.currentSize,
                     currentHeight: g.currentHeight,
@@ -3847,7 +3860,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 cover: (size) => songSwapArtSwitcher(
                   KeyedSubtree(
                     key: ValueKey<String>('stage-cover-$artVisualKey'),
-                    child: buildCurrentArt(size),
+                    child: buildCurrentArt(size, lyricsBeside: true),
                   ),
                 ),
                 // C3: the title starts at the cover's left edge, like the lyrics.
@@ -4374,7 +4387,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                           ?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                   )
-                : PlaybackLyricsContent(songId: playback.currentSongId!),
+                : PlaybackLyricsContent(
+                    songId: playback.currentSongId!,
+                    scrub: _scrub,
+                  ),
           ),
         );
         final splitTopInfo = Padding(
@@ -4403,7 +4419,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               : _buildInteractiveSwipeableArt(
                   key: ValueKey<String>('split-cover-$artVisualKey'),
                   swipeEnabled: !isRadio,
-                  currentArt: buildCurrentArt(splitCoverArtMaxSize),
+                  currentArt: buildCurrentArt(
+                    splitCoverArtMaxSize,
+                    lyricsBeside: true,
+                  ),
                 ),
         );
         final splitBottomStack = Column(

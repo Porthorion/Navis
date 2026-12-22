@@ -226,6 +226,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'Synced lyrics on screen now follow the seek bar while you drag it, and stay at the new position when you let go. Turn it off in Settings > Playback > Lyrics > Lyrics Follow Seeking.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The phone navigation bar now has two settings in Settings > Appearance > Layout > Navigation: Nav Bar Style, Floating or Docked, and Nav Bar Labels, Icon Only, Labels or Classic (icons with only the current page labelled). Docked replaces the Slim Bar and Icon Only styles and is shorter, with no line above it; your old choice carries over.',
         type: ChangelogEntryType.improvement,
       ),

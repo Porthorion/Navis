@@ -78,6 +78,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
   String? lyricsStyle,
   SongsTableData song = stageSong,
   List<Override> overrides = const <Override>[],
+  bool lyricsFollowSeek = true,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final fake = FakeCastController();
@@ -127,6 +128,11 @@ Future<ProviderContainer> pumpDesktopStageScreen(
     ],
   );
   container.read(nowPlayingTestPlaybackProvider.notifier).state = playback;
+  if (!lyricsFollowSeek) {
+    await container
+        .read(navisDatabaseProvider)
+        .customStatement('UPDATE app_settings SET lyric_follow_seeking = 0');
+  }
   if (lyricsStyle != null) {
     await container
         .read(navisDatabaseProvider)

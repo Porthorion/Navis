@@ -179,6 +179,11 @@ void main() {
         expect((await repository.getSettings()).lyricWhileSeeking, isFalse);
         await repository.saveSettings(nav.copyWith(lyricWhileSeeking: true));
         expect((await repository.getSettings()).lyricWhileSeeking, isTrue);
+        expect(nav.lyricFollowSeeking, isTrue);
+        await repository.saveSettings(nav.copyWith(lyricFollowSeeking: false));
+        expect((await repository.getSettings()).lyricFollowSeeking, isFalse);
+        await repository.saveSettings(nav.copyWith(lyricFollowSeeking: true));
+        expect((await repository.getSettings()).lyricFollowSeeking, isTrue);
         // Waveform seek bar: defaults, stored, unknown keys read as defaults.
         expect(nav.waveformSeekBar, 'always');
         expect(nav.waveformStyle, 'bars');

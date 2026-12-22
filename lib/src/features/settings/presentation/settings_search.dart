@@ -155,6 +155,7 @@ enum SettingsSearchItem {
     availability: SettingsRowAvailability.fastSeek,
   ),
   lyricWhileSeeking(SettingsPage.playback),
+  lyricFollowSeeking(SettingsPage.playback),
   castDevices(
     SettingsPage.playback,
     parent: streamingQuality,
@@ -786,6 +787,13 @@ enum SettingsSearchItem {
         title: l.playbackSettingsLyricWhileSeekingTitle,
         helper: l.playbackSettingsLyricWhileSeekingSubtitle,
         intents: l.settingsSearchKeywordsLyricWhileSeeking,
+        options: null,
+        section: l.playbackSettingsLyricsSectionTitle,
+      ),
+      lyricFollowSeeking => (
+        title: l.playbackSettingsLyricFollowSeekingTitle,
+        helper: l.playbackSettingsLyricFollowSeekingSubtitle,
+        intents: l.settingsSearchKeywordsLyricFollowSeeking,
         options: null,
         section: l.playbackSettingsLyricsSectionTitle,
       ),
@@ -1676,6 +1684,7 @@ String? settingsSearchValue(
           : label(crossfadeTypeOptions(l), s.crossfadeType),
     SettingsSearchItem.cachedPlayback => onOff(on: s.cachedPlaybackFirst),
     SettingsSearchItem.lyricWhileSeeking => onOff(on: s.lyricWhileSeeking),
+    SettingsSearchItem.lyricFollowSeeking => onOff(on: s.lyricFollowSeeking),
     SettingsSearchItem.prefetchNext => onOff(on: s.prefetchNextOnMobileData),
     SettingsSearchItem.waveformSeekBar => label([
       ('always', l.appearanceWaveformModeOn),

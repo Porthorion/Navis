@@ -33,6 +33,10 @@ class AppSettingsTable extends Table {
   BoolColumn get lyricWhileSeeking =>
       boolean().withDefault(const Constant(true))();
 
+  /// The lyrics view moves with a seek drag.
+  BoolColumn get lyricFollowSeeking =>
+      boolean().withDefault(const Constant(true))();
+
   BoolColumn get prefetchNextOnMobileData =>
       boolean().withDefault(const Constant(true))();
 

@@ -181,12 +181,14 @@ class DiagnosticsPresentationController {
     'scrobble': 'playbackSettingsScrobbleToggle',
     'fastSeeking': 'playbackSettingsFastSeekingToggle',
     'lyricWhileSeeking': 'playbackSettingsLyricWhileSeekingToggle',
+    'lyricFollowSeeking': 'playbackSettingsLyricFollowSeekingToggle',
   };
 
   /// The English row title of a toggle whose switch carries no key.
   static const _playbackToggleTitles = <String, String>{
     'fastSeeking': 'Fast Seeking',
     'lyricWhileSeeking': 'Show Lyric Line While Seeking',
+    'lyricFollowSeeking': 'Lyrics Follow Seeking',
   };
 
   Future<void> activateArtistControl({required String action}) async {

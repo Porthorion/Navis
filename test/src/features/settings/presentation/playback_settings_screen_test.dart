@@ -2110,6 +2110,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         final handle = tester.ensureSemantics();
         final row = _row('Max Bitrate');
+        // Reset sits at the bottom; bring the row back into the list.
+        await tester.ensureVisible(row);
+        await tester.pump();
         expect(
           find.ancestor(
             of: row,
@@ -2302,6 +2305,19 @@ void main() {
           await tester.pump(const Duration(milliseconds: 700));
           await tester.pumpAndSettle();
           expect(saved?.lyricWhileSeeking, isFalse);
+
+          final follow = find.widgetWithText(
+            SwitchListTile,
+            'Lyrics Follow Seeking',
+          );
+          await tester.ensureVisible(follow);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(follow).value, isTrue);
+          await tester.tap(follow);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pumpAndSettle();
+          expect(saved?.lyricFollowSeeking, isFalse);
         },
       );
     }

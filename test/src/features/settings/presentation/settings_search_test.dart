@@ -515,6 +515,18 @@ void main() {
       }
     });
 
+    test('Lyrics Follow Seeking is searchable on every shell', () {
+      for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
+        for (final query in ['lyrics follow seeking', 'lyrics drag']) {
+          expect(
+            _items(query, pages),
+            contains(SettingsSearchItem.lyricFollowSeeking),
+            reason: query,
+          );
+        }
+      }
+    });
+
     test('Lyric Line While Seeking is searchable on every shell (#1422)', () {
       for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
         for (final query in ['lyric while seeking', 'lyrics scrub']) {

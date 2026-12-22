@@ -2628,6 +2628,18 @@ abstract class AppLocalizations {
   /// **'Dragging the seek bar shows the lyric line at that position, when the song has synced lyrics.'**
   String get playbackSettingsLyricWhileSeekingSubtitle;
 
+  /// No description provided for @playbackSettingsLyricFollowSeekingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics Follow Seeking'**
+  String get playbackSettingsLyricFollowSeekingTitle;
+
+  /// No description provided for @playbackSettingsLyricFollowSeekingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dragging the seek bar moves synced lyrics on screen to that position.'**
+  String get playbackSettingsLyricFollowSeekingSubtitle;
+
   /// No description provided for @playbackSettingsPrefetchNextTitle.
   ///
   /// In en, this message translates to:
@@ -14466,6 +14478,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'lyrics lyric line scrub seek drag subtitle karaoke preview synced'**
   String get settingsSearchKeywordsLyricWhileSeeking;
+
+  /// No description provided for @settingsSearchKeywordsLyricFollowSeeking.
+  ///
+  /// In en, this message translates to:
+  /// **'lyrics follow scrub seek drag scroll karaoke synced'**
+  String get settingsSearchKeywordsLyricFollowSeeking;
 
   /// No description provided for @settingsSearchKeywordsResetPlayback.
   ///

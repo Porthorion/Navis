@@ -4142,11 +4142,23 @@ void main() {
       verify(
         () => presentation.togglePlaybackSetting(setting: 'lyricWhileSeeking'),
       ).called(1);
+      when(
+        () => presentation.togglePlaybackSetting(setting: 'lyricFollowSeeking'),
+      ).thenAnswer((_) async {});
+      final followToggle = await fixture.post(
+        '/v1/presentation/playback-settings',
+        const {'toggle': 'lyricFollowSeeking'},
+      );
+      expect(followToggle.statusCode, HttpStatus.ok);
+      verify(
+        () => presentation.togglePlaybackSetting(setting: 'lyricFollowSeeking'),
+      ).called(1);
       final observed = await fixture.get('/v1/presentation/playback-settings');
       expect(observed.body, {
         'scrobbleEnabled': false,
         'fastSeekingEnabled': true,
         'lyricWhileSeeking': true,
+        'lyricFollowSeeking': true,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,
