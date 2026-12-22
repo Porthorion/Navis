@@ -174,6 +174,11 @@ class _FakePlayer extends Fake implements NavisPlayer {
   /// An entry removal waits here.
   Completer<void>? removeGate;
 
+  /// Holds a removal after the native edit, before its caller goes on.
+  Completer<void>? removedGate;
+  Completer<void>? loopGate;
+  Completer<void>? pauseGate;
+
   /// Each volume write with the native index it landed on.
   final List<(double, int?)> volumeWrites = [];
 
@@ -298,6 +303,7 @@ class _FakePlayer extends Fake implements NavisPlayer {
   Future<void> setPitch(double value) async {}
   @override
   Future<void> setLoopMode(LoopMode value) async {
+    await loopGate?.future;
     _loopMode = value;
     _loopModes.add(value);
   }
@@ -312,6 +318,7 @@ class _FakePlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> pause() async {
+    await pauseGate?.future;
     isPlaying = false;
     _events.add(playbackEvent);
   }
@@ -396,6 +403,7 @@ class _FakePlayer extends Fake implements NavisPlayer {
     await removeGate?.future;
     _sources.removeAt(index);
     if (this.index != null && index < this.index!) this.index = this.index! - 1;
+    await removedGate?.future;
   }
 
   @override
@@ -446,6 +454,7 @@ void main() {
     PlaybackAdjustmentCapabilities caps, {
     required bool ios,
     String mode = 'track',
+    double untaggedDb = replayGainFallbackUntaggedDb,
     Map<int, double> trackGains = const {0: firstSongGainDb},
     Map<int, double> albumGains = const {},
     Map<int, String> albums = const {},
@@ -537,7 +546,7 @@ void main() {
         replayGainMode: modeOverride ?? mode,
         replayGainLoudness: loudness,
         replayGainPreamp: 0,
-        replayGainUntaggedDb: replayGainFallbackUntaggedDb,
+        replayGainUntaggedDb: untaggedDb,
         playbackSpeed: 1,
         albumQueueEnabled: false,
         matchFlowEnabled: false,
@@ -1902,5 +1911,271 @@ void main() {
       final rig = await playing();
       expect(rig.player.appliedVolumes.first, 1);
     });
+
+    /// The old queue moves to entry [to] by itself.
+    Future<void> advance(_Rig rig, int to) async {
+      rig.player.index = to;
+      rig.player._indices.add(to);
+      await pumpEventQueue();
+    }
+
+    /// song-4 (-10 dB) is sounding: at most its level, and after a slider move.
+    Future<void> atQuietLevel(_Rig rig) async {
+      expect(rig.player.volume, lessThanOrEqualTo(level(-10) + 0.00001));
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+    }
+
+    test('w: the old queue advances while a pick resolves', () async {
+      final rig = await playing(first: 'song-2');
+      final (:done) = await pick(rig, 'song-1');
+      await advance(rig, 1);
+      await atQuietLevel(rig);
+      await land(rig, done);
+      expect(rig.player.volume, closeTo(level(-3, 0.6), 0.00001));
+    });
+
+    test('x: a pick made before the advance is reported', () async {
+      final rig = await playing(first: 'song-2');
+      rig.player.index = 1; // native is already on the next song
+      rig.player._indices.add(1);
+      final (:done) = await pick(rig, 'song-1');
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      await land(rig, done);
+    });
+
+    for (final advanceFirst in [true, false]) {
+      test('y: the old queue advances and a station waits, '
+          'advance first $advanceFirst', () async {
+        final rig = await playing(first: 'song-2');
+        await rig.handler.replaceQueue(['song-2', 'song-4', 'song-1']);
+        final edit = rig.player.removeGate = Completer<void>();
+        final removed = rig.handler.removeQueueItemAt(2);
+        await pumpEventQueue();
+        if (advanceFirst) await advance(rig, 1);
+        final station = rig.handler.playRadioStream(
+          stationId: 'fixture',
+          stationName: 'Fixture',
+          streamUrl: 'https://radio.example.invalid/live',
+        );
+        // The station supersedes the removal.
+        unawaited(removed.catchError((Object _) {}));
+        await pumpEventQueue();
+        if (advanceFirst) {
+          // Advanced before there was a load: the next write levels it.
+          await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+        } else {
+          await advance(rig, 1);
+          await atQuietLevel(rig);
+        }
+        edit.complete();
+        await station;
+        await pumpEventQueue();
+        expect(rig.player.volume, closeTo(0.6, 0.00001));
+      });
+    }
+
+    test('zg: an advance just after a station pick keeps the song\'s level '
+        'once the station owns the queue', () async {
+      final rig = await playing(first: 'song-2');
+      await rig.handler.setRepeatMode(AudioServiceRepeatMode.all);
+      // Holds the station between clearing the queue and applying its source.
+      final held = rig.player.loopGate = Completer<void>();
+      final station = rig.handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      await advance(rig, 1);
+      expect(navisNativeSourceSongId(rig.player.sequence[1]), 'song-4');
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      rig.player.loopGate = null;
+      held.complete();
+      await station;
+      expect(rig.player.volume, closeTo(0.6, 0.00001));
+    });
+
+    test('z: the old queue advances under a station apply', () async {
+      final rig = await playing(first: 'song-2');
+      rig.player
+        ..applyGate = Completer<void>()
+        ..applyEntered = Completer<void>();
+      final station = rig.handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      await rig.player.applyEntered.future;
+      await pumpEventQueue();
+      await writes(rig, level(0, 0.6), () => rig.handler.setVolume(0.6));
+      await openApply(rig);
+      await station;
+    });
+
+    test('za: the playing song is removed just before Next', () async {
+      final rig = await playing(first: 'song-2');
+      await rig.handler.replaceQueue(['song-2', 'song-4', 'song-1']);
+      final edit = rig.player.removedGate = Completer<void>();
+      final removed = rig.handler.removeQueueItemAt(0);
+      await pumpEventQueue();
+      expect(
+        navisNativeSourceSongId(rig.player.sequence[rig.player.index!]),
+        'song-4',
+      );
+      final next = rig.handler.skipToNext();
+      await pumpEventQueue();
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      rig.player.removedGate = null;
+      edit.complete();
+      await removed;
+      await next;
+    });
+
+    test(
+      'zb: a jump waits after the outgoing deck advanced mid-fade',
+      () async {
+        final deck = _FakePlayer();
+        final rig = await playing(first: 'song-2', crossfadeDeck: () => deck);
+        await rig.handler.replaceQueue([
+          'song-2',
+          'song-4',
+          'song-1',
+          'song-3',
+        ]);
+        await pumpEventQueue();
+        final edit = rig.player.removeGate = Completer<void>();
+        final removed = rig.handler.removeQueueItemAt(3);
+        await pumpEventQueue();
+        await rig.handler.debugStartCrossfade();
+        await pumpEventQueue();
+        await advance(rig, 1);
+        final skip = rig.handler.skipToQueueItem(2);
+        await pumpEventQueue();
+        // The fade hands over at once: the old deck is silent, and the incoming
+        // one holds song-4.
+        await rig.handler.setVolume(0.6);
+        await pumpEventQueue();
+        expect(rig.player.volume, 0);
+        expect(deck.volume, lessThanOrEqualTo(level(-10, 0.6) + 0.00001));
+        edit.complete();
+        await removed;
+        await skip;
+      },
+    );
+
+    test('ze: an index event of a queue edit writes no level', () async {
+      final rig = await playing(first: 'song-2');
+      await rig.handler.replaceQueue(['song-2', 'song-4', 'song-1']);
+      final edit = rig.player.removeGate = Completer<void>();
+      final removed = rig.handler.removeQueueItemAt(2);
+      await pumpEventQueue();
+      final before = rig.player.appliedVolumes.length;
+      await advance(rig, 1);
+      expect(rig.player.appliedVolumes.skip(before), isEmpty);
+      edit.complete();
+      await removed;
+    });
+
+    test(
+      'zd: a slider move during the hand-over, with a jump waiting',
+      () async {
+        final deck = _FakePlayer();
+        final rig = await playing(first: 'song-2', crossfadeDeck: () => deck);
+        await rig.handler.replaceQueue([
+          'song-2',
+          'song-4',
+          'song-1',
+          'song-3',
+        ]);
+        await pumpEventQueue();
+        final edit = rig.player.removeGate = Completer<void>();
+        final removed = rig.handler.removeQueueItemAt(3);
+        await pumpEventQueue();
+        await rig.handler.debugStartCrossfade();
+        await pumpEventQueue();
+        final skip = rig.handler.skipToQueueItem(2);
+        await pumpEventQueue();
+        // Holds the hand-over after the decks swap.
+        final held = rig.player.pauseGate = Completer<void>();
+        final handOver = rig.handler.debugCompleteCrossfade();
+        await pumpEventQueue();
+        final before = deck.appliedVolumes.length;
+        await rig.handler.setVolume(0.6);
+        expect(
+          deck.appliedVolumes.skip(before),
+          everyElement(lessThanOrEqualTo(level(-10, 0.6) + 0.00001)),
+        );
+        expect(deck.appliedVolumes.skip(before), isNotEmpty);
+        rig.player.pauseGate = null;
+        held.complete();
+        await handOver;
+        edit.complete();
+        await removed;
+        await skip;
+      },
+    );
+
+    test('zf: a landed station keeps the user volume with an untagged '
+        'gain set', () async {
+      final rig = await create(
+        PlaybackAdjustmentCapabilities.ios,
+        ios: true,
+        trackGains: gains,
+        untaggedDb: -6,
+      );
+      rig.resolver.armed = false;
+      await rig.handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      await writes(rig, 0.6, () => rig.handler.setVolume(0.6));
+    });
+
+    for (final (pickIndex, pickDb) in [(2, 0), (3, -3)]) {
+      for (final slider in [true, false]) {
+        test('zc: a fade keeps the outgoing level while a jump to the '
+            '$pickDb dB song waits, slider $slider', () async {
+          final deck = _FakePlayer();
+          final rig = await playing(crossfadeDeck: () => deck);
+          await rig.handler.replaceQueue([
+            'song-0',
+            'song-4',
+            'song-2',
+            'song-1',
+            'song-3',
+          ]);
+          await pumpEventQueue();
+          final edit = rig.player.removeGate = Completer<void>();
+          final removed = rig.handler.removeQueueItemAt(4);
+          await pumpEventQueue();
+          await rig.handler.debugStartCrossfade();
+          await pumpEventQueue();
+          final skip = rig.handler.skipToQueueItem(pickIndex);
+          await pumpEventQueue();
+          final before = rig.player.appliedVolumes.length;
+          if (slider) {
+            await rig.handler.setVolume(0.6);
+          } else {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+          }
+          await pumpEventQueue();
+          final user = slider ? 0.6 : 0.5;
+          final outgoing = rig.player.appliedVolumes.skip(before).toList();
+          expect(outgoing, isNotEmpty);
+          expect(
+            outgoing,
+            everyElement(lessThanOrEqualTo(level(-10, user) + 0.00001)),
+          );
+          // Both songs are -10 dB: the pair of a ramp step adds up to one.
+          expect(
+            rig.player.volume + deck.volume,
+            closeTo(level(-10, user), 0.00001),
+          );
+          edit.complete();
+          await removed;
+          await skip;
+        });
+      }
+    }
   });
 }

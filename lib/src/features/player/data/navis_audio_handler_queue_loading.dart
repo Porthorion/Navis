@@ -74,7 +74,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// The one writer of the playing deck's volume outside a cross-fade ramp:
   /// the warm mute turns every value into silence. While a load has not landed
-  /// the queue already names the next song, so the level is [_heldGain]'s.
+  /// the queue already names the next song, so the level is [_heldGain]'s,
+  /// lowered to the entry the player is on: the old queue can move by itself.
   ///
   /// A remote deck's volume is not the renderer's (decision 9): ReplayGain,
   /// warm mute, ducking and ramps never write it.
@@ -87,14 +88,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (reloading != null) {
       return _player.setVolume(_replayGainVolumeFor(reloading));
     }
-    if (!(_isLoading || _pendingLogicalQueueSongIds != null) ||
-        _loadingSourceInPlayer) {
+    if (_loadNotLanded) {
+      final tag = _nativeSourceAt(_player.currentIndex)?.tag;
+      if (tag is MediaItem) _lowerHeldGain(tag);
+    } else {
       _heldGain = _replayGainFactorFor(
         _resolveCurrentQueueMetadata().mediaItem,
       );
     }
     return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
   }
+
+  /// A load is pending and its song is not the audible one yet.
+  bool get _loadNotLanded =>
+      (_isLoading || _pendingLogicalQueueSongIds != null) &&
+      !_loadingSourceInPlayer;
 
   /// For a source that can start to sound before its load has landed: it must
   /// not play above its own level.

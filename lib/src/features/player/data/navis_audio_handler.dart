@@ -3619,8 +3619,7 @@ class NavisAudioHandler extends BaseAudioHandler
                         : _crossfadeDurationSeconds * 1000))
                 .clamp(0.0, 1.0);
       await _player.setVolume(
-        _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem) *
-            (1 - progress),
+        _replayGainVolumeFor(_fadingDeckItem) * (1 - progress),
       );
       final deck = _crossfadePlayer;
       if (deck != null) {

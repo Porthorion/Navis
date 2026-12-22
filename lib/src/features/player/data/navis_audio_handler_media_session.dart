@@ -418,6 +418,7 @@ extension _NavisMediaSession on NavisAudioHandler {
               _queueReplacementMetadataAnchor == null &&
               !_sequenceMatchesQueue(_player))) {
         _captureTranscodeEndOccurrence(indexEvent: true);
+        _levelUnlandedAdvance();
         return;
       }
       final resolved = _resolveCurrentQueueMetadata();
@@ -673,6 +674,12 @@ extension _NavisMediaSession on NavisAudioHandler {
   }
 
   // ── ReplayGain ──────────────────────────────────────────────────────────
+
+  /// The old queue moved to another entry while a load is pending, which no
+  /// other write levels.
+  void _levelUnlandedAdvance() {
+    if (_loadNotLanded && !_isCrossfading) unawaited(_writeActiveVolume());
+  }
 
   /// Apply ReplayGain volume normalization for the current track.
   ///
@@ -1061,7 +1068,12 @@ extension _NavisMediaSession on NavisAudioHandler {
     IndexedAudioSource? heard,
     ({List<String?> albumIds, int index})? playOrder,
   }) {
-    if (_radioStation != null) return null;
+    // By item, not by [_radioStation]: while a station loads, the song still
+    // sounding keeps its level. A landed station can resolve to no item.
+    if (item?.extras?['isRadio'] == true ||
+        (item == null && _radioStation != null)) {
+      return null;
+    }
     final runtime = _readRuntimeSettings();
     final extras = item?.extras;
     final neighbours = runtime.replayGainMode == 'smart' && item != null

@@ -22,6 +22,18 @@ extension _NavisCrossfade on NavisAudioHandler {
       identical(_player, _crossfadeOutgoing?.deck) &&
       _player.currentIndex == _crossfadeTargetIndex;
 
+  /// The song on the playing deck during a fade: the outgoing one, or after
+  /// the decks swap the incoming one. Not the resolved one, which can already
+  /// name a waiting pick.
+  MediaItem? get _fadingDeckItem {
+    final outgoing = _crossfadeOutgoing;
+    if (outgoing != null && identical(_player, outgoing.deck)) {
+      return outgoing.from.mediaItem;
+    }
+    final tag = _nativeSourceAt(_player.currentIndex)?.tag;
+    return tag is MediaItem ? tag : null;
+  }
+
   /// Silences the outgoing deck and brings the incoming one to full volume
   /// before the hand-over awaits anything: the outgoing deck is playing the
   /// next song, and the early hand-over stopped the ramp mid-way.
@@ -377,11 +389,7 @@ extension _NavisCrossfade on NavisAudioHandler {
 
         await applyVolume(cfPlayer, _queueItems[nextIndex], progress);
         if (!_isCrossfadeSessionActive(sessionToken, nextIndex)) return;
-        await applyVolume(
-          _player,
-          _resolveCurrentQueueMetadata().mediaItem,
-          1 - progress,
-        );
+        await applyVolume(_player, _fadingDeckItem, 1 - progress);
         if (!_isCrossfadeSessionActive(sessionToken, nextIndex)) return;
         if (progress >= 1) {
           timer.cancel();
