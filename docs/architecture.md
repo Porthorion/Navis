@@ -464,7 +464,7 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   song write (`upsertSongs`, album reconciliation) moves a song off a liked or
   rated album or artist, or one with a queued like or rating, the same
   transaction records `(parent_type, old_id, song_id, target_id)`. A later move
-  updates the target, a return removes the row, listing an album again or
+  updates the target, a return removes the row, listing an album with songs again or
   remapping the old id forgets it, and both sign-out modes clear the table.
   Incremental runs relink from it; see "Album/artist relinking" (#1454).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,

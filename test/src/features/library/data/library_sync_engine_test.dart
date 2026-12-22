@@ -4663,6 +4663,19 @@ void main() {
         expect(await albumLiked('old'), isTrue);
       });
 
+      test('hydrating an empty old album keeps the evidence', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        api.albumErrors.clear();
+        api.albumDetails['old'] = album('old', 'Name', const [], liked: true);
+        await engine.hydrateAlbum('old');
+        expect(await evidence(), 2);
+        await starredSyncs();
+        expect(await albumLiked('old'), isTrue);
+      });
+
       test('a waiting like with a leftover survives starred syncs', () async {
         await seed(songs: ['s1', 's2', 's3']);
         await interrupt([

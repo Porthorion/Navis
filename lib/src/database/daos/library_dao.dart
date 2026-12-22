@@ -2296,9 +2296,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             return guard.song(canonical);
           })
           .toList(growable: false);
-      // The server just listed these albums, so they did not move away.
+      // Albums the server just listed songs for did not move away; an empty
+      // one may still be purged, so it keeps its evidence.
       final identity = attachedDatabase.songIdentityDao;
-      await identity.forgetParentMoves('album', albumIds);
+      await identity.forgetParentMoves('album', [
+        for (final entry in songsByAlbumId.entries)
+          if (entry.value.isNotEmpty) entry.key,
+      ]);
       await identity.recordParentMoves(currentSongs);
       if (currentSongs.isNotEmpty) {
         await batch((batch) {
