@@ -9852,18 +9852,50 @@ collaborators does not read locale settings or open the database for localizatio
    absence candidate, not an immediate unstar. Only its second independent
    successful absence clears the local star; a returned server star or pending
    local mutation clears that candidate.
-   An album or artist the server moved to a new id is just as absent, possibly
-   before any catalog pass has seen the move. So before the second absence
-   clears such a like, the old id is asked for: it clears only when the id
-   still lists songs (an artist: albums; also none, when Navis stores no album
-   for that artist and no awake `parent_moves` row says its songs just moved,
-   as with track-only performers). Where the songs went never vouches for the
-   old like. Not found, empty, an error
-   or no budget keeps the like; after a full sync a deleted one is listed in
-   Unavailable Items and no longer asked about. External ids clear without
-   asking; song likes are not checked. A run asks at most 20 and starts none after 10 s or with under 5 s left of the run, within
-   its request and album budgets; those kept go to the back of the queue, and a lost connection ends
-   the checks.
+   An album, artist or song the server moved to a new id is just as absent,
+   possibly before any catalog pass has seen the move. So before the second
+   absence clears such a like, something has to answer for it. An album or
+   artist clears only when the old id still lists songs (an artist: albums;
+   also none, when Navis stores no album for that artist and no awake
+   `parent_moves` row says its songs just moved, as with track-only
+   performers). Where the songs went never vouches for the old like.
+   A song's like clears only when `getAlbum` of its stored album lists that
+   song id without `starred`; listed with `starred`, not listed, album gone,
+   empty, error or no budget keeps the like. A song with no stored album is
+   asked with `getSong` and clears only when the answer has the same id and no
+   `starred` (finding the id alone proves nothing: a server may still answer
+   for a dead one). Liked songs of one album share one request, also with that
+   album's own like. Not found, empty, an error or no budget keeps the like;
+   after a full sync a deleted album or artist is listed in Unavailable Items
+   and no longer asked about. External ids clear without asking. A run asks at
+   most 20, taking parents and song groups in turn, starting with whichever
+   has waited longest, so neither crowds out the other, and starts none after
+   10 s or with under 5 s left of the run, within its request and album
+   budgets; those kept go to the back of the queue, and a lost connection ends
+   the checks. A confirmed clear drops its absence evidence, so a like that
+   returns needs two new absences. A song's confirmed clear is also journaled
+   like an unlike made in Navis (not for external ids), so a later relink of an
+   older copy does not bring the like back; like any song unliked in Navis, the
+   row is then retained silently (no Unavailable Items entry) rather than
+   deleted if the server later removes it. A kept song stays an ordinary row
+   under its old id until a full sync or album hydration relinks or retires
+   it; both reject an album answer whose `songCount` differs from the songs it
+   lists, so neither happens while the server reports it that way (#1483).
+   Known limits:
+   - A server whose album listing still says `starred` after an unlike keeps
+     the like until it is removed in Navis.
+   - For a song that gets a new id, one Navis and any other client are enough
+     for an unlike to be undone. Navis remembers an unlike of the new id only
+     once it has seen that id liked and then confirmed it unliked here. An
+     unlike made before that, or a full sync or album open that relinks before
+     the second absence, lets the relink like the new id again. The same holds for a
+     second device that still holds the old id and never saw the new one
+     liked.
+   - On a server that moves the star to the new id, the old and the new entry
+     are both in Liked Songs until the relink.
+   - A backlog of gone likes delays a real unlike, at 20 checks per run.
+   - While a large deletion waits for confirmation, kept songs also stay on
+     their old rows.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so
