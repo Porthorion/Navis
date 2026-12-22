@@ -332,8 +332,8 @@ class _PlayerSeparationOption extends StatelessWidget {
   }
 }
 
-/// Mini Player Style: Floating, Compact or Docked. [value] and [onChanged] carry the
-/// stored [MiniDockStyle] key.
+/// Mini Player Style: Floating, Compact or Docked. [value] is the drawn
+/// [MiniDockStyle] key, [onChanged] stores one.
 class _MiniPlayerStyleOption extends StatelessWidget {
   const new({
     required this.value,
@@ -343,7 +343,7 @@ class _MiniPlayerStyleOption extends StatelessWidget {
 
   final String value;
 
-  /// False unless the nav bar is Docked: the strip needs it.
+  /// False under the Floating phone nav bar: the strip needs the Docked one.
   final bool dockedAllowed;
   final Future<void> Function(String) onChanged;
 
@@ -992,6 +992,14 @@ class _AppearancePageBody extends ConsumerWidget {
       ),
     );
     final miniPlayer = showsMiniPlayerStyleRow(context);
+    final phoneNavBar = showsNavBarStyleRow(context);
+    final miniPlayerStyle = ref.watch(
+      appSettingsProvider.select(
+        (s) =>
+            s.asData?.value.miniPlayerStyleFor(phoneNavBar: phoneNavBar) ??
+            'floating',
+      ),
+    );
     final nowPlayingLayout = ref.watch(
       appSettingsProvider.select(
         (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
@@ -1134,7 +1142,7 @@ class _AppearancePageBody extends ConsumerWidget {
         ],
       ),
       // The styled bottom bar exists on the phone shell only.
-      if (showsNavBarStyleRow(context))
+      if (phoneNavBar)
         PreviewSection(
           label: l10n.appearanceNavigationCaption,
           stage: const MiniPlayerPreviewStage(),
@@ -1168,11 +1176,7 @@ class _AppearancePageBody extends ConsumerWidget {
                   (s) => s.asData?.value.navBarStyle ?? 'floating',
                 ),
               ),
-              miniPlayerStyle: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-                ),
-              ),
+              miniPlayerStyle: miniPlayerStyle,
             ))
               SettingsSearchTarget(
                 item: SettingsSearchItem.playerSeparation,
@@ -1212,16 +1216,14 @@ class _AppearancePageBody extends ConsumerWidget {
             SettingsSearchTarget(
               item: SettingsSearchItem.miniPlayerStyle,
               child: _MiniPlayerStyleOption(
-                value: ref.watch(
-                  appSettingsProvider.select(
-                    (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-                  ),
-                ),
-                dockedAllowed: ref.watch(
-                  appSettingsProvider.select(
-                    (s) => s.asData?.value.navBarStyle == 'docked',
-                  ),
-                ),
+                value: miniPlayerStyle,
+                dockedAllowed:
+                    !phoneNavBar ||
+                    ref.watch(
+                      appSettingsProvider.select(
+                        (s) => s.asData?.value.navBarStyle == 'docked',
+                      ),
+                    ),
                 onChanged: dao.updateMiniPlayerStyle,
               ),
             ),

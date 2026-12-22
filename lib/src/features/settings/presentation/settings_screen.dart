@@ -530,6 +530,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
   required VoidCallback onChanged,
   required VoidCallback onClear,
 }) {
+  final phoneNavBar = showsNavBarStyleRow(context);
   final query = effectiveFilterQuery(controller.text);
   final searching = query.isNotEmpty;
   // Categories come from the groups, so platform gating is shared; a row is
@@ -555,7 +556,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             categories,
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
-            phoneNav: showsNavBarStyleRow(context),
+            phoneNav: phoneNavBar,
             playerMerge: showsPlayerSeparationRow(
               context,
               navBarStyle: ref.watch(
@@ -565,7 +566,11 @@ FocusNode _searchResultsFocusNode() => FocusNode(
               ),
               miniPlayerStyle: ref.watch(
                 appSettingsProvider.select(
-                  (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+                  (s) =>
+                      s.asData?.value.miniPlayerStyleFor(
+                        phoneNavBar: phoneNavBar,
+                      ) ??
+                      'floating',
                 ),
               ),
             ),

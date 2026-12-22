@@ -972,26 +972,14 @@ void main() {
 
     test('a Look holding Docked stays on under the Floating nav bar', () async {
       final t = await open();
-      await t.database.appSettingsDao.updateNavBarStyle('docked');
       await t.database.appSettingsDao.updateMiniPlayerStyle('docked');
       final mine = (await t.controller.saveAsNew('Mine')).value!;
-
-      Future<void> expectOnMine() async {
-        final settings = await t.repository.getSettings();
-        expect(settings.miniPlayerStyle, 'floating');
-        expect(matchingAppearanceLookId(settings, prefer: mine.id), mine.id);
-        expect(isAppearanceLookModified(settings), isFalse);
-      }
-
-      // The bar change alone, then applying the Look again.
-      await t.database.appSettingsDao.updateNavBarStyle('floating');
-      await expectOnMine();
       await t.controller.apply(mine.id);
-      await expectOnMine();
-      // The saved Look keeps Docked for the Docked bar.
-      await t.database.appSettingsDao.updateNavBarStyle('docked');
-      await t.controller.apply(mine.id);
-      expect((await t.repository.getSettings()).miniPlayerStyle, 'docked');
+      final settings = await t.repository.getSettings();
+      expect(settings.navBarStyle, 'floating');
+      expect(settings.miniPlayerStyle, 'docked');
+      expect(matchingAppearanceLookId(settings, prefer: mine.id), mine.id);
+      expect(isAppearanceLookModified(settings), isFalse);
     });
 
     test('revert without a baseline applies the Look', () async {

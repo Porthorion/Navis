@@ -858,8 +858,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             updatedAt: Value(DateTime.now()),
           ),
         );
-        // Looks carry no nav bar style.
-        await _unpairDockedMiniPlayer();
       });
 
   Future<void> updateAlbumArtShade({required bool enabled}) async {
@@ -1144,31 +1142,15 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
   }
 
   /// Targeted update for the mini player style.
-  Future<void> updateMiniPlayerStyle(String style) => transaction(() async {
-    await _writeSettings(
+  Future<void> updateMiniPlayerStyle(String style) {
+    return _writeSettings(
       AppSettingsTableCompanion(miniPlayerStyle: Value(style)),
     );
-    await _unpairDockedMiniPlayer();
-  });
+  }
 
   /// Targeted update for the phone nav bar style.
-  Future<void> updateNavBarStyle(String style) => transaction(() async {
-    await _writeSettings(AppSettingsTableCompanion(navBarStyle: Value(style)));
-    await _unpairDockedMiniPlayer();
-  });
-
-  /// Stores a Docked mini player as Floating unless the nav bar is Docked
-  /// (`AppSettingsModel.miniPlayerStyleFor`).
-  Future<void> _unpairDockedMiniPlayer() async {
-    await (update(appSettingsTable)..where(
-          (t) =>
-              t.id.equals(primarySettingsId) &
-              t.miniPlayerStyle.equals('docked') &
-              t.navBarStyle.equals('docked').not(),
-        ))
-        .write(
-          const AppSettingsTableCompanion(miniPlayerStyle: Value('floating')),
-        );
+  Future<void> updateNavBarStyle(String style) {
+    return _writeSettings(AppSettingsTableCompanion(navBarStyle: Value(style)));
   }
 
   /// Targeted update for the merged nav and mini player separation.

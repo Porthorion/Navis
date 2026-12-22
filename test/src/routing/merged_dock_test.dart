@@ -40,7 +40,7 @@ void main() {
           in <(String, String, String, bool, bool)>[
             ('floating + capsule, playing', 'floating', 'floating', true, true),
             ('compact + capsule, playing', 'compact', 'floating', true, true),
-            ('docked mini player', 'docked', 'floating', true, false),
+            ('stored docked draws floating', 'docked', 'floating', true, true),
             ('docked nav', 'floating', 'docked', true, false),
             // The surface draws the nav-only capsule the player row arrives in.
             ('nothing playing', 'floating', 'floating', false, true),
@@ -726,34 +726,6 @@ void main() {
     });
   }
 
-  group('Nav Bar Labels: Icon Only alone (P3b)', () {
-    NavigationBar bar(WidgetTester t) =>
-        t.widget<NavigationBar>(find.byType(NavigationBar));
-    testDockApp('alone (Docked mini player): a 52 dp capsule with dots, no '
-        'labels, page slot follows', (tester) async {
-      await pumpDockShell(
-        tester,
-        _phone,
-        padding: _homeBar,
-        style: 'docked',
-        navLabels: 'icons',
-      );
-      expect(find.byKey(_surface), findsNothing);
-      expect(
-        bar(tester).labelBehavior,
-        NavigationDestinationLabelBehavior.alwaysHide,
-      );
-      expect(tester.getSize(find.byType(NavigationBar)).height, 52);
-      expect(
-        find.byKey(const ValueKey<String>('navIconOnlyDot')),
-        findsOneWidget,
-      );
-      // 8 dp clear + the home bar under the capsule. The Docked strip keeps a
-      // section of its own, so the page reads no under-bar padding.
-      expect(tester.getRect(find.byType(NavigationBar)).bottom, 844 - 34 - 8);
-    });
-  });
-
   for (final (style, row) in <(String, double)>[
     ('floating', 64),
     ('compact', 56),
@@ -1073,12 +1045,6 @@ void main() {
           56,
         ),
         ('docked', 'icons', NavigationDestinationLabelBehavior.alwaysHide, 48),
-        (
-          'floating',
-          'classic',
-          NavigationDestinationLabelBehavior.onlyShowSelected,
-          64,
-        ),
       ]) {
     testDockApp('$nav + $labels: ${height.toInt()} dp bar, never merged '
         'with a Docked player', (tester) async {

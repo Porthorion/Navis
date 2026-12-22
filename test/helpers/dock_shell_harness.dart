@@ -118,6 +118,7 @@ List<Override> dockOverrides(
   String shape = 'rounded',
   String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
+  bool storedSettings = false,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
   downloadServiceProvider.overrideWith((ref) => IdleDownloads()),
@@ -177,19 +178,20 @@ List<Override> dockOverrides(
       instrumental: false,
     ),
   ),
-  appSettingsProvider.overrideWithValue(
-    AsyncData(
-      const AppSettingsModel.defaults().copyWith(
-        miniPlayerStyle: miniPlayerStyle,
-        navBarStyle: navBarStyle,
-        navHideOnScroll: navHideOnScroll,
-        playerSeparation: playerSeparation,
-        floatingNavLabels: navLabels,
-        miniPlayerArtShape: shape,
-        themeMode: themeMode,
+  if (!storedSettings)
+    appSettingsProvider.overrideWithValue(
+      AsyncData(
+        const AppSettingsModel.defaults().copyWith(
+          miniPlayerStyle: miniPlayerStyle,
+          navBarStyle: navBarStyle,
+          navHideOnScroll: navHideOnScroll,
+          playerSeparation: playerSeparation,
+          floatingNavLabels: navLabels,
+          miniPlayerArtShape: shape,
+          themeMode: themeMode,
+        ),
       ),
     ),
-  ),
   showPlaylistsPageProvider.overrideWithValue(true),
   showArtistsPageProvider.overrideWithValue(true),
   showRadioPageProvider.overrideWithValue(true),
@@ -217,6 +219,9 @@ Future<ProviderContainer> pumpDockShell(
   String shape = 'rounded',
   String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
+  // Reads settings through the real repository; only [style] and [navStyle]
+  // are written to it.
+  bool storedSettings = false,
 }) async {
   tester.view.devicePixelRatio = dockRatio;
   tester.view.physicalSize = size * dockRatio;
@@ -236,6 +241,13 @@ Future<ProviderContainer> pumpDockShell(
     tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
   });
   final db = createTestDatabase();
+  if (storedSettings) {
+    await tester.runAsync(() async {
+      await db.appSettingsDao.getSettings();
+      await db.appSettingsDao.updateMiniPlayerStyle(style);
+      await db.appSettingsDao.updateNavBarStyle(navStyle);
+    });
+  }
   final container = ProviderContainer(
     // Failed providers would otherwise leave a retry back-off timer.
     retry: (_, _) => null,
@@ -252,6 +264,7 @@ Future<ProviderContainer> pumpDockShell(
         shape: shape,
         themeMode: themeMode,
         playbackStream: playbackStream,
+        storedSettings: storedSettings,
       ),
     ],
   );

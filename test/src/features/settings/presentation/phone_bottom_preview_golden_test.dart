@@ -73,13 +73,6 @@ const _combos =
         sep: 'none',
         mini: 'docked',
       ),
-      (
-        name: 'floating-labels-docked',
-        nav: 'floating',
-        labels: 'labels',
-        sep: 'none',
-        mini: 'docked',
-      ),
     ];
 
 void main() {

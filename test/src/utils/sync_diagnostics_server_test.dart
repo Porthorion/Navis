@@ -1074,9 +1074,8 @@ void main() {
     await expectLayout(defaults);
     for (final (key, values) in [
       ('nowPlayingLayout', AppSettingsModel.nowPlayingLayouts),
-      // Ends on the Docked bar, which the Docked mini player needs.
-      ('navBarStyle', AppSettingsModel.navBarStyles),
       ('miniPlayerStyle', AppSettingsModel.miniPlayerStyles),
+      ('navBarStyle', AppSettingsModel.navBarStyles),
       ('playerSeparation', AppSettingsModel.playerSeparations),
       ('floatingNavLabels', AppSettingsModel.floatingNavLabelModes),
       ('miniPlayerProgress', AppSettingsModel.miniPlayerProgressStyles),
@@ -1094,13 +1093,6 @@ void main() {
         expect(changed.body[key], value);
       }
     }
-    // One request moves both to Docked: the bar is written first.
-    await fixture.post(path, {'navBarStyle': 'floating'});
-    final docked = await fixture.post(path, {
-      'miniPlayerStyle': 'docked',
-      'navBarStyle': 'docked',
-    });
-    expect(docked.body['miniPlayerStyle'], 'docked');
     // The retired Docked Compact key is rejected by the allow-list.
     expect(AppSettingsModel.miniPlayerStyles, isNot(contains('dockedCompact')));
     for (final open in [true, false]) {

@@ -1000,6 +1000,7 @@ void main() {
           phone,
           padding: homeBar,
           style: style,
+          navStyle: style == 'docked' ? 'docked' : 'floating',
           playback: playing ? _playing : null,
         );
         expect(find.byKey(_veilKey), findsNothing);

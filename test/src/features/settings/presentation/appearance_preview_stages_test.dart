@@ -637,7 +637,6 @@ void main() {
       for (final (nav, mini) in <(String, String)>[
         ('docked', 'floating'),
         ('docked', 'compact'),
-        ('floating', 'docked'),
       ]) {
         await pumpBottom(tester, nav: nav, mini: mini, separation: 'plate');
         expect(merged, findsNothing, reason: '$nav + $mini');

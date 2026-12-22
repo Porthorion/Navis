@@ -266,7 +266,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'The Docked mini player is back in Settings > Appearance > Layout, next to Floating and Compact: a full-width strip sitting right on the navigation bar. It goes with the Docked Nav Bar; with the Floating bar it is greyed out, and Floating and Compact stay available. With Hide on Scroll the strip and the page slide down together with the bar.',
+        'The Docked mini player is back in Settings > Appearance > Layout, next to Floating and Compact: a full-width strip sitting right on the navigation bar. On phones it goes with the Docked Nav Bar: with the Floating bar it is greyed out and the player floats, and a Docked choice comes back with the Docked bar. With Hide on Scroll the strip and the page slide down together with the bar.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

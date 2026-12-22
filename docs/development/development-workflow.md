@@ -1223,9 +1223,9 @@ targeted production DAO methods. The same endpoint also accepts `themeMode`
 booleans. The layout settings are `nowPlayingLayout`
 (classic/coverFirst (Modern)/upNext), `miniPlayerStyle`
 (floating/compact/docked; the retired `dockedCompact` is rejected here;
-`docked` reads back as `floating` unless `navBarStyle` is `docked`; drives the
-phone dock card, including through this endpoint, so runtime checks can flip
-it), `navBarStyle` (floating/docked; the phone bottom nav bar)
+drives the phone dock card, including through this endpoint, so runtime checks
+can flip it; `docked` is stored and read back as sent, but a phone only draws it
+when `navBarStyle` is `docked` too), `navBarStyle` (floating/docked; the phone bottom nav bar)
 `playerSeparation` (none/divider/plate; merged nav and mini player rows), `floatingNavLabels` (labels/icons/classic; the phone nav bar's tab labels), and `navHideOnScroll` (boolean; the phone bar hides on scroll down), `mutedNotices`
 (list of notice category names, e.g. `backOnline`; those notices stay silent), `miniPlayerProgress`
 (ring/edgeLine/fill/coverRing/off), `desktopSidePanelOpen` (boolean) and

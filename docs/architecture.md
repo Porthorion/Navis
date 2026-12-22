@@ -3090,12 +3090,14 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
   no heart, 48 px hit targets), Docked the 64 px full-width flat strip. Settings
   shows Floating | Compact | Docked (#1393); the stored key is `floating`,
-  `compact` or `docked`. Docked goes only with the Docked nav bar (it looks
-  incomplete over the Floating one): under any other `navBarStyle` the option is
-  disabled with the reason, `AppSettingsModel.miniPlayerStyleFor` reads a stored
-  pair as `floating`, and every `AppSettingsDao` write of either style or of a
-  Look unpairs it. Tablets have no Nav Bar Style row and keep the default
-  `floating` value, so Docked is not available there. Docked Compact left the choice in 1.6 (schema 130,
+  `compact` or `docked`. Docked does not go with the Floating phone
+  bar (it looks incomplete over it). Storage keeps the chosen value;
+  `AppSettingsModel.miniPlayerStyleFor` resolves it where it is drawn (shell,
+  Settings, previews, settings search): where `showsNavBarStyleRow` holds (the
+  phone bottom-nav shell) with `navBarStyle` `floating`, a `docked` choice draws
+  `floating` and the option is disabled with the reason. Tablets, desktop and
+  the side-strip layout have no such bar and draw Docked; a foldable switches
+  as its layout changes. Docked Compact left the choice in 1.6 (schema 130,
   `from129To130`, also rewrote the then-retired `docked` to `floating`: that
   migration is history, users re-pick Docked; `AppSettingsModel.
   miniPlayerStyleFromStored` and the Look decoder map a stored `dockedCompact`

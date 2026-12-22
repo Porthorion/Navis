@@ -3366,9 +3366,9 @@ void main() {
               const AppSettingsModel.defaults().copyWith(
                 miniPlayerStyle: style,
                 // Floating or Compact + the capsule is ONE merged object
-                // (#1325, #1389); the dock card tests run those cards over
-                // the slim bar.
-                navBarStyle: style == 'docked' ? 'floating' : 'docked',
+                // (#1325, #1389) and Docked needs the Docked bar, so the dock
+                // card tests run every style over the slim bar.
+                navBarStyle: 'docked',
                 miniPlayerProgress: progress,
                 miniPlayerArtShape: shape,
                 nowPlayingArtShape: nowPlayingShape,
@@ -3420,10 +3420,7 @@ void main() {
           t.$4,
         );
         expect(tester.getSize(reserve()).height, t.$5);
-        expect(
-          snPageInset(tester),
-          t.$6 + (style == 'docked' ? snCapsuleSlot : snDockedSlot),
-        );
+        expect(snPageInset(tester), t.$6 + snDockedSlot);
       });
 
       testWidgets(
@@ -3552,8 +3549,8 @@ void main() {
 
     testWidgets('docked has no card', (tester) async {
       await pumpDock(tester, style: 'docked');
-      // Only the capsule nav bar is a card.
-      expect(find.byType(MiniDockCard), findsOneWidget);
+      // Neither the strip nor the Docked bar is a card.
+      expect(find.byType(MiniDockCard), findsNothing);
     });
 
     for (final style in ['floating', 'docked', 'compact']) {

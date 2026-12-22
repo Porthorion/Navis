@@ -1574,15 +1574,6 @@ class _AppShellState extends ConsumerState<AppShell>
     final touchDock = !useDesktopShell && !useCompactWideLandscape;
     // A tablet or rail card is taller, wider-margined and shows skip and Queue.
     final wideDock = touchDock && (useRailNavigation || !isPhoneFormFactor);
-    final dockStyle = touchDock
-        ? MiniDockStyle.fromKey(
-            ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-              ),
-            ),
-          )
-        : MiniDockStyle.docked;
     // The phone bottom-nav shell takes a Nav Bar Style; the bottom-nav tablet
     // keeps its own bar (null), and rails, strips and desktop have none.
     final navStyle =
@@ -1598,6 +1589,20 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           )
         : null;
+    final phoneNavBar = navStyle != null;
+    final dockStyle = touchDock
+        ? MiniDockStyle.fromKey(
+            ref.watch(
+              appSettingsProvider.select(
+                (s) =>
+                    s.asData?.value.miniPlayerStyleFor(
+                      phoneNavBar: phoneNavBar,
+                    ) ??
+                    'floating',
+              ),
+            ),
+          )
+        : MiniDockStyle.docked;
     // Settings, Search and the Downloads manager draw one card with the mini
     // player under their bottom field (S-M1, DL1); the shell then makes its
     // own card transparent. Only the compact phone layout draws it (wider

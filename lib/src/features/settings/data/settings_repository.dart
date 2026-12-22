@@ -505,8 +505,7 @@ class SettingsRepository {
         row.nowPlayingLayout,
         AppSettingsModel.nowPlayingLayouts,
       ),
-      miniPlayerStyle: AppSettingsModel.miniPlayerStyleFor(
-        row.navBarStyle,
+      miniPlayerStyle: AppSettingsModel.miniPlayerStyleFromStored(
         row.miniPlayerStyle,
       ),
       navBarStyle: _choice(row.navBarStyle, AppSettingsModel.navBarStyles),

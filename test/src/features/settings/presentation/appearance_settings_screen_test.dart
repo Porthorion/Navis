@@ -3212,7 +3212,6 @@ void main() {
 
     for (final (name, nav, mini) in <(String, String, String)>[
       ('Docked nav', 'docked', 'floating'),
-      ('Docked mini player', 'floating', 'docked'),
     ]) {
       testWidgets('$name: Player Separation is absent', (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
@@ -3339,23 +3338,33 @@ void main() {
       ('floating', false),
       ('docked', true),
     ]) {
-      testWidgets('$nav nav bar: Docked enabled is $allowed', (tester) async {
+      testWidgets('phone, $nav bar: stored Docked, enabled is $allowed', (
+        tester,
+      ) async {
         setAdaptiveTestViewport(tester, const Size(390, 2800));
         await pumpAppearance(
           tester,
           page: AppearancePage.layout,
+          miniPlayerStyle: 'docked',
           navBarStyle: nav,
         );
+        final button = tester.widget<SegmentedButton<String>>(selector);
         expect(
-          tester
-              .widget<SegmentedButton<String>>(selector)
-              .segments
-              .singleWhere((s) => s.value == 'docked')
-              .enabled,
+          button.segments.singleWhere((s) => s.value == 'docked').enabled,
           allowed,
         );
+        expect(button.selected, {allowed ? 'docked' : 'floating'});
         expect(
           find.textContaining(l10n.appearanceMiniPlayerStyleDockedNeedsNavBar),
+          allowed ? findsNothing : findsOneWidget,
+        );
+        // Player Separation follows the style that is drawn.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SettingsSearchTarget &&
+                w.item == SettingsSearchItem.playerSeparation,
+          ),
           allowed ? findsNothing : findsOneWidget,
         );
       });
@@ -3394,13 +3403,6 @@ void main() {
           page: AppearancePage.layout,
           miniPlayerStyle: from,
           navBarStyle: 'docked',
-        );
-        // The stored row needs the bar too: Docked is unpaired on write.
-        await tester.runAsync(
-          () => container
-              .read(navisDatabaseProvider)
-              .appSettingsDao
-              .updateNavBarStyle('docked'),
         );
         await tester.tap(
           find.descendant(

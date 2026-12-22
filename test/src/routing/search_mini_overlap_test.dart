@@ -187,9 +187,9 @@ List<Override> _overrides(
         const AppSettingsModel.defaults().copyWith(
           miniPlayerStyle: miniPlayerStyle,
           // Floating or Compact + the capsule is ONE merged object (#1325,
-          // #1389); this file is about the one-dock page card, so those cards
-          // run over the slim bar, the two-object split.
-          navBarStyle: miniPlayerStyle == 'docked' ? 'floating' : 'docked',
+          // #1389) and Docked needs the Docked bar; this file is about the
+          // one-dock page card, so every style runs over the slim bar.
+          navBarStyle: 'docked',
           themeMode: themeMode,
         ),
       ),
@@ -1145,7 +1145,9 @@ void main() {
   _testApp('phone 390x844 style flips while Settings and Search are offstage', (
     tester,
   ) async {
-    const base = AppSettingsModel.defaults();
+    final base = const AppSettingsModel.defaults().copyWith(
+      navBarStyle: 'docked',
+    );
     final settings = StreamController<AppSettingsModel>();
     addTearDown(settings.close);
     settings.add(base);

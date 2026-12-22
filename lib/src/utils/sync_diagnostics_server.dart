@@ -1194,12 +1194,11 @@ class SyncDiagnosticsServer {
           if (nowPlayingLayout is String) {
             await dao.updateNowPlayingLayout(nowPlayingLayout);
           }
-          // Nav bar first: a Docked mini player needs the Docked bar.
-          if (navBarStyle is String) {
-            await dao.updateNavBarStyle(navBarStyle);
-          }
           if (miniPlayerStyle is String) {
             await dao.updateMiniPlayerStyle(miniPlayerStyle);
+          }
+          if (navBarStyle is String) {
+            await dao.updateNavBarStyle(navBarStyle);
           }
           if (playerSeparation is String) {
             await dao.updatePlayerSeparation(playerSeparation);
