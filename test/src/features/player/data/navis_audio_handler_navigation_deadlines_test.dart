@@ -7021,6 +7021,8 @@ void main() {
       ('a playing player resumes after', false, null, true),
       ('Play pressed during', true, 'play', true),
       ('Pause pressed during', false, 'pause', false),
+      ('a seek during a paused', true, 'seek', false),
+      ('a seek during a playing', false, 'seek', true),
     ]) {
       test('$name a failing far jump', () async {
         final (handler, player, _) = await farQueue();
@@ -7035,6 +7037,7 @@ void main() {
         final pressed = switch (during) {
           'play' => handler.play(),
           'pause' => handler.pause(),
+          'seek' => handler.seek(const Duration(seconds: 5)),
           _ => Future<void>.value(),
         };
         await pumpEventQueue();
@@ -7046,5 +7049,24 @@ void main() {
         expectOldSong(handler);
       });
     }
+
+    test('a tap made while an earlier one is failing plays', () async {
+      final (handler, player, _) = await farQueue();
+      await handler.pause();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      player
+        ..gateNonEmptyLoadsOnly = true
+        ..blockedLoadError = StateError('load failed');
+      await handler.playFromIndex(4);
+      await entered.future;
+      final second = handler.playFromIndex(5);
+      await pumpEventQueue();
+      load.complete();
+      await second;
+      await settle(handler);
+      expect(handler.snapshot.currentSongId, 'song-5');
+      expect(active(handler).isPlaying, isTrue);
+    });
   });
 }

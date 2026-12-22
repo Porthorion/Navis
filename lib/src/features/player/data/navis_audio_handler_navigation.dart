@@ -201,7 +201,11 @@ extension _NavisNavigation on NavisAudioHandler {
       Future<void> failNavigation(Object error, StackTrace stackTrace) async {
         // The navigation's own "play" ends with it, before anything reads it:
         // a restore or a later failed tap would start a paused player.
-        if (!wasWanted && _isCurrentTransportIntent(transportGeneration)) {
+        // The live field, not the transport generation: a seek bumps that
+        // without saying play or pause, while Play and Pause set the field.
+        // Only for the latest navigation: the field is the newest one's.
+        if (_navigationIntent.isCurrent(decision.revision) &&
+            !_wantedBeforeNavigation) {
           _latestExplicitTransportPlaying = false;
         }
         final restore = farJumpRestore;
