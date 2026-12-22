@@ -30,8 +30,7 @@ extension _NavisCrossfade on NavisAudioHandler {
     if (outgoing != null && identical(_player, outgoing.deck)) {
       return outgoing.from.mediaItem;
     }
-    final tag = _nativeSourceAt(_player.currentIndex)?.tag;
-    return tag is MediaItem ? tag : null;
+    return _nativeItemAt(_player.currentIndex);
   }
 
   /// Silences the outgoing deck and brings the incoming one to full volume

@@ -89,8 +89,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       return _player.setVolume(_replayGainVolumeFor(reloading));
     }
     if (_loadNotLanded) {
-      final tag = _nativeSourceAt(_player.currentIndex)?.tag;
-      if (tag is MediaItem) _lowerHeldGain(tag);
+      final sounding = _nativeItemAt(_player.currentIndex);
+      if (sounding != null) _lowerHeldGain(sounding);
     } else {
       _heldGain = _replayGainFactorFor(
         _resolveCurrentQueueMetadata().mediaItem,
@@ -144,6 +144,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _emitSnapshot();
     _applyWarmMute();
   }
+
+  /// The song of the player's entry at [index], also for a rolling-cache
+  /// source, which carries no tag.
+  MediaItem? _nativeItemAt(int? index) => switch (_nativeSourceAt(index)) {
+    final source? => _mediaItemOfSource(source),
+    null => null,
+  };
 
   IndexedAudioSource? _nativeSourceAt(int? index) {
     final sequence = _player.sequence;
@@ -2165,7 +2172,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
             _abortLoadIfDisposing(audioSources);
           }
           // Per attempt: a DSP rebuild can move the cut out of the pipeline.
-          if (startItem != null) _lowerHeldGain(startItem);
+          if (startSource is IndexedAudioSource) {
+            final item = _mediaItemOfSource(startSource);
+            if (item != null) _lowerHeldGain(item);
+          }
           try {
             if (generation > 0) {
               await _runTimedPlayerOperation(

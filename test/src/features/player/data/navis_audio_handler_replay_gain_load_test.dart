@@ -1934,6 +1934,23 @@ void main() {
       expect(rig.player.volume, closeTo(level(-3, 0.6), 0.00001));
     });
 
+    test(
+      'w: also when the next entry is a cache source without a tag',
+      () async {
+        final rig = await playing(first: 'song-2');
+        // ignore: experimental_member_use, reason: Android rolling-cache playback uses it bare.
+        rig.player._sources[1] = LockCachingAudioSource(
+          Uri.parse('https://example.invalid/rest/stream?id=song-4'),
+          cacheFile: File('unused'),
+        );
+        expect(rig.player.sequence[1].tag, isNull);
+        final (:done) = await pick(rig, 'song-1');
+        await advance(rig, 1);
+        await atQuietLevel(rig);
+        await land(rig, done);
+      },
+    );
+
     test('x: a pick made before the advance is reported', () async {
       final rig = await playing(first: 'song-2');
       rig.player.index = 1; // native is already on the next song
