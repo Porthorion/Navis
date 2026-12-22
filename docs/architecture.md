@@ -5772,7 +5772,11 @@ upgraders get each one next to its default neighbour.
   downloaded-ids load is an error with Retry, not a shimmer.
 - **Look.** Every section title is one style (`titleLarge`); list rows keep
   duration and a More button on touch; Quick Picks tiles are 164 x 56 with
-  flush art and titles on up to two lines; Genre and Radio tiles share `homeTileGradient` (six dark hues,
+  flush art and titles on up to two lines. A word never breaks across lines:
+  tiles widen until the built-in titles (Liked Songs, Downloaded) fit at the
+  text size, a longer word elsewhere scales the title to 85% at most and then
+  ellipsizes on one line, and Track Info's shortcut rows give the label its
+  longest word before the value (`textMinIntrinsicWidth`); Genre and Radio tiles share `homeTileGradient` (six dark hues,
   white text, any theme); the By Decade row scrolls the selected chip into
   view.
 - **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, Downloaded (only
