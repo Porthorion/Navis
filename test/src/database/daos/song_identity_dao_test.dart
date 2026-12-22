@@ -1291,6 +1291,29 @@ void main() {
       expect(await moves(), ['album A/sA>B', 'album Q/sQ>B', 'album R/sR>B']);
     }, skip: !sqliteAvailable);
 
+    // 0 is how a server says "unrated": nothing to record or keep.
+    test('records nothing about an album rated 0', () async {
+      await album('Z', rating: 0);
+      await write([song('s', album: 'Z'), song('t', album: 'Z')]);
+      await write([song('s', album: 'B')]);
+      await database.songIdentityDao.recordLeavingSongs(['t']);
+
+      expect(await moves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('pruning drops evidence about an album rated 0', () async {
+      await album('Z', rating: 0);
+      await album('R', rating: 4);
+      await database.customStatement(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        "VALUES ('album', 'Z', 's', 'B'), ('album', 'R', 'r', 'B')",
+      );
+
+      await database.songIdentityDao.pruneParentMoves();
+
+      expect(await moves(), ['album R/r>B']);
+    }, skip: !sqliteAvailable);
+
     test('follows a later move and forgets a song that returns', () async {
       await album('A', like: true);
       await database.libraryDao.upsertArtists([

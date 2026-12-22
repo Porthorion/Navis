@@ -3892,7 +3892,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         await (select(songsTable)..where(
               (table) =>
                   table.id.isIn(ids) &
-                  (table.starred.isNotNull() | table.userRating.isNotNull()),
+                  (table.starred.isNotNull() |
+                      table.userRating.isBiggerThanValue(0)),
             ))
             .get();
     owned.addAll(metadataRows.map((row) => row.id));

@@ -1082,6 +1082,12 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
             WHERE r.entity_type = 'album' AND r.old_id = albums.id
               AND r.disposition IN ('pending', 'keptForLater')
               AND albums.user_rating > 0 AND albums.is_external = 0
+          )
+          -- A queued action waits here to follow the album to a new id.
+          AND NOT (
+            albums.is_external = 0 AND albums.id IN (
+              SELECT item_id FROM star_sync_queue WHERE item_type = 'album'
+            )
           );
         ''',
         updates: <TableInfo<Table, Object?>>{albumsTable},
