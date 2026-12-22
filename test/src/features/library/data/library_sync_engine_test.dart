@@ -5406,6 +5406,8 @@ void main() {
           [left, album('a', 'Name', ten.sublist(0, 8))],
           likedAlbums: [left.copyWith(songs: const [])],
         );
+        // The relink check after the sync would settle the rows again.
+        api.albumErrors['old'] = const SubsonicConnectionException('down');
         await run(incremental);
         final rows = await database.songIdentityDao.getParentMoves();
         expect({for (final row in rows) row.targetId}, {'a'});
