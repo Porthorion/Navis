@@ -142,7 +142,6 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           "json_extract(value, '\$[$column]') AS target_id "
           'FROM json_each(?)) AS m';
       final old = 's.${kind}_id';
-      final rated = kind == 'album' ? ' OR p.user_rating IS NOT NULL' : '';
       // A song already on record moved again, whatever it is leaving now.
       // CROSS JOIN and the unary + keep the plan on the song_id index; a scan
       // of the evidence per page takes minutes on a large retag.
@@ -156,7 +155,9 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         'DO UPDATE SET target_id = excluded.target_id, '
         // A song row already on the new target was re-pointed by a remap of
         // the target; any other song moved on.
-        'settled = settled AND EXISTS (SELECT 1 FROM songs s '
+        // A row with no destination yet always wakes.
+        "settled = settled AND parent_moves.target_id <> '' "
+        'AND EXISTS (SELECT 1 FROM songs s '
         'WHERE s.id = excluded.song_id '
         'AND s.${kind}_id = excluded.target_id)',
         variables: variables,
@@ -167,13 +168,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         "SELECT '$kind', $old, s.id, m.target_id "
         'FROM $moves CROSS JOIN songs s ON s.id = m.song_id '
         "WHERE m.target_id <> '' AND $old <> m.target_id "
-        "AND $old NOT LIKE 'ext-%' AND $old NOT LIKE 'remote-%' "
-        'AND NOT EXISTS (SELECT 1 FROM ${kind}s p '
-        'WHERE p.id = $old AND p.is_external = 1) '
-        'AND (EXISTS (SELECT 1 FROM ${kind}s p '
-        'WHERE p.id = $old AND (p.starred IS NOT NULL$rated)) '
-        'OR EXISTS (SELECT 1 FROM star_sync_queue q '
-        "WHERE q.item_type = '$kind' AND q.item_id = $old)) "
+        'AND ${_hasSomethingToLose(kind)} '
         'ON CONFLICT (parent_type, old_id, song_id) '
         'DO UPDATE SET target_id = excluded.target_id, settled = 0',
         variables: variables,
@@ -186,6 +181,42 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         "(SELECT json_extract(value, '\$[0]') FROM json_each(?))",
         variables: variables,
         updates: updates,
+      );
+    }
+  }
+
+  /// Whether the `album_id` or `artist_id` of song `s` is a library parent
+  /// that is liked, a rated album, or has a like or rating queued.
+  String _hasSomethingToLose(String kind) {
+    final id = 's.${kind}_id';
+    final rated = kind == 'album' ? ' OR p.user_rating IS NOT NULL' : '';
+    return "$id NOT LIKE 'ext-%' AND $id NOT LIKE 'remote-%' "
+        'AND NOT EXISTS (SELECT 1 FROM ${kind}s p '
+        'WHERE p.id = $id AND p.is_external = 1) '
+        'AND (EXISTS (SELECT 1 FROM ${kind}s p '
+        'WHERE p.id = $id AND (p.starred IS NOT NULL$rated)) '
+        'OR EXISTS (SELECT 1 FROM star_sync_queue q '
+        "WHERE q.item_type = '$kind' AND q.item_id = $id))";
+  }
+
+  /// Keeps which parents [songIds] belonged to before they leave the library;
+  /// call it in the same transaction, before the rows are deleted or detached.
+  /// Where they went is not known yet (`target_id` empty): such a row sleeps,
+  /// and only counts towards the old album's size until the song turns up.
+  Future<void> recordLeavingSongs(Iterable<String> songIds) async {
+    final variables = [
+      Variable<String>(jsonEncode(songIds.toList(growable: false))),
+    ];
+    for (final kind in const ['album', 'artist']) {
+      await customUpdate(
+        'INSERT INTO parent_moves '
+        '(parent_type, old_id, song_id, target_id, settled) '
+        "SELECT '$kind', s.${kind}_id, s.id, '', 1 "
+        'FROM json_each(?) AS j CROSS JOIN songs s ON s.id = j.value '
+        'WHERE s.${kind}_id IS NOT NULL AND ${_hasSomethingToLose(kind)} '
+        'ON CONFLICT (parent_type, old_id, song_id) DO NOTHING',
+        variables: variables,
+        updates: {parentMoveTable},
       );
     }
   }
@@ -282,7 +313,10 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       );
       parent.songs.add(row.read<String>('song_id'));
       if (!row.read<bool>('settled')) parent.active = true;
-      parent.recorded.add(row.read<String>('target_id'));
+      final target = row.read<String>('target_id');
+      // No destination: the song counts as not moved.
+      if (target.isEmpty) continue;
+      parent.recorded.add(target);
       final now = row.readNullable<String>('parent_id');
       if (now != null && now != oldId) {
         parent.current[now] = (parent.current[now] ?? 0) + 1;

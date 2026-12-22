@@ -3803,6 +3803,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final retainedUnavailableIds = <String>[];
     const chunkSize = 500;
     for (final chunk in chunked(ids, chunkSize)) {
+      await attachedDatabase.songIdentityDao.recordLeavingSongs(chunk);
       final caches = await (select(
         cachedTracksTable,
       )..where((table) => table.songId.isIn(chunk))).get();

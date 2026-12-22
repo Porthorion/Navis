@@ -234,6 +234,9 @@ class EntityIdentityReconciler {
       ..shuffle();
     for (final parent in parents) {
       if (!canStart(parent.type)) continue;
+      final confirmId = _confirmId(parent);
+      // No destination on record: nothing to decide.
+      if (confirmId == null) continue;
       // Songs still on the old id prove nothing either way: incremental sync
       // keeps the rows of files the server deleted. Only the server knows.
       final old = await ask(parent.type, parent.oldId);
@@ -254,7 +257,6 @@ class EntityIdentityReconciler {
       }
       // A proxy's 404 reads as "not found" too, so a live replacement has to
       // answer in the same run.
-      final confirmId = _confirmId(parent);
       final next = await ask(parent.type, confirmId);
       if (next == null || !next.found) continue;
       try {
@@ -291,8 +293,8 @@ class EntityIdentityReconciler {
   }
 
   /// The id that must answer before anything is decided.
-  String _confirmId(MovedParent parent) =>
-      parent.current.keys.firstOrNull ?? parent.recorded.first;
+  String? _confirmId(MovedParent parent) =>
+      parent.current.keys.firstOrNull ?? parent.recorded.firstOrNull;
 
   /// Null while there is nothing to decide yet. Otherwise the replacement,
   /// null when the evidence names none. [targetCount] is the song count the
