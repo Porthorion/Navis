@@ -1082,6 +1082,26 @@ void main() {
         expect(await queue(), ['$newId unstar']);
       }, skip: !sqliteAvailable);
 
+      test('of two pending writes the later one wins', () async {
+        await row(oldId, starred: t2, rating: rated ? 5 : null);
+        await row(newId, rating: rated ? 2 : null);
+        await pending(newId, 'unstar', t1);
+        await pending(oldId, 'star', t2);
+        if (rated) {
+          await pending(newId, '2', t1);
+          await pending(oldId, '5', t2);
+        }
+
+        await remap();
+
+        expect(await liked(), isTrue);
+        if (rated) expect(await rating(), 5);
+        expect(
+          await queue(),
+          unorderedEquals(['$newId star', if (rated) '$newId 5']),
+        );
+      }, skip: !sqliteAvailable);
+
       test('a newer journalled write on the new id wins', () async {
         await row(oldId, starred: t1);
         await row(newId);

@@ -10201,7 +10201,7 @@ contract.
   favorites and ratings with local precedence, and record typed aliases.
   Star and rating are decided separately, the same way for songs, albums and
   artists (remote copies excepted). A write on the new ID wins while it is
-  still queued, or when its `library_sync_local_mutations` row is newer than
+  still queued (unless the old ID queued a later one), or when its `library_sync_local_mutations` row is newer than
   everything on the old side (old `starred` time, journal row, queued action);
   the old ID's queued action is then dropped and nothing is carried. Otherwise
   a queued action on the old ID applies to the new row, unlike and rating

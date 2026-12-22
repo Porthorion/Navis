@@ -429,8 +429,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   };
 
   /// Which side's local star and rating writes survive a remap. The canonical
-  /// id's write wins while it is still queued, or when its journal row is newer
-  /// than anything the old id has. Journal rows are restamped at delivery, so a
+  /// id's write wins while it is still queued, unless the old id queued a later
+  /// one, or when its journal row is newer than anything the old id has. Journal rows are restamped at delivery, so a
   /// delivered write counts as of its delivery.
   Future<_AnnotationWrites> _annotationWrites(
     _IdentityKind kind,
@@ -457,6 +457,14 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     final oldPending = <String, String>{};
     for (final operation in const ['star', 'rating']) {
       final rows = queued.where((row) => row.operation == operation);
+      final newQueued = latest([
+        for (final row in rows)
+          if (row.itemId == canonicalId) row.queuedAt,
+      ]);
+      final oldQueued = latest([
+        for (final row in rows)
+          if (row.itemId == oldId) row.queuedAt,
+      ]);
       final newJournal = latest([
         for (final row in journal)
           if (row.operation == operation && row.entityId == canonicalId)
@@ -467,16 +475,17 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         for (final row in journal)
           if (row.operation == operation && row.entityId == oldId)
             row.createdAt,
-        for (final row in rows)
-          if (row.itemId == oldId) row.queuedAt,
+        oldQueued,
       ]);
-      if (rows.any((row) => row.itemId == canonicalId) ||
-          (newJournal != null &&
-              (oldWrite == null || newJournal.isAfter(oldWrite)))) {
+      final keep = newQueued != null
+          ? oldQueued == null || !oldQueued.isAfter(newQueued)
+          : newJournal != null &&
+                (oldWrite == null || newJournal.isAfter(oldWrite));
+      if (keep) {
         keepNew.add(operation);
       } else {
         for (final row in rows) {
-          oldPending[operation] = row.action;
+          if (row.itemId == oldId) oldPending[operation] = row.action;
         }
       }
     }
@@ -557,11 +566,13 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
               canonicalId,
               oldStarred: old?.readNullable<DateTime>('starred'),
             );
-      for (final operation in writes.keepNew) {
+      // The losing side's queued action is dropped, so one row stays per field.
+      for (final operation in {...writes.keepNew, ...writes.oldPending.keys}) {
+        final loser = writes.keepNew.contains(operation) ? oldId : canonicalId;
         await (delete(starSyncQueueTable)..where(
               (t) =>
                   t.itemType.equals(kind.name) &
-                  t.itemId.equals(oldId) &
+                  t.itemId.equals(loser) &
                   t.operation.equals(operation),
             ))
             .go();
