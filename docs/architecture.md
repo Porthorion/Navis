@@ -9804,7 +9804,7 @@ collaborators does not read locale settings or open the database for localizatio
    or no budget keeps the like; after a full sync a deleted one is listed in
    Unavailable Items and no longer asked about. External ids, and a parent whose
    songs went to an id the server lists as starred, clear without asking; song
-   likes are not checked. A run asks at most 20 and starts none after 10 s, within
+   likes are not checked. A run asks at most 20 and starts none after 10 s or with under 5 s left of the run, within
    its request and album budgets; those kept go to the back of the queue, and a lost connection ends
    the checks.
 8. Search and discovery metadata stays provisional. Canonical hydration uses

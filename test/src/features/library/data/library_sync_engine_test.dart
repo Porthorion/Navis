@@ -4458,7 +4458,7 @@ void main() {
           maxResponseBytes: null,
           maxTotalBytes: null,
           maxConcurrency: 1,
-          maxDuration: const Duration(seconds: 2),
+          maxDuration: const Duration(seconds: 6),
           canRequest: () => true,
           onStop: engine.cancelSync,
         );
@@ -5171,6 +5171,47 @@ void main() {
         expect((await running).status, LibrarySyncStatus.cancelled);
       });
 
+      test('slow checks near the deadline never stop the run', () async {
+        await saveSession();
+        List<Album> four(String prefix, {bool liked = false}) => [
+          for (var i = 0; i < 4; i++)
+            album('$prefix$i', 'Q$i', ['q$i-1', 'q$i-2'], liked: liked),
+        ];
+        final olds = four('o', liked: true);
+        server(
+          olds,
+          likedAlbums: [for (final a in olds) a.copyWith(songs: const [])],
+        );
+        await run(fullRepair);
+        server(four('n'), gone: {for (final a in olds) a.id});
+        final start = DateTime.now();
+        // The clock counts this run's calls only.
+        api.calls.clear();
+        // Every check of an old id takes six seconds of the scope's clock.
+        final scope = SyncRequestScope(
+          allowedEndpoints: budget().allowedEndpoints,
+          maxRequests: 1000,
+          maxNewestPages: 0,
+          maxAlbumHydrations: 0,
+          maxResponseBytes: null,
+          maxTotalBytes: null,
+          maxConcurrency: 1,
+          maxDuration: const Duration(seconds: 20),
+          canRequest: () => true,
+          onStop: engine.cancelSync,
+          now: () => start.add(
+            Duration(
+              seconds:
+                  6 * api.calls.where((c) => c.startsWith('getAlbum:o')).length,
+            ),
+          ),
+        );
+        final state = await scope.run(() => run(incremental));
+        expect(scope.stopped, isNull);
+        expect(state.status, LibrarySyncStatus.succeeded);
+        expect(await relinks(), hasLength(2));
+      });
+
       group('before a second absence clears an album or artist like', () {
         const starredTarget = LibrarySyncTarget.starred();
 
@@ -5494,7 +5535,7 @@ void main() {
           await starred();
           final gate = api.albumGates[ids[1]] = Completer<void>();
           api.albumErrors[ids[1]] = const SyncCancelledException();
-          final scope = budget(time: const Duration(seconds: 1));
+          final scope = budget(time: const Duration(seconds: 6));
           final running = scope.run(
             () => engine.executeSyncPlan(
               syncPlanForTest(
@@ -5563,6 +5604,25 @@ void main() {
             expect(asked(), hasLength(1));
           });
         }
+
+        test('a starred check that starts late asks nothing', () async {
+          await seed();
+          api.starredContent = const StarredContent();
+          await starred();
+          api.calls.clear();
+          final scope = budget(time: const Duration(seconds: 4));
+          await scope.run(
+            () => engine.executeSyncPlan(
+              syncPlanForTest(
+                LibrarySyncPlanKind.targetedHydration,
+                target: starredTarget,
+              ),
+            ),
+          );
+          expect(scope.stopped, isNull);
+          expect(asked(), isEmpty);
+          expect(await albumLiked('old'), isTrue);
+        });
 
         test('checks leave the hydration budget alone', () async {
           await unlikedElsewhere(6);

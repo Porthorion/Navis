@@ -1991,6 +1991,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
   }
 
+  /// A check started closer to the deadline than this can run into it and end
+  /// the whole run as `timeBudget`.
+  static const _minCheckTimeLeft = Duration(seconds: 5);
+
   /// Whether the run's budget still allows [checks] detail requests for a
   /// [type]; asking past it would stop the whole run.
   bool _canCheckParent(String type, int checks) {
@@ -2000,6 +2004,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final bytes = scope.maxTotalBytes;
     if (scope.stopped != null ||
         !scope.canRequest() ||
+        scope.timeLeft < _minCheckTimeLeft ||
         !scope.allowedEndpoints.contains(endpoint) ||
         (bytes != null && scope.byteCount >= bytes)) {
       return false;
