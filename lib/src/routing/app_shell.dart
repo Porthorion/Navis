@@ -3125,13 +3125,27 @@ class _AppShellState extends ConsumerState<AppShell>
                                   collapsedCard: mergedObject
                                       ? MiniDockCard(
                                           radius: dockCardRadius,
-                                          child: Stack(
-                                            children: mergedDockSeparation(
-                                              Theme.of(context).colorScheme,
-                                              separation: playerSeparation,
-                                              radius: dockCardRadius,
-                                              playerRow:
-                                                  dockGeometry.slotHeight,
+                                          // The page's card under it casts it.
+                                          shadow: false,
+                                          child: ListenableBuilder(
+                                            listenable: Listenable.merge(
+                                              <Listenable>[
+                                                _dockPresence,
+                                                _navHide,
+                                              ],
+                                            ),
+                                            builder: (context, _) => Stack(
+                                              children: mergedDockSeparation(
+                                                Theme.of(context).colorScheme,
+                                                separation: playerSeparation,
+                                                radius: dockCardRadius,
+                                                playerRow:
+                                                    dockGeometry.slotHeight,
+                                                both: math.min(
+                                                  _dockPresence.value,
+                                                  1 - _navHide.value,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         )

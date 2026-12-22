@@ -1018,6 +1018,38 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('the card fades with the mini player over the tail', (
+      tester,
+    ) async {
+      final rig = await pumpRig(tester, card: const SizedBox(key: Key('card')));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('mini-player'))),
+      );
+      addTearDown(gesture.up);
+      double opacity() => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byKey(const Key('card')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+      await gesture.moveBy(const Offset(0, -60));
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      expect(rig.progress.value, inExclusiveRange(0.01, 0.14));
+      expect(
+        opacity(),
+        closeTo(1 - rig.progress.value / ExpandablePlayerSheet.edgeFade, 1e-6),
+      );
+      await gesture.moveBy(const Offset(0, -300));
+      await tester.pump();
+      expect(rig.progress.value, greaterThan(ExpandablePlayerSheet.edgeFade));
+      expect(opacity(), 0);
+    });
+
     testWidgets('the panel keeps taking taps below its closing window', (
       tester,
     ) async {

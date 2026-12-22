@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/home/presentation/home_screen.dart';
 
 import '../../helpers/dock_shell_harness.dart';
 
@@ -165,6 +166,90 @@ void main() {
       await _dismiss(t, container, 'back');
     });
   }
+
+  for (final theme in <String>['light', 'dark']) {
+    testDockApp('$theme: the object casts one shadow as it lifts', (t) async {
+      debugDisableShadows = false;
+      try {
+        final container = await pumpDockShell(
+          t,
+          _phone,
+          padding: gesture,
+          themeMode: theme,
+        );
+        final card = t.getRect(
+          find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics')),
+        );
+        final object = card.expandToInclude(
+          t.getRect(find.byType(NavigationBar)),
+        );
+        final rest = await _shot(t);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await t.pump();
+        for (var i = 0; i < 5 && _progress(t) == 0; i++) {
+          await t.pump(const Duration(milliseconds: 1));
+        }
+        expect(_progress(t), inExclusiveRange(0, 0.05));
+        final open = await _shot(t);
+        final outer = object.inflate(12);
+        final inner = object.inflate(1);
+        var changed = 0;
+        for (var y = outer.top.toInt(); y < outer.bottom.toInt(); y++) {
+          for (var x = outer.left.toInt(); x < outer.right.toInt(); x++) {
+            if (inner.contains(Offset(x + 0.5, y + 0.5))) continue;
+            final i = (y * _phone.width.toInt() + x) * 4;
+            if ((rest[i] - open[i]).abs() > 2 ||
+                (rest[i + 1] - open[i + 1]).abs() > 2 ||
+                (rest[i + 2] - open[i + 2]).abs() > 2) {
+              changed++;
+            }
+          }
+        }
+        expect(changed, 0);
+      } finally {
+        debugDisableShadows = true;
+      }
+    });
+  }
+
+  testDockApp('a hidden bar shows no divider as the sheet lifts', (t) async {
+    final container = await pumpDockShell(
+      t,
+      _phone,
+      padding: gesture,
+      separation: 'divider',
+      hideOnScroll: true,
+    );
+    Navigator.of(t.element(find.byType(HomeScreen).first)).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: ListView(
+            children: <Widget>[
+              for (var i = 0; i < 40; i++) ListTile(title: Text('row $i')),
+            ],
+          ),
+        ),
+      ),
+    );
+    await settleDock(t, 6);
+    await t.drag(find.byType(ListView).last, const Offset(0, -300));
+    await settleDock(t, 6);
+    final divider = find.byKey(const ValueKey<String>('mergedDockDivider'));
+    expect(divider, findsNothing);
+    final g = await t.startGesture(
+      t.getCenter(
+        find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics')),
+      ),
+    );
+    await g.moveBy(const Offset(0, -40));
+    await g.moveBy(const Offset(0, 20));
+    await t.pump();
+    expect(_progress(t), greaterThan(0));
+    expect(divider, findsNothing);
+    await g.up();
+    await settleDock(t);
+    expect(container.read(playerSheetExpandedProvider), isFalse);
+  });
 
   testDockApp('nothing beside or below the object changes while closing', (
     t,

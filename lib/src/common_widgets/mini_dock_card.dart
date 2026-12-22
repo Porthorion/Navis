@@ -147,6 +147,7 @@ class MiniDockCard extends StatelessWidget {
     required this.radius,
     required this.child,
     this.flat = false,
+    this.shadow = true,
     super.key,
   });
 
@@ -156,6 +157,9 @@ class MiniDockCard extends StatelessWidget {
   /// The Docked page block: full width, no corners, no shadow, the strip's
   /// fill and a hairline on top ([dockedStripFill]).
   final bool flat;
+
+  /// Off for a copy laid over an already raised card: two shadows would add up.
+  final bool shadow;
 
   @override
   Widget build(BuildContext context) {
@@ -183,7 +187,7 @@ class MiniDockCard extends StatelessWidget {
     }
     return Material(
       color: miniDockFill(context),
-      elevation: oled || style.flatSurfaces ? 0 : 3,
+      elevation: !shadow || oled || style.flatSurfaces ? 0 : 3,
       shadowColor: cs.shadow,
       shape: RoundedRectangleBorder(
         borderRadius: shape,
