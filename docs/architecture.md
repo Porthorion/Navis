@@ -8376,8 +8376,9 @@ contract.
   retains (downloads of a rebuilt album) get a second pass in the same
   promotion, after the stale-song loop and before album/artist relinking, so
   they are relinked by the promoting sync rather than the next one. `remapSongIdentity` merges user state
-  with local precedence (a carried like keeps its original timestamp and is
-  re-queued to the server through `star_sync_queue`), transfers absence
+  with local precedence (a carried like keeps its original timestamp; a carried
+  like or rating is queued for the server through `star_sync_queue`; see
+  "Album/artist relinking" for which write wins), transfers absence
   evidence and local mutation journals. If the canonical song already has a
   download-queue entry, remapping discards the old identity’s queue entries and
   keeps the canonical entry intact; otherwise it moves the old entries. The
@@ -8426,6 +8427,26 @@ contract.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries, absence evidence, and local mutations, merge
   favorites and ratings with local precedence, and record typed aliases.
+  Star and rating are decided separately, the same way for songs, albums and
+  artists (remote copies excepted). A write on the new ID wins while it is
+  still queued (unless the old ID queued a later one; on a same-second tie
+  the higher queue row ID is later), or when its `library_sync_local_mutations` row is newer than
+  everything on the old side (old `starred` time, journal row, queued action);
+  the old ID's queued action is then dropped and nothing is carried. Otherwise
+  a queued action on the old ID applies to the new row, unlike and rating
+  removal included. Otherwise a value already on the new row stays, and a
+  carried like or rating is queued for the server.
+  A carried value is not a user write: it is queued with the old side's own
+  time (the like's `starred` date; the rating's journal time, else the Unix
+  epoch), writes no journal row and gets a negative queue row ID, so it loses
+  ties and never replaces a rating already on a later target. Queued actions
+  that move are re-inserted with new row IDs and fresh retry state, so the
+  acknowledgement of a send still in flight for the old ID cannot delete them.
+  Journal rows are restamped at delivery, so a delivered write counts as of
+  its delivery time. Two known limits follow: an older action delivered late
+  can beat a newer one still queued on the other ID, and an old-ID change that
+  was already delivered can lose to a stale value the new row got from an
+  earlier snapshot.
   After an album remap, a library album that received remote copies (external
   provisional songs) is marked pending hydration so the targeted hydration
   drain and song identity pass remove copies the sync could not match (#707).

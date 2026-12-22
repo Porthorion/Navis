@@ -198,6 +198,16 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.5.5',
+    entries: [
+      ChangelogEntry(
+        'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.4',
     summary:
         'Navis 1.5.4 adds a Downloaded page in the Library, finds artists by '

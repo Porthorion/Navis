@@ -414,4 +414,28 @@ void main() {
       ]);
     }, skip: !sqliteAvailable);
   });
+
+  test('a carried row id is never reused by a later one', () async {
+    final database = NavisDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final dao = database.starSyncDao;
+    Future<void> carry(String id) => dao.queueAction(
+      itemId: id,
+      itemType: 'song',
+      operation: 'star',
+      action: 'star',
+      carried: true,
+    );
+
+    await carry('a');
+    final first = (await dao.getPendingActions()).single.id;
+    await dao.queueStarAction(itemId: 'a', itemType: 'song', action: 'star');
+    await carry('b');
+    // A late acknowledgement of the replaced row.
+    await dao.removeAction(first);
+
+    final left = await dao.getPendingActions();
+    expect(left.map((row) => row.itemId), unorderedEquals(['a', 'b']));
+    expect(left.firstWhere((row) => row.itemId == 'b').id, isNot(first));
+  });
 }
