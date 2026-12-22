@@ -1489,6 +1489,7 @@ class SyncDiagnosticsServer {
           'lyricWhileSeeking': settings?.lyricWhileSeeking ?? true,
           'lyricFollowSeeking': settings?.lyricFollowSeeking ?? true,
           'largeSeekTime': settings?.largeSeekTime ?? true,
+          'androidAutoLayout': settings?.androidAutoLayout,
           'backgroundSyncUnmeteredOnly':
               settings?.backgroundSyncUnmeteredOnly ?? true,
           'listenBrainzTokenValid': settings?.listenBrainzTokenValid ?? false,

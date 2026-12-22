@@ -27,6 +27,7 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
@@ -496,6 +497,9 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
   SettingsPage.interface => [
     _case(page.name, page.location, (f) => InterfaceSettingsScreen(focus: f)),
   ],
+  SettingsPage.androidAuto => [
+    _case(page.name, page.location, (f) => AndroidAutoSettingsScreen(focus: f)),
+  ],
   SettingsPage.haptics => [
     _case(page.name, page.location, (f) => HapticsSettingsScreen(focus: f)),
   ],
@@ -656,6 +660,7 @@ void main() {
             phoneNav: !page.desktop,
             playerMerge: !page.desktop,
             desktop: page.desktop,
+            android: !page.desktop,
           ),
     );
     testWidgets('${page.name}: items mount and controls are covered', (

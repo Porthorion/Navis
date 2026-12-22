@@ -26,6 +26,7 @@ import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/match_flow_dao.dart';
 import 'package:navis/src/database/daos/playlist_dao.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/daos/star_sync_dao.dart';
@@ -119,6 +120,7 @@ class NavisAudioHandler extends BaseAudioHandler
         QueueBatchEditor {
   new({
     required this._libraryDao,
+    AppSettingsDao? appSettingsDao,
     required this._playlistDao,
     required this._playQueueDao,
     required this._matchFlowDao,
@@ -232,7 +234,15 @@ class NavisAudioHandler extends BaseAudioHandler
       readApiClient: _readApiClient,
       readDownloadedSongIds: _rollingCacheManager.getPermanentlyCachedSongIds,
       readPlaylistViewer: _readPlaylistViewer,
+      readLayout: appSettingsDao == null
+          ? null
+          : () async => (await appSettingsDao.getSettings())?.androidAutoLayout,
     );
+    if (appSettingsDao != null) {
+      _androidAutoBrowseNotifier.followLayout(
+        appSettingsDao.watchSettings().map((row) => row?.androidAutoLayout),
+      );
+    }
   }
 
   final PlaybackAdjustmentCapabilities? _adjustmentCapabilities;

@@ -171,6 +171,7 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     double desktopPlaybackVolume = defaultDesktopPlaybackVolume,
     double desktopLastAudibleVolume = defaultDesktopPlaybackVolume,
     String? libraryPageOrder,
+    String? androidAutoLayout,
     String desktopNavbarStyle = 'compact',
     bool desktopNavbarAutohide = false,
     bool queueEndStartAgain = true,
@@ -240,6 +241,7 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         desktopPlaybackVolume: Value(desktopPlaybackVolume),
         desktopLastAudibleVolume: Value(desktopLastAudibleVolume),
         libraryPageOrder: Value(libraryPageOrder),
+        androidAutoLayout: Value(androidAutoLayout),
         desktopNavbarStyle: Value(desktopNavbarStyle),
         desktopNavbarAutohide: Value(desktopNavbarAutohide),
         queueEndStartAgain: Value(queueEndStartAgain),
@@ -1323,6 +1325,19 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     return _writeSettings(
       AppSettingsTableCompanion(libraryPageOrder: Value(json)),
     );
+  }
+
+  /// Applies [change] to the stored Android Auto layout JSON (null = default)
+  /// in one transaction, so two quick taps cannot lose one.
+  Future<void> updateAndroidAutoLayout(
+    String? Function(String? current) change,
+  ) {
+    return transaction(() async {
+      final current = (await getSettings())?.androidAutoLayout;
+      await _writeSettings(
+        AppSettingsTableCompanion(androidAutoLayout: Value(change(current))),
+      );
+    });
   }
 
   /// Targeted update for desktop navigation sidebar style.

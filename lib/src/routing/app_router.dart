@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
@@ -33,6 +35,7 @@ import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/notifications_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
@@ -167,6 +170,9 @@ class _IosRoute<T> extends PageRoute<T> with CupertinoRouteTransitionMixin<T> {
 /// Desktop-only Settings pages are not reachable on phones and tablets.
 String? _desktopOnlyRedirect(BuildContext context, GoRouterState state) =>
     isDesktopRuntime ? null : AppRoutes.settings;
+
+String? _androidOnlyRedirect(BuildContext context, GoRouterState state) =>
+    defaultTargetPlatform == TargetPlatform.android ? null : AppRoutes.settings;
 
 /// Haptics settings are not reachable on desktop, where haptics are silent.
 String? _mobileOnlyRedirect(BuildContext context, GoRouterState state) =>
@@ -716,6 +722,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         focusOpt: _settingsOpt(state),
                       ),
                     ),
+                    routes: [
+                      GoRoute(
+                        path: AppRoutes.androidAutoSegment,
+                        redirect: _androidOnlyRedirect,
+                        pageBuilder: (context, state) => buildSlideFadePage(
+                          context: context,
+                          key: state.pageKey,
+                          child: AndroidAutoSettingsScreen(
+                            focus: _settingsFocus(state),
+                            focusOpt: _settingsOpt(state),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   GoRoute(
                     path: AppRoutes.settingsAboutSegment,

@@ -91,6 +91,7 @@ class SettingsRepository {
         settings.desktopLastAudibleVolume,
       ),
       libraryPageOrder: _encodeStringList(settings.libraryPageOrder),
+      androidAutoLayout: settings.androidAutoLayout,
       desktopNavbarStyle: settings.desktopNavbarStyle,
       desktopNavbarAutohide: settings.desktopNavbarAutohide,
       queueEndStartAgain: settings.queueEndStartAgain,
@@ -503,6 +504,7 @@ class SettingsRepository {
       homeSectionOrder: _decodeStringList(row.homeSectionOrder),
       homeSectionsHidden: _decodeStringList(row.homeSectionsHidden),
       libraryPageOrder: _decodeStringList(row.libraryPageOrder),
+      androidAutoLayout: row.androidAutoLayout,
       desktopNavbarStyle: row.desktopNavbarStyle,
       desktopNavbarAutohide: row.desktopNavbarAutohide,
       nowPlayingLayout: _choice(

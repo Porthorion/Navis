@@ -2232,6 +2232,18 @@ class $AppSettingsTableTable extends AppSettingsTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _androidAutoLayoutMeta = const VerificationMeta(
+    'androidAutoLayout',
+  );
+  @override
+  late final GeneratedColumn<String> androidAutoLayout =
+      GeneratedColumn<String>(
+        'android_auto_layout',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _desktopNavbarStyleMeta =
       const VerificationMeta('desktopNavbarStyle');
   @override
@@ -2977,6 +2989,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     homeSectionOrder,
     homeSectionsHidden,
     libraryPageOrder,
+    androidAutoLayout,
     desktopNavbarStyle,
     desktopNavbarAutohide,
     tabletMediumSidebar,
@@ -4010,6 +4023,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('android_auto_layout')) {
+      context.handle(
+        _androidAutoLayoutMeta,
+        androidAutoLayout.isAcceptableOrUnknown(
+          data['android_auto_layout']!,
+          _androidAutoLayoutMeta,
+        ),
+      );
+    }
     if (data.containsKey('desktop_navbar_style')) {
       context.handle(
         _desktopNavbarStyleMeta,
@@ -4894,6 +4916,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}library_page_order'],
       ),
+      androidAutoLayout: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}android_auto_layout'],
+      ),
       desktopNavbarStyle: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}desktop_navbar_style'],
@@ -5397,6 +5423,9 @@ class AppSettingsTableData extends DataClass
   /// JSON-encoded ordered list of library page IDs. Null = default order.
   final String? libraryPageOrder;
 
+  /// JSON of the Android Auto tab order and hidden ids; null = default.
+  final String? androidAutoLayout;
+
   /// Desktop navigation style: 'compact' (shown as Default), 'comfortable'
   /// (shown as Large) or 'icons'. Default 'compact'.
   final String desktopNavbarStyle;
@@ -5697,6 +5726,7 @@ class AppSettingsTableData extends DataClass
     this.homeSectionOrder,
     this.homeSectionsHidden,
     this.libraryPageOrder,
+    this.androidAutoLayout,
     required this.desktopNavbarStyle,
     required this.desktopNavbarAutohide,
     required this.tabletMediumSidebar,
@@ -5929,6 +5959,9 @@ class AppSettingsTableData extends DataClass
     }
     if (!nullToAbsent || libraryPageOrder != null) {
       map['library_page_order'] = Variable<String>(libraryPageOrder);
+    }
+    if (!nullToAbsent || androidAutoLayout != null) {
+      map['android_auto_layout'] = Variable<String>(androidAutoLayout);
     }
     map['desktop_navbar_style'] = Variable<String>(desktopNavbarStyle);
     map['desktop_navbar_autohide'] = Variable<bool>(desktopNavbarAutohide);
@@ -6164,6 +6197,9 @@ class AppSettingsTableData extends DataClass
       libraryPageOrder: libraryPageOrder == null && nullToAbsent
           ? const Value.absent()
           : Value(libraryPageOrder),
+      androidAutoLayout: androidAutoLayout == null && nullToAbsent
+          ? const Value.absent()
+          : Value(androidAutoLayout),
       desktopNavbarStyle: Value(desktopNavbarStyle),
       desktopNavbarAutohide: Value(desktopNavbarAutohide),
       tabletMediumSidebar: Value(tabletMediumSidebar),
@@ -6436,6 +6472,9 @@ class AppSettingsTableData extends DataClass
         json['homeSectionsHidden'],
       ),
       libraryPageOrder: serializer.fromJson<String?>(json['libraryPageOrder']),
+      androidAutoLayout: serializer.fromJson<String?>(
+        json['androidAutoLayout'],
+      ),
       desktopNavbarStyle: serializer.fromJson<String>(
         json['desktopNavbarStyle'],
       ),
@@ -6699,6 +6738,7 @@ class AppSettingsTableData extends DataClass
       'homeSectionOrder': serializer.toJson<String?>(homeSectionOrder),
       'homeSectionsHidden': serializer.toJson<String?>(homeSectionsHidden),
       'libraryPageOrder': serializer.toJson<String?>(libraryPageOrder),
+      'androidAutoLayout': serializer.toJson<String?>(androidAutoLayout),
       'desktopNavbarStyle': serializer.toJson<String>(desktopNavbarStyle),
       'desktopNavbarAutohide': serializer.toJson<bool>(desktopNavbarAutohide),
       'tabletMediumSidebar': serializer.toJson<bool>(tabletMediumSidebar),
@@ -6880,6 +6920,7 @@ class AppSettingsTableData extends DataClass
     Value<String?> homeSectionOrder = const Value.absent(),
     Value<String?> homeSectionsHidden = const Value.absent(),
     Value<String?> libraryPageOrder = const Value.absent(),
+    Value<String?> androidAutoLayout = const Value.absent(),
     String? desktopNavbarStyle,
     bool? desktopNavbarAutohide,
     bool? tabletMediumSidebar,
@@ -7098,6 +7139,9 @@ class AppSettingsTableData extends DataClass
     libraryPageOrder: libraryPageOrder.present
         ? libraryPageOrder.value
         : this.libraryPageOrder,
+    androidAutoLayout: androidAutoLayout.present
+        ? androidAutoLayout.value
+        : this.androidAutoLayout,
     desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
     desktopNavbarAutohide: desktopNavbarAutohide ?? this.desktopNavbarAutohide,
     tabletMediumSidebar: tabletMediumSidebar ?? this.tabletMediumSidebar,
@@ -7496,6 +7540,9 @@ class AppSettingsTableData extends DataClass
       libraryPageOrder: data.libraryPageOrder.present
           ? data.libraryPageOrder.value
           : this.libraryPageOrder,
+      androidAutoLayout: data.androidAutoLayout.present
+          ? data.androidAutoLayout.value
+          : this.androidAutoLayout,
       desktopNavbarStyle: data.desktopNavbarStyle.present
           ? data.desktopNavbarStyle.value
           : this.desktopNavbarStyle,
@@ -7763,6 +7810,7 @@ class AppSettingsTableData extends DataClass
           ..write('homeSectionOrder: $homeSectionOrder, ')
           ..write('homeSectionsHidden: $homeSectionsHidden, ')
           ..write('libraryPageOrder: $libraryPageOrder, ')
+          ..write('androidAutoLayout: $androidAutoLayout, ')
           ..write('desktopNavbarStyle: $desktopNavbarStyle, ')
           ..write('desktopNavbarAutohide: $desktopNavbarAutohide, ')
           ..write('tabletMediumSidebar: $tabletMediumSidebar, ')
@@ -7930,6 +7978,7 @@ class AppSettingsTableData extends DataClass
     homeSectionOrder,
     homeSectionsHidden,
     libraryPageOrder,
+    androidAutoLayout,
     desktopNavbarStyle,
     desktopNavbarAutohide,
     tabletMediumSidebar,
@@ -8100,6 +8149,7 @@ class AppSettingsTableData extends DataClass
           other.homeSectionOrder == this.homeSectionOrder &&
           other.homeSectionsHidden == this.homeSectionsHidden &&
           other.libraryPageOrder == this.libraryPageOrder &&
+          other.androidAutoLayout == this.androidAutoLayout &&
           other.desktopNavbarStyle == this.desktopNavbarStyle &&
           other.desktopNavbarAutohide == this.desktopNavbarAutohide &&
           other.tabletMediumSidebar == this.tabletMediumSidebar &&
@@ -8265,6 +8315,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String?> homeSectionOrder;
   final Value<String?> homeSectionsHidden;
   final Value<String?> libraryPageOrder;
+  final Value<String?> androidAutoLayout;
   final Value<String> desktopNavbarStyle;
   final Value<bool> desktopNavbarAutohide;
   final Value<bool> tabletMediumSidebar;
@@ -8425,6 +8476,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.homeSectionOrder = const Value.absent(),
     this.homeSectionsHidden = const Value.absent(),
     this.libraryPageOrder = const Value.absent(),
+    this.androidAutoLayout = const Value.absent(),
     this.desktopNavbarStyle = const Value.absent(),
     this.desktopNavbarAutohide = const Value.absent(),
     this.tabletMediumSidebar = const Value.absent(),
@@ -8586,6 +8638,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.homeSectionOrder = const Value.absent(),
     this.homeSectionsHidden = const Value.absent(),
     this.libraryPageOrder = const Value.absent(),
+    this.androidAutoLayout = const Value.absent(),
     this.desktopNavbarStyle = const Value.absent(),
     this.desktopNavbarAutohide = const Value.absent(),
     this.tabletMediumSidebar = const Value.absent(),
@@ -8747,6 +8800,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? homeSectionOrder,
     Expression<String>? homeSectionsHidden,
     Expression<String>? libraryPageOrder,
+    Expression<String>? androidAutoLayout,
     Expression<String>? desktopNavbarStyle,
     Expression<bool>? desktopNavbarAutohide,
     Expression<bool>? tabletMediumSidebar,
@@ -8960,6 +9014,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (homeSectionsHidden != null)
         'home_sections_hidden': homeSectionsHidden,
       if (libraryPageOrder != null) 'library_page_order': libraryPageOrder,
+      if (androidAutoLayout != null) 'android_auto_layout': androidAutoLayout,
       if (desktopNavbarStyle != null)
         'desktop_navbar_style': desktopNavbarStyle,
       if (desktopNavbarAutohide != null)
@@ -9153,6 +9208,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String?>? homeSectionOrder,
     Value<String?>? homeSectionsHidden,
     Value<String?>? libraryPageOrder,
+    Value<String?>? androidAutoLayout,
     Value<String>? desktopNavbarStyle,
     Value<bool>? desktopNavbarAutohide,
     Value<bool>? tabletMediumSidebar,
@@ -9341,6 +9397,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       homeSectionOrder: homeSectionOrder ?? this.homeSectionOrder,
       homeSectionsHidden: homeSectionsHidden ?? this.homeSectionsHidden,
       libraryPageOrder: libraryPageOrder ?? this.libraryPageOrder,
+      androidAutoLayout: androidAutoLayout ?? this.androidAutoLayout,
       desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
       desktopNavbarAutohide:
           desktopNavbarAutohide ?? this.desktopNavbarAutohide,
@@ -9810,6 +9867,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (libraryPageOrder.present) {
       map['library_page_order'] = Variable<String>(libraryPageOrder.value);
     }
+    if (androidAutoLayout.present) {
+      map['android_auto_layout'] = Variable<String>(androidAutoLayout.value);
+    }
     if (desktopNavbarStyle.present) {
       map['desktop_navbar_style'] = Variable<String>(desktopNavbarStyle.value);
     }
@@ -10125,6 +10185,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('homeSectionOrder: $homeSectionOrder, ')
           ..write('homeSectionsHidden: $homeSectionsHidden, ')
           ..write('libraryPageOrder: $libraryPageOrder, ')
+          ..write('androidAutoLayout: $androidAutoLayout, ')
           ..write('desktopNavbarStyle: $desktopNavbarStyle, ')
           ..write('desktopNavbarAutohide: $desktopNavbarAutohide, ')
           ..write('tabletMediumSidebar: $tabletMediumSidebar, ')
@@ -40559,6 +40620,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String?> homeSectionOrder,
       Value<String?> homeSectionsHidden,
       Value<String?> libraryPageOrder,
+      Value<String?> androidAutoLayout,
       Value<String> desktopNavbarStyle,
       Value<bool> desktopNavbarAutohide,
       Value<bool> tabletMediumSidebar,
@@ -40721,6 +40783,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String?> homeSectionOrder,
       Value<String?> homeSectionsHidden,
       Value<String?> libraryPageOrder,
+      Value<String?> androidAutoLayout,
       Value<String> desktopNavbarStyle,
       Value<bool> desktopNavbarAutohide,
       Value<bool> tabletMediumSidebar,
@@ -41334,6 +41397,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get libraryPageOrder => $composableBuilder(
     column: $table.libraryPageOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get androidAutoLayout => $composableBuilder(
+    column: $table.androidAutoLayout,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -42145,6 +42213,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get androidAutoLayout => $composableBuilder(
+    column: $table.androidAutoLayout,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get desktopNavbarStyle => $composableBuilder(
     column: $table.desktopNavbarStyle,
     builder: (column) => ColumnOrderings(column),
@@ -42943,6 +43016,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get androidAutoLayout => $composableBuilder(
+    column: $table.androidAutoLayout,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get desktopNavbarStyle => $composableBuilder(
     column: $table.desktopNavbarStyle,
     builder: (column) => column,
@@ -43334,6 +43412,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> homeSectionOrder = const Value.absent(),
                 Value<String?> homeSectionsHidden = const Value.absent(),
                 Value<String?> libraryPageOrder = const Value.absent(),
+                Value<String?> androidAutoLayout = const Value.absent(),
                 Value<String> desktopNavbarStyle = const Value.absent(),
                 Value<bool> desktopNavbarAutohide = const Value.absent(),
                 Value<bool> tabletMediumSidebar = const Value.absent(),
@@ -43498,6 +43577,7 @@ class $$AppSettingsTableTableTableManager
                 homeSectionOrder: homeSectionOrder,
                 homeSectionsHidden: homeSectionsHidden,
                 libraryPageOrder: libraryPageOrder,
+                androidAutoLayout: androidAutoLayout,
                 desktopNavbarStyle: desktopNavbarStyle,
                 desktopNavbarAutohide: desktopNavbarAutohide,
                 tabletMediumSidebar: tabletMediumSidebar,
@@ -43664,6 +43744,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> homeSectionOrder = const Value.absent(),
                 Value<String?> homeSectionsHidden = const Value.absent(),
                 Value<String?> libraryPageOrder = const Value.absent(),
+                Value<String?> androidAutoLayout = const Value.absent(),
                 Value<String> desktopNavbarStyle = const Value.absent(),
                 Value<bool> desktopNavbarAutohide = const Value.absent(),
                 Value<bool> tabletMediumSidebar = const Value.absent(),
@@ -43828,6 +43909,7 @@ class $$AppSettingsTableTableTableManager
                 homeSectionOrder: homeSectionOrder,
                 homeSectionsHidden: homeSectionsHidden,
                 libraryPageOrder: libraryPageOrder,
+                androidAutoLayout: androidAutoLayout,
                 desktopNavbarStyle: desktopNavbarStyle,
                 desktopNavbarAutohide: desktopNavbarAutohide,
                 tabletMediumSidebar: tabletMediumSidebar,

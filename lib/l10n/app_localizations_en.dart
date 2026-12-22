@@ -754,6 +754,70 @@ class AppLocalizationsEn extends AppLocalizations {
       'progress ring edge line fill cover position bar mini player ring around play cover ring edge line';
 
   @override
+  String get settingsAndroidAutoTitle => 'Android Auto';
+
+  @override
+  String get settingsAndroidAutoSubtitle => 'Choose Tabs and Rows in the Car';
+
+  @override
+  String get settingsSearchKeywordsAndroidAuto =>
+      'android auto car tabs rows reorder hide show driving';
+
+  @override
+  String get androidAutoTabsHeading => 'Tabs';
+
+  @override
+  String get androidAutoTabLiked => 'Liked';
+
+  @override
+  String get androidAutoTabRecent => 'Recent';
+
+  @override
+  String get androidAutoTabPlaylists => 'Playlists';
+
+  @override
+  String get androidAutoTabLibrary => 'Library';
+
+  @override
+  String get androidAutoRowShuffleLiked => 'Shuffle Liked';
+
+  @override
+  String get androidAutoRowInstantMix => 'Instant Mix';
+
+  @override
+  String get androidAutoRowInstantRadio => 'Instant Radio';
+
+  @override
+  String get androidAutoRowSongs => 'Songs';
+
+  @override
+  String get androidAutoRowAlbums => 'Albums';
+
+  @override
+  String get androidAutoRowResumeQueue => 'Resume Queue';
+
+  @override
+  String get androidAutoRowRecentlyPlayed => 'Recently Played';
+
+  @override
+  String get androidAutoRowDownloads => 'Downloads';
+
+  @override
+  String get androidAutoRowArtists => 'Artists';
+
+  @override
+  String get androidAutoKeepOneTab => 'Keep at least one tab on';
+
+  @override
+  String get androidAutoKeepOneRow => 'Keep at least one row on';
+
+  @override
+  String get androidAutoLoadError => 'Could Not Load Android Auto Settings';
+
+  @override
+  String get androidAutoSaveError => 'Could not save the Android Auto setting';
+
+  @override
   String get settingsSearchKeywordsLibraryPages =>
       'genres tabs pages order visible hide show playlists albums artists';
 

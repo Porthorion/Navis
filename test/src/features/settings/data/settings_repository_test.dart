@@ -187,6 +187,9 @@ void main() {
         expect(nav.largeSeekTime, isTrue);
         await repository.saveSettings(nav.copyWith(largeSeekTime: false));
         expect((await repository.getSettings()).largeSeekTime, isFalse);
+        expect(nav.androidAutoLayout, isNull);
+        await repository.saveSettings(nav.copyWith(androidAutoLayout: '{}'));
+        expect((await repository.getSettings()).androidAutoLayout, '{}');
         // Waveform seek bar: defaults, stored, unknown keys read as defaults.
         expect(nav.waveformSeekBar, 'always');
         expect(nav.waveformStyle, 'bars');

@@ -1384,6 +1384,132 @@ abstract class AppLocalizations {
   /// **'progress ring edge line fill cover position bar mini player ring around play cover ring edge line'**
   String get settingsSearchKeywordsMiniPlayerProgress;
 
+  /// No description provided for @settingsAndroidAutoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Android Auto'**
+  String get settingsAndroidAutoTitle;
+
+  /// No description provided for @settingsAndroidAutoSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose Tabs and Rows in the Car'**
+  String get settingsAndroidAutoSubtitle;
+
+  /// No description provided for @settingsSearchKeywordsAndroidAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'android auto car tabs rows reorder hide show driving'**
+  String get settingsSearchKeywordsAndroidAuto;
+
+  /// No description provided for @androidAutoTabsHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs'**
+  String get androidAutoTabsHeading;
+
+  /// No description provided for @androidAutoTabLiked.
+  ///
+  /// In en, this message translates to:
+  /// **'Liked'**
+  String get androidAutoTabLiked;
+
+  /// No description provided for @androidAutoTabRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get androidAutoTabRecent;
+
+  /// No description provided for @androidAutoTabPlaylists.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlists'**
+  String get androidAutoTabPlaylists;
+
+  /// No description provided for @androidAutoTabLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get androidAutoTabLibrary;
+
+  /// No description provided for @androidAutoRowShuffleLiked.
+  ///
+  /// In en, this message translates to:
+  /// **'Shuffle Liked'**
+  String get androidAutoRowShuffleLiked;
+
+  /// No description provided for @androidAutoRowInstantMix.
+  ///
+  /// In en, this message translates to:
+  /// **'Instant Mix'**
+  String get androidAutoRowInstantMix;
+
+  /// No description provided for @androidAutoRowInstantRadio.
+  ///
+  /// In en, this message translates to:
+  /// **'Instant Radio'**
+  String get androidAutoRowInstantRadio;
+
+  /// No description provided for @androidAutoRowSongs.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs'**
+  String get androidAutoRowSongs;
+
+  /// No description provided for @androidAutoRowAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get androidAutoRowAlbums;
+
+  /// No description provided for @androidAutoRowResumeQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume Queue'**
+  String get androidAutoRowResumeQueue;
+
+  /// No description provided for @androidAutoRowRecentlyPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently Played'**
+  String get androidAutoRowRecentlyPlayed;
+
+  /// No description provided for @androidAutoRowDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads'**
+  String get androidAutoRowDownloads;
+
+  /// No description provided for @androidAutoRowArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get androidAutoRowArtists;
+
+  /// No description provided for @androidAutoKeepOneTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep at least one tab on'**
+  String get androidAutoKeepOneTab;
+
+  /// No description provided for @androidAutoKeepOneRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep at least one row on'**
+  String get androidAutoKeepOneRow;
+
+  /// No description provided for @androidAutoLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could Not Load Android Auto Settings'**
+  String get androidAutoLoadError;
+
+  /// No description provided for @androidAutoSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the Android Auto setting'**
+  String get androidAutoSaveError;
+
   /// No description provided for @settingsSearchKeywordsLibraryPages.
   ///
   /// In en, this message translates to:

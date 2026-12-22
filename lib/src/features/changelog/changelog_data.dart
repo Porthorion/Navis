@@ -254,6 +254,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'Choose which tabs and rows Android Auto shows, and the order of the tabs, in Settings > Interface > Android Auto. Some cars need a reconnect to show the change.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The phone navigation bar now has two settings in Settings > Appearance > Layout > Navigation: Nav Bar Style, Floating or Docked, and Nav Bar Labels, Icon Only, Labels or Classic (icons with only the current page labelled). Docked replaces the Slim Bar and Icon Only styles and is shorter, with no line above it; your old choice carries over.',
         type: ChangelogEntryType.improvement,
       ),

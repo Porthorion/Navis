@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -75,6 +76,10 @@ enum SettingsRowAvailability {
   /// (App Store and TestFlight iOS builds).
   updateUi,
 
+  /// Android Auto: only Android outside the desktop runtime
+  /// ([showsAndroidAutoRow]).
+  android,
+
   /// Show Remote Results: only once a search on this server returned a
   /// remote item.
   remoteCatalogue;
@@ -91,6 +96,7 @@ enum SettingsRowAvailability {
     bool customFolder = true,
     bool updateUi = true,
     bool remoteCatalogue = false,
+    bool android = false,
   }) => switch (this) {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
@@ -104,6 +110,7 @@ enum SettingsRowAvailability {
     SettingsRowAvailability.customFolder => customFolder,
     SettingsRowAvailability.updateUi => updateUi,
     SettingsRowAvailability.remoteCatalogue => remoteCatalogue,
+    SettingsRowAvailability.android => android,
   };
 }
 
@@ -350,6 +357,11 @@ enum SettingsSearchItem {
   performanceMode(SettingsPage.appearance),
   libraryPages(SettingsPage.interface, kind: SettingsSearchKind.section),
   keepVersions(SettingsPage.interface),
+  androidAuto(
+    SettingsPage.interface,
+    kind: SettingsSearchKind.link,
+    availability: SettingsRowAvailability.android,
+  ),
   showRemoteResults(
     SettingsPage.interface,
     availability: SettingsRowAvailability.remoteCatalogue,
@@ -435,8 +447,11 @@ enum SettingsSearchItem {
 
   /// The index-screen category this row belongs to; a row is searchable only
   /// while its category is listed there (so platform gating is shared).
-  SettingsPage get category =>
-      page == SettingsPage.shortcuts ? SettingsPage.desktop : page;
+  SettingsPage get category => switch (page) {
+    SettingsPage.shortcuts => SettingsPage.desktop,
+    SettingsPage.androidAuto => SettingsPage.interface,
+    _ => page,
+  };
 
   /// Breadcrumb of the page levels above this row: Page › Sub-page ›
   /// parents › section. The separator is ‹ in right-to-left locales. Titles
@@ -1062,6 +1077,13 @@ enum SettingsSearchItem {
         options: null,
         section: l.interfaceSongTitlesHeading,
       ),
+      androidAuto => (
+        title: l.settingsAndroidAutoTitle,
+        helper: l.settingsAndroidAutoSubtitle,
+        intents: l.settingsSearchKeywordsAndroidAuto,
+        options: null,
+        section: null,
+      ),
       showRemoteResults => (
         title: l.searchShowRemoteResultsLabel,
         helper: null,
@@ -1458,6 +1480,7 @@ String settingsPageTitle(SettingsPage page, AppLocalizations l) =>
       SettingsPage.equalizer => l.eqTitle,
       SettingsPage.appearance => l.settingsAppearanceTitle,
       SettingsPage.interface => l.settingsInterfaceTitle,
+      SettingsPage.androidAuto => l.settingsAndroidAutoTitle,
       SettingsPage.notifications => l.notificationsSettingsTitle,
       SettingsPage.haptics => l.hapticsTitle,
       SettingsPage.about => l.aboutTitle,
@@ -1472,6 +1495,7 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
     switch (page) {
       SettingsPage.appearance => l.settingsSearchKeywordsAppearance,
       SettingsPage.interface => l.settingsSearchKeywordsInterface,
+      SettingsPage.androidAuto => l.settingsSearchKeywordsAndroidAuto,
       SettingsPage.cache => l.settingsSearchKeywordsCache,
       SettingsPage.equalizer => l.settingsSearchKeywordsEqualizer,
       SettingsPage.notifications => l.settingsSearchKeywordsNotifications,
@@ -1503,6 +1527,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
   bool customFolder = true,
   bool updateUi = true,
   bool remoteCatalogue = false,
+  bool android = false,
   List<EqPreset> savedEqPresets = const <EqPreset>[],
 }) {
   final key = <Object?>[
@@ -1518,6 +1543,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
     customFolder,
     updateUi,
     remoteCatalogue,
+    android,
     for (final p in savedEqPresets) ...<Object?>[p.id, p.name],
     for (final c in categories) ...<Object?>[
       c.page,
@@ -1544,6 +1570,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
         customFolder: customFolder,
         updateUi: updateUi,
         remoteCatalogue: remoteCatalogue,
+        android: android,
       ))
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)
@@ -1581,6 +1608,11 @@ List<SettingsSearchEntry> settingsSearchEntries(
 }
 
 ({List<Object?> key, List<SettingsSearchEntry> entries})? _entriesCache;
+
+/// Whether the Android Auto row and page exist.
+bool showsAndroidAutoRow(BuildContext context) =>
+    defaultTargetPlatform == TargetPlatform.android &&
+    !resolveAdaptiveContextFor(context).desktopRuntime;
 
 /// Whether the Mini Player Style row exists: every touch layout with a dock
 /// card reads it (phone and tablet); the desktop shell and the compact-wide

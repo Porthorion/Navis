@@ -581,6 +581,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             mobileData: !isDesktopRuntime,
             customFolder: !ref.watch(downloadsInFilesAppProvider),
             updateUi: updateUiAvailable,
+            android: showsAndroidAutoRow(context),
             remoteCatalogue:
                 ref.watch(remoteCatalogueSeenProvider).asData?.value ?? false,
             // Saved presets come from the controller the EQ screen reads;

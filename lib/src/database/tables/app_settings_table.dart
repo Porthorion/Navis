@@ -396,6 +396,9 @@ class AppSettingsTable extends Table {
   /// JSON-encoded ordered list of library page IDs. Null = default order.
   TextColumn get libraryPageOrder => text().nullable()();
 
+  /// JSON of the Android Auto tab order and hidden ids; null = default.
+  TextColumn get androidAutoLayout => text().nullable()();
+
   /// Desktop navigation style: 'compact' (shown as Default), 'comfortable'
   /// (shown as Large) or 'icons'. Default 'compact'.
   TextColumn get desktopNavbarStyle =>
