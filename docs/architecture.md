@@ -7014,6 +7014,8 @@ A DSP or float failure that arrives through the error stream rebuilds and reload
 so queue commands wait for it. Superseded by a newer command, the reload still loads the rebuilt player but does not
 itself start playback or publish the old current song, and it saves the queue only when it dropped songs and the newer
 command keeps that queue. An explicit Play pressed meanwhile still plays the old queue until the newer one loads.
+A queue load on a player that holds no sources yet, or whose rebuild volume write never landed, writes the level of
+the song it starts at before the load can sound, so a superseded load leaves that song at its own level.
 See `third_party/just_audio/NAVIS_CHANGES.md`.
 Native just_audio error fields and legacy stream errors share one recovery
 path; repeated native error data is deduplicated. Android captures ExoPlayer's

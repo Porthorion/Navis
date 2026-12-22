@@ -540,7 +540,8 @@ class NavisAudioHandler extends BaseAudioHandler
   MediaItem? _reloadingItem;
 
   /// A rebuilt player whose volume write has not landed. A load on it writes
-  /// silence first, and fails if that hangs too.
+  /// the level of the song it starts at first (silence when the source names
+  /// none), and fails if that hangs too.
   NavisPlayer? _unlevelledPlayer;
 
   /// Pins the playing song to its new row while a native queue edit has not
@@ -615,6 +616,10 @@ class NavisAudioHandler extends BaseAudioHandler
   int _navigationCompletedCount = 0;
   int _navigationTimeoutCount = 0;
   int? _navigationInFlightRevision;
+
+  /// Whether playback was wanted before the navigation in flight, or what the
+  /// latest command since asked for.
+  bool _wantedBeforeNavigation = false;
   String _queueRestoreOutcome = 'not_attempted';
 
   /// The database's proven damage, or null (no gate): startup restores stand

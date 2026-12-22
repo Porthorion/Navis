@@ -4986,19 +4986,13 @@ void main() {
       await handler.setRepeatMode(AudioServiceRepeatMode.one);
       await seekAndSettle(handler, const Duration(seconds: 100));
       await settleQueue(handler);
-      final gate = Completer<void>();
-      final entered = Completer<void>();
-      player
-        ..listenerCancelGate = gate
-        ..listenerCancelEntered = entered;
 
+      // Disposal has started, and its first await keeps the discontinuity
+      // listener wired (a held listener cancel would be too late).
       final disposal = handler.disposeHandler();
-      await entered.future;
-      // Disposal has started but the discontinuity listener is still wired.
       player.finishCurrentTrack();
-      await pumpEventQueue();
-      gate.complete();
       await disposal;
+      await pumpEventQueue();
 
       expect(
         handler.collectPlaybackDiagnostics()['seek'],

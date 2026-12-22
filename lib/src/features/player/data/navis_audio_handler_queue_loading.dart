@@ -994,7 +994,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // write that fails or hangs skips the load.
       _reloadingItem = _queueItems[landed];
       try {
+        final written = _player;
         await _writeActiveVolume().timeout(_playerResetTimeout);
+        if (identical(written, _unlevelledPlayer)) _unlevelledPlayer = null;
         await _player
             .setAudioSources(
               prepared.map((item) => item.audioSource).toList(growable: false),
@@ -2102,56 +2104,78 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'preload': preload,
       },
     );
-    final unlevelled = identical(_player, _unlevelledPlayer);
-    if (unlevelled) {
-      await _player.setVolume(0).timeout(_playerResetTimeout);
-      _unlevelledPlayer = null;
-    }
-    _sourceAppliesInFlight++;
+    final startSource = audioSources.elementAtOrNull(initialIndex);
+    final tag = startSource is IndexedAudioSource ? startSource.tag : null;
+    final startItem = tag is MediaItem ? tag : null;
+    var unlevelled = false;
     try {
-      for (var attempt = 0; attempt < operations.length; attempt++) {
-        try {
-          if (generation > 0) {
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: operations[attempt],
-              timeout: timeout,
-              action: apply,
-              songId: songId,
-              extendWhileDownloading: preload,
-              // Poll cancellation with hardCap == initial for offset loads.
-              fixedLoadDeadline:
-                  _isDesktopRuntime && initialPosition != Duration.zero,
-            );
-          } else {
-            await apply();
+      _sourceAppliesInFlight++;
+      try {
+        for (var attempt = 0; attempt < operations.length; attempt++) {
+          // A player with no sources yet, or one whose rebuild write never
+          // landed, takes the level of the song this load starts at before it
+          // can sound: a superseded load writes no level afterwards.
+          final isUnlevelled = identical(_player, _unlevelledPlayer);
+          if (isUnlevelled || _player.sequence.isEmpty) {
+            final player = _player;
+            if (startItem != null) {
+              _reloadingItem = startItem;
+              await _writeActiveVolume().timeout(_playerResetTimeout);
+            } else if (isUnlevelled) {
+              await player.setVolume(0).timeout(_playerResetTimeout);
+            }
+            if (isUnlevelled) {
+              unlevelled = true;
+              _unlevelledPlayer = null;
+            }
+            token?.checkCancelled();
+            _abortLoadIfDisposing(audioSources);
           }
-          break;
-        } on Object catch (error, stackTrace) {
-          if (attempt == operations.length - 1) rethrow;
-          token?.checkCancelled();
-          if (!_isAndroidDspRecoverableFailure(error)) rethrow;
-          AppLogger.warning(
-            attempt == 0
-                ? 'Android DSP initialization failed during queue apply. '
-                      'Rebuilding the player without the failed DSP stage and retrying. '
-                      '$error\n$stackTrace'
-                : 'Android DSP fallback retry failed again. Rebuilding a plain player '
-                      'instance and retrying one final time. '
-                      '$error\n$stackTrace',
-          );
-          await _rebuildPlayerAfterDspFailure(error);
+          try {
+            if (generation > 0) {
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: operations[attempt],
+                timeout: timeout,
+                action: apply,
+                songId: songId,
+                extendWhileDownloading: preload,
+                // Poll cancellation with hardCap == initial for offset loads.
+                fixedLoadDeadline:
+                    _isDesktopRuntime && initialPosition != Duration.zero,
+              );
+            } else {
+              await apply();
+            }
+            break;
+          } on Object catch (error, stackTrace) {
+            if (attempt == operations.length - 1) rethrow;
+            token?.checkCancelled();
+            if (!_isAndroidDspRecoverableFailure(error)) rethrow;
+            AppLogger.warning(
+              attempt == 0
+                  ? 'Android DSP initialization failed during queue apply. '
+                        'Rebuilding the player without the failed DSP stage and retrying. '
+                        '$error\n$stackTrace'
+                  : 'Android DSP fallback retry failed again. Rebuilding a plain player '
+                        'instance and retrying one final time. '
+                        '$error\n$stackTrace',
+            );
+            await _rebuildPlayerAfterDspFailure(error);
+          }
         }
+      } finally {
+        _sourceAppliesInFlight--;
       }
+      token?.checkCancelled();
+      // Dispose began during the apply: its snapshot of writers predates these.
+      _abortLoadIfDisposing(audioSources);
+      _loadedSourceApplied = true;
+      final restore = _restoreActivePlayerVolume();
+      await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
     } finally {
-      _sourceAppliesInFlight--;
+      if (identical(_reloadingItem, startItem)) _reloadingItem = null;
     }
-    token?.checkCancelled();
-    // Dispose began during the apply: its snapshot of writers predates these.
-    _abortLoadIfDisposing(audioSources);
-    _loadedSourceApplied = true;
-    final restore = _restoreActivePlayerVolume();
-    await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
   }
 
   /// Sources resolved or applied after disposal began are outside its writer
@@ -2641,7 +2665,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
         unawaited(_disposeAbandonedPlayer(previousInactiveDeck));
       }
       if (_crossfadeEnabled && !_disposeHandlerStarted) {
-        _crossfadePlayer = _newCrossfadePlayer();
+        // A settings change may have built one meanwhile.
+        _crossfadePlayer ??= _newCrossfadePlayer();
       }
     }
   }

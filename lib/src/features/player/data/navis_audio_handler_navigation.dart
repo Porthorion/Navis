@@ -27,7 +27,10 @@ extension _NavisNavigation on NavisAudioHandler {
     _radioRecovered = null;
     _remotePlaybackRecoveryAttempts.clear();
     _firstByteAllowanceUsed.clear();
-    if (shouldPlay != null) _latestExplicitTransportPlaying = shouldPlay;
+    if (shouldPlay != null) {
+      _latestExplicitTransportPlaying = shouldPlay;
+      _wantedBeforeNavigation = shouldPlay;
+    }
     return ++_transportGeneration;
   }
 
@@ -130,6 +133,11 @@ extension _NavisNavigation on NavisAudioHandler {
     // Every navigation is a song start, even to another copy of the song
     // that plays now: Smart ReplayGain looks at the neighbours again.
     _smartNeighbours.clear();
+    // A navigation sets the play intent itself. A failed one resumes only what
+    // was wanted before it, and before every unfinished one it superseded.
+    final wasWanted =
+        _requestedPlaying &&
+        (_navigationInFlightRevision == null || _wantedBeforeNavigation);
     if (_navigationInFlightRevision != null) {
       _navigationSupersededCount++;
     }
@@ -139,6 +147,7 @@ extension _NavisNavigation on NavisAudioHandler {
     final transportGeneration = _supersedeTransportIntent(
       shouldPlay: shouldPlay,
     );
+    _wantedBeforeNavigation = wasWanted;
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -195,7 +204,9 @@ extension _NavisNavigation on NavisAudioHandler {
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
         // A reload this navigation superseded left playback to it.
-        if (_requestedPlaying &&
+        if (wasWanted &&
+            _requestedPlaying &&
+            _queueItems.isNotEmpty &&
             _isCurrentTransportIntent(transportGeneration) &&
             !_player.playing &&
             _sequenceMatchesQueue(_player)) {
