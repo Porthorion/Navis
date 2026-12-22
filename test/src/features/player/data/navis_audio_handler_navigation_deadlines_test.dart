@@ -6328,5 +6328,100 @@ void main() {
       expect(decks.length, built);
       expect(active(handler), same(second));
     });
+
+    test(
+      'a command admitted during the rebuild leaves the ReplayGain cut on',
+      () async {
+        final (handler, player, gate, _, _) = await started(float: false);
+        final closing = player.listenerCancelEntered = Completer<void>();
+        final close = player.listenerCancelGate = Completer<void>();
+        failEqualizer(player);
+        await closing.future; // the rebuild has not written its volume yet
+        hold(gate, 'song-2');
+        final replaced = handler.replaceQueue([
+          'song-2',
+        ], expandMatchFlows: false);
+        await pumpEventQueue();
+        close.complete();
+        await gate.entered!.future;
+        await until(() => active(handler).sourceLoads > 0);
+        final rebuilt = active(handler);
+        expect(rebuilt.sourceIds, ['song-0', 'song-1']);
+        expect(
+          rebuilt.volume,
+          closeTo(0.5 * cut, 1e-9),
+          reason: 'cut written before the load',
+        );
+        gate.release!.complete();
+        await replaced;
+        await settle(handler);
+        expect(active(handler).sourceIds, ['song-2']);
+        expect(active(handler).volume, closeTo(0.5 * cut, 1e-9));
+      },
+    );
+
+    for (final skip in [false, true]) {
+      test('Play during a superseded reload reaches the newer '
+          '${skip ? 'song' : 'queue'}', () async {
+        final (handler, player, gate, _, _) = await started(float: false);
+        hold(gate);
+        failEqualizer(player);
+        await gate.entered!.future;
+        final recovery = gate.release!;
+        hold(gate, 'song-2');
+        final next = skip
+            ? handler.skipToNext()
+            : handler.replaceQueue(
+                ['song-2'],
+                autoPlay: false,
+                expandMatchFlows: false,
+              );
+        await pumpEventQueue();
+        await handler.play();
+        await pumpEventQueue();
+        recovery.complete();
+        if (!skip) {
+          await gate.entered!.future;
+          gate.release!.complete();
+        }
+        await next;
+        await settle(handler);
+        expect(handler.snapshot.currentSongId, skip ? 'song-1' : 'song-2');
+        expect(active(handler).isPlaying, isTrue);
+        expect(active(handler).volume, closeTo(0.5 * cut, 1e-9));
+      });
+    }
+
+    test('an outgoing deck that advanced mid-fade and fails recovers on the '
+        'next song', () async {
+      final (handler, player, _, _, _) = await started(
+        float: false,
+        crossfade: true,
+      );
+      await handler.debugStartCrossfade();
+      final incoming = handler.debugInactiveDeck! as ControllableAudioPlayer;
+      await until(() => incoming.playing);
+      // Keeps the hand-over open.
+      final handOver = incoming.volumeHold = Completer<void>();
+      player.finishCurrentTrack();
+      await pumpEventQueue();
+      expect(active(handler), same(player));
+      expect(handler.snapshot.currentSongId, 'song-0');
+      failEqualizer(player);
+      await pumpEventQueue();
+      handOver.complete();
+      await settle(handler);
+      final rebuilt = active(handler);
+      expect(rebuilt, isNot(anyOf(same(player), same(incoming))));
+      expect(player.disposed, isTrue);
+      expect(incoming.disposed, isTrue);
+      expect(fade(handler)['active'], isFalse);
+      expect(rebuilt.sourceIds, ['song-0', 'song-1']);
+      expect(rebuilt.index, 1);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(rebuilt.isPlaying, isTrue);
+      expect(rebuilt.position, lessThan(const Duration(seconds: 2)));
+      expect(rebuilt.appliedVolumes, everyElement(closeTo(0.5 * cut, 1e-9)));
+    });
   });
 }

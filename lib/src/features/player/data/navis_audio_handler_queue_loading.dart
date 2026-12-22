@@ -920,7 +920,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// Once [token] is cancelled a newer command waits for this work: the load
   /// still finishes, so the player holds the listed queue, but this reload
   /// starts no playback and publishes and saves nothing. An explicit Play
-  /// pressed meanwhile still plays the old queue until the newer one loads.
+  /// pressed meanwhile plays the old queue until the newer one loads, as in any
+  /// pending replacement; pausing here would lose that Play when the newer
+  /// command is a skip.
   Future<void> _reloadQueueAfterTimeout(
     ({int? index, Duration position, bool playing}) capture, {
     String? playingSongId,
