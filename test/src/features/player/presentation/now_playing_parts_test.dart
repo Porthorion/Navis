@@ -1296,7 +1296,10 @@ void main() {
     testWidgets('radio renders the radio art, ignoring any id', (tester) async {
       await pumpCover(tester, coverArtId: 'cover-1', isRadio: true);
       expect(radioArt(), findsOneWidget);
-      expect(find.byType(CoverArtImage), findsNothing);
+      expect(
+        tester.widget<CoverArtImage>(find.byType(CoverArtImage)).coverArtId,
+        isNull,
+      );
       expect(find.byIcon(Icons.radio), findsOneWidget);
     }, skip: !sqliteAvailable);
 

@@ -1702,6 +1702,19 @@ void main() {
       Size(1133, 744),
       Size(981, 1032),
     ]) {
+      testWidgets('radio without art uses the quiet no-cover tile', (
+        tester,
+      ) async {
+        await pump(tester, const Size(900, 700), playback: radioPlayback);
+        final art = find.byWidgetPredicate(
+          (w) => w is CoverArtImage && w.placeholderIcon == Icons.radio,
+        );
+        expect(art, findsWidgets);
+        for (final tile in tester.widgetList<CoverArtImage>(art)) {
+          expect(tile.coverArtId, isNull);
+        }
+      });
+
       testWidgets('${size.width.toInt()}x${size.height.toInt()}: the strip '
           'sits at the bottom of the content pane, not in the rail', (
         tester,

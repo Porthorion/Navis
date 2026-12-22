@@ -1342,16 +1342,11 @@ class _MiniRadioArt extends ConsumerWidget {
   }
 
   Widget _placeholder() {
-    return Container(
+    return CoverArtImage(
+      coverArtId: null,
       width: size,
       height: size,
-      color: colorScheme.primaryContainer,
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.radio,
-        size: size * 0.5,
-        color: colorScheme.onPrimaryContainer,
-      ),
+      placeholderIcon: Icons.radio,
     );
   }
 }

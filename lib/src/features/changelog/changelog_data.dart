@@ -218,6 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Downloads screen no longer overflows at large text sizes while the download folder notice shows: the notice scrolls when space is short.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Radio stations without artwork now show the same quiet tile as songs without a cover, instead of a bright one in Dark and OLED.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Songs you have downloaded now show the same download mark in every song list on a phone or tablet: Home sections such as Liked Tracks and Most Played, Genre pages and Search results join the Library, Liked and playlist lists. Songs that are only in the temporary cache stay unmarked.',
         type: ChangelogEntryType.fix,
       ),
