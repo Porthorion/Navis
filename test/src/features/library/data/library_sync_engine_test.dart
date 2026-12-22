@@ -5410,6 +5410,7 @@ void main() {
         final rows = await database.songIdentityDao.getParentMoves();
         expect({for (final row in rows) row.targetId}, {'a'});
         expect(rows, hasLength(8));
+        expect(rows.where((row) => row.settled), isEmpty);
       });
 
       test('evidence with no destination decides nothing', () async {
@@ -5426,7 +5427,7 @@ void main() {
       });
 
       for (final like in ['server', 'queued']) {
-        test('a full sync keeps a gone album\'s $like like', () async {
+        test("a full sync keeps a gone album's $like like", () async {
           await seed(likeAlbum: like == 'server');
           if (like == 'queued') {
             await database.starSyncDao.queueStarAction(

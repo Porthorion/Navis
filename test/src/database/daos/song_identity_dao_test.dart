@@ -597,6 +597,7 @@ void main() {
       await database.transaction(
         () => database.libraryDao.retainOrRemoveServerSongs(songs),
       );
+      // The measured time is reported in the run's output.
       // ignore: avoid_print
       print('100k removal: ${watch.elapsedMilliseconds} ms');
       expect(
@@ -641,6 +642,7 @@ void main() {
         ask: (type, id) async =>
             (found: !id.startsWith('old'), hasContent: true, songCount: 2),
       );
+      // The measured time is reported in the run's output.
       // ignore: avoid_print
       print('relink over 50k sleeping rows: ${watch.elapsedMilliseconds} ms');
       final aliases = await database
