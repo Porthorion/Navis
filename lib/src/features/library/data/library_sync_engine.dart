@@ -2107,6 +2107,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   ) async {
     // Keeps a run short of its deadline; the rest wait for the next one.
     const maxChecksPerRun = 20;
+    const maxCheckTime = Duration(seconds: 10);
+    final watch = Stopwatch()..start();
     final present = {'album': <String>{}, 'artist': <String>{}};
     final kept = {'album': <String>{}, 'artist': <String>{}};
     final asker = _parentAsker(metrics);
@@ -2136,7 +2138,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         in await _database.librarySyncDao.getStarredAbsenceCandidates(
           serverId,
         )) {
-      if (checks >= maxChecksPerRun || asker.halted()) break;
+      if (checks >= maxChecksPerRun ||
+          watch.elapsed >= maxCheckTime ||
+          asker.halted()) {
+        break;
+      }
       final type = row.entityType;
       final id = row.entityId;
       if (!(liked[type]?.contains(id) ?? false) ||

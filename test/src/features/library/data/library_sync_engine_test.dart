@@ -5000,7 +5000,7 @@ void main() {
         const starredTarget = LibrarySyncTarget.starred();
 
         /// The budget the coordinator gives an automatic starred sync.
-        SyncRequestScope budget({int? requests, int? albums}) {
+        SyncRequestScope budget({int? requests, int? albums, Duration? time}) {
           final real = syncPlanForTest(
             LibrarySyncPlanKind.targetedHydration,
             target: starredTarget,
@@ -5017,8 +5017,9 @@ void main() {
             maxResponseBytes: null,
             maxTotalBytes: null,
             maxConcurrency: 1,
-            maxDuration: const Duration(seconds: 30),
+            maxDuration: time ?? const Duration(seconds: 30),
             canRequest: () => true,
+            onStop: engine.cancelSync,
           );
         }
 
@@ -5298,6 +5299,44 @@ void main() {
             await starred();
           }
           expect(await database.libraryDao.getStarredIds('album'), {ids.first});
+        });
+
+        test('slow checks stop early and the rest wait', () async {
+          final ids = await unlikedElsewhere(3);
+          await starred();
+          final gate = api.albumGates[ids.first] = Completer<void>();
+          api.calls.clear();
+          final running = starred();
+          await Future<void>.delayed(const Duration(milliseconds: 10200));
+          gate.complete();
+          expect((await running).status, LibrarySyncStatus.succeeded);
+          expect(asked(), hasLength(1));
+          expect(await stillLiked(), 2);
+        });
+
+        test('a deadline during a check keeps the answers received', () async {
+          final ids = await unlikedElsewhere(3);
+          await starred();
+          final gate = api.albumGates[ids[1]] = Completer<void>();
+          api.albumErrors[ids[1]] = const SyncCancelledException();
+          final scope = budget(time: const Duration(seconds: 1));
+          final running = scope.run(
+            () => engine.executeSyncPlan(
+              syncPlanForTest(
+                LibrarySyncPlanKind.targetedHydration,
+                target: starredTarget,
+              ),
+            ),
+          );
+          while (scope.stopped == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          gate.complete();
+          await running;
+          expect(await database.libraryDao.getStarredIds('album'), {
+            ids[1],
+            ids[2],
+          });
         });
 
         test('checks leave the hydration budget alone', () async {

@@ -9798,8 +9798,8 @@ collaborators does not read locale settings or open the database for localizatio
    budget keeps the like; after a full sync a deleted one is listed in
    Unavailable Items and no longer asked about. External ids, and a parent whose
    songs went to an id the server lists as starred, clear without asking; song
-   likes are not checked. A run asks at most 20, within its request and album
-   budgets; those kept go to the back of the queue, and a lost connection ends
+   likes are not checked. A run asks at most 20 and starts none after 10 s, within
+   its request and album budgets; those kept go to the back of the queue, and a lost connection ends
    the checks.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
