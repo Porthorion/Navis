@@ -7471,17 +7471,19 @@ void main() {
         // The unawaited failover fails into the handler's zone, as in the app.
         final errors = <Object>[];
         final ready = Completer<(NavisAudioHandler, ControllableAudioPlayer)>();
-        runZonedGuarded(() async {
-          final (handler, player, _, _, _) = await started(
-            float: false,
-            ids: songs,
-            timeouts: const NavisPlaybackTimeouts(
-              load: Duration(milliseconds: 300),
-              reset: Duration(milliseconds: 300),
-            ),
-          );
-          ready.complete((handler, player));
-        }, (error, _) => errors.add(error));
+        unawaited(
+          runZonedGuarded(() async {
+            final (handler, player, _, _, _) = await started(
+              float: false,
+              ids: songs,
+              timeouts: const NavisPlaybackTimeouts(
+                load: Duration(milliseconds: 300),
+                reset: Duration(milliseconds: 300),
+              ),
+            );
+            ready.complete((handler, player));
+          }, (error, _) => errors.add(error))!,
+        );
         final (handler, player) = await ready.future;
         await handler.pause();
         player.hungLoadSongs = {'song-3'};
