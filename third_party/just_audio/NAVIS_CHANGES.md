@@ -576,6 +576,15 @@ frame, not zeros. Tests:
 `JustAudioPitchQualityTest` (the app module takes `media3-exoplayer` as `testImplementation`
 for the types).
 
+Float-capable processors (#1428 P2). `NavisEqualizerProcessor` and `NavisPitchResampler` accept PCM_16BIT and
+PCM_FLOAT and output the encoding they receive (float: clamp at |x| > 1; the 16-bit path counts a clip when
+round(x * 32768) > 32767; NaN and infinities are sanitized to 0 and +-1 before the filters; the encoding is
+latched in `onFlush`; `encoding` is in the raw native state map only). `NavisAudioProcessorChain` is a bare `SonicAudioProcessor`, the
+resampler and the EQ: it no longer wraps `DefaultAudioProcessorChain`, whose silence skipper is 16-bit only;
+skip-silence is reported off and no frames are skipped. The sink is unchanged (still 16-bit), and the cast
+render chain (`NavisTrackRenderer`: ToInt16, Sonic, EQ) is untouched. Tests: `EqualizerFloatTest`,
+`NavisAudioProcessorChainTest`, and the float cases of `JustAudioPitchQualityTest`.
+
 Android offline track render (BE-32 A, casting R3). A second method channel,
 `com.navis.just_audio/render`, registered next to the main one by `JustAudioPlugin` (detach cancels
 every job in flight and releases its codec), renders one track to a canonical 44-byte 16-bit WAV at the
@@ -632,3 +641,16 @@ its data source (open, reopen, read) and treats it as the end of input; `NavisIo
 `readSampleData` leaves the buffer at position 0, limit = the sample size; do not `flip()` it again.
 
 Android `compileSdk` is 37 (upstream 35), matching the app.
+
+## Media3 1.11.2 (#1427, L1)
+
+Android runs on Media3 1.11.2 (was 1.4.1) with no intended behaviour change. The version is a literal in
+`android/build.gradle.kts` and in the app's JVM-test pin (`android/app/build.gradle.kts`); change both together.
+`minSdk` is 23 (Media3 1.9.0 requires it). `MediaExtractorCompat` now lives in `media3-inspector`. Compile fixes:
+`MediaCodecUtil.getDecoderInfosSortedByFormatSupport` takes a `Context`; `NavisAudioRenderer.onPositionReset` has the
+`sampleStreamIsResetToKeyFrame` parameter. Release notes to watch at runtime: 1.11.0 uses a fixed 500 ms PCM
+AudioTrack buffer (latency of EQ/volume response and crossfade timing); 1.9.0 makes AudioProcessors seek-aware;
+1.11.0 forwards `StreamMetadata.positionOffsetUs` and the timeline; 1.11.0 also makes Xing/Info MP3 durations gapless-aware
+(encoder delay/padding adjusted, ~25-60 ms shorter) and adds a 100 ms grace before the renderer reports not-ready. `AudioProcessor.onFlush()`/`flush()` and
+`setEnableAudioTrackPlaybackParams` are deprecated but still work; migrating `NavisAudioRenderer` to
+`flush(StreamMetadata)` is a separate follow-up.

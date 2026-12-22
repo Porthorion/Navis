@@ -7777,7 +7777,7 @@ Desktop volume follows a parallel local-settings path:
    - Android: `NavisEqualizerProcessor` multiplies each frame by the gain of
      the queue entry its samples belong to (`EqualizerDsp.GainRamp`, 20 ms
      ramps, cuts allowed, +12 dB max) after the EQ bank and before the 16-bit
-     clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
+     (or, for float input, full-scale) clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
      entry's source-id tag in `onStreamChanged` and marks the sample boundary in
      `onOutputStreamOffsetUsChanged`; the key becomes current at the first
      flush after that event (at once if no input is queued), and a flush with no new key (a seek) keeps the
@@ -8197,7 +8197,7 @@ advancing.
 On Android, the vendored progressive source uses a
 `DefaultLoadErrorHandlingPolicy` override: an HTTP response with no sized
 request, valid `Content-Length`, or sized `Content-Range` returns
-`C.TIME_UNSET` from `getRetryDelayMsFor`. Media3 1.4.1 otherwise treats a
+`C.TIME_UNSET` from `getRetryDelayMsFor`. Media3 (checked on 1.4.1, not re-checked on 1.11.2) otherwise treats a
 progressive stream with unknown length and duration as live, retries from byte
 zero and replays the song (or the previous `timeOffset`). A fatal error reaches
 the existing handler recovery instead. Response headers come from
