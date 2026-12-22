@@ -133,6 +133,26 @@ void main() {
     },
   );
 
+  for (final cancel in <bool>[false, true]) {
+    testWidgets('a second finger never unlocks a reorder early, and the last '
+        'one ${cancel ? 'cancelled' : 'lifted'} always unlocks it', (
+      tester,
+    ) async {
+      final p = _Probe();
+      addTearDown(p.tracker.dispose);
+      await _pump(tester, p);
+      final a = await tester.startGesture(const Offset(200, 300), pointer: 11);
+      final b = await tester.startGesture(const Offset(200, 100), pointer: 12);
+      p.tracker.setReorderActive(true);
+      await b.up();
+      await _drag(tester, const Offset(0, 20));
+      expect(p.deltas, isEmpty);
+      await (cancel ? a.cancel() : a.up());
+      await _drag(tester, const Offset(0, 20));
+      expect(p.deltas, isNotEmpty);
+    });
+  }
+
   testWidgets('an item swipe claims the gesture', (tester) async {
     final p = _Probe();
     addTearDown(p.tracker.dispose);

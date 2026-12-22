@@ -3379,7 +3379,7 @@ top edge. A pointer that lands on a live grip never drags the sheet. Every
 live touch grip carries `queueGripMarker` (the F2 list, the tablet rows and
 unknown-track rows), checked by `queueListAtTopAt`, and by the tracker at
 pointer down, since a flick scrolls the grip away from that point. The tracker
-releases its reorder lock when the reordering pointer goes up or is cancelled,
+releases its reorder lock when the last pointer goes up or is cancelled,
 because a cancelled drag never calls `onReorderEnd`.
 
 Gestures: a drag settles by position or velocity (`_settle`). A slow release

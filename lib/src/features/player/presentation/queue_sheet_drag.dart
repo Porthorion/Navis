@@ -110,9 +110,8 @@ class QueueSheetDragTracker {
   bool _draggingSheet = false;
   bool _reorderActive = false;
 
-  /// The last pointer that went down with no reorder running: the one a
-  /// reorder belongs to.
-  int? _reorderPointer;
+  /// Every finger on the sheet; a reorder's lock outlives all but the last.
+  final Set<int> _pointersDown = <int>{};
   bool _itemSwiping = false;
   double _pullDistance = 0;
   Timer? _pullSettleTimer;
@@ -255,8 +254,8 @@ class QueueSheetDragTracker {
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    _pointersDown.add(event.pointer);
     if (isDismissing() || _reorderActive) return;
-    _reorderPointer = event.pointer;
     _activePointer = event.pointer;
     _pointerDownPosition = event.position;
     _velocityTracker = VelocityTracker.withKind(event.kind);
@@ -304,13 +303,15 @@ class QueueSheetDragTracker {
   }
 
   /// A cancelled pointer ends a reorder without `onReorderEnd`, which would
-  /// leave the sheet locked.
-  void _endReorder(int pointer) {
-    if (pointer == _reorderPointer) setReorderActive(false);
+  /// leave the sheet locked. Any finger may hold the reorder, so the lock goes
+  /// only with the last one.
+  void _endReorder() {
+    if (_pointersDown.isEmpty) setReorderActive(false);
   }
 
   void _onPointerUp(PointerUpEvent event) {
-    if (_reorderActive) return _endReorder(event.pointer);
+    _pointersDown.remove(event.pointer);
+    if (_reorderActive) return _endReorder();
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     resetPull();
@@ -322,7 +323,8 @@ class QueueSheetDragTracker {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
-    if (_reorderActive) return _endReorder(event.pointer);
+    _pointersDown.remove(event.pointer);
+    if (_reorderActive) return _endReorder();
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     resetPull();
