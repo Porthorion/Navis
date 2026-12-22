@@ -2305,6 +2305,19 @@ void main() {
           await tester.pump(const Duration(milliseconds: 700));
           await tester.pumpAndSettle();
           expect(saved?.lyricWhileSeeking, isFalse);
+
+          final follow = find.widgetWithText(
+            SwitchListTile,
+            'Lyrics Follow Seeking',
+          );
+          await tester.ensureVisible(follow);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(follow).value, isTrue);
+          await tester.tap(follow);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pumpAndSettle();
+          expect(saved?.lyricFollowSeeking, isFalse);
         },
       );
     }

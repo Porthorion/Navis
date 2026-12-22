@@ -144,6 +144,28 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 300));
     });
 
+    testWidgets('the split panel shows the line once: the veil has the time '
+        'only', (tester) async {
+      await pumpDesktopStageScreen(
+        tester,
+        const Size(1280, 800),
+        lyrics: _synced,
+        screen: const NowPlayingScreen(wideEmbeddedMode: true),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(LyricsDisplayWidget), findsOneWidget);
+      final drag = await tester.startGesture(
+        tester.getCenter(_key('nowPlayingSeekSlider')),
+      );
+      await drag.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(_key('nowPlayingScrubTime'), findsOneWidget);
+      expect(_key('scrubLyricLine'), findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    });
+
     testWidgets('lyrics mode shows the lyric bubble over the seek thumb '
         'while dragging, no veil (#1422)', (tester) async {
       await pump(

@@ -44,7 +44,8 @@ class PlaybackLyricsContent extends ConsumerStatefulWidget {
 }
 
 /// How long after a seek lands the lyrics wait for playback to report the
-/// target's line.
+/// target's line. After it the next position wins; with none (paused), the
+/// target stays rather than a stale line coming back.
 const _kScrubHoldCap = Duration(seconds: 1);
 
 class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
@@ -53,6 +54,7 @@ class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
   Duration? _target;
   bool _dragging = false;
   bool _seekSeen = false;
+  bool _capExpired = false;
   Timer? _holdCap;
 
   @override
@@ -102,7 +104,7 @@ class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
     final target = widget.scrub!.value?.target;
     if (target != null) {
       _holdCap?.cancel();
-      _seekSeen = false;
+      _seekSeen = _capExpired = false;
       final changed = !_dragging || _lineAt(target) != _lineAt(_target!);
       _dragging = true;
       _target = target;
@@ -124,12 +126,13 @@ class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
   void _onPendingSeek(Duration? pending) {
     if (_target == null || _dragging) return;
     _holdCap?.cancel();
+    _capExpired = false;
     if (pending != null) {
       // Also a newer seek made during the hold.
       _seekSeen = true;
       setState(() => _target = pending);
     } else if (_seekSeen) {
-      _holdCap = Timer(_kScrubHoldCap, _endHold);
+      _holdCap = Timer(_kScrubHoldCap, () => _capExpired = true);
     }
   }
 
@@ -137,7 +140,7 @@ class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
     final target = _target;
     if (target == null || position == null || _dragging || !_seekSeen) return;
     if (ref.read(playerStateProvider).pendingSeekPosition != null) return;
-    if (_lineAt(position) == _lineAt(target)) _endHold();
+    if (_capExpired || _lineAt(position) == _lineAt(target)) _endHold();
   }
 
   void _endHold() {

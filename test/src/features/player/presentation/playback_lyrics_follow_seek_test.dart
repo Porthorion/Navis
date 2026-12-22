@@ -3,7 +3,6 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -53,7 +52,7 @@ Future<_Rig> _pump(
   WidgetTester tester, {
   LyricsResolution? lyrics,
   String songId = 'a',
-  List<Override> extra = const <Override>[],
+  bool canSeek = true,
   _Rig? rig,
   bool reduceMotion = false,
   bool follow = true,
@@ -61,7 +60,7 @@ Future<_Rig> _pump(
   final r = rig ?? _Rig();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: <Override>[
+      overrides: [
         appSettingsProvider.overrideWithValue(
           AsyncData(
             AppSettingsModel.defaults().copyWith(lyricFollowSeeking: follow),
@@ -70,9 +69,8 @@ Future<_Rig> _pump(
         lyricsProvider.overrideWith((ref, id) async => lyrics ?? _synced),
         playbackPositionProvider.overrideWith((ref) => r.position.stream),
         playbackSnapshotProvider.overrideWith((ref) => r.snapshot.stream),
-        castFeatureUnavailableProvider.overrideWith((ref, feature) => false),
+        castFeatureUnavailableProvider.overrideWith((ref, feature) => !canSeek),
         audioHandlerProvider.overrideWithValue(null),
-        ...extra,
       ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -164,7 +162,7 @@ void main() {
     expect(_active(tester), 46, reason: 'normal following is back');
   });
 
-  testWidgets('the hold ends after a short cap', (tester) async {
+  testWidgets('after a short cap the next position wins', (tester) async {
     final rig = await _pump(tester);
     rig.drag(45);
     await tester.pump();
@@ -174,11 +172,24 @@ void main() {
     await tester.pump();
     rig.pending(null);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    // Paused, or a slow cast receiver: no position, no flick back.
+    await tester.pump(_s(3));
     expect(_active(tester), 45);
-    await tester.pump(_s(1));
+    // The seek did not land: playback takes over again.
+    rig.position.add(_s(6));
     await tester.pumpAndSettle();
+    expect(_active(tester), 6);
+  });
+
+  testWidgets('a receiver that cannot seek leaves the lyrics on playback', (
+    tester,
+  ) async {
+    // The slider is disabled there, so no drag is ever published.
+    final rig = await _pump(tester, canSeek: false);
     expect(_active(tester), 5);
+    rig.position.add(_s(6));
+    await tester.pumpAndSettle();
+    expect(_active(tester), 6);
   });
 
   testWidgets('releasing on the target of a seek in flight still ends', (
@@ -195,8 +206,9 @@ void main() {
     expect(_active(tester), 45);
     rig.pending(null);
     await tester.pump(_s(2));
+    rig.position.add(_s(6));
     await tester.pumpAndSettle();
-    expect(_active(tester), 5);
+    expect(_active(tester), 6);
   });
 
   testWidgets('a drag without a seek returns to playback at once', (
