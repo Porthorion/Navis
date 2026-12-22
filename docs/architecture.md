@@ -464,8 +464,13 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   song write (`upsertSongs`, album reconciliation) moves a song off a liked or
   rated album or artist, or one with a queued like or rating, the same
   transaction records `(parent_type, old_id, song_id, target_id)`. A later move
-  updates the target, a return removes the row, listing an album with songs again or
-  remapping the old id forgets it, and both sign-out modes clear the table.
+  updates the target, a return removes the row, remapping the old id forgets
+  it, and both sign-out modes clear the table. `settled` (default false) marks
+  album rows whose old album still listed songs, on a relink check or a later
+  listing: that may be half of a retag, so the rows are kept. An album whose
+  rows are all settled is inactive: never asked about, protecting nothing. A
+  song that leaves wakes it (a song already on the new target was only
+  re-pointed by a remap and does not), and then all its rows count.
   Incremental runs relink from it; see "Album/artist relinking" (#1454).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
@@ -10264,13 +10269,15 @@ contract.
   first drops evidence whose old row is no longer liked, rated or queued, then
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
-  that lists songs (an artist: albums) drops its evidence; one that answers
-  empty keeps it and changes nothing. After a not-found, the replacement must
+  that lists songs settles its rows (an artist that lists albums drops them);
+  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
   answer in the same run (a proxy's 404 looks like not-found). A transaction
   then decides: there must be one recorded target, no recorded song now
   elsewhere, a live target row, and either an equal folded name (for albums
   with more than half of the stored song count moved; rows left behind count
-  as not moved) or, albums only, the `membershipFullCoverage` size rule, which
+  as not moved) or, albums only, the `membershipFullCoverage` size rule. The
+  old size in both album rules is the larger of the stored song count and the
+  number of rows on record. The size rule
   needs no song left on the old id and uses the song count the server just
   gave for the target, never the stored one. It then calls
   `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A

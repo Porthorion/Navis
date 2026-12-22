@@ -77,6 +77,12 @@ class MovedParent {
   final String oldId;
   final bool songsLeft;
 
+  /// The songs on record.
+  final Set<String> songs = <String>{};
+
+  /// False while every row is settled: nothing to ask, nothing to protect.
+  bool active = false;
+
   /// Where the evidence says the songs went.
   final Set<String> recorded = <String>{};
 
@@ -147,7 +153,12 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         "WHERE +e.parent_type = '$kind' AND m.target_id <> '' "
         'AND e.target_id <> m.target_id '
         'ON CONFLICT (parent_type, old_id, song_id) '
-        'DO UPDATE SET target_id = excluded.target_id',
+        'DO UPDATE SET target_id = excluded.target_id, '
+        // A song row already on the new target was re-pointed by a remap of
+        // the target; any other song moved on.
+        'settled = settled AND EXISTS (SELECT 1 FROM songs s '
+        'WHERE s.id = excluded.song_id '
+        'AND s.${kind}_id = excluded.target_id)',
         variables: variables,
         updates: updates,
       );
@@ -164,7 +175,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         'OR EXISTS (SELECT 1 FROM star_sync_queue q '
         "WHERE q.item_type = '$kind' AND q.item_id = $old)) "
         'ON CONFLICT (parent_type, old_id, song_id) '
-        'DO UPDATE SET target_id = excluded.target_id',
+        'DO UPDATE SET target_id = excluded.target_id, settled = 0',
         variables: variables,
         updates: updates,
       );
@@ -198,6 +209,26 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Puts the evidence about the albums [oldIds] to sleep: they still list
+  /// songs, which may be the rest of a retag not seen whole yet. With [songs],
+  /// only those rows: one added since the server was asked stays awake.
+  Future<void> settleAlbumParentMoves(
+    Iterable<String> oldIds, {
+    Iterable<String>? songs,
+  }) async {
+    await customUpdate(
+      "UPDATE parent_moves SET settled = 1 WHERE parent_type = 'album' "
+      'AND old_id IN (SELECT value FROM json_each(?))'
+      '${songs == null ? '' : ' AND song_id IN (SELECT value FROM json_each(?))'}',
+      variables: [
+        Variable<String>(jsonEncode(oldIds.toList(growable: false))),
+        if (songs != null)
+          Variable<String>(jsonEncode(songs.toList(growable: false))),
+      ],
+      updates: {parentMoveTable},
+    );
+  }
+
   Future<void> clearParentMoves() => delete(parentMoveTable).go();
 
   /// Drops evidence whose old parent has nothing left to lose: not liked, not
@@ -217,10 +248,11 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   }
 
   /// The evidence grouped per old parent (or only for [only]), read against
-  /// the `songs` rows as they are now.
+  /// the `songs` rows as they are now. Parents whose rows are all settled are
+  /// left out.
   Future<List<MovedParent>> getMovedParents({MovedParent? only}) async {
     final rows = await customSelect(
-      'SELECT m.parent_type, m.old_id, m.target_id, '
+      'SELECT m.parent_type, m.old_id, m.song_id, m.target_id, m.settled, '
       "CASE m.parent_type WHEN 'album' THEN s.album_id "
       'ELSE s.artist_id END AS parent_id, '
       "(EXISTS (SELECT 1 FROM songs a WHERE m.parent_type = 'album' "
@@ -246,13 +278,15 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         oldId: oldId,
         songsLeft: row.read<bool>('songs_left'),
       );
+      parent.songs.add(row.read<String>('song_id'));
+      if (!row.read<bool>('settled')) parent.active = true;
       parent.recorded.add(row.read<String>('target_id'));
       final now = row.readNullable<String>('parent_id');
       if (now != null && now != oldId) {
         parent.current[now] = (parent.current[now] ?? 0) + 1;
       }
     }
-    return parents.values.toList();
+    return parents.values.where((parent) => parent.active).toList();
   }
 
   /// Provisional candidates for identity reconciliation.

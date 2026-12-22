@@ -4744,6 +4744,15 @@ CREATE TABLE scrobble_queue (
         NavisDatabase.currentSchemaVersion,
       );
       expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(140));
+      await db.customStatement(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        "VALUES ('album', 'a', 's', 'b')",
+      );
+      expect(
+        (await db.customSelect('SELECT settled FROM parent_moves').getSingle())
+            .read<int>('settled'),
+        0,
+      );
       // Re-running is harmless.
       await db.from139To140(Migrator(db));
     });

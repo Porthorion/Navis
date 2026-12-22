@@ -4996,6 +4996,101 @@ void main() {
         expect(await albumLiked('old'), isTrue);
       });
 
+      final ten = [for (var i = 1; i <= 10; i++) 's$i'];
+
+      /// A sync lands halfway through a retag: `old` still lists the last
+      /// [left] of [all], the others are already on `a`.
+      Future<void> halfway(
+        List<String> all,
+        int left, {
+        String name = 'Name (Remaster)',
+      }) async {
+        await seed(songs: all);
+        final rest = album(
+          'old',
+          'Name',
+          all.sublist(all.length - left),
+          liked: true,
+        );
+        server(
+          [rest, album('a', name, all.sublist(0, all.length - left))],
+          likedAlbums: [rest.copyWith(songs: const [])],
+        );
+        await run(incremental);
+      }
+
+      test('a split synced halfway does not relink to the rest', () async {
+        await halfway(ten, 2);
+        server(
+          [
+            album('a', 'Name (Remaster)', ten.sublist(0, 8)),
+            album('bonus', 'Bonus Tracks', ten.sublist(8)),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await review(), ['old']);
+        expect(await albumLiked('old'), isTrue);
+      });
+
+      for (final name in ['Name', 'Name (Remaster)']) {
+        test('a move to "$name" seen in two steps relinks', () async {
+          await halfway(ten, 6, name: name);
+          server([album('a', name, ten)], gone: {'old'});
+          await run(incremental);
+          expect(await relinks(), {'old>a'});
+          expect(await albumLiked('a'), isTrue);
+        });
+      }
+
+      test('a settled album costs nothing and an unlike clears', () async {
+        await halfway(['s1', 's2', 's3', 's4'], 2);
+        expect(await evidence(), 2);
+        for (var i = 0; i < 3; i++) {
+          await run(incremental);
+          expect(checks(), isEmpty);
+        }
+        server([
+          album('old', 'Name', ['s3', 's4']),
+          album('a', 'Name (Remaster)', ['s1', 's2']),
+        ]);
+        await starredSyncs(2);
+        expect(await albumLiked('old'), isFalse);
+      });
+
+      test('a stray song moved long ago counts after a retag', () async {
+        final five = ['s1', 's2', 's3', 's4', 's5'];
+        await halfway(five, 4, name: 'Strays');
+        await run(incremental);
+        server(
+          [
+            album('a', 'Strays', ['s1']),
+            album('new', 'Name (Deluxe)', five.sublist(1)),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await review(), ['old']);
+        expect(await albumLiked('old'), isTrue);
+      });
+
+      test(
+        'hydrating an old album with songs left settles the evidence',
+        () async {
+          await seed(songs: ['s1', 's2', 's3']);
+          await interrupt([
+            album('new', 'Name', ['s1', 's2']),
+          ]);
+          api.albumErrors.clear();
+          api.albumDetails['old'] = album('old', 'Name', ['s3'], liked: true);
+          await engine.hydrateAlbum('old');
+          expect(await evidence(), 2);
+          expect(await database.songIdentityDao.getMovedParents(), isEmpty);
+        },
+      );
+
       group('before a second absence clears an album or artist like', () {
         const starredTarget = LibrarySyncTarget.starred();
 

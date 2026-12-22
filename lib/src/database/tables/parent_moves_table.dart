@@ -14,6 +14,10 @@ class ParentMoveTable extends Table {
   TextColumn get songId => text()();
   TextColumn get targetId => text()();
 
+  /// Set when the old album still listed songs after this one had left: the
+  /// row is kept, but is asked about again only once another song leaves.
+  BoolColumn get settled => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column<Object>> get primaryKey => {parentType, oldId, songId};
 }

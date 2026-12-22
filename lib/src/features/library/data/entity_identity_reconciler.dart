@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:navis/src/database/daos/song_identity_dao.dart';
@@ -240,7 +241,14 @@ class EntityIdentityReconciler {
       if (old.found) {
         // Listed with nothing in it: the server may still purge it.
         if (old.hasContent) {
-          await identity.forgetParentMoves(parent.type, [parent.oldId]);
+          // An album still listing songs can be half way through a retag.
+          if (parent.type == 'album') {
+            await identity.settleAlbumParentMoves([
+              parent.oldId,
+            ], songs: parent.songs);
+          } else {
+            await identity.forgetParentMoves(parent.type, [parent.oldId]);
+          }
         }
         continue;
       }
@@ -309,10 +317,15 @@ class EntityIdentityReconciler {
           next.isExternal) {
         return null;
       }
-      final count = old.songCount;
+      // The stored count shrinks while a retag is synced in steps; the rows on
+      // record remember the songs that already left.
+      final stored = old.songCount;
+      final count = stored == null
+          ? null
+          : math.max(stored, parent.songs.length);
       // Rows left on the old id count as not moved.
       proven = _namesCompatible(old.name, next.name)
-          ? count != null && count > 0 && moved * 2 > count
+          ? count != null && moved * 2 > count
           : !parent.songsLeft &&
                 targetCount != null &&
                 targetCount >= moved &&

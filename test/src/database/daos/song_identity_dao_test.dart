@@ -1091,7 +1091,7 @@ void main() {
       expect(await moves(), isEmpty);
     }, skip: !sqliteAvailable);
 
-    test('album reconcile records moves and forgets listed albums', () async {
+    test('album reconcile records moves and settles listed albums', () async {
       await album('A', like: true);
       await album('B');
       await write([song('s', album: 'A'), song('t', album: 'A')]);
@@ -1103,11 +1103,13 @@ void main() {
       });
       expect(await moves(), ['album A/s>B']);
 
-      // The server lists A again, so nothing about it moved.
+      // The server still lists songs for A, which may be half a retag: the
+      // record stays, asleep.
       await database.libraryDao.reconcileSongsForAlbumsChunk({
         'A': [song('t', album: 'A')],
       });
-      expect(await moves(), isEmpty);
+      expect(await moves(), ['album A/s>B']);
+      expect(await database.songIdentityDao.getMovedParents(), isEmpty);
     }, skip: !sqliteAvailable);
 
     test('a remap forgets the moves of the old id', () async {
@@ -1865,6 +1867,55 @@ void main() {
     expect(parent.recorded, {'next-queued'});
     expect(parent.current, {'later': 1});
   });
+
+  test('settled parent evidence wakes only for a song that moves on', () async {
+    await database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(
+        id: 'old',
+        name: 'old',
+        starred: Value(DateTime.utc(2026)),
+      ),
+      for (final id in ['a', 'b', 'c'])
+        AlbumsTableCompanion.insert(id: id, name: id),
+    ]);
+    Future<void> songOn(String album) => database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: 'song',
+        title: 'song',
+        albumId: Value(album),
+      ),
+    ]);
+    Future<void> settle() =>
+        database.customStatement('UPDATE parent_moves SET settled = 1');
+    Future<Set<String>> active() async => {
+      for (final parent in await database.songIdentityDao.getMovedParents())
+        ...parent.recorded,
+    };
+    await songOn('old');
+    await songOn('a');
+    await settle();
+    expect(await active(), isEmpty);
+
+    // The target got a new id: a remap moved the row already.
+    await database.customStatement("UPDATE songs SET album_id = 'b'");
+    await songOn('b');
+    expect(await active(), isEmpty);
+    expect(
+      (await database.songIdentityDao.getParentMoves()).single.targetId,
+      'b',
+    );
+
+    await songOn('c');
+    expect(await active(), {'c'});
+
+    // Back on the old parent and gone again: a new departure.
+    await songOn('old');
+    await songOn('c');
+    await settle();
+    await database.customStatement("UPDATE songs SET album_id = 'old'");
+    await songOn('c');
+    expect(await active(), {'c'});
+  }, skip: !sqliteAvailable);
 }
 
 Future<int> _count(NavisDatabase database, String table, String songId) async {

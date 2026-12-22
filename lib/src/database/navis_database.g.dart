@@ -38289,8 +38289,29 @@ class $ParentMoveTableTable extends ParentMoveTable
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _settledMeta = const VerificationMeta(
+    'settled',
+  );
   @override
-  List<GeneratedColumn> get $columns => [parentType, oldId, songId, targetId];
+  late final GeneratedColumn<bool> settled = GeneratedColumn<bool>(
+    'settled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("settled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    parentType,
+    oldId,
+    songId,
+    targetId,
+    settled,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -38335,6 +38356,12 @@ class $ParentMoveTableTable extends ParentMoveTable
     } else if (isInserting) {
       context.missing(_targetIdMeta);
     }
+    if (data.containsKey('settled')) {
+      context.handle(
+        _settledMeta,
+        settled.isAcceptableOrUnknown(data['settled']!, _settledMeta),
+      );
+    }
     return context;
   }
 
@@ -38360,6 +38387,10 @@ class $ParentMoveTableTable extends ParentMoveTable
         DriftSqlType.string,
         data['${effectivePrefix}target_id'],
       )!,
+      settled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}settled'],
+      )!,
     );
   }
 
@@ -38376,11 +38407,16 @@ class ParentMoveTableData extends DataClass
   final String oldId;
   final String songId;
   final String targetId;
+
+  /// Set when the old album still listed songs after this one had left: the
+  /// row is kept, but is asked about again only once another song leaves.
+  final bool settled;
   const ParentMoveTableData({
     required this.parentType,
     required this.oldId,
     required this.songId,
     required this.targetId,
+    required this.settled,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -38389,6 +38425,7 @@ class ParentMoveTableData extends DataClass
     map['old_id'] = Variable<String>(oldId);
     map['song_id'] = Variable<String>(songId);
     map['target_id'] = Variable<String>(targetId);
+    map['settled'] = Variable<bool>(settled);
     return map;
   }
 
@@ -38398,6 +38435,7 @@ class ParentMoveTableData extends DataClass
       oldId: Value(oldId),
       songId: Value(songId),
       targetId: Value(targetId),
+      settled: Value(settled),
     );
   }
 
@@ -38411,6 +38449,7 @@ class ParentMoveTableData extends DataClass
       oldId: serializer.fromJson<String>(json['oldId']),
       songId: serializer.fromJson<String>(json['songId']),
       targetId: serializer.fromJson<String>(json['targetId']),
+      settled: serializer.fromJson<bool>(json['settled']),
     );
   }
   @override
@@ -38421,6 +38460,7 @@ class ParentMoveTableData extends DataClass
       'oldId': serializer.toJson<String>(oldId),
       'songId': serializer.toJson<String>(songId),
       'targetId': serializer.toJson<String>(targetId),
+      'settled': serializer.toJson<bool>(settled),
     };
   }
 
@@ -38429,11 +38469,13 @@ class ParentMoveTableData extends DataClass
     String? oldId,
     String? songId,
     String? targetId,
+    bool? settled,
   }) => ParentMoveTableData(
     parentType: parentType ?? this.parentType,
     oldId: oldId ?? this.oldId,
     songId: songId ?? this.songId,
     targetId: targetId ?? this.targetId,
+    settled: settled ?? this.settled,
   );
   ParentMoveTableData copyWithCompanion(ParentMoveTableCompanion data) {
     return ParentMoveTableData(
@@ -38443,6 +38485,7 @@ class ParentMoveTableData extends DataClass
       oldId: data.oldId.present ? data.oldId.value : this.oldId,
       songId: data.songId.present ? data.songId.value : this.songId,
       targetId: data.targetId.present ? data.targetId.value : this.targetId,
+      settled: data.settled.present ? data.settled.value : this.settled,
     );
   }
 
@@ -38452,13 +38495,14 @@ class ParentMoveTableData extends DataClass
           ..write('parentType: $parentType, ')
           ..write('oldId: $oldId, ')
           ..write('songId: $songId, ')
-          ..write('targetId: $targetId')
+          ..write('targetId: $targetId, ')
+          ..write('settled: $settled')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(parentType, oldId, songId, targetId);
+  int get hashCode => Object.hash(parentType, oldId, songId, targetId, settled);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -38466,7 +38510,8 @@ class ParentMoveTableData extends DataClass
           other.parentType == this.parentType &&
           other.oldId == this.oldId &&
           other.songId == this.songId &&
-          other.targetId == this.targetId);
+          other.targetId == this.targetId &&
+          other.settled == this.settled);
 }
 
 class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
@@ -38474,12 +38519,14 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
   final Value<String> oldId;
   final Value<String> songId;
   final Value<String> targetId;
+  final Value<bool> settled;
   final Value<int> rowid;
   const ParentMoveTableCompanion({
     this.parentType = const Value.absent(),
     this.oldId = const Value.absent(),
     this.songId = const Value.absent(),
     this.targetId = const Value.absent(),
+    this.settled = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ParentMoveTableCompanion.insert({
@@ -38487,6 +38534,7 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
     required String oldId,
     required String songId,
     required String targetId,
+    this.settled = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : parentType = Value(parentType),
        oldId = Value(oldId),
@@ -38497,6 +38545,7 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
     Expression<String>? oldId,
     Expression<String>? songId,
     Expression<String>? targetId,
+    Expression<bool>? settled,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -38504,6 +38553,7 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
       if (oldId != null) 'old_id': oldId,
       if (songId != null) 'song_id': songId,
       if (targetId != null) 'target_id': targetId,
+      if (settled != null) 'settled': settled,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -38513,6 +38563,7 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
     Value<String>? oldId,
     Value<String>? songId,
     Value<String>? targetId,
+    Value<bool>? settled,
     Value<int>? rowid,
   }) {
     return ParentMoveTableCompanion(
@@ -38520,6 +38571,7 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
       oldId: oldId ?? this.oldId,
       songId: songId ?? this.songId,
       targetId: targetId ?? this.targetId,
+      settled: settled ?? this.settled,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -38539,6 +38591,9 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
     if (targetId.present) {
       map['target_id'] = Variable<String>(targetId.value);
     }
+    if (settled.present) {
+      map['settled'] = Variable<bool>(settled.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -38552,6 +38607,7 @@ class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
           ..write('oldId: $oldId, ')
           ..write('songId: $songId, ')
           ..write('targetId: $targetId, ')
+          ..write('settled: $settled, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -61973,6 +62029,7 @@ typedef $$ParentMoveTableTableCreateCompanionBuilder =
       required String oldId,
       required String songId,
       required String targetId,
+      Value<bool> settled,
       Value<int> rowid,
     });
 typedef $$ParentMoveTableTableUpdateCompanionBuilder =
@@ -61981,6 +62038,7 @@ typedef $$ParentMoveTableTableUpdateCompanionBuilder =
       Value<String> oldId,
       Value<String> songId,
       Value<String> targetId,
+      Value<bool> settled,
       Value<int> rowid,
     });
 
@@ -62010,6 +62068,11 @@ class $$ParentMoveTableTableFilterComposer
 
   ColumnFilters<String> get targetId => $composableBuilder(
     column: $table.targetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get settled => $composableBuilder(
+    column: $table.settled,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -62042,6 +62105,11 @@ class $$ParentMoveTableTableOrderingComposer
     column: $table.targetId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get settled => $composableBuilder(
+    column: $table.settled,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ParentMoveTableTableAnnotationComposer
@@ -62066,6 +62134,9 @@ class $$ParentMoveTableTableAnnotationComposer
 
   GeneratedColumn<String> get targetId =>
       $composableBuilder(column: $table.targetId, builder: (column) => column);
+
+  GeneratedColumn<bool> get settled =>
+      $composableBuilder(column: $table.settled, builder: (column) => column);
 }
 
 class $$ParentMoveTableTableTableManager
@@ -62109,12 +62180,14 @@ class $$ParentMoveTableTableTableManager
                 Value<String> oldId = const Value.absent(),
                 Value<String> songId = const Value.absent(),
                 Value<String> targetId = const Value.absent(),
+                Value<bool> settled = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ParentMoveTableCompanion(
                 parentType: parentType,
                 oldId: oldId,
                 songId: songId,
                 targetId: targetId,
+                settled: settled,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -62123,12 +62196,14 @@ class $$ParentMoveTableTableTableManager
                 required String oldId,
                 required String songId,
                 required String targetId,
+                Value<bool> settled = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ParentMoveTableCompanion.insert(
                 parentType: parentType,
                 oldId: oldId,
                 songId: songId,
                 targetId: targetId,
+                settled: settled,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
