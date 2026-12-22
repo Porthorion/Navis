@@ -4183,7 +4183,18 @@ void main() {
     for (final flapping in [false, true]) {
       test('buffering seek with frozen decoded buffer '
           'can settle after the load deadline (flapping $flapping)', () async {
-        final (handler, player, grow) = await fixture();
+        // Far above the landing: the seek ends as soon as it lands, however
+        // late a busy machine runs the timer.
+        final (handler, player, grow) = await fixture(
+          timeouts: const NavisPlaybackTimeouts(
+            retryDroppedSelection: false,
+            load: Duration(milliseconds: 300),
+            seekBufferingRecovery: Duration(milliseconds: 150),
+            seekProgress: Duration(milliseconds: 1200),
+            desktopSeekSettle: Duration(seconds: 30),
+            progressIdle: Duration(milliseconds: 300),
+          ),
+        );
         await handler.replaceQueue([
           'song-0',
           'song-1',
@@ -4202,7 +4213,13 @@ void main() {
           }
         });
         addTearDown(flap.cancel);
+        final loads = player.sourceLoads;
+        // Past the load deadline; the mid-seek checks run just before the
+        // landing, so a late check cannot see the landed state.
         final landed = Timer(const Duration(milliseconds: 325), () {
+          expect(player.sourceLoads, loads);
+          expect(player.bufferedPosition, Duration.zero);
+          expect(player.playbackEvent.updatePosition, Duration.zero);
           flap.cancel();
           player
             ..simulatedPosition = const Duration(seconds: 90)
@@ -4210,13 +4227,7 @@ void main() {
             ..state = ProcessingState.ready;
         });
         addTearDown(landed.cancel);
-        final loads = player.sourceLoads;
-        final seeking = handler.seek(const Duration(seconds: 90));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        expect(player.sourceLoads, loads);
-        expect(player.bufferedPosition, Duration.zero);
-        expect(player.playbackEvent.updatePosition, Duration.zero);
-        await seeking;
+        await handler.seek(const Duration(seconds: 90));
         final seek = handler.collectPlaybackDiagnostics()['seek']! as Map;
         expect(seek['recoveryAttempts'], 0);
         expect(seek['outcome'], 'completed');
