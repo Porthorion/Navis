@@ -6020,4 +6020,313 @@ void main() {
       );
     });
   });
+
+  group('late DSP recovery runs in the queue lane (#1457)', () {
+    final cut = pow(10, -10 / 20).toDouble();
+
+    Future<
+      (
+        NavisAudioHandler,
+        ControllableAudioPlayer,
+        GatedSourceResolver,
+        NavisDatabase,
+        List<ControllableAudioPlayer>,
+      )
+    >
+    started({bool float = true, bool crossfade = false}) async {
+      final directory = await Directory.systemTemp.createTemp('navis-dsp-');
+      final decks = <ControllableAudioPlayer>[];
+      late GatedSourceResolver gate;
+      final (handler, player, db) = await createHandler(
+        directory,
+        6,
+        players: decks,
+        crossfade: crossfade,
+        replayGainMode: 'track',
+        equalizerCapabilities: EqCapabilities.available,
+        wrapResolver: (base) => gate = GatedSourceResolver(base),
+        seed: (db) async {
+          await db
+              .update(db.songsTable)
+              .write(
+                const SongsTableCompanion(replayGainTrackGain: Value(-10)),
+              );
+        },
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await db.close();
+        await directory.delete(recursive: true);
+      });
+      handler.debugAndroidRuntime = true;
+      handler.debugFloatOutputEnabled = float;
+      await handler.setVolume(0.5);
+      await handler.replaceQueue(['song-0', 'song-1'], expandMatchFlows: false);
+      await pumpEventQueue();
+      player.simulatedPosition = const Duration(seconds: 42);
+      return (handler, player, gate, db, decks);
+    }
+
+    void fail(ControllableAudioPlayer player, String text) {
+      player
+        ..state = ProcessingState.idle
+        ..errorCode = 5001
+        ..errorText = text;
+      player.playbackEvents.add(player.playbackEvent);
+    }
+
+    void failFloat(ControllableAudioPlayer player) =>
+        fail(player, 'MediaCodecAudioRenderer error [navis:float-output-init]');
+
+    void failEqualizer(ControllableAudioPlayer player) =>
+        fail(player, 'Cannot initialize effect engine for type');
+
+    ControllableAudioPlayer active(NavisAudioHandler handler) =>
+        handler.debugActivePlayer as ControllableAudioPlayer;
+
+    void hold(GatedSourceResolver gate, [String songId = 'song-0']) => gate
+      ..blockedSongId = songId
+      ..entered = Completer<void>()
+      ..release = Completer<void>();
+
+    Future<void> settle(NavisAudioHandler handler) async {
+      await pumpEventQueue();
+      await settleQueue(handler);
+    }
+
+    test(
+      'an undisturbed recovery keeps the queue, position and volume',
+      () async {
+        final (handler, player, _, _, _) = await started();
+        failFloat(player);
+        await settle(handler);
+        final rebuilt = active(handler);
+        expect(rebuilt, isNot(same(player)));
+        expect(rebuilt.sourceIds, ['song-0', 'song-1']);
+        expect(rebuilt.playedFrom, [const Duration(seconds: 42)]);
+        expect(rebuilt.volume, 0.5);
+      },
+    );
+
+    for (final (name, failure, float, level) in [
+      ('float', failFloat, true, 0.5),
+      ('EQ with float off', failEqualizer, false, 0.5 * cut),
+    ]) {
+      test('a newer queue wins over the reload ($name)', () async {
+        final (handler, player, gate, db, _) = await started(float: float);
+        hold(gate);
+        failure(player);
+        await gate.entered!.future;
+        final recovery = gate.release!;
+        hold(gate, 'song-3'); // the song the successor starts with
+        final replaced = handler.replaceQueue(
+          ['song-2', 'song-3'],
+          startIndex: 1,
+          expandMatchFlows: false,
+        );
+        await pumpEventQueue();
+        recovery.complete();
+        await gate.entered!.future;
+        // The old reload has loaded, whether or not it ran before the successor.
+        await until(() => active(handler).sourceLoads > 0);
+        await pumpEventQueue();
+        expect(active(handler).playedFrom, isEmpty, reason: 'old song');
+        expect(active(handler).playRequested, isFalse);
+        gate.release!.complete();
+        await replaced;
+        await settle(handler);
+        expect(handler.queue.value.map((i) => i.id), ['song-2', 'song-3']);
+        expect(active(handler).sourceIds, ['song-2', 'song-3']);
+        expect(handler.snapshot.currentSongId, 'song-3');
+        expect(active(handler).isPlaying, isTrue);
+        expect(active(handler).volume, closeTo(level, 1e-9));
+        await handler.debugFlushQueuePersistence();
+        expect((await db.playQueueDao.getQueueItems()).map((s) => s.id), [
+          'song-2',
+          'song-3',
+        ]);
+      });
+    }
+
+    test('sign-out during the reload stays signed out', () async {
+      final (handler, player, gate, _, _) = await started();
+      hold(gate);
+      failFloat(player);
+      await gate.entered!.future;
+      final reset = handler.resetSession();
+      await pumpEventQueue();
+      gate.release!.complete();
+      await reset;
+      await settle(handler);
+      expect(handler.queue.value, isEmpty);
+      expect(active(handler).sourceIds, isEmpty);
+      expect(active(handler).isPlaying, isFalse);
+    });
+
+    test('radio started during the reload keeps playing', () async {
+      final (handler, player, gate, _, _) = await started();
+      hold(gate);
+      failFloat(player);
+      await gate.entered!.future;
+      final radio = handler.playRadioStream(
+        stationId: 'r',
+        stationName: 'R',
+        streamUrl: 'https://radio.example.com/live',
+      );
+      await pumpEventQueue();
+      gate.release!.complete();
+      await radio;
+      await pumpEventQueue();
+      expect(handler.mediaItem.value?.id, 'radio:r');
+      expect(active(handler).queuedSources, hasLength(1));
+      expect(active(handler).sourceIds, isNot(contains('song-0')));
+    });
+
+    test('a skip during the reload lands on the next song', () async {
+      final (handler, player, gate, _, _) = await started();
+      hold(gate);
+      failFloat(player);
+      await gate.entered!.future;
+      final skip = handler.skipToNext();
+      await pumpEventQueue();
+      gate.release!.complete();
+      await skip;
+      await settle(handler);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      final rebuilt = active(handler);
+      expect(rebuilt.sourceIds[rebuilt.index!], 'song-1');
+      expect(rebuilt.isPlaying, isTrue);
+    });
+
+    test('an edit made during the reload survives', () async {
+      final (handler, player, gate, _, _) = await started();
+      hold(gate);
+      failFloat(player);
+      await gate.entered!.future;
+      final edit = handler.addToQueue(['song-4']);
+      await pumpEventQueue();
+      gate.release!.complete();
+      await edit;
+      await settle(handler);
+      expect(handler.queue.value.map((i) => i.id), [
+        'song-0',
+        'song-1',
+        'song-4',
+      ]);
+      expect(active(handler).sourceIds, ['song-0', 'song-1', 'song-4']);
+      expect(active(handler).position.inSeconds, inInclusiveRange(42, 43));
+      expect(active(handler).isPlaying, isTrue);
+    });
+
+    test('a pause during the reload stays paused', () async {
+      final (handler, player, gate, _, _) = await started();
+      hold(gate);
+      failFloat(player);
+      await gate.entered!.future;
+      await handler.pause();
+      gate.release!.complete();
+      await settle(handler);
+      expect(active(handler).isPlaying, isFalse);
+      expect(active(handler).sourceIds, ['song-0', 'song-1']);
+      expect(active(handler).position.inSeconds, 42);
+    });
+
+    test('a seek during the reload wins', () async {
+      final (handler, player, gate, _, _) = await started();
+      hold(gate);
+      failFloat(player);
+      await gate.entered!.future;
+      final seek = handler.seek(const Duration(seconds: 90));
+      await pumpEventQueue();
+      gate.release!.complete();
+      await seek;
+      await settle(handler);
+      expect(active(handler).position.inSeconds, inInclusiveRange(90, 91));
+      expect(active(handler).isPlaying, isTrue);
+    });
+
+    test('a successor stopped before it loads leaves a playable queue', () async {
+      final (handler, player, gate, _, _) = await started(float: false);
+      hold(gate);
+      failEqualizer(player);
+      await gate.entered!.future;
+      final recovery = gate.release!;
+      expect(active(handler).sourceLoads, 0);
+      expect(active(handler).appliedVolumes, isNotEmpty);
+      expect(
+        active(handler).appliedVolumes,
+        everyElement(closeTo(0.5 * cut, 1e-9)),
+        reason: 'the cut is written before the rebuilt player loads',
+      );
+      hold(gate, 'song-2');
+      unawaited(
+        handler
+            .replaceQueue(['song-2', 'song-3'], expandMatchFlows: false)
+            .catchError((Object _) {}),
+      );
+      await pumpEventQueue();
+      recovery.complete();
+      await gate.entered!.future;
+      // The old reload has loaded, whether or not it ran before the successor.
+      await until(() => active(handler).sourceLoads > 0);
+      await pumpEventQueue();
+      expect(active(handler).playedFrom, isEmpty, reason: 'old song');
+      await handler.stop();
+      gate.release!.complete();
+      await pumpEventQueue();
+      await handler.play();
+      await until(() => active(handler).isPlaying);
+      expect(active(handler).sourceIds, isNotEmpty);
+      expect(active(handler).volume, closeTo(0.5 * cut, 1e-9));
+    });
+
+    for (final skip in [false, true]) {
+      test('a ${skip ? 'skip' : 'replace'} while the recovery waits behind '
+          'an edit', () async {
+        final (handler, player, gate, _, _) = await started();
+        hold(gate, 'song-4');
+        // A replace discards a running edit, which reports it as cancelled.
+        final edit = handler.addToQueue(['song-4']).catchError((Object _) {});
+        await gate.entered!.future;
+        failFloat(player);
+        await pumpEventQueue();
+        final next = skip
+            ? handler.skipToNext()
+            : handler.replaceQueue(['song-2'], expandMatchFlows: false);
+        await pumpEventQueue();
+        gate.release!.complete();
+        await edit;
+        await next;
+        await settle(handler);
+        expect(
+          active(handler).sourceIds,
+          skip ? ['song-0', 'song-1', 'song-4'] : ['song-2'],
+        );
+        expect(handler.snapshot.currentSongId, skip ? 'song-1' : 'song-2');
+        expect(active(handler).isPlaying, isTrue);
+      });
+    }
+
+    test('a rebuild cancels a running cross-fade', () async {
+      final (handler, player, _, _, _) = await started(crossfade: true);
+      await handler.debugStartCrossfade();
+      expect(fade(handler)['active'], isTrue);
+      failFloat(player);
+      await settle(handler);
+      expect(fade(handler)['active'], isFalse);
+      expect(active(handler).sourceIds, ['song-0', 'song-1']);
+    });
+
+    test('a rebuilt player that fails again is not rebuilt', () async {
+      final (handler, player, _, _, decks) = await started();
+      failFloat(player);
+      await settle(handler);
+      final second = active(handler);
+      final built = decks.length;
+      failEqualizer(second);
+      await pumpEventQueue();
+      expect(decks.length, built);
+      expect(active(handler), same(second));
+    });
+  });
 }

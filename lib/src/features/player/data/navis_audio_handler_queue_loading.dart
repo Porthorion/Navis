@@ -916,12 +916,19 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// work that timed out, so waiting edits see matching queues. Songs past
   /// the release window go back to the deferred tail; songs that can no
   /// longer be prepared are dropped.
+  ///
+  /// Once [token] is cancelled a newer command waits for this work: the load
+  /// still finishes, so the player holds the listed queue, but this reload
+  /// starts no playback and publishes and saves nothing. An explicit Play
+  /// pressed meanwhile still plays the old queue until the newer one loads.
   Future<void> _reloadQueueAfterTimeout(
     ({int? index, Duration position, bool playing}) capture, {
     String? playingSongId,
     bool propagateFailure = false,
+    OperationToken? token,
   }) async {
     if (_queueItems.isEmpty) return;
+    bool superseded() => token?.isCancelled ?? false;
     Object? failure;
     StackTrace? failureTrace;
     _anomalies.event('reload', {
@@ -968,6 +975,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
       _deferredTail.insertAll(0, beyond.map(_deferredEntryForItem));
+      // The gain of the song this player will hold, before it can sound.
+      await _writeActiveVolume(_replayGainVolumeFor(_queueItems[landed]));
       await _player
           .setAudioSources(
             prepared.map((item) => item.audioSource).toList(growable: false),
@@ -978,15 +987,19 @@ extension _NavisQueueLoading on NavisAudioHandler {
           )
           .timeout(_playerLoadTimeout);
       _observeLockCacheForPrepared(prepared);
-      _setCurrentMediaItem(_queueItems[landed]);
-      _reportDroppedSongs(dropped, QueueDropReason.rebuild);
+      if (!superseded()) {
+        _setCurrentMediaItem(_queueItems[landed]);
+        _reportDroppedSongs(dropped, QueueDropReason.rebuild);
+      }
       if (dropped.isNotEmpty) {
         AppLogger.warning(
           'Queue reload after a timeout dropped ${dropped.length} songs '
           'that could not be prepared: ${dropped.take(8).join(', ')}',
         );
       }
-      if (_requestedPlaying) unawaited(_playWithFocusRecovery());
+      if (_requestedPlaying && !superseded()) {
+        unawaited(_playWithFocusRecovery());
+      }
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
         'Could not reload the queue after a player timeout. '
@@ -994,6 +1007,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
       failure = error;
       failureTrace = stackTrace;
+    }
+    if (superseded()) {
+      queue.add(List<MediaItem>.unmodifiable(_queueItems));
+      return;
     }
     _afterQueueEdit(context: 'reload queue after timeout');
     if (propagateFailure && failure != null) {
@@ -2481,13 +2498,35 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _lateDspFailure = (error: error, player: failedPlayer);
       return;
     }
-    final capture = (
-      index: failedPlayer.currentIndex,
-      position: failedPlayer.position,
-      playing: _requestedPlaying,
-    );
-    await _rebuildPlayerAfterDspFailure(error);
-    await _reloadQueueAfterTimeout(capture);
+    // In the lane, so queue commands wait for the rebuild and reload. The
+    // callers never await this: the load end submits it from lane work.
+    await _queueLane.fill((token) async {
+      if (token.isCancelled ||
+          _disposeHandlerStarted ||
+          !identical(_player, failedPlayer) ||
+          !_canRecoverLateDspFailure(error, failedPlayer)) {
+        return;
+      }
+      if (_isLoading) {
+        _lateDspFailure = (error: error, player: failedPlayer);
+        return;
+      }
+      // Before the capture: it can move the current song and index.
+      _cancelCrossfade();
+      final playingSongId = _currentMediaItem?.id;
+      final capture = (
+        index: failedPlayer.currentIndex,
+        position: failedPlayer.position,
+        playing: _requestedPlaying,
+      );
+      await _rebuildPlayerAfterDspFailure(error);
+      if (_disposeHandlerStarted) return;
+      await _reloadQueueAfterTimeout(
+        capture,
+        playingSongId: playingSongId,
+        token: token,
+      );
+    });
   }
 
   Future<void> _rebuildPlayerWithoutEqualizer() => _rebuildPlayer(
