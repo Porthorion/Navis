@@ -2369,13 +2369,28 @@ void main() {
     });
 
     testWidgets(
-      'long-press reorder inside the panel moves the item and keeps it open',
+      'grip reorder inside the panel moves the item and keeps it open',
       (tester) async {
         final calls = <(int, int)>[];
         final container = await openQueue(
           tester,
           const Size(1032, 1376),
           extra: <Override>[
+            // Known songs: the unknown-track row draws no grip.
+            songByIdProvider.overrideWith(
+              (ref, songId) => Stream.value(
+                SongsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: songId,
+                  title: 'Track $songId',
+                  albumId: 'album',
+                  artistName: 'Artist',
+                  albumName: 'Album',
+                  duration: 180,
+                ),
+              ),
+            ),
             reorderQueueProvider.overrideWithValue((a, b) async {
               calls.add((a, b));
             }),
@@ -2383,12 +2398,13 @@ void main() {
         );
         final rows = find.descendant(
           of: find.byType(QueueSheet),
-          matching: find.byType(ReorderableDelayedDragStartListener),
+          matching: find.byIcon(Icons.drag_indicator_rounded),
         );
         expect(rows, findsNWidgets(2));
         final start = tester.getCenter(rows.at(0));
         final g = await tester.startGesture(start);
-        await tester.pump(const Duration(milliseconds: 700));
+        // The touch grip takes a short hold before it drags.
+        await tester.pump(const Duration(milliseconds: 200));
         for (var i = 1; i <= 10; i++) {
           await g.moveTo(start + Offset(0, 90.0 * i / 10));
           await tester.pump(const Duration(milliseconds: 16));
@@ -2419,16 +2435,32 @@ void main() {
           const Size(1032, 1376),
           extra: <Override>[
             reorderQueueProvider.overrideWithValue((a, b) async {}),
+            // Known songs: the unknown-track row draws no grip.
+            songByIdProvider.overrideWith(
+              (ref, songId) => Stream.value(
+                SongsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: songId,
+                  title: 'Track $songId',
+                  albumId: 'album',
+                  artistName: 'Artist',
+                  albumName: 'Album',
+                  duration: 180,
+                ),
+              ),
+            ),
             desktopNavbarStyleProvider.overrideWithValue('comfortable'),
           ],
         );
         final rows = find.descendant(
           of: find.byType(QueueSheet),
-          matching: find.byType(ReorderableDelayedDragStartListener),
+          matching: find.byIcon(Icons.drag_indicator_rounded),
         );
         final start = tester.getCenter(rows.at(0));
         final g = await tester.startGesture(start);
-        await tester.pump(const Duration(milliseconds: 700));
+        // The touch grip takes a short hold before it drags.
+        await tester.pump(const Duration(milliseconds: 200));
         await g.moveTo(start + const Offset(0, 30));
         await tester.pump(const Duration(milliseconds: 16));
         // The 581 pane switches the floating panel to the fullscreen queue.

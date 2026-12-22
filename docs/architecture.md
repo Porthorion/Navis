@@ -240,8 +240,11 @@ unique songs; a move that reorders the copies of a duplicated song can mark
 another copy until the handler publishes). `playFromIndex` during that window
 waits for the moves (`_reordersIdle`), then plays the tapped row's
 `queueRowKey` in the handler's order, or nothing if the queue was replaced. The queue
-sheet and screen turn Flutter's default drag handles off on desktop, where
-`QueueTrackRow` draws its own; phones keep long-press drag.
+sheet and screen turn Flutter's default drag handles off everywhere, where
+`QueueTrackRow` draws its own. Rows reorder only from that grip, never by a
+long press on the row. Desktop grips drag at once; touch grips are 48 dp and
+drag after a 170 ms hold (`_HoldDragStartListener`), so a flick that begins on
+one scrolls the list and a sideways flick does not swipe the row away.
 
 `QueueController.removeForUndo` removes a row through a serial lane
 (`_removalTail`, like `_recommendationCommitTail`), so rapid swipes run one at
@@ -3373,7 +3376,8 @@ Full mounts the F2 queue list (`QueueUpNextList`): a History fold on top
 view, under an "Up Next · n of N" header; the bottom bar is three equal buttons
 (Clear in the error colour). `QueueSheetDragTracker` owns the pull-down from the
 top edge. A pointer that lands on a live grip never drags the sheet
-(`queueGripMarker`, checked by `queueListAtTopAt`).
+(`queueGripMarker`, checked by `queueListAtTopAt`, and by the tracker at
+pointer down, since a flick scrolls the grip away from that point).
 
 Gestures: a drag settles by position or velocity (`_settle`). A slow release
 under halfway from Peek to Full settles at the Peek, a slow pull down from Peek

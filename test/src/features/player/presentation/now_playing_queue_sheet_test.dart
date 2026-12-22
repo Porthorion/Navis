@@ -1399,11 +1399,13 @@ void main() {
         of: rowOf('song-3'),
         matching: find.byIcon(Icons.drag_indicator_rounded),
       );
-      await tester.timedDrag(
-        grip,
-        const Offset(0, 2.4 * 56),
-        const Duration(milliseconds: 600),
-      );
+      final gesture = await tester.startGesture(tester.getCenter(grip));
+      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, 0.24 * 56));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await gesture.up();
       await tester.pumpAndSettle();
       expect(queueSpy.reorders, [(2, 5)]);
       expect(sheet(tester).debugValue, 1);
@@ -1425,6 +1427,23 @@ void main() {
       }
       await g.up();
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a flick that starts on a grip scrolls the list, and at the '
+        'top leaves the sheet open', (tester) async {
+      final container = await pumpSheet(tester, length: 40, current: 1);
+      await openFull(tester, container);
+      Finder grip() => find.byIcon(Icons.drag_indicator_rounded).at(3);
+      await tester.fling(grip(), const Offset(0, -200), 1000);
+      await tester.pumpAndSettle();
+      final scroll = listScroll(tester);
+      expect(scroll.offset, greaterThan(0));
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.fling(grip(), const Offset(0, 200), 1000);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 1);
+      expect(queueSpy.reorders, isEmpty);
     });
 
     testWidgets('a swipe-remove through the mounted sheet removes that row', (

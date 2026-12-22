@@ -258,6 +258,10 @@ class QueueSheetDragTracker {
     _velocityTracker!.addPosition(event.timeStamp, event.position);
     resetPull();
     _setDraggingSheet(false);
+    // A finger that lands on a grip stays with the list for the whole gesture:
+    // a flick there scrolls the grip away from the down position, so a later
+    // hit test would no longer see it.
+    if (_onGrip(event.position)) _activePointer = null;
     _cumulativeDx = 0.0;
     _cumulativeDy = 0.0;
   }
