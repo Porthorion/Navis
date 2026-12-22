@@ -2040,7 +2040,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           return (
             found: true,
             hasContent: album.songs.isNotEmpty,
-            songCount: album.songCount,
+            songIds: {for (final song in album.songs) song.id},
           );
         }
         final artist = await _request(
@@ -2051,10 +2051,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         return (
           found: true,
           hasContent: artist.albums.isNotEmpty,
-          songCount: null,
+          songIds: const <String>{},
         );
       } on SubsonicNotFoundException {
-        return (found: false, hasContent: false, songCount: null);
+        return (found: false, hasContent: false, songIds: const <String>{});
       } on Object catch (error) {
         // A scope stop cancels the run's requests too; only a user cancel
         // ends the sync, and it can surface as a connection error.
@@ -2123,18 +2123,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           excludeUnavailable: true,
         ),
     };
-    // Needing no answer: a retag cannot move an external id, and a like whose
-    // songs went to an id the server lists is already where it belongs.
+    // Needing no answer: a retag cannot move an external id.
     for (final type in present.keys) {
       present[type]!.addAll({
         ...await _database.libraryDao.getStarredIds(type, externalOnly: true),
         ...liked[type]!.where((id) => isExternalCatalogSource(id: id)),
       });
-    }
-    for (final parent in await _database.songIdentityDao.getMovedParents()) {
-      if (parent.movedTo(listed[parent.type]!.keys)) {
-        present[parent.type]!.add(parent.oldId);
-      }
     }
     var checks = 0;
     // Longest waiting first: an id that was asked about and kept starts over.
@@ -2159,9 +2153,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       final answer = await asker.ask(type, id);
       var clears = answer != null && answer.hasContent;
       // A track-only performer lists no albums and must still be unlikeable
-      // from another client; an artist Navis has albums for should list some.
+      // from another client; an artist Navis has albums for should list some,
+      // and one whose songs just moved away may be waiting to be purged.
       if (!clears && type == 'artist' && (answer?.found ?? false)) {
-        clears = (await _database.libraryDao.getAlbumsByArtist(id)).isEmpty;
+        final moved = await _database.songIdentityDao.getMovedParents(
+          only: MovedParent(type: type, oldId: id),
+        );
+        clears =
+            moved.isEmpty &&
+            (await _database.libraryDao.getAlbumsByArtist(id)).isEmpty;
       }
       (clears ? present : kept)[type]!.add(id);
     }
@@ -2210,17 +2210,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final action in pendingActions) {
         if (action.operation != 'star') continue;
         pendingByType[action.itemType]?.add(action.itemId);
-      }
-      // A like whose songs moved elsewhere waits for its relink, unless the
-      // server already lists where they went. A pending unlike is in the set
-      // already.
-      for (final parent in await _database.songIdentityDao.getMovedParents()) {
-        final listed = parent.type == 'album'
-            ? albumStarredAt
-            : artistStarredAt;
-        if (!parent.movedTo(listed.keys) && !listed.containsKey(parent.oldId)) {
-          pendingByType[parent.type]!.add(parent.oldId);
-        }
       }
       final concurrentMutations = await _database.librarySyncDao
           .getLocalStarMutationsSince(snapshotStartedAt);

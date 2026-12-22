@@ -474,8 +474,8 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   `settled` (default false) marks rows that are asleep: those with an empty
   target, and album rows whose old album still listed songs, on a relink check
   or a later listing, since that may be half of a retag. A parent whose rows are
-  all settled is not read at all (`idx_parent_moves_awake`): never asked about,
-  protecting nothing. A song that leaves wakes it (a song already on the new
+  all settled is not read at all (`idx_parent_moves_awake`): never asked about.
+  A song that leaves wakes it (a song already on the new
   target was only re-pointed by a remap and does not, unless its row had no
   target yet), and then all its rows count.
   `max_song_count` is the largest song count ever stored for the album id,
@@ -9811,11 +9811,12 @@ collaborators does not read locale settings or open the database for localizatio
    before any catalog pass has seen the move. So before the second absence
    clears such a like, the old id is asked for: it clears only when the id
    still lists songs (an artist: albums; also none, when Navis stores no album
-   for that artist, as with track-only performers). Not found, empty, an error
+   for that artist and no awake `parent_moves` row says its songs just moved,
+   as with track-only performers). Where the songs went never vouches for the
+   old like. Not found, empty, an error
    or no budget keeps the like; after a full sync a deleted one is listed in
-   Unavailable Items and no longer asked about. External ids, and a parent whose
-   songs went to an id the server lists as starred, clear without asking; song
-   likes are not checked. A run asks at most 20 and starts none after 10 s or with under 5 s left of the run, within
+   Unavailable Items and no longer asked about. External ids clear without
+   asking; song likes are not checked. A run asks at most 20 and starts none after 10 s or with under 5 s left of the run, within
    its request and album budgets; those kept go to the back of the queue, and a lost connection ends
    the checks.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
@@ -10284,14 +10285,15 @@ contract.
   that lists songs settles its rows (an artist that lists albums drops them);
   one that answers empty keeps them and changes nothing. After a not-found, the replacement must
   answer in the same run (a proxy's 404 looks like not-found). A transaction
-  then decides: there must be one recorded target, no recorded song now
-  elsewhere, a live target row, and either an equal folded name (for albums
-  with more than half of the old size moved; rows left behind count
-  as not moved) or, albums only, the `membershipFullCoverage` size rule. The
-  old size in both album rules is the larger of `max_song_count` and the
-  number of rows on record. The size rule
-  needs no song left on the old id and uses the song count the server just
-  gave for the target, never the stored one. It then calls
+  then decides. For an album, a recorded song that sits on that replacement
+  locally but is missing from its live answer means our rows are stale, so
+  nothing is decided yet. Otherwise there must be one recorded target, no
+  recorded song now elsewhere, a live target row and an equal folded name (for
+  albums also more than half of the old size moved; rows left behind count as
+  not moved). The old size is the larger of `max_song_count` and the number of
+  rows on record. A renamed album is never carried by an incremental run: the
+  size rule that overrides a name (`membershipFullCoverage`) belongs to the
+  full sync alone. It then calls
   `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
   split or unproven move instead
   lists a liked or rated old row with a `missingFromCatalog` review and drops
@@ -10300,9 +10302,8 @@ contract.
   pending one. A queued action alone is just dropped. Requests stay
   within the run's remaining budget (two per parent plus a free slot for a
   transport retry, order shuffled) and a lost connection ends the checks; what
-  does not fit, or cannot be asked, waits. Starred sync does not clear a like
-  whose evidence is waiting, unless the server lists the old id or where the
-  songs went.
+  does not fit, or cannot be asked, waits. Starred sync asks for the old id
+  itself before it clears a like, whatever the evidence says.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed

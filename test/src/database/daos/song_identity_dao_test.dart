@@ -639,8 +639,16 @@ void main() {
       await EntityIdentityReconciler(database).relinkMovedParents(
         serverId: 1,
         canStart: (_) => true,
-        ask: (type, id) async =>
-            (found: !id.startsWith('old'), hasContent: true, songCount: 2),
+        ask: (type, id) async {
+          final n = int.tryParse(id.replaceFirst('new', ''));
+          return (
+            found: !id.startsWith('old'),
+            hasContent: true,
+            songIds: {
+              if (n != null) ...['mv${2 * n}', 'mv${2 * n + 1}'],
+            },
+          );
+        },
       );
       // The measured time is reported in the run's output.
       // ignore: avoid_print
@@ -1178,6 +1186,24 @@ void main() {
       for (final row in await database.songIdentityDao.getParentMoves())
         '${row.parentType} ${row.oldId}/${row.songId}>${row.targetId}',
     ]..sort();
+
+    test(
+      'a song leaving in the batch that lists its album stays awake',
+      () async {
+        await album('old', like: true);
+        await write([song('s1', album: 'old'), song('s2', album: 'old')]);
+        await album('new');
+        await database.libraryDao.reconcileSongsForAlbumsChunk({
+          'old': [song('s2', album: 'old')],
+          'new': [song('s1', album: 'new')],
+        });
+        final rows = await database.songIdentityDao.getParentMoves();
+        expect(
+          [for (final r in rows) (r.songId, r.targetId, r.settled)],
+          [('s1', 'new', false)],
+        );
+      },
+    );
 
     test('records only parents with something to lose, once', () async {
       await album('A', like: true);
@@ -2008,9 +2034,10 @@ void main() {
     await database.songIdentityDao.pruneParentMoves();
     final parent = (await database.songIdentityDao.getMovedParents()).single;
     expect(parent.oldId, 'queued');
-    expect(parent.songsLeft, isFalse);
     expect(parent.recorded, {'next-queued'});
-    expect(parent.current, {'later': 1});
+    expect(parent.current, {
+      'later': {'song-queued'},
+    });
   });
 
   test('settled parent evidence wakes only for a song that moves on', () async {

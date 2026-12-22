@@ -113,11 +113,11 @@ class EntityIdentityReconciler {
       fullCoverage: (oldId, targetId) {
         // Every song of the old album relinked into the target and the sizes
         // agree: strong enough to override a name difference.
-        return _coversWholeAlbum(
-          moved: mappedAlbumSongs[oldId]?.length ?? 0,
-          oldCount: provisionalAlbumsById[oldId]?.songCount,
-          newCount: candidateAlbumsById[targetId]?.songCount,
-        );
+        final count = provisionalAlbumsById[oldId]?.songCount;
+        final target = candidateAlbumsById[targetId]?.songCount;
+        if (count == null || count < 2 || target == null) return false;
+        return (mappedAlbumSongs[oldId]?.length ?? 0) == count &&
+            (target - count).abs() <= 2;
       },
       refine: (decisions) => _foldedNameTier(
         decisions,
@@ -201,18 +201,6 @@ class EntityIdentityReconciler {
     return summary;
   }
 
-  /// Every stored song of the old album is on the target and the sizes agree.
-  static bool _coversWholeAlbum({
-    required int moved,
-    required int? oldCount,
-    required int? newCount,
-  }) =>
-      oldCount != null &&
-      oldCount >= 2 &&
-      newCount != null &&
-      moved == oldCount &&
-      (newCount - oldCount).abs() <= 2;
-
   /// Moves likes and ratings off old albums and artists whose songs
   /// incremental sync rewrote onto a new id (`parent_moves`), once the server
   /// confirms the old id is gone. Evidence that names no single replacement
@@ -265,7 +253,7 @@ class EntityIdentityReconciler {
           await identity.pruneParentMoves(only: parent);
           final now = await identity.getMovedParents(only: parent);
           if (now.isEmpty || _confirmId(now.single) != confirmId) return;
-          final verdict = await _judgeMove(now.single, next.songCount);
+          final verdict = await _judgeMove(now.single, next.songIds);
           if (verdict == null) return;
           final target = verdict.target;
           if (target == null) {
@@ -297,18 +285,26 @@ class EntityIdentityReconciler {
       parent.current.keys.firstOrNull ?? parent.recorded.firstOrNull;
 
   /// Null while there is nothing to decide yet. Otherwise the replacement,
-  /// null when the evidence names none. [targetCount] is the song count the
-  /// server just gave for it: the stored one can be stale.
+  /// null when the evidence names none. [listed] are the songs the server
+  /// just gave for the id asked about.
   Future<({String? target})?> _judgeMove(
     MovedParent parent,
-    int? targetCount,
+    Set<String> listed,
   ) async {
+    // Songs the server no longer lists where Navis has them: our rows are out
+    // of date, so wait for a sync to move them.
+    if (parent.type == 'album' &&
+        !listed.containsAll(
+          parent.current[_confirmId(parent)] ?? const <String>{},
+        )) {
+      return null;
+    }
     const undecidable = (target: null);
     if (parent.recorded.length != 1) return undecidable;
     final target = parent.recorded.single;
     // Some of the songs moved on again: the recorded target proves nothing.
     if (parent.current.keys.any((id) => id != target)) return undecidable;
-    final moved = parent.current[target] ?? 0;
+    final moved = parent.current[target]?.length ?? 0;
     final bool proven;
     if (parent.type == 'album') {
       final old = await _database.libraryDao.getAlbumById(parent.oldId);
@@ -326,16 +322,10 @@ class EntityIdentityReconciler {
           ? null
           : math.max(stored, parent.songs.length);
       // Rows left on the old id count as not moved.
-      proven = _namesCompatible(old.name, next.name)
-          ? count != null && moved * 2 > count
-          : !parent.songsLeft &&
-                targetCount != null &&
-                targetCount >= moved &&
-                _coversWholeAlbum(
-                  moved: moved,
-                  oldCount: count,
-                  newCount: targetCount,
-                );
+      proven =
+          _namesCompatible(old.name, next.name) &&
+          count != null &&
+          moved * 2 > count;
     } else {
       final old = await _database.libraryDao.getArtistById(parent.oldId);
       final next = await _database.libraryDao.getArtistById(target);

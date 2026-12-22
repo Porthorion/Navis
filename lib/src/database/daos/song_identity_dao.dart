@@ -65,17 +65,20 @@ class ProvisionalGarbageCollectionResult {
 }
 
 /// What the server said about an album or artist id. [hasContent]: it lists
-/// songs (an artist: albums). [songCount] is an album's own count.
-typedef MovedParentAnswer = ({bool found, bool hasContent, int? songCount});
+/// songs (an artist: albums). [songIds] are the songs an album lists.
+typedef MovedParentAnswer = ({
+  bool found,
+  bool hasContent,
+  Set<String> songIds,
+});
 
 /// A liked or rated parent that songs moved away from (`parent_moves`).
 class MovedParent {
-  new({required this.type, required this.oldId, required this.songsLeft});
+  new({required this.type, required this.oldId});
 
   /// 'album' or 'artist'.
   final String type;
   final String oldId;
-  final bool songsLeft;
 
   /// The songs on record.
   final Set<String> songs = <String>{};
@@ -83,14 +86,8 @@ class MovedParent {
   /// Where the evidence says the songs went.
   final Set<String> recorded = <String>{};
 
-  /// Where the recorded songs are now, with how many are on each.
-  final Map<String, int> current = <String, int>{};
-
-  /// Whether one of [ids] is where the songs went, then or now.
-  bool movedTo(Iterable<String> ids) {
-    final set = ids.toSet();
-    return recorded.any(set.contains) || current.keys.any(set.contains);
-  }
+  /// Where the recorded songs are now, with those on each.
+  final Map<String, Set<String>> current = <String, Set<String>>{};
 }
 
 @DriftAccessor(
@@ -286,16 +283,12 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
 
   /// The evidence grouped per old parent (or only for [only]), read against
   /// the `songs` rows as they are now. Parents whose rows are all settled are
-  /// not read: nothing to ask, nothing to protect.
+  /// not read: nothing to ask.
   Future<List<MovedParent>> getMovedParents({MovedParent? only}) async {
     final rows = await customSelect(
       'SELECT m.parent_type, m.old_id, m.song_id, m.target_id, '
       "CASE m.parent_type WHEN 'album' THEN s.album_id "
-      'ELSE s.artist_id END AS parent_id, '
-      "(EXISTS (SELECT 1 FROM songs a WHERE m.parent_type = 'album' "
-      'AND a.album_id = m.old_id) OR EXISTS (SELECT 1 FROM songs b '
-      "WHERE m.parent_type = 'artist' AND b.artist_id = m.old_id)) "
-      'AS songs_left '
+      'ELSE s.artist_id END AS parent_id '
       'FROM parent_moves m LEFT JOIN songs s ON s.id = m.song_id '
       'WHERE (m.parent_type, m.old_id) IN (SELECT parent_type, old_id '
       'FROM parent_moves WHERE settled = 0)'
@@ -317,16 +310,16 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       final parent = parents[(type, oldId)] ??= MovedParent(
         type: type,
         oldId: oldId,
-        songsLeft: row.read<bool>('songs_left'),
       );
-      parent.songs.add(row.read<String>('song_id'));
+      final songId = row.read<String>('song_id');
+      parent.songs.add(songId);
       final target = row.read<String>('target_id');
       // No destination: the song counts as not moved.
       if (target.isEmpty) continue;
       parent.recorded.add(target);
       final now = row.readNullable<String>('parent_id');
       if (now != null && now != oldId) {
-        parent.current[now] = (parent.current[now] ?? 0) + 1;
+        (parent.current[now] ??= <String>{}).add(songId);
       }
     }
     return parents.values.toList();
