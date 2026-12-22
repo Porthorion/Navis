@@ -92,9 +92,11 @@ class _SlowWriteStore extends WaveformStore {
   });
 
   final Completer<void> release;
+  var writing = false;
 
   @override
   Future<bool> write(WaveformKey key, WaveformPeaks peaks) async {
+    writing = true;
     await release.future;
     return super.write(key, peaks);
   }
@@ -123,6 +125,11 @@ class _Cfg extends Notifier<AsyncValue<ServerConfigModel?>> {
   AsyncValue<ServerConfigModel?> build() => const AsyncData(_config);
 }
 
+/// Bound to this test's directory: a write still in flight when the test ends
+/// must not land in the next one's.
+Future<Directory> Function() _fixed(Directory dir) =>
+    () async => dir;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory support;
@@ -137,7 +144,7 @@ void main() {
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     support = Directory.systemTemp.createTempSync('navis_wfp_');
-    store = WaveformStore(readApplicationSupportDirectory: () async => support);
+    store = WaveformStore(readApplicationSupportDirectory: _fixed(support));
     decodes = 0;
     cancels = [];
     gate = null;
@@ -150,6 +157,15 @@ void main() {
 
   Future<void> settle([int ms = 50]) async {
     await Future<void>.delayed(Duration(milliseconds: ms));
+  }
+
+  /// Waits on the condition, never on how long a loaded runner takes.
+  Future<void> until(bool Function() done) async {
+    final stop = DateTime.now().add(const Duration(seconds: 5));
+    while (!done()) {
+      if (DateTime.now().isAfter(stop)) fail('timed out in until');
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
   }
 
   Future<void> row(
@@ -281,7 +297,7 @@ void main() {
       await store.write(key, _peaks());
       await row('s1');
       play(_snap());
-      await settle();
+      await until(() => status() == WaveformStatus.ready);
       expect(status(), WaveformStatus.ready);
       expect(c.read(currentWaveformProvider).peaks?.count, 30);
       await settle(500);
@@ -292,7 +308,7 @@ void main() {
         'while the read is pending', () async {
       store = _SlowStore(
         const Duration(milliseconds: 700),
-        readApplicationSupportDirectory: () async => support,
+        readApplicationSupportDirectory: _fixed(support),
       );
       c = build();
       await store.write(key, _peaks());
@@ -303,18 +319,19 @@ void main() {
       await settle(50);
       play(_snap());
       await settle(1000);
+      await until(() => status() == WaveformStatus.ready);
       expect(decodes, 0);
       expect(status(), WaveformStatus.ready);
     });
 
     test('a read that throws is a miss: the song still decodes', () async {
       store = _ThrowingReadStore(
-        readApplicationSupportDirectory: () async => support,
+        readApplicationSupportDirectory: _fixed(support),
       );
       c = build();
       await row('s1');
       play(_snap());
-      await settle(600);
+      await until(() => status() == WaveformStatus.ready);
       expect(decodes, 1);
       expect(status(), WaveformStatus.ready);
     });
@@ -322,19 +339,21 @@ void main() {
     test('a pause during the store write re-reads the file, no second '
         'decode', () async {
       final release = Completer<void>();
-      store = _SlowWriteStore(
+      final slow = _SlowWriteStore(
         release,
-        readApplicationSupportDirectory: () async => support,
+        readApplicationSupportDirectory: _fixed(support),
       );
+      store = slow;
+      store = slow;
       c = build();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => slow.writing);
       expect(decodes, 1);
       play(_snap(playing: false));
       await settle();
       release.complete();
-      await settle(300);
+      await until(() => status() == WaveformStatus.ready);
       expect(decodes, 1);
       expect(status(), WaveformStatus.ready);
     });
@@ -344,7 +363,7 @@ void main() {
       gate = Completer();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       c.read(_cfg.notifier).state = const AsyncData(null);
       await settle();
@@ -361,7 +380,7 @@ void main() {
       gate = Completer();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       // Wipe order: transition, peaks deleted, decode ends, then the config
       // clears (the row watch alone must not be what stops the job).
@@ -382,10 +401,9 @@ void main() {
       c = build();
       await row('s1');
       play(_snap());
-      await settle(100);
+      await until(() => status() == WaveformStatus.waiting);
       expect(decodes, 0);
-      expect(status(), WaveformStatus.waiting);
-      await settle(500);
+      await until(() => status() == WaveformStatus.ready);
       expect(decodes, 1);
       expect(status(), WaveformStatus.ready);
       expect(await store.exists(key), isTrue, reason: 'written via the store');
@@ -401,7 +419,8 @@ void main() {
       await settle(500);
       expect(decodes, 0);
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.ready);
+      expect(decodes, 1);
       expect(decodes, 1);
     });
 
@@ -410,7 +429,7 @@ void main() {
       gate = Completer();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       play(_snap(id: 's2'));
       await settle();
@@ -427,7 +446,7 @@ void main() {
       await settle(500);
       expect(decodes, 0);
       await row('s1');
-      await settle(600);
+      await until(() => status() == WaveformStatus.ready);
       expect(decodes, 1);
       expect(status(), WaveformStatus.ready);
     });
@@ -445,7 +464,7 @@ void main() {
       c = build();
       await row('s1');
       play(_snap());
-      await settle(600);
+      await until(() => status() == WaveformStatus.failed);
       expect(status(), WaveformStatus.failed);
       expect(decodes, 1);
       play(_snap(playing: false));
@@ -462,7 +481,7 @@ void main() {
       gate = Completer();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       c.read(_perf.notifier).state = true;
       await settle();
@@ -470,7 +489,7 @@ void main() {
       expect(status(), WaveformStatus.none);
       gate = null;
       c.read(_perf.notifier).state = false;
-      await settle(600);
+      await until(() => status() == WaveformStatus.ready);
       expect(decodes, 2, reason: 'the key was not marked failed');
       expect(status(), WaveformStatus.ready);
     });
@@ -491,7 +510,7 @@ void main() {
       gate = Completer();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       TestWidgetsFlutterBinding.ensureInitialized()
           .handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -508,7 +527,7 @@ void main() {
       gate = Completer();
       await row('s1');
       play(_snap());
-      await settle(500);
+      await until(() => status() == WaveformStatus.decoding);
       TestWidgetsFlutterBinding.ensureInitialized()
           .handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await settle();
@@ -526,9 +545,8 @@ void main() {
         play(_snap());
         await settle(100);
         await row('s1');
-        await settle(100);
-        expect(status(), WaveformStatus.waiting);
-        await settle(600);
+        await until(() => status() == WaveformStatus.waiting);
+        await until(() => status() == WaveformStatus.ready);
         expect(decodes, 1);
         expect(status(), WaveformStatus.ready);
       },
@@ -540,7 +558,7 @@ void main() {
         c = build();
         await row('s1');
         play(_snap());
-        await settle(600);
+        await until(() => status() == WaveformStatus.ready);
         expect(c.read(waveformDiagnosticsProvider), {
           'effective': true,
           'state': 'ready',
