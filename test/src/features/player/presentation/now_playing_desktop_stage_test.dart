@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
@@ -84,6 +85,7 @@ void main() {
       List<Widget> trailing = const <Widget>[],
       String? lyricsStyle,
       LyricsList? lyrics,
+      bool lyricsFollowSeek = true,
     }) {
       collapsed = 0;
       return pumpDesktopStageScreen(
@@ -97,6 +99,7 @@ void main() {
         direction: direction,
         lyricsStyle: lyricsStyle,
         lyrics: lyrics,
+        lyricsFollowSeek: lyricsFollowSeek,
         screen: NowPlayingScreen(
           wideEmbeddedMode: true,
           desktopStage: true,
@@ -120,9 +123,36 @@ void main() {
       matching: find.byType(FilledButton),
     );
 
+    testWidgets('lyrics mode follows the drag, so no bubble repeats the line', (
+      tester,
+    ) async {
+      await pump(tester, stage, initialShowLyrics: true, lyrics: _synced);
+      int line() => tester
+          .widget<LyricsDisplayWidget>(find.byType(LyricsDisplayWidget))
+          .currentPosition
+          .inSeconds;
+      final played = line();
+      final slider = _key('nowPlayingSeekSlider');
+      final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(150, 0));
+      await tester.pump();
+      await tester.pump();
+      expect(line(), greaterThan(played));
+      expect(_key('scrubLyricBubble'), findsNothing);
+      expect(_key('scrubLyricLine'), findsNothing, reason: 'the cover veil');
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    });
+
     testWidgets('lyrics mode shows the lyric bubble over the seek thumb '
         'while dragging, no veil (#1422)', (tester) async {
-      await pump(tester, stage, initialShowLyrics: true, lyrics: _synced);
+      await pump(
+        tester,
+        stage,
+        initialShowLyrics: true,
+        lyrics: _synced,
+        lyricsFollowSeek: false,
+      );
       final bubble = find.byKey(const ValueKey<String>('scrubLyricBubble'));
       expect(bubble, findsNothing);
       final slider = _key('nowPlayingSeekSlider');
@@ -142,7 +172,13 @@ void main() {
 
     testWidgets('the lyrics-mode bubble and tail centre on the thumb at 50 % '
         '(#1422)', (tester) async {
-      await pump(tester, stage, initialShowLyrics: true, lyrics: _synced);
+      await pump(
+        tester,
+        stage,
+        initialShowLyrics: true,
+        lyrics: _synced,
+        lyricsFollowSeek: false,
+      );
       final slider = _key('nowPlayingSeekSlider');
       // Pressing the middle of the slider moves the thumb there.
       final press = await tester.startGesture(tester.getCenter(slider));

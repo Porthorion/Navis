@@ -1487,6 +1487,7 @@ class SyncDiagnosticsServer {
           'scrobbleEnabled': settings?.scrobbleEnabled ?? true,
           'fastSeekingEnabled': settings?.fastSeekingEnabled ?? true,
           'lyricWhileSeeking': settings?.lyricWhileSeeking ?? true,
+          'lyricFollowSeeking': settings?.lyricFollowSeeking ?? true,
           'backgroundSyncUnmeteredOnly':
               settings?.backgroundSyncUnmeteredOnly ?? true,
           'listenBrainzTokenValid': settings?.listenBrainzTokenValid ?? false,

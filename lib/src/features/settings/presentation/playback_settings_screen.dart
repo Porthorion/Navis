@@ -71,6 +71,7 @@ class _PlaybackSettingsScreenState
   bool _gaplessEnabled = true;
   bool _fastSeekingEnabled = true;
   bool _lyricWhileSeeking = true;
+  bool _lyricFollowSeeking = true;
   bool _prefetchNextOnMobileData = true;
   bool _fullscreenModeLyrics = false;
   bool _albumQueueEnabled = false;
@@ -623,6 +624,23 @@ class _PlaybackSettingsScreenState
                           ),
                         ),
                       ),
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.lyricFollowSeeking,
+                        child: NavisSwitchListTile(
+                          contentPadding: _rowPadding,
+                          value: _lyricFollowSeeking,
+                          onChanged: _isSaving
+                              ? null
+                              : (value) =>
+                                    setState(() => _lyricFollowSeeking = value),
+                          title: Text(
+                            l10n.playbackSettingsLyricFollowSeekingTitle,
+                          ),
+                          subtitle: Text(
+                            l10n.playbackSettingsLyricFollowSeekingSubtitle,
+                          ),
+                        ),
+                      ),
                       // The desktop stage and Mini Player ignore the toggle.
                       if (!isDesktopRuntime) ...[
                         SettingsSearchTarget(
@@ -1049,6 +1067,7 @@ class _PlaybackSettingsScreenState
     _gaplessEnabled = settings.gaplessEnabled || settings.crossfadeEnabled;
     _fastSeekingEnabled = settings.fastSeekingEnabled;
     _lyricWhileSeeking = settings.lyricWhileSeeking;
+    _lyricFollowSeeking = settings.lyricFollowSeeking;
     _prefetchNextOnMobileData = settings.prefetchNextOnMobileData;
     _fullscreenModeLyrics = settings.skipSilenceEnabled;
     _albumQueueEnabled = settings.albumQueueEnabled;
@@ -1093,6 +1112,7 @@ class _PlaybackSettingsScreenState
       _gaplessEnabled,
       _fastSeekingEnabled,
       _lyricWhileSeeking,
+      _lyricFollowSeeking,
       _prefetchNextOnMobileData,
       _fullscreenModeLyrics,
 
@@ -1153,6 +1173,7 @@ class _PlaybackSettingsScreenState
         gaplessEnabled: _gaplessEnabled || _crossfadeEnabled,
         fastSeekingEnabled: _fastSeekingEnabled,
         lyricWhileSeeking: _lyricWhileSeeking,
+        lyricFollowSeeking: _lyricFollowSeeking,
         prefetchNextOnMobileData: _prefetchNextOnMobileData,
         skipSilenceEnabled: _fullscreenModeLyrics,
         crossfadeEnabled: _crossfadeEnabled,

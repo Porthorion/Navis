@@ -4703,6 +4703,66 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('138 to 139 lyrics follow seeking', () {
+    Future<File> fixture138({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v139_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN lyric_follow_seeking',
+          );
+        }
+        raw.execute('PRAGMA user_version = 138');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles have it on', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricFollowSeeking,
+        isTrue,
+      );
+    });
+
+    test('upgrading adds the column on, keeps values', () async {
+      final db = createTestDatabase(file: await fixture138());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.lyricFollowSeeking, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(139));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture138(dropColumn: false));
+      addTearDown(db.close);
+      await db.customStatement(
+        'UPDATE app_settings SET lyric_follow_seeking = 0',
+      );
+      await db.from138To139(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricFollowSeeking,
+        isFalse,
+      );
+    });
+  }, skip: !sqliteAvailable);
+
   group('135 to 136 Full Cover settings (#1380)', () {
     const columns = [
       'now_playing_full_cover',

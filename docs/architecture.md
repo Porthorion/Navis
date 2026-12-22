@@ -3046,6 +3046,16 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   collapses to nothing where it is); the keyboard hides the whole object;
   Reduce Motion makes arrival, departure and tuck instant. Tablet and desktop keep
   the split bar and strip.
+- **Lyrics follow seeking (schema 139).** `PlaybackLyricsContent` takes Now
+  Playing's scrub listenable: during a drag the synced view shows the drag
+  target (jumping, over any manual-scroll hold). After release it shows
+  `pendingSeekPosition`, then the target until playback reports that line (at
+  most 1 s after the seek lands), so it never flicks back; a drag that ends
+  without a seek returns at once. `AppSettingsModel.lyricFollowSeeking`
+  (`lyric_follow_seeking`, default on, `from138To139`) turns it off. With it
+  on, lyrics shown beside the cover (stage, split panel) are the only copy of
+  the line: the scrub veil shows the time alone and the stage strip has no
+  bubble. Surfaces without a seek bar are unchanged.
 - **Lyric line while seeking (#1422, schema 138).** The synced lyric line at
   the drag position shows under the seek time while scrubbing.
   `AppSettingsModel.lyricWhileSeeking` (`lyric_while_seeking`, default on,

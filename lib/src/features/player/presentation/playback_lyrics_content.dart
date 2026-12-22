@@ -164,7 +164,12 @@ class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
         ),
       ),
     );
-    final target = _target;
+    final follow = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.lyricFollowSeeking ?? true,
+      ),
+    );
+    final target = follow ? _target : null;
     final position = target == null
         ? played
         : lyricsActiveLinePosition(lyrics, target);
@@ -176,7 +181,7 @@ class _PlaybackLyricsContentState extends ConsumerState<PlaybackLyricsContent> {
         stageStyle: widget.stageStyle,
         fadeEdges: widget.fadeEdges,
         currentPosition: position,
-        scrubbing: _dragging,
+        scrubbing: follow && _dragging,
         sourceLabel: _showExternalLyricsMeta(resolution)
             ? _lyricsSourceLabel(context, resolution.source)
             : null,

@@ -56,13 +56,16 @@ Future<_Rig> _pump(
   List<Override> extra = const <Override>[],
   _Rig? rig,
   bool reduceMotion = false,
+  bool follow = true,
 }) async {
   final r = rig ?? _Rig();
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
         appSettingsProvider.overrideWithValue(
-          AsyncData(AppSettingsModel.defaults()),
+          AsyncData(
+            AppSettingsModel.defaults().copyWith(lyricFollowSeeking: follow),
+          ),
         ),
         lyricsProvider.overrideWith((ref, id) async => lyrics ?? _synced),
         playbackPositionProvider.overrideWith((ref) => r.position.stream),
@@ -243,6 +246,18 @@ void main() {
     await tester.pump(_s(3));
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
+  });
+
+  testWidgets('with the setting off a drag changes nothing', (tester) async {
+    final rig = await _pump(tester, follow: false);
+    rig.drag(45);
+    await tester.pumpAndSettle();
+    expect(_active(tester), 5);
+    rig
+      ..release()
+      ..pending(45);
+    await tester.pumpAndSettle();
+    expect(_active(tester), 5);
   });
 
   testWidgets('reduce motion jumps during and after a drag', (tester) async {

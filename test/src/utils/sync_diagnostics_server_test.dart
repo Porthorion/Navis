@@ -4147,6 +4147,7 @@ void main() {
         'scrobbleEnabled': false,
         'fastSeekingEnabled': true,
         'lyricWhileSeeking': true,
+        'lyricFollowSeeking': true,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,
