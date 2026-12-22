@@ -260,7 +260,9 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       "WHERE m.parent_type = 'artist' AND b.artist_id = m.old_id)) "
       'AS songs_left '
       'FROM parent_moves m LEFT JOIN songs s ON s.id = m.song_id'
-      '${only == null ? '' : ' WHERE m.parent_type = ? AND m.old_id = ?'}',
+      '${only == null ? '' : ' WHERE m.parent_type = ? AND m.old_id = ?'}'
+      // A fixed order: the same parent must read the same way twice.
+      ' ORDER BY m.song_id',
       variables: [
         if (only != null) ...[
           Variable<String>(only.type),

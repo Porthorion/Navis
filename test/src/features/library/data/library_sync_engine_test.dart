@@ -5091,6 +5091,40 @@ void main() {
         },
       );
 
+      test('a split seen in two syncs is decided (album)', () async {
+        await seed();
+        await interrupt([
+          album('x', 'Name', ['s2']),
+        ]);
+        server(
+          [
+            album('x', 'Name', ['s2']),
+            album('y', 'Name', ['s1']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await review(), ['old']);
+      });
+
+      test('a split seen in two syncs is decided (artist)', () async {
+        await seed(likeAlbum: false, likeArtist: true);
+        server([
+          album('x', 'Name', ['s2'], artist: 'b1'),
+        ]);
+        api.artistErrors['ar'] = const SubsonicConnectionException('down');
+        await run(incremental);
+        server(
+          [
+            album('x', 'Name', ['s2'], artist: 'b1'),
+            album('y', 'Name', ['s1'], artist: 'b2'),
+          ],
+          gone: {'old', 'ar'},
+        );
+        await run(incremental);
+        expect(await review(), ['ar']);
+      });
+
       group('before a second absence clears an album or artist like', () {
         const starredTarget = LibrarySyncTarget.starred();
 
