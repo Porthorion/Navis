@@ -845,7 +845,10 @@ extension _NavisCrossfade on NavisAudioHandler {
     NavisPlayer player, {
     required int initialIndex,
   }) async {
-    if (_sequenceMatchesQueue(player)) return;
+    if (player.processingState != ProcessingState.idle &&
+        _sequenceMatchesQueue(player)) {
+      return;
+    }
     for (var attempt = 0; ; attempt++) {
       final structure = _queueItems.structureRevision;
       await _loadInactiveDeck(player, initialIndex: initialIndex);

@@ -9429,7 +9429,9 @@ next-entry and wrap rules.
 
 Queue edits do not wait for a fade, so the deck
 is checked by content, not length: before a fade the deck is loaded unless it
-holds exactly the materialised queue (song ids, canonical ids matching); an
+holds exactly the materialised queue (song ids, canonical ids matching) and is
+not idle (just_audio drops an errored deck to an idle shell that keeps its
+sequence); an
 edit that lands while it loads makes it load once more, and a second change
 degrades that transition to gapless (`prewarm_failed`). Prewarming has the
 load deadline; a timeout retires only the inactive deck so a late native load
