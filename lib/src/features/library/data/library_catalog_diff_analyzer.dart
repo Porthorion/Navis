@@ -208,6 +208,7 @@ class LibraryCatalogDiffAnalyzer {
         existing.songsHydrated != candidate.songsHydrated ||
         existing.playCount != candidate.playCount ||
         existing.releaseMbid != candidate.releaseMbid ||
+        _ratingDiffers(existing.userRating, candidate.userRating) ||
         existing.catalogAvailability != null ||
         (candidate.serverCreatedAt != null &&
             existing.serverCreatedAt != candidate.serverCreatedAt);
@@ -218,10 +219,11 @@ class LibraryCatalogDiffAnalyzer {
     SongsTableData? existing,
   ) =>
       songChangedBesidesGenres(candidate, existing) ||
+      _ratingDiffers(existing?.userRating, candidate.userRating) ||
       _genresDiffer(existing?.genres, candidate.genres);
 
-  /// Everything [songNeedsApply] checks except the genre tags. Tags never
-  /// change artwork, so a genre-only change must not bump cover revisions.
+  /// Everything [songNeedsApply] checks except the genre tags and the rating.
+  /// Neither changes artwork, so they alone must not bump cover revisions.
   static bool songChangedBesidesGenres(
     LibrarySyncCandidateSongsTableData candidate,
     SongsTableData? existing,
@@ -252,6 +254,11 @@ class LibraryCatalogDiffAnalyzer {
         existing.replayGainTrackPeak != candidate.replayGainTrackPeak ||
         existing.replayGainAlbumPeak != candidate.replayGainAlbumPeak;
   }
+
+  /// A missing server rating proves nothing (unrated songs carry none, and
+  /// some servers never send one). 0 and no stored rating both mean unrated.
+  static bool _ratingDiffers(int? existing, int? candidate) =>
+      candidate != null && candidate != (existing ?? 0);
 
   /// Genre lists are equal when they hold the same names in any order, so a
   /// server that merely reorders tags is not a change but a retag is. A row

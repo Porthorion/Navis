@@ -135,6 +135,60 @@ void main() {
     expect(stats.unchangedCount, 3);
   });
 
+  // (stored, sent by the server, whether the row needs writing)
+  for (final (stored, sent, applies) in <(int?, int?, bool)>[
+    (null, 4, true),
+    (4, 2, true),
+    (4, 0, true),
+    (0, 4, true),
+    (4, 4, false),
+    (4, null, false),
+    (0, null, false),
+    (null, 0, false),
+  ]) {
+    test('server rating $sent over stored $stored: applies $applies', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _seedMatchingCatalog(database, songCount: 1);
+      await database.libraryDao.setEntityRating('album', 'album-1', stored);
+      await database.libraryDao.setEntityRating('song', 'song-0', stored);
+      final candidates = database.librarySyncCandidateDao;
+      await database
+          .update(database.librarySyncCandidateAlbumsTable)
+          .write(
+            LibrarySyncCandidateAlbumsTableCompanion(userRating: Value(sent)),
+          );
+      await candidates.replaceSongsForAlbums(
+        serverId: 1,
+        generation: 2,
+        songsByAlbum: <String, List<SongsTableCompanion>>{
+          'album-1': [_song('song-0').copyWith(userRating: Value(sent))],
+        },
+      );
+      // A rating never changes artwork: explicit repair picks the song
+      // covers to refetch with this check.
+      final candidateSong = (await candidates.getSongsPage(
+        serverId: 1,
+        generation: 2,
+        afterId: '',
+        limit: 1,
+      )).single;
+      expect(
+        LibraryCatalogDiffAnalyzer.songChangedBesidesGenres(
+          candidateSong,
+          await database.libraryDao.getSongById('song-0'),
+        ),
+        isFalse,
+      );
+
+      final stats = await LibraryCatalogDiffAnalyzer(database)
+          .analyze(serverId: 1, generation: 2);
+
+      expect(stats.albumChangedCount, applies ? 1 : 0);
+      expect(stats.songChangedCount, applies ? 1 : 0);
+    });
+  }
+
   test(
     'reset references force apply even with otherwise identical metadata',
     () async {

@@ -2755,6 +2755,74 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('ratings made in another client arrive with a snapshot', () async {
+      await saveSession();
+      final liked = DateTime.utc(2026);
+      void serve(int? albumRating, int? songRating) {
+        final album = Album(
+          id: 'album-1',
+          name: 'Album',
+          artistId: 'artist-1',
+          songCount: 1,
+          starred: liked,
+          userRating: albumRating,
+          songs: [
+            Song(
+              id: 'song-1',
+              title: 'Song',
+              albumId: 'album-1',
+              artistId: 'artist-1',
+              starred: liked,
+              userRating: songRating,
+            ),
+          ],
+        );
+        api.fastPathPages[0] = <Album>[album];
+        api.albumDetails[album.id] = album;
+      }
+
+      api.artists.add(const Artist(id: 'artist-1', name: 'Artist'));
+      Future<List<Object?>> snapshot(int? albumRating, int? songRating) async {
+        serve(albumRating, songRating);
+        final result = await engine.executeSyncPlan(
+          syncPlanForTest(LibrarySyncPlanKind.catalogSnapshot),
+        );
+        expect(result.status, LibrarySyncStatus.succeeded);
+        final album = await database.libraryDao.getAlbumById('album-1');
+        final song = await database.libraryDao.getSongById('song-1');
+        expect(album?.starred, liked.toLocal());
+        expect(song?.starred, liked.toLocal());
+        return [album?.userRating, song?.userRating];
+      }
+
+      expect(await snapshot(null, null), [null, null]);
+
+      // Counts the rows each promotion rewrites.
+      await database.customStatement('CREATE TABLE writes (kind TEXT)');
+      for (final (table, column) in [('albums', 'name'), ('songs', 'title')]) {
+        await database.customStatement(
+          'CREATE TRIGGER ${table}_writes AFTER UPDATE OF $column ON $table '
+          "BEGIN INSERT INTO writes VALUES ('$table'); END",
+        );
+      }
+      Future<int> writes() async {
+        final rows = await database
+            .customSelect('SELECT kind FROM writes')
+            .get();
+        await database.customStatement('DELETE FROM writes');
+        return rows.length;
+      }
+
+      expect(await snapshot(4, 5), [4, 5]);
+      expect(await writes(), 2);
+      expect(await snapshot(2, 1), [2, 1]);
+      expect(await writes(), 2);
+      expect(await snapshot(0, 0), [0, 0]);
+      expect(await writes(), 2);
+      expect(await snapshot(0, 0), [0, 0]);
+      expect(await writes(), 0);
+    }, skip: !sqliteAvailable);
+
     group('annotation delivered while a sync runs (#542)', () {
       Future<void> seedAlbum({Album? server}) async {
         await saveSession();
@@ -2864,6 +2932,66 @@ void main() {
           4,
         );
       }, skip: !sqliteAvailable);
+
+      for (final delivered in [false, true]) {
+        for (final local in [2, 0]) {
+          test('a local rating of $local, '
+              '${delivered ? 'delivered mid-run' : 'still queued'}, '
+              'beats the rating the server still sends', () async {
+            const song = Song(
+              id: 'song-keep',
+              title: 'Keep',
+              albumId: 'album-keep',
+              artistId: 'artist-keep',
+              userRating: 5,
+            );
+            await seedAlbum(
+              server: const Album(
+                id: 'album-keep',
+                name: 'Keep',
+                artistId: 'artist-keep',
+                userRating: 5,
+                songs: [song],
+              ),
+            );
+            await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+              SongsTableCompanion.insert(
+                id: 'song-keep',
+                title: 'Keep',
+                albumId: const Value('album-keep'),
+                userRating: const Value(3),
+              ),
+            ]);
+            for (final type in ['album', 'song']) {
+              await database.starSyncDao.setRating(
+                itemId: '$type-keep',
+                itemType: type,
+                rating: local,
+              );
+            }
+
+            if (delivered) {
+              await deliverDuringRepair();
+            } else {
+              final run = await engine.executeSyncPlan(
+                syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+              );
+              expect(run.status, LibrarySyncStatus.succeeded);
+            }
+
+            final expected = local == 0 ? null : local;
+            expect(
+              (await database.libraryDao.getAlbumById('album-keep'))
+                  ?.userRating,
+              expected,
+            );
+            expect(
+              (await database.libraryDao.getSongById('song-keep'))?.userRating,
+              expected,
+            );
+          }, skip: !sqliteAvailable);
+        }
+      }
 
       test('an unlike delivered during a starred sync is kept', () async {
         await seedAlbum();
