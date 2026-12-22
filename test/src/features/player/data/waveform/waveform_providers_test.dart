@@ -71,15 +71,17 @@ class _Net extends Notifier<NetworkType> {
   NetworkType build() => NetworkType.wifi;
 }
 
-/// A store whose read completes only after [delay].
+/// A store whose read finishes only when [release] completes.
 class _SlowStore extends WaveformStore {
-  _SlowStore(this.delay, {required super.readApplicationSupportDirectory});
+  _SlowStore(this.release, {required super.readApplicationSupportDirectory});
 
-  final Duration delay;
+  final Completer<void> release;
+  var reading = false;
 
   @override
   Future<WaveformPeaks?> read(WaveformKey key) async {
-    await Future<void>.delayed(delay);
+    reading = true;
+    await release.future;
     return super.read(key);
   }
 }
@@ -306,19 +308,23 @@ void main() {
 
     test('stored peaks never decode, even if the situation changes '
         'while the read is pending', () async {
-      store = _SlowStore(
-        const Duration(milliseconds: 700),
+      final release = Completer<void>();
+      final slow = _SlowStore(
+        release,
         readApplicationSupportDirectory: _fixed(support),
       );
+      store = slow;
       c = build();
       await store.write(key, _peaks());
       await row('s1');
       play(_snap());
-      await settle(100);
+      await until(() => slow.reading);
       play(_snap(playing: false));
-      await settle(50);
+      await settle();
       play(_snap());
-      await settle(1000);
+      // Longer than the start delay: a decode would begin here.
+      await settle(500);
+      release.complete();
       await until(() => status() == WaveformStatus.ready);
       expect(decodes, 0);
       expect(status(), WaveformStatus.ready);
@@ -344,14 +350,13 @@ void main() {
         readApplicationSupportDirectory: _fixed(support),
       );
       store = slow;
-      store = slow;
       c = build();
       await row('s1');
       play(_snap());
       await until(() => slow.writing);
       expect(decodes, 1);
       play(_snap(playing: false));
-      await settle();
+      await until(() => status() == WaveformStatus.none);
       release.complete();
       await until(() => status() == WaveformStatus.ready);
       expect(decodes, 1);
@@ -366,8 +371,7 @@ void main() {
       await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       c.read(_cfg.notifier).state = const AsyncData(null);
-      await settle();
-      expect(cancels.single.isCompleted, isTrue);
+      await until(() => cancels.single.isCompleted);
       gate!.complete(_peaks());
       await settle(200);
       expect(await store.exists(key), isFalse);
@@ -388,8 +392,7 @@ void main() {
           .read(sessionTransitionProvider.notifier)
           .setTransition(SessionTransition.clearingData);
       await store.deleteAll();
-      await settle();
-      expect(cancels.single.isCompleted, isTrue);
+      await until(() => cancels.single.isCompleted);
       gate!.complete(_peaks());
       await settle(200);
       c.read(_cfg.notifier).state = const AsyncData(null);
@@ -421,7 +424,6 @@ void main() {
       play(_snap());
       await until(() => status() == WaveformStatus.ready);
       expect(decodes, 1);
-      expect(decodes, 1);
     });
 
     test('song change cancels the job and drops peaks', () async {
@@ -432,8 +434,7 @@ void main() {
       await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       play(_snap(id: 's2'));
-      await settle();
-      expect(cancels.single.isCompleted, isTrue);
+      await until(() => cancels.single.isCompleted);
       expect(status(), isNot(WaveformStatus.decoding));
       expect(c.read(currentWaveformProvider).peaks, isNull);
       expect(await store.exists(key), isFalse, reason: 'nothing written');
@@ -484,8 +485,7 @@ void main() {
       await until(() => status() == WaveformStatus.decoding);
       expect(status(), WaveformStatus.decoding);
       c.read(_perf.notifier).state = true;
-      await settle();
-      expect(cancels.single.isCompleted, isTrue);
+      await until(() => cancels.single.isCompleted);
       expect(status(), WaveformStatus.none);
       gate = null;
       c.read(_perf.notifier).state = false;
@@ -514,8 +514,7 @@ void main() {
       expect(status(), WaveformStatus.decoding);
       TestWidgetsFlutterBinding.ensureInitialized()
           .handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await settle();
-      expect(cancels.single.isCompleted, isTrue);
+      await until(() => cancels.single.isCompleted);
       expect(status(), isNot(WaveformStatus.failed));
       TestWidgetsFlutterBinding.ensureInitialized()
           .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
