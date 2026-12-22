@@ -129,17 +129,16 @@ class _BatteryOptimizationSheet extends StatelessWidget {
 
 /// Hides the bottom navigation bar while the player panel is up.
 ///
-/// The scaffold paints the bar above the body, where the sheet lives, but the
-/// panel covers the bar's whole strip from the first pixel of its travel (it
-/// is as wide as the screen and reaches the bottom edge). So while the sheet
-/// is anywhere above collapsed the bar is not hit-testable (the panel takes
-/// the taps) and its semantics are excluded, so screen readers cannot reach
-/// it under the panel.
+/// The scaffold paints the bar above the body, where the sheet lives, while
+/// the panel grows over the bar's strip. So while the sheet is anywhere above
+/// collapsed the bar is not hit-testable (the panel takes the taps), cannot
+/// take focus and is out of semantics, so screen readers cannot reach it under
+/// the panel.
 ///
 /// Visually the bar follows the sheet's soft ends: over the first
-/// [ExpandablePlayerSheet.edgeFade] of the travel it slides down out of sight
-/// and fades, and it slides back up the same way as the panel lands, instead
-/// of cutting in after the collapse.
+/// [ExpandablePlayerSheet.edgeFade] of the travel it fades, and fades back as
+/// the panel lands, instead of cutting in after the collapse. With
+/// [scrollSlides] it also slides down out of sight and back.
 ///
 /// Only paint and composite change: the bar keeps its layout size, so the page
 /// behind it is not laid out again while the sheet animates.
@@ -163,8 +162,9 @@ class _BottomNavReveal extends StatelessWidget {
   /// sheet does. Null where the bar never hides on scroll.
   final Animation<double>? scrollHide;
 
-  /// False for the Floating bar, which only fades here: its capsule clips it
-  /// (`ShellNavBar.collapse`), so no icon leaves the capsule.
+  /// False for the merged Floating bar, which only fades here: the player
+  /// sheet closes into the object it sits in, and on Hide on Scroll the
+  /// capsule clips it (`ShellNavBar.collapse`), so no icon leaves either.
   final bool scrollSlides;
 
   @override
@@ -184,18 +184,21 @@ class _BottomNavReveal extends StatelessWidget {
             : 0.0;
         final scrolled = scroll?.value ?? 0.0;
         final hidden = keyboard ? 1.0 : math.max(sheet, scrolled);
-        final slid = scrollSlides || keyboard ? hidden : sheet;
+        final slid = scrollSlides || keyboard ? hidden : 0.0;
         final covered =
             keyboard || (enabled && progress.value > 0) || scrolled > 0;
-        return IgnorePointer(
-          ignoring: covered,
-          child: ExcludeSemantics(
-            excluding: covered,
-            child: Opacity(
-              opacity: 1 - hidden,
-              child: FractionalTranslation(
-                translation: Offset(0, slid),
-                child: bar,
+        return ExcludeFocus(
+          excluding: covered,
+          child: IgnorePointer(
+            ignoring: covered,
+            child: ExcludeSemantics(
+              excluding: covered,
+              child: Opacity(
+                opacity: 1 - hidden,
+                child: FractionalTranslation(
+                  translation: Offset(0, slid),
+                  child: bar,
+                ),
               ),
             ),
           ),

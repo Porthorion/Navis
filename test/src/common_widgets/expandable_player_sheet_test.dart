@@ -21,8 +21,12 @@ class _SheetHarness extends StatefulWidget {
     this.pageTaps,
     this.collapsedInsets = EdgeInsets.zero,
     this.collapsedRadius = 0,
+    this.collapsedBelow = 0,
+    this.collapsedCard,
   });
 
+  final double collapsedBelow;
+  final Widget? collapsedCard;
   final EdgeInsets collapsedInsets;
   final double collapsedRadius;
   final VoidCallback? onDragStart;
@@ -77,6 +81,8 @@ class _SheetHarnessState extends State<_SheetHarness> {
                         bottomInset: widget.bottomInset,
                         collapsedInsets: widget.collapsedInsets,
                         collapsedRadius: widget.collapsedRadius,
+                        collapsedBelow: widget.collapsedBelow,
+                        collapsedCard: widget.collapsedCard,
                         onDragStart: widget.onDragStart,
                         onSwipeUp: widget.onSwipeUp,
                         // Like the shell, mirror the reported state back in.
@@ -901,6 +907,151 @@ void main() {
         same(before),
       );
       expect(panelClip(tester).clipBehavior, Clip.none);
+    });
+  });
+
+  group('panel closes into the collapsed object', () {
+    const insets = EdgeInsets.fromLTRB(12, 4, 12, 8);
+    Finder fullPlayer() =>
+        find.byKey(const Key('full-player'), skipOffstage: false);
+
+    // The panel window in screen coordinates.
+    Rect window(WidgetTester tester) {
+      final clip = find
+          .ancestor(
+            of: fullPlayer(),
+            matching: find.byType(ClipRRect, skipOffstage: false),
+          )
+          .first;
+      final box = tester.renderObject<RenderBox>(clip);
+      return tester
+          .widget<ClipRRect>(clip)
+          .clipper!
+          .getClip(box.size)
+          .outerRect
+          .shift(box.localToGlobal(Offset.zero));
+    }
+
+    Future<_Rig> pumpRig(
+      WidgetTester tester, {
+      EdgeInsets insets = insets,
+      double below = 0,
+      Widget? card,
+      ValueNotifier<int>? pageTaps,
+    }) async {
+      final rig = _Rig();
+      await tester.pumpWidget(
+        _SheetHarness(
+          expandCalls: rig.expandCalls,
+          collapseCalls: rig.collapseCalls,
+          progress: rig.progress,
+          bottomInset: 80,
+          collapsedInsets: insets,
+          collapsedRadius: insets == EdgeInsets.zero ? 0 : 16,
+          collapsedBelow: below,
+          collapsedCard: card,
+          pageTaps: pageTaps,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return rig;
+    }
+
+    // Drags the mini player up past the touch slop, then back to [dy] up.
+    Future<void> dragUp(WidgetTester tester, double dy) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('mini-player'))),
+      );
+      await gesture.moveBy(const Offset(0, -60));
+      await gesture.moveBy(Offset(0, 60 - dy));
+      await tester.pump();
+      addTearDown(gesture.up);
+    }
+
+    for (final (label, below) in <(String, double)>[
+      ('unmerged', 0),
+      ('merged', 48),
+    ]) {
+      testWidgets('$label: the window ends on the object as it lands', (
+        tester,
+      ) async {
+        final rig = await pumpRig(tester, below: below);
+        final mini = tester.getRect(find.byKey(const Key('mini-player')));
+        final sheetBottom = tester
+            .getRect(find.byType(ExpandablePlayerSheet))
+            .bottom;
+        final bottom = below > 0
+            ? sheetBottom - (80 - below)
+            : mini.bottom - insets.bottom;
+
+        await dragUp(tester, 1);
+        expect(rig.progress.value, inExclusiveRange(0, 0.004));
+        final rect = window(tester);
+        expect(rect.bottom, closeTo(bottom, 2));
+        expect(rect.left, closeTo(insets.left, 1));
+      });
+    }
+
+    testWidgets('the card fills the window and takes no hits or semantics', (
+      tester,
+    ) async {
+      var taps = 0;
+      final handle = tester.ensureSemantics();
+      await pumpRig(
+        tester,
+        card: GestureDetector(
+          key: const Key('card'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => taps++,
+          child: Semantics(label: 'card', child: const SizedBox.expand()),
+        ),
+      );
+      expect(find.byKey(const Key('card')), findsNothing, reason: 'at rest');
+      await dragUp(tester, 20);
+      expect(
+        tester.getRect(find.byKey(const Key('card'))),
+        rectMoreOrLessEquals(window(tester), epsilon: 0.01),
+      );
+      await tester.tapAt(tester.getRect(find.byKey(const Key('card'))).center);
+      expect(taps, 0);
+      expect(find.bySemanticsLabel('card'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('the panel keeps taking taps below its closing window', (
+      tester,
+    ) async {
+      final pageTaps = ValueNotifier<int>(0);
+      addTearDown(pageTaps.dispose);
+      await pumpRig(tester, pageTaps: pageTaps);
+      await dragUp(tester, 5);
+      final sheet = tester.getRect(find.byType(ExpandablePlayerSheet));
+      final below = Offset(sheet.center.dx, sheet.bottom - 10);
+      expect(window(tester).contains(below), isFalse);
+      await tester.tapAt(below);
+      expect(pageTaps.value, 0, reason: 'the bar strip is still covered');
+    });
+
+    testWidgets('zero insets and radius never clip the panel or its hits', (
+      tester,
+    ) async {
+      final pageTaps = ValueNotifier<int>(0);
+      addTearDown(pageTaps.dispose);
+      await pumpRig(tester, insets: EdgeInsets.zero, pageTaps: pageTaps);
+      ClipRRect clip() => tester.widget<ClipRRect>(
+        find
+            .ancestor(
+              of: fullPlayer(),
+              matching: find.byType(ClipRRect, skipOffstage: false),
+            )
+            .first,
+      );
+      expect(clip().clipBehavior, Clip.none);
+      await dragUp(tester, 20);
+      expect(clip().clipBehavior, Clip.none);
+      final sheet = tester.getRect(find.byType(ExpandablePlayerSheet));
+      await tester.tapAt(Offset(sheet.center.dx, sheet.bottom - 10));
+      expect(pageTaps.value, 0, reason: 'the panel still covers the bar strip');
     });
   });
 

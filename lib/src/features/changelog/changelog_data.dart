@@ -226,6 +226,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Closing Now Playing on a phone or tablet now shrinks it into the mini player and navigation bar, instead of the card and bar appearing all at once at the end. Opening it grows out of them the same way.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Songs you have downloaded now show the same download mark in every song list on a phone or tablet: Home sections such as Liked Tracks and Most Played, Genre pages and Search results join the Library, Liked and playlist lists. Songs that are only in the temporary cache stay unmarked.',
         type: ChangelogEntryType.fix,
       ),

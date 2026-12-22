@@ -3207,10 +3207,14 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     callers (the row for a long-press, the ⋯ button for a tap): on a tablet
     they open the full sheet content as a 360 px popover, phones keep the
     sheet, and the desktop `anchor` Offset right-click menus are unchanged.
-  The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
-  card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
-  removed, so Now Playing is not remounted) lerps to full screen over the
-  `edgeFade` travel and drops to `Clip.none` once open. Tap and swipe belong
+  The sheet's `collapsedInsets` / `collapsedRadius` / `collapsedBelow` paint
+  the panel through a window shaped like the collapsed object (the whole sheet
+  for Docked); one stable `ClipRRect` (never inserted or removed, so Now
+  Playing is not remounted) lerps to full screen over the `edgeFade` travel and
+  drops to `Clip.none` once open. All four edges ease, the bottom included, so
+  the panel is already inside the object when it goes. For the merged object
+  `collapsedCard` draws its surface over the panel in the same window, fading
+  with the mini player (the panel itself stays opaque). Tap and swipe belong
   to the card only; a vertical drag from the gaps around it still expands.
   Progress (`miniPlayerProgress`, same row group, phone dock only; every
   other strip keeps the Edge) is `MiniProgressStyle`: Play Ring
@@ -3236,13 +3240,12 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 - **No page layout, nav bar under the panel.** The shell extends the body
   behind the bottom navigation bar (`Scaffold.extendBody`) and keeps the page
   area clear of it with `_BottomNavInsetPadding`, so the page never resizes
-  while the sheet moves. Now Playing is on top of everything: the panel is as
-  wide as the screen and reaches its bottom edge, so from its first pixel of
-  travel it covers the bar's whole strip. The scaffold paints the bar above the
-  body, so `_BottomNavReveal` eases it with the same 15%: it slides down out of
-  sight and fades (a `FractionalTranslation` and an `Opacity` on the bar's own
-  layer, driven by the sheet progress) and slides back up as the panel lands. It
-  is non-hit-testable (`IgnorePointer`) and out of semantics
+  while the sheet moves. Open, Now Playing is on top of everything. The
+  scaffold paints the bar above the body, so `_BottomNavReveal` eases it with
+  the same 15%: the merged bar fades in place, the other bars also slide down
+  out of sight and back (an `Opacity` and a `FractionalTranslation` on the bar's
+  own layer, driven by the sheet progress). It is non-hit-testable
+  (`IgnorePointer`), not focusable (`ExcludeFocus`) and out of semantics
   (`ExcludeSemantics`) whenever the sheet is above collapsed, so taps and screen
   readers reach the panel. The shell passes progress on with a 0.001 dedupe that
   always lets 0 and 1 through: dropping the last sub-0.001 step of a settle left

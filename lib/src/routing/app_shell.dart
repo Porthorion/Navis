@@ -1657,6 +1657,13 @@ class _AppShellState extends ConsumerState<AppShell>
             merged: true,
           ).barHeight
         : 0.0;
+    // What the merged object draws inside itself, on the page and on the
+    // player sheet as it closes into it.
+    final playerSeparation = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.playerSeparation ?? 'none',
+      ),
+    );
     // Hide on Scroll rides the phone bar only, and never with a screen reader.
     final hideOnScroll = ref.watch(
       appSettingsProvider.select(
@@ -3026,16 +3033,7 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 tuck: _navHide,
                                                 side: dockGeometry.side,
                                                 radius: dockCardRadius,
-                                                separation: ref.watch(
-                                                  appSettingsProvider.select(
-                                                    (s) =>
-                                                        s
-                                                            .asData
-                                                            ?.value
-                                                            .playerSeparation ??
-                                                        'none',
-                                                  ),
-                                                ),
+                                                separation: playerSeparation,
                                               ),
                                           ],
                                         );
@@ -3118,11 +3116,26 @@ class _AppShellState extends ConsumerState<AppShell>
                                           dockGeometry.top,
                                           dockGeometry.side +
                                               rightSystemInsetFor(context),
-                                          0,
+                                          dockGeometry.bottom,
                                         ),
                                   collapsedRadius: dockStyle.isDocked
                                       ? 0
                                       : dockCardRadius,
+                                  collapsedBelow: mergedNavRow,
+                                  collapsedCard: mergedObject
+                                      ? MiniDockCard(
+                                          radius: dockCardRadius,
+                                          child: Stack(
+                                            children: mergedDockSeparation(
+                                              Theme.of(context).colorScheme,
+                                              separation: playerSeparation,
+                                              radius: dockCardRadius,
+                                              playerRow:
+                                                  dockGeometry.slotHeight,
+                                            ),
+                                          ),
+                                        )
+                                      : null,
                                   // Dismiss the keyboard before the sheet starts
                                   // to move, so the page does not resize mid-drag.
                                   onDragStart: () =>
@@ -3538,6 +3551,9 @@ class _AppShellState extends ConsumerState<AppShell>
                               labels: navLabels,
                               merged: mergedObject,
                               collapse: mergedObject ? _navHide : null,
+                              surfaceRadius: dockCardRadius,
+                              playerRow: dockGeometry.slotHeight,
+                              presence: _dockPresence,
                               selectedIndex: selectedIndex,
                               onSelected: onDestinationSelected,
                               destinations: <NavigationDestination>[
