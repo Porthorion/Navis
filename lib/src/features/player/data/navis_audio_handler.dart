@@ -422,6 +422,23 @@ class NavisAudioHandler extends BaseAudioHandler
   final Map<String, int> _persistContextCounts = <String, int>{};
   bool _equalizerPipelineEnabled = false;
 
+  /// Android float PCM output (#1428). Off for the rest of the session once a
+  /// float failure escaped the native fallback (`_rebuildPlayerWithoutFloat`).
+  bool _floatOutputEnabled = true;
+  bool _radioStartApplying = false;
+
+  /// A float or EQ engine failure the native player reported after its queue
+  /// apply resolved (Media3 holds an AudioTrack init failure for 200 ms) while
+  /// a load was still running; the load end recovers it.
+  ({Object error, NavisPlayer player})? _lateDspFailure;
+
+  bool? _debugAndroidRuntime;
+
+  /// The player the last DSP recovery built. A further DSP failure on it is not
+  /// recovered again (one recovery per player generation): it takes the
+  /// ordinary failure handling, so a failure that repeats cannot loop.
+  NavisPlayer? _dspRecoveredPlayer;
+
   final StreamController<PlaybackSnapshot> _snapshotController =
       StreamController<PlaybackSnapshot>.broadcast();
   final StreamController<TransportVisualCue> _transportVisualCueController =
@@ -3691,6 +3708,17 @@ class NavisAudioHandler extends BaseAudioHandler
       _rebuildPlayerWithoutEqualizer();
 
   @visibleForTesting
+  Future<void> debugRebuildPlayerWithoutFloatOutput() =>
+      _rebuildPlayerWithoutFloatOutput();
+
+  @visibleForTesting
+  bool get debugFloatOutputEnabled => _floatOutputEnabled;
+
+  /// Makes the Android-only DSP failure detection run on the test host.
+  @visibleForTesting
+  set debugAndroidRuntime(bool value) => _debugAndroidRuntime = value;
+
+  @visibleForTesting
   void debugArmWarmMute(MediaItem? item) => _armWarmMute(item);
 
   @visibleForTesting
@@ -4133,15 +4161,33 @@ class NavisAudioHandler extends BaseAudioHandler
           extras: <String, Object?>{'isRadio': true},
         );
 
+        Future<void> apply() => _runTimedPlayerOperation(
+          generation: generation,
+          operation: 'radio source apply',
+          action: () => _player.setAudioSource(
+            _radioAudioSource(streamUri, radioMediaItem),
+          ),
+          timeout: _playerLoadTimeout,
+        );
+        // The player's float failure event can land before or after the apply
+        // throws; while this flag is set the event listener leaves it to the
+        // one retry below, so a refused float start reconnects exactly once.
+        _radioStartApplying = true;
         try {
-          await _runTimedPlayerOperation(
-            generation: generation,
-            operation: 'radio source apply',
-            action: () => _player.setAudioSource(
-              _radioAudioSource(streamUri, radioMediaItem),
-            ),
-            timeout: _playerLoadTimeout,
-          );
+          try {
+            await apply();
+          } on Object catch (error) {
+            _checkQueueWorkCurrent(token, generation);
+            if (!navisIsAndroidFloatOutputFailure(
+              error,
+              isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
+            )) {
+              rethrow;
+            }
+            _floatOutputEnabled = false;
+            _anomalies.event('reload', {'via': 'floatOutput', 'radio': true});
+            await apply();
+          }
         } on Object catch (error, stackTrace) {
           _checkQueueWorkCurrent(token, generation);
           AppLogger.error(
@@ -4155,6 +4201,8 @@ class NavisAudioHandler extends BaseAudioHandler
           );
           await _stopUnavailableRadio(token: token);
           throw const RadioPlaybackUnavailableException();
+        } finally {
+          _radioStartApplying = false;
         }
 
         _checkQueueWorkCurrent(token, generation);

@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_platform_interface/equalizer.dart'
+    show EqualizerConfigurationMessage;
 import 'package:just_audio_media_kit/mediakit_player.dart' show MediaKitPlayer;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
@@ -1135,6 +1137,140 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    group('float output failure (#1428)', () {
+      // The native sink appends the marker to a failed float init's error text.
+      final marked = PlatformException(
+        code: 'error',
+        message: 'MediaCodecAudioRenderer error [$navisFloatInitFailedMarker]',
+      );
+      // Media3's generic 5001, as a 16-bit route change or a bad configuration
+      // reports it: no marker.
+      final plain5001 = PlayerException(
+        5001,
+        'MediaCodecAudioRenderer error',
+        0,
+      );
+      final marked5001 = PlayerException(
+        5001,
+        'MediaCodecAudioRenderer error [$navisFloatInitFailedMarker]',
+        0,
+      );
+      final legacy = PlatformException(
+        code: 'error',
+        message: 'AudioEffect Equalizer cannot initialize effect engine',
+      );
+
+      test('matches only a failure that carries the float marker', () {
+        for (final error in [marked, marked5001]) {
+          expect(
+            navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: true),
+            isTrue,
+          );
+          expect(
+            navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: false),
+            isFalse,
+          );
+        }
+        // Media3's bare 5001 (a 16-bit route change, a bad configuration) and
+        // loose AudioTrack text are not float failures.
+        for (final error in [
+          plain5001,
+          PlayerException(2004, 'Source error', 0),
+          PlatformException(
+            code: 'error',
+            message: 'AudioTrack init failed 0 Config(48000, 12, 768000)',
+          ),
+          PlatformException(
+            code: 'error',
+            message: 'UnhandledAudioFormatException: encoding=4',
+          ),
+          StateError('network timeout'),
+        ]) {
+          expect(
+            navisIsAndroidFloatOutputFailure(error, isAndroidRuntime: true),
+            isFalse,
+            reason: '$error',
+          );
+        }
+      });
+
+      test('the legacy AudioEffect strings still map only to the EQ path', () {
+        expect(
+          navisIsAndroidFloatOutputFailure(legacy, isAndroidRuntime: true),
+          isFalse,
+        );
+        expect(
+          navisDspRecoveryFor(
+            legacy,
+            isAndroidRuntime: true,
+            floatOutputEnabled: true,
+          ),
+          NavisDspRecovery.withoutEqualizer,
+        );
+      });
+
+      test(
+        'a float failure drops float once; with nothing left it is none',
+        () {
+          NavisDspRecovery recovery(
+            Object error, {
+            required bool float,
+            bool eq = true,
+          }) => navisDspRecoveryFor(
+            error,
+            isAndroidRuntime: true,
+            floatOutputEnabled: float,
+            equalizerEnabled: eq,
+          );
+          expect(
+            recovery(marked5001, float: true),
+            NavisDspRecovery.withoutFloatOutput,
+          );
+          expect(recovery(marked5001, float: false), NavisDspRecovery.none);
+          expect(recovery(plain5001, float: true), NavisDspRecovery.none);
+          expect(
+            recovery(legacy, float: true, eq: false),
+            NavisDspRecovery.none,
+          );
+          expect(
+            recovery(legacy, float: false),
+            NavisDspRecovery.withoutEqualizer,
+          );
+          expect(
+            recovery(StateError('network timeout'), float: true),
+            NavisDspRecovery.none,
+          );
+        },
+      );
+
+      test('retries queue apply on direct sources after a float failure', () {
+        expect(
+          navisShouldRetryQueueApplyWithDirectSources(
+            sourceKinds: const [PlaybackSourceKind.directStream],
+            error: marked,
+            isAndroidRuntime: true,
+          ),
+          isTrue,
+        );
+      });
+
+      test('the equalizer map carries floatOutput only once it is off', () {
+        EqualizerConfigurationMessage message({required bool float}) =>
+            EqualizerConfigurationMessage(
+              enabled: true,
+              preampDb: 0,
+              autoHeadroom: false,
+              filters: const [],
+              floatOutput: float,
+            );
+        expect(
+          message(float: true).toMap().containsKey('floatOutput'),
+          isFalse,
+        );
+        expect(message(float: false).toMap()['floatOutput'], isFalse);
+      });
     });
 
     test('retries queue apply when lock-cached source setup fails', () {

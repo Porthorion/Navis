@@ -714,6 +714,64 @@ bool navisIsAndroidDspInitializationFailure(
       normalized.contains('0bed4300-ddd6-11db-8f34-0002a5d5c51b');
 }
 
+/// The text the native sink adds to the error of a failed FLOAT `AudioOutput`
+/// init (`NavisAudioSink.FLOAT_INIT_FAILED_MARKER`, appended by
+/// `AudioPlayer.describeError`). Media3 reports every AudioTrack init or
+/// configuration failure as code 5001, 16-bit route changes included, so this
+/// marker is the only thing that says the float format was refused.
+const navisFloatInitFailedMarker = 'navis:float-output-init';
+
+/// Android float PCM output refused by the platform (#1428). The native sink
+/// falls back to 16-bit by itself; this only matches an error that escaped it.
+@visibleForTesting
+bool navisIsAndroidFloatOutputFailure(
+  Object error, {
+  required bool isAndroidRuntime,
+}) {
+  if (!isAndroidRuntime) {
+    return false;
+  }
+  final details = switch (error) {
+    PlayerException(:final message) => message ?? '',
+    PlatformException() =>
+      '${error.code} ${error.message ?? ''} ${error.details ?? ''}',
+    _ => error.toString(),
+  };
+  return details.contains(navisFloatInitFailedMarker);
+}
+
+/// What the Android DSP recovery rebuilds after a failed queue apply.
+enum NavisDspRecovery { none, withoutFloatOutput, withoutEqualizer }
+
+/// A float failure drops float output and keeps the EQ; the legacy AudioEffect
+/// failure switches the EQ off. When there is nothing left to drop (float or the
+/// EQ already off) the answer is [NavisDspRecovery.none]: a rebuild could not
+/// change the outcome.
+@visibleForTesting
+NavisDspRecovery navisDspRecoveryFor(
+  Object error, {
+  required bool isAndroidRuntime,
+  required bool floatOutputEnabled,
+  bool equalizerEnabled = true,
+}) {
+  if (navisIsAndroidDspInitializationFailure(
+    error,
+    isAndroidRuntime: isAndroidRuntime,
+  )) {
+    return equalizerEnabled
+        ? NavisDspRecovery.withoutEqualizer
+        : NavisDspRecovery.none;
+  }
+  if (floatOutputEnabled &&
+      navisIsAndroidFloatOutputFailure(
+        error,
+        isAndroidRuntime: isAndroidRuntime,
+      )) {
+    return NavisDspRecovery.withoutFloatOutput;
+  }
+  return NavisDspRecovery.none;
+}
+
 @visibleForTesting
 bool navisShouldRetryQueueApplyWithDirectSources({
   required List<PlaybackSourceKind> sourceKinds,
@@ -723,10 +781,15 @@ bool navisShouldRetryQueueApplyWithDirectSources({
   final usedLockCaching = sourceKinds.contains(
     PlaybackSourceKind.lockCachedStream,
   );
-  final isDspFailure = navisIsAndroidDspInitializationFailure(
-    error,
-    isAndroidRuntime: isAndroidRuntime,
-  );
+  final isDspFailure =
+      navisIsAndroidDspInitializationFailure(
+        error,
+        isAndroidRuntime: isAndroidRuntime,
+      ) ||
+      navisIsAndroidFloatOutputFailure(
+        error,
+        isAndroidRuntime: isAndroidRuntime,
+      );
   return usedLockCaching || isDspFailure;
 }
 
