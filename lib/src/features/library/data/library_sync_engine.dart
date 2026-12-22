@@ -4924,9 +4924,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         remaining,
       ]);
       if (prioritizedRemaining.length == remaining.length) {
-        orderedArtistIds
-          ..removeRange(pendingOffset, orderedArtistIds.length)
-          ..addAll(prioritizedRemaining);
+        // A new list: the stored pending IDs are fixed-length.
+        orderedArtistIds = <String>[
+          ...orderedArtistIds.take(pendingOffset),
+          ...prioritizedRemaining,
+        ];
       }
     }
 
