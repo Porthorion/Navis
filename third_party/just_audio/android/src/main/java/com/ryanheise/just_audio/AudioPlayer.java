@@ -80,7 +80,7 @@ import java.util.Set;
 
 public class AudioPlayer implements MethodCallHandler, Player.Listener, MetadataOutput {
     private final NavisEqualizerProcessor navisEqualizer;
-    /** #1428: float PCM output (default on); Dart turns it off in the equalizer map after an escaped float failure. */
+    /** #1428: float PCM output, off unless the build sets NAVIS_FLOAT_OUTPUT (a missing map key is off); Dart also turns it off after an escaped float failure. */
     private final boolean floatOutput;
     /** Diagnostics builds only (the Dart gate sends it): enables the force-float-failure system property. */
     private final boolean diagnostics;
