@@ -799,6 +799,8 @@ extension _NavisCrossfade on NavisAudioHandler {
         allowStreaming: false,
       );
       final incoming = _mediaItemForSong(song, source: source);
+      // A new deck is at full volume: mute it before it holds a song.
+      await _setVolumeIfChanged(player, 0);
       await player.setAudioSources([
         _withReplayGain(
           source.asClonedAudioSource(tag: incoming),
@@ -901,6 +903,8 @@ extension _NavisCrossfade on NavisAudioHandler {
           ),
         )
         .toList(growable: false);
+    // A new deck is at full volume: mute it before it holds a song.
+    await _setVolumeIfChanged(player, 0);
     try {
       await player.setAudioSources(
         inactiveSources,

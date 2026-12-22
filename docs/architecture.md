@@ -7012,8 +7012,8 @@ high-resolution source asks its decoder for float. A refused float output, or a 
 not float, switches to 16-bit natively and `_rebuildPlayerWithoutFloatOutput` rebuilds once (EQ kept).
 A DSP or float failure that arrives through the error stream rebuilds and reloads as `fill` work on the queue lane,
 so queue commands wait for it. Superseded by a newer command, the reload still loads the rebuilt player but does not
-itself start playback, publish or save the old queue. An explicit Play pressed meanwhile still plays the old queue
-until the newer one loads.
+itself start playback or publish the old current song, and it saves the queue only when it dropped songs and the newer
+command keeps that queue. An explicit Play pressed meanwhile still plays the old queue until the newer one loads.
 See `third_party/just_audio/NAVIS_CHANGES.md`.
 Native just_audio error fields and legacy stream errors share one recovery
 path; repeated native error data is deduplicated. Android captures ExoPlayer's

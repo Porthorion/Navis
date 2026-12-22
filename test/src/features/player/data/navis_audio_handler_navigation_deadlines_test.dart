@@ -6033,7 +6033,13 @@ void main() {
         List<ControllableAudioPlayer>,
       )
     >
-    started({bool float = true, bool crossfade = false}) async {
+    started({
+      bool float = true,
+      bool crossfade = false,
+      bool crossfadeAllowStreaming = true,
+      Map<String, double> gains = const {},
+      NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+    }) async {
       final directory = await Directory.systemTemp.createTemp('navis-dsp-');
       final decks = <ControllableAudioPlayer>[];
       late GatedSourceResolver gate;
@@ -6042,7 +6048,9 @@ void main() {
         6,
         players: decks,
         crossfade: crossfade,
+        crossfadeAllowStreaming: crossfadeAllowStreaming,
         replayGainMode: 'track',
+        timeouts: timeouts,
         equalizerCapabilities: EqCapabilities.available,
         wrapResolver: (base) => gate = GatedSourceResolver(base),
         seed: (db) async {
@@ -6051,6 +6059,10 @@ void main() {
               .write(
                 const SongsTableCompanion(replayGainTrackGain: Value(-10)),
               );
+          for (final MapEntry(key: id, value: gain) in gains.entries) {
+            await (db.update(db.songsTable)..where((t) => t.id.equals(id)))
+                .write(SongsTableCompanion(replayGainTrackGain: Value(gain)));
+          }
         },
       );
       addTearDown(() async {
@@ -6094,6 +6106,288 @@ void main() {
       await settleQueue(handler);
     }
 
+    const quickReset = NavisPlaybackTimeouts(reset: Duration(milliseconds: 50));
+    const mixed = {'song-0': -3.0};
+    double level(double db) => 0.5 * pow(10, db / 20).toDouble();
+
+    for (final inactive in [false, true]) {
+      test('a ${inactive ? 'deck' : 'player'} whose dispose never returns does '
+          'not wedge the queue', () async {
+        final (handler, player, _, _, _) = await started(
+          crossfade: inactive,
+          timeouts: quickReset,
+        );
+        final stuck = inactive
+            ? handler.debugInactiveDeck! as ControllableAudioPlayer
+            : player;
+        stuck.hang.add('dispose');
+        failFloat(player);
+        var replaced = false;
+        unawaited(
+          handler
+              .replaceQueue(['song-2'], expandMatchFlows: false)
+              .then((_) => replaced = true),
+        );
+        await until(() => replaced && active(handler).isPlaying);
+        expect(active(handler).sourceIds, ['song-2']);
+        expect(stuck.disposed, isTrue);
+      });
+    }
+
+    test(
+      'a listener cancel that never returns does not wedge the queue',
+      () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          timeouts: quickReset,
+        );
+        player.listenerCancelGate = Completer<void>(); // never completes
+        failEqualizer(player);
+        var replaced = false;
+        unawaited(
+          handler
+              .replaceQueue(['song-2'], expandMatchFlows: false)
+              .then((_) => replaced = true),
+        );
+        await until(() => replaced && active(handler).isPlaying);
+      },
+    );
+
+    test('a handler disposed during the rebuild leaves no live deck', () async {
+      final (handler, player, _, _, decks) = await started(crossfade: true);
+      final write = player.replacementVolumeHold = Completer<void>();
+      failFloat(player);
+      // The rebuild is parked on the new player's volume write.
+      await until(() => !identical(active(handler), player));
+      final disposed = handler.disposeHandler();
+      await pumpEventQueue();
+      write.complete();
+      await disposed;
+      await pumpEventQueue();
+      expect(decks.where((deck) => !deck.disposed), isEmpty);
+    });
+
+    test(
+      'a rebuilt player whose volume write never returns is not loaded',
+      () async {
+        final (handler, player, _, _, _) = await started(timeouts: quickReset);
+        player.replacementVolumeHold = Completer<void>();
+        failFloat(player);
+        // The player stays empty, so no settle: it asserts a mirrored queue.
+        await until(
+          () =>
+              !identical(active(handler), player) && handler.debugQueueLaneIdle,
+        );
+        expect(active(handler).sourceLoads, 0);
+        expect(active(handler).isPlaying, isFalse);
+      },
+    );
+
+    test('a command after a hung rebuild volume write loads nothing until a '
+        'write lands', () async {
+      final (handler, player, _, _, _) = await started(
+        float: false,
+        timeouts: quickReset,
+      );
+      final write = player.replacementVolumeHold = Completer<void>();
+      failEqualizer(player);
+      await until(
+        () => !identical(active(handler), player) && handler.debugQueueLaneIdle,
+      );
+      final rebuilt = active(handler);
+      var failed = false;
+      unawaited(
+        handler
+            .replaceQueue(['song-2'], expandMatchFlows: false)
+            .catchError((Object _) {})
+            .whenComplete(() => failed = true),
+      );
+      await until(() => failed && handler.debugQueueLaneIdle);
+      expect(rebuilt.sourceLoads, 0);
+      rebuilt.volumeHold = null;
+      write.complete();
+      await handler.replaceQueue(['song-3'], expandMatchFlows: false);
+      await until(() => rebuilt.isPlaying);
+      expect(rebuilt.sourceIds, ['song-3']);
+      expect(rebuilt.volume, closeTo(0.5 * cut, 1e-9));
+    });
+
+    test('a hung volume write during a queue apply rebuild loads nothing on '
+        'the rebuilt player', () async {
+      final directory = await Directory.systemTemp.createTemp('navis-apply-');
+      final decks = <ControllableAudioPlayer>[];
+      final sources = {
+        for (var i = 0; i < 3; i++)
+          'song-$i': RangeCacheSource(
+            'song-$i',
+            File('${directory.path}/$i.mp3'),
+          ),
+      };
+      final (handler, player, db) = await createHandler(
+        directory,
+        3,
+        cacheSongs: false,
+        players: decks,
+        timeouts: quickReset,
+        equalizerCapabilities: EqCapabilities.available,
+        wrapResolver: (base) => RangeCacheResolver(base, sources),
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await db.close();
+        await directory.delete(recursive: true);
+      });
+      handler.debugAndroidRuntime = true;
+      handler.debugFloatOutputEnabled = false;
+      player
+        ..replacementVolumeHold = Completer<void>()
+        ..loadGate = (Completer<void>()..complete())
+        ..blockedLoadError = StateError('Cannot initialize effect engine');
+      await handler
+          .replaceQueue(['song-0', 'song-1'], expandMatchFlows: false)
+          .catchError((Object _) {});
+      await until(() => handler.debugQueueLaneIdle);
+      expect(active(handler), isNot(same(player)));
+      expect(active(handler).sourceLoads, 0);
+    });
+
+    test('the rebuilt player only ever holds the landed song level', () async {
+      final (handler, player, _, _, _) = await started(
+        float: false,
+        gains: mixed,
+      );
+      await handler.skipToNext();
+      await settle(handler);
+      expect(player.index, 1, reason: 'skipped');
+      expect(handler.snapshot.currentSongId, 'song-1', reason: 'skipped');
+      final load = player.replacementLoadGate = Completer<void>();
+      failEqualizer(player);
+      await until(
+        () =>
+            !identical(active(handler), player) &&
+            active(handler).sourceLoads > 0,
+      );
+      final rebuilt = active(handler);
+      // Native reports index 0 before the initial index lands.
+      rebuilt
+        ..queuedSources = List<AudioSource>.of(player.queuedSources)
+        ..index = 0;
+      rebuilt.indexEvents.add(0);
+      await pumpEventQueue();
+      await handler.setVolume(0.5);
+      await pumpEventQueue();
+      load.complete();
+      await settle(handler);
+      expect(rebuilt.sourceIds[rebuilt.index!], 'song-1');
+      expect(rebuilt.appliedVolumes, everyElement(closeTo(level(-10), 1e-9)));
+    });
+
+    for (final pause in [false, true]) {
+      test(
+        'a skip that fails over a superseded reload '
+        '${pause ? 'stays paused after a pause' : 'resumes the old song'}',
+        () async {
+          final (handler, player, gate, db, _) = await started(
+            float: false,
+            gains: mixed,
+          );
+          hold(gate);
+          failEqualizer(player);
+          await gate.entered!.future;
+          // The reload drops the song the skip is about to ask for.
+          await (db.delete(
+            db.cachedTracksTable,
+          )..where((t) => t.songId.equals('song-1'))).go();
+          await File(
+            (player.queuedSources[1] as UriAudioSource).uri.toFilePath(),
+          ).delete();
+          final skip = handler.skipToNext().catchError((Object _) {});
+          await pumpEventQueue();
+          if (pause) await handler.pause();
+          gate.release!.complete();
+          await skip;
+          await settle(handler);
+          final rebuilt = active(handler);
+          expect(rebuilt.sourceIds, ['song-0']);
+          if (!pause) await until(() => rebuilt.isPlaying);
+          expect(rebuilt.isPlaying, !pause);
+          expect(rebuilt.volume, closeTo(level(-3), 1e-9));
+        },
+      );
+    }
+
+    for (final replace in [false, true]) {
+      test(
+        'a reload that dropped songs, superseded by a '
+        '${replace ? 'skip and then a replace' : 'skip'}, '
+        '${replace ? 'does not save the old queue' : 'saves the queue it left'}',
+        () async {
+          final (handler, player, gate, db, _) = await started();
+          await handler.addToQueue(['song-2']);
+          await handler.debugFlushQueuePersistence();
+          hold(gate);
+          failFloat(player);
+          await gate.entered!.future;
+          final recovery = gate.release!;
+          await (db.delete(
+            db.cachedTracksTable,
+          )..where((t) => t.songId.equals('song-2'))).go();
+          await File(
+            (player.queuedSources[2] as UriAudioSource).uri.toFilePath(),
+          ).delete();
+          final skip = handler.skipToNext();
+          await pumpEventQueue();
+          Future<void>? replaced;
+          if (replace) {
+            hold(gate, 'song-3');
+            replaced = handler.replaceQueue([
+              'song-3',
+            ], expandMatchFlows: false);
+            await pumpEventQueue();
+          }
+          recovery.complete();
+          if (replace) {
+            await gate.entered!.future;
+          } else {
+            await skip;
+            await settle(handler);
+          }
+          await handler.debugFlushQueuePersistence();
+          final saved = (await db.playQueueDao.getQueueItems()).map(
+            (s) => s.id,
+          );
+          expect(
+            saved,
+            replace ? ['song-0', 'song-1', 'song-2'] : ['song-0', 'song-1'],
+          );
+          if (replace) {
+            gate.release!.complete();
+            await replaced;
+            await skip;
+            await settle(handler);
+          }
+        },
+      );
+    }
+
+    for (final localOnly in [false, true]) {
+      test('a new cross-fade deck is muted before its '
+          '${localOnly ? 'local-only ' : ''}load', () async {
+        final (handler, player, _, _, _) = await started(
+          crossfade: true,
+          crossfadeAllowStreaming: !localOnly,
+        );
+        // The rebuild leaves a brand-new deck, still at full volume.
+        failFloat(player);
+        await settle(handler);
+        final deck = handler.debugInactiveDeck! as ControllableAudioPlayer;
+        expect(deck.sourceLoads, 0);
+        await handler.debugStartCrossfade();
+        expect(deck.volumesAtLoad, isNotEmpty);
+        expect(deck.volumesAtLoad.first, 0);
+      });
+    }
+
     test(
       'an undisturbed recovery keeps the queue, position and volume',
       () async {
@@ -6125,6 +6419,13 @@ void main() {
           expandMatchFlows: false,
         );
         await pumpEventQueue();
+        // A marker: the superseded reload must not save over it.
+        await db.playQueueDao.saveQueue(currentIndex: 0, songIds: ['song-5']);
+        final published = <String?>[];
+        final listening = handler.mediaItem.listen(
+          (item) => published.add(item?.id),
+        );
+        addTearDown(listening.cancel);
         recovery.complete();
         await gate.entered!.future;
         // The old reload has loaded, whether or not it ran before the successor.
@@ -6132,6 +6433,11 @@ void main() {
         await pumpEventQueue();
         expect(active(handler).playedFrom, isEmpty, reason: 'old song');
         expect(active(handler).playRequested, isFalse);
+        expect(published, everyElement('song-3'));
+        await handler.debugFlushQueuePersistence();
+        expect((await db.playQueueDao.getQueueItems()).map((s) => s.id), [
+          'song-5',
+        ]);
         gate.release!.complete();
         await replaced;
         await settle(handler);
@@ -6196,6 +6502,7 @@ void main() {
       final rebuilt = active(handler);
       expect(rebuilt.sourceIds[rebuilt.index!], 'song-1');
       expect(rebuilt.isPlaying, isTrue);
+      expect(rebuilt.playedSongs, everyElement('song-1'));
     });
 
     test('an edit made during the reload survives', () async {

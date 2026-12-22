@@ -194,6 +194,13 @@ extension _NavisNavigation on NavisAudioHandler {
         if (restore != null) await _restoreQueueAfterFailedJump(restore);
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
+        // A reload this navigation superseded left playback to it.
+        if (_requestedPlaying &&
+            _isCurrentTransportIntent(transportGeneration) &&
+            !_player.playing &&
+            _sequenceMatchesQueue(_player)) {
+          unawaited(_playWithFocusRecovery());
+        }
         _emitLoadFailure(
           operation: context,
           message: 'Could not change to the selected track.',

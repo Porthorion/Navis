@@ -535,6 +535,14 @@ class NavisAudioHandler extends BaseAudioHandler
   MediaItem? _currentMediaItem;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
+  /// The song a queue reload is loading into the active player; it sets the
+  /// ReplayGain level of every volume write until the load returns.
+  MediaItem? _reloadingItem;
+
+  /// A rebuilt player whose volume write has not landed. A load on it writes
+  /// silence first, and fails if that hangs too.
+  NavisPlayer? _unlevelledPlayer;
+
   /// Pins the playing song to its new row while a native queue edit has not
   /// yet reported the shifted index. Separate from the replacement anchor,
   /// which also means "a replacement is loading".
@@ -1530,15 +1538,23 @@ class NavisAudioHandler extends BaseAudioHandler
   bool _queueFinished = false;
   ProcessingState? _finishObservedProcessingState;
 
+  /// Every cancel starts at once and the fields clear before any await, so a
+  /// cancel that never returns cannot hold the queue lane, nor clear the next
+  /// player's subscriptions when it returns late.
   Future<void> _disposePlayerListeners() async {
-    await _playbackEventSubscription?.cancel();
-    await _currentIndexSubscription?.cancel();
-    await _positionDiscontinuitySubscription?.cancel();
-    await _shuffleModeSubscription?.cancel();
-    await _loopModeSubscription?.cancel();
-    await _activePositionSubscription?.cancel();
-    await _bufferedPositionSubscription?.cancel();
-    await _crossfadePositionSub?.cancel();
+    final cancels = <Future<void>>[
+      for (final subscription in <StreamSubscription<Object?>?>[
+        _playbackEventSubscription,
+        _currentIndexSubscription,
+        _positionDiscontinuitySubscription,
+        _shuffleModeSubscription,
+        _loopModeSubscription,
+        _activePositionSubscription,
+        _bufferedPositionSubscription,
+        _crossfadePositionSub,
+      ])
+        if (subscription != null) subscription.cancel(),
+    ];
     _playbackEventSubscription = null;
     _currentIndexSubscription = null;
     _positionDiscontinuitySubscription = null;
@@ -1547,6 +1563,8 @@ class NavisAudioHandler extends BaseAudioHandler
     _activePositionSubscription = null;
     _bufferedPositionSubscription = null;
     _crossfadePositionSub = null;
+    await Future.wait(cancels)
+        .timeout(_playerResetTimeout, onTimeout: () => const <void>[]);
   }
 
   // ── Cross-fade logic ────────────────────────────────────────────────────
