@@ -1710,9 +1710,9 @@ void main() {
           (w) => w is CoverArtImage && w.placeholderIcon == Icons.radio,
         );
         expect(art, findsWidgets);
-      for (final tile in tester.widgetList<CoverArtImage>(art)) {
-        expect(tile.coverArtId, isNull);
-      }
+        for (final tile in tester.widgetList<CoverArtImage>(art)) {
+          expect(tile.coverArtId, isNull);
+        }
       });
 
       testWidgets('${size.width.toInt()}x${size.height.toInt()}: the strip '
