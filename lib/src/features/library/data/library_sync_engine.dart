@@ -130,6 +130,7 @@ abstract class LibrarySyncApi {
   Future<List<Artist>> getArtists();
   Future<Artist> getArtist(String id, {int? maxResponseBytes});
   Future<Album> getAlbum(String id, {int? maxResponseBytes});
+  Future<Song> getSong(String id);
   Future<Playlist> getPlaylist(String id, {int? maxResponseBytes}) {
     throw UnsupportedError('Targeted playlist hydration is unsupported.');
   }
@@ -272,6 +273,11 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
           maxResponseBytes: maxResponseBytes,
         ),
       );
+
+  @override
+  Future<Song> getSong(String id) => _withCancelToken(
+    (api, cancelToken) => api.getSong(id, cancelToken: cancelToken),
+  );
 
   @override
   Future<Playlist> getPlaylist(String id, {int? maxResponseBytes}) =>
@@ -2000,7 +2006,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   bool _canCheckParent(String type, int checks) {
     final scope = SyncRequestScope.current;
     if (scope == null) return true;
-    final endpoint = type == 'album' ? 'getAlbum' : 'getArtist';
+    final endpoint = switch (type) {
+      'album' => 'getAlbum',
+      'song' => 'getSong',
+      _ => 'getArtist',
+    };
     final bytes = scope.maxTotalBytes;
     if (scope.stopped != null ||
         !scope.canRequest() ||
@@ -2019,7 +2029,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         (type != 'album' || scope.remainingAlbumHydrations >= checks);
   }
 
-  /// Asks whether an album or artist id is still on the server, for one pass.
+  /// Asks whether an album, artist or song id is still on the server, for one
+  /// pass.
   /// `ask` answers null when this run cannot tell; `halted` says that nothing
   /// else will answer either.
   ({
@@ -2041,6 +2052,24 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             found: true,
             hasContent: album.songs.isNotEmpty,
             songIds: {for (final song in album.songs) song.id},
+            starredSongIds: {
+              for (final song in album.songs)
+                if (song.starred != null) song.id,
+            },
+          );
+        }
+        if (type == 'song') {
+          final song = await _request(
+            () => _api.getSong(id),
+            metrics: metrics,
+            endpoint: 'getSong',
+          );
+          return (
+            found: true,
+            // Answers for this id and is not liked.
+            hasContent: song.id == id && song.starred == null,
+            songIds: const <String>{},
+            starredSongIds: const <String>{},
           );
         }
         final artist = await _request(
@@ -2052,9 +2081,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           found: true,
           hasContent: artist.albums.isNotEmpty,
           songIds: const <String>{},
+          starredSongIds: const <String>{},
         );
       } on SubsonicNotFoundException {
-        return (found: false, hasContent: false, songIds: const <String>{});
+        return (
+          found: false,
+          hasContent: false,
+          songIds: const <String>{},
+          starredSongIds: const <String>{},
+        );
       } on Object catch (error) {
         // A scope stop cancels the run's requests too; only a user cancel
         // ends the sync, and it can surface as a connection error.
@@ -2093,10 +2128,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
   }
 
-  /// An album or artist the server has moved to a new id is as absent from the
-  /// starred list as an unliked one. So before a second absence clears such a
-  /// like, its id has to still answer with something in it. `present` are the
-  /// ids that did, `kept` the other ids asked about.
+  /// An album, artist or song the server has moved to a new id is as absent
+  /// from the starred list as an unliked one. So before a second absence clears
+  /// such a like, something has to answer for it: an album or artist id still
+  /// lists content, a song is listed by its album without a star. `present` are
+  /// the ids vouched for that way, `kept` the other ids asked about.
   Future<
     ({
       Map<String, Set<String>> present,
@@ -2104,7 +2140,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       bool halted,
     })
   >
-  _checkAbsentParentLikes(
+  _checkAbsentLikes(
     int serverId,
     _SyncRunMetrics metrics,
     Map<String, Map<String, DateTime?>> listed,
@@ -2113,8 +2149,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     const maxChecksPerRun = 20;
     const maxCheckTime = Duration(seconds: 10);
     final watch = Stopwatch()..start();
-    final present = {'album': <String>{}, 'artist': <String>{}};
-    final kept = {'album': <String>{}, 'artist': <String>{}};
+    // Never null for a type: that would clear its unasked likes.
+    final present = {for (final type in listed.keys) type: <String>{}};
+    final kept = {for (final type in listed.keys) type: <String>{}};
     final asker = _parentAsker(metrics);
     final liked = {
       for (final type in present.keys)
@@ -2130,27 +2167,76 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         ...liked[type]!.where((id) => isExternalCatalogSource(id: id)),
       });
     }
-    var checks = 0;
     // Longest waiting first: an id that was asked about and kept starts over.
-    for (final row
-        in await _database.librarySyncDao.getStarredAbsenceCandidates(
-          serverId,
-        )) {
-      if (checks >= maxChecksPerRun ||
-          watch.elapsed >= maxCheckTime ||
-          asker.halted()) {
-        break;
+    final candidates = [
+      for (final row
+          in await _database.librarySyncDao.getStarredAbsenceCandidates(
+            serverId,
+          ))
+        if ((liked[row.entityType]?.contains(row.entityId) ?? false) &&
+            !listed[row.entityType]!.containsKey(row.entityId) &&
+            !present[row.entityType]!.contains(row.entityId))
+          row,
+    ];
+    final songAlbums = {
+      for (final song in await _database.libraryDao.getSongsByIds([
+        for (final row in candidates)
+          if (row.entityType == 'song') row.entityId,
+      ]))
+        song.id: song.albumId,
+    };
+    // One album answers for all its songs; a song without one is asked itself.
+    final songGroups = <(String, String), List<String>>{};
+    for (final row in candidates) {
+      if (row.entityType != 'song') continue;
+      final albumId = songAlbums[row.entityId]?.trim() ?? '';
+      songGroups
+          .putIfAbsent(
+            albumId.isEmpty ? ('song', row.entityId) : ('album', albumId),
+            () => [],
+          )
+          .add(row.entityId);
+    }
+    final parents = [
+      for (final row in candidates)
+        if (row.entityType != 'song') (row.entityType, row.entityId),
+    ];
+    final songs = songGroups.keys.toList();
+    // Taken in turn, so neither kind can use up the run.
+    final queue = [
+      for (var i = 0; i < math.max(parents.length, songs.length); i++) ...[
+        if (i < parents.length) (parents[i], null),
+        if (i < songs.length) (songs[i], songGroups[songs[i]]),
+      ],
+    ];
+    var checks = 0;
+    final albumAnswers = <String, MovedParentAnswer?>{};
+    for (final ((type, id), songIds) in queue) {
+      final answered = type == 'album' && albumAnswers.containsKey(id);
+      var answer = albumAnswers[id];
+      if (!answered) {
+        if (checks >= maxChecksPerRun ||
+            watch.elapsed >= maxCheckTime ||
+            asker.halted()) {
+          break;
+        }
+        if (!_canCheckParent(type, 1)) continue;
+        checks++;
+        answer = await asker.ask(type, id);
+        if (type == 'album') albumAnswers[id] = answer;
       }
-      final type = row.entityType;
-      final id = row.entityId;
-      if (!(liked[type]?.contains(id) ?? false) ||
-          listed[type]!.containsKey(id) ||
-          present[type]!.contains(id)) {
+      if (songIds != null) {
+        for (final songId in songIds) {
+          // The album has to list the song itself; other content proves
+          // nothing about it.
+          final unliked = type == 'song'
+              ? answer?.hasContent ?? false
+              : (answer?.songIds.contains(songId) ?? false) &&
+                    !answer!.starredSongIds.contains(songId);
+          (unliked ? present : kept)['song']!.add(songId);
+        }
         continue;
       }
-      if (!_canCheckParent(type, 1)) continue;
-      checks++;
-      final answer = await asker.ask(type, id);
       var clears = answer != null && answer.hasContent;
       // A track-only performer lists no albums and must still be unlikeable
       // from another client; an artist Navis has albums for should list some,
@@ -2196,9 +2282,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // likes itself.
     final checked = serverId == null
         ? null
-        : await _checkAbsentParentLikes(serverId, metrics, {
+        : await _checkAbsentLikes(serverId, metrics, {
             'album': albumStarredAt,
             'artist': artistStarredAt,
+            'song': songStarredAt,
           });
     await _database.transaction(() async {
       final pendingActions = await _database.starSyncDao.getPendingActions();
@@ -2294,7 +2381,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           serverIds: starredAt.keys.toSet(),
           protectedIds: pendingByType[type]!,
         );
-        // An album or artist the server did not vouch for stays liked.
+        // What the server did not vouch for stays liked.
         final present = checked?.present[type];
         if (present != null) {
           confirmedAbsentIds = confirmedAbsentIds.intersection(present);

@@ -143,6 +143,9 @@ class FakeLibrarySyncApi implements LibrarySyncApi {
   final Map<String, Object> artistErrors = <String, Object>{};
   final Set<String> notFoundAlbumIds = <String>{};
   final Set<String> notFoundArtistIds = <String>{};
+  final Map<String, Song> songDetails = <String, Song>{};
+  final Map<String, Object> songErrors = <String, Object>{};
+  final Set<String> notFoundSongIds = <String>{};
   final Set<String> permanentTransientAlbumIds = <String>{};
   Object? getArtistsError;
   final Map<String, int> transientAlbumFailures = <String, int>{};
@@ -219,6 +222,19 @@ class FakeLibrarySyncApi implements LibrarySyncApi {
       throw StateError('Missing fake album for id: $id');
     }
     return album;
+  }
+
+  @override
+  Future<Song> getSong(String id) async {
+    calls.add('getSong:$id');
+    if (notFoundSongIds.contains(id)) {
+      throw const SubsonicNotFoundException(message: 'Song not found');
+    }
+    final error = songErrors[id];
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
+    final song = songDetails[id];
+    if (song == null) throw StateError('Missing fake song for id: $id');
+    return song;
   }
 
   @override
