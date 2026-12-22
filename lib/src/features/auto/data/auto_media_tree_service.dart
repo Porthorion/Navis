@@ -22,6 +22,7 @@ import 'package:navis/src/database/daos/playlist_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
+import 'package:navis/src/features/auto/domain/android_auto_layout.dart';
 import 'package:navis/src/features/auto/domain/auto_content_style.dart';
 import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -57,6 +58,7 @@ class AutoMediaTreeService {
     required this._readApiClient,
     Future<Set<String>> Function()? readDownloadedSongIds,
     String? Function()? readPlaylistViewer,
+    this._readLayout,
     this._remoteSearchTimeout = _kRemoteSearchTimeout,
   }) : _readDownloadedSongIds =
            readDownloadedSongIds ?? (() async => const <String>{}),
@@ -69,6 +71,10 @@ class AutoMediaTreeService {
   final SubsonicApiClient? Function() _readApiClient;
   final Duration _remoteSearchTimeout;
   final Future<Set<String>> Function() _readDownloadedSongIds;
+
+  /// The stored Android Auto layout, read on each browse: the car can start
+  /// the app cold.
+  final Future<String?> Function()? _readLayout;
 
   /// The signed-in username, so own playlists list first as in the app.
   final String? Function() _readPlaylistViewer;
@@ -103,7 +109,7 @@ class AutoMediaTreeService {
 
   Future<List<MediaItem>> _getChildrenImpl(String parentMediaId) async {
     return await (switch (parentMediaId) {
-      AutoMediaRoot.root => _rootChildren,
+      AutoMediaRoot.root => _getRootChildren(),
       AutoMediaRoot.playlists => _getPlaylists(),
       AutoMediaRoot.artists => _getArtists(),
       AutoMediaRoot.albums => _getAlbums(),
@@ -120,27 +126,29 @@ class AutoMediaTreeService {
     });
   }
 
-  late final _rootChildren = <MediaItem>[
-    _browsableItem(
-      id: AutoMediaRoot.liked,
-      title: 'Liked',
-      extras: AutoContentStyle.listBrowsableListPlayable,
-    ),
-    _browsableItem(
-      id: AutoMediaRoot.recent,
-      title: 'Recent',
-      extras: AutoContentStyle.listBrowsableListPlayable,
-    ),
-    _browsableItem(
-      id: AutoMediaRoot.playlists,
-      title: 'Playlists',
-      extras: AutoContentStyle.listBrowsableListPlayable,
-    ),
-    _browsableItem(
-      id: AutoMediaRoot.library,
-      title: 'Library',
-      extras: AutoContentStyle.listBrowsableListPlayable,
-    ),
+  static const _tabTitles = <String, String>{
+    AutoMediaRoot.liked: 'Liked',
+    AutoMediaRoot.recent: 'Recent',
+    AutoMediaRoot.playlists: 'Playlists',
+    AutoMediaRoot.library: 'Library',
+  };
+
+  Future<AndroidAutoLayout> _layout() async {
+    try {
+      return AndroidAutoLayout.decode(await _readLayout?.call());
+    } on Object catch (error) {
+      AppLogger.warning('Android Auto layout unavailable: $error');
+      return const AndroidAutoLayout.standard();
+    }
+  }
+
+  Future<List<MediaItem>> _getRootChildren() async => [
+    for (final id in (await _layout()).visibleTabs)
+      _browsableItem(
+        id: id,
+        title: _tabTitles[id]!,
+        extras: AutoContentStyle.listBrowsableListPlayable,
+      ),
   ];
 
   Future<List<MediaItem>> _getPlaylists() async {
@@ -177,64 +185,80 @@ class AutoMediaTreeService {
   }
 
   Future<List<MediaItem>> _getLibraryChildren() async {
+    final layout = await _layout();
     final downloadedSongIds = await _readDownloadedSongIdsSafe();
-    return [
-      if (downloadedSongIds.isNotEmpty)
+    final items = [
+      if (downloadedSongIds.isNotEmpty && layout.shows(AutoMediaRoot.downloads))
         _browsableItem(
           id: AutoMediaRoot.downloads,
           title: 'Downloads',
           extras: AutoContentStyle.listBrowsableListPlayable,
         ),
-      _browsableItem(
-        id: AutoMediaRoot.albums,
-        title: 'Albums',
-        extras: AutoContentStyle.gridBrowsableListPlayable,
-      ),
-      _browsableItem(
-        id: AutoMediaRoot.artists,
-        title: 'Artists',
-        extras: AutoContentStyle.gridBrowsableListPlayable,
-      ),
+      if (layout.shows(AutoMediaRoot.albums))
+        _browsableItem(
+          id: AutoMediaRoot.albums,
+          title: 'Albums',
+          extras: AutoContentStyle.gridBrowsableListPlayable,
+        ),
+      if (layout.shows(AutoMediaRoot.artists))
+        _browsableItem(
+          id: AutoMediaRoot.artists,
+          title: 'Artists',
+          extras: AutoContentStyle.gridBrowsableListPlayable,
+        ),
     ];
+    // Only Downloads left on, with nothing downloaded.
+    return items.isEmpty
+        ? _emptyItems(AutoMediaRoot.library, 'No downloads')
+        : items;
   }
 
   Future<List<MediaItem>> _getLikedCategories() async {
+    final layout = await _layout();
     final hasLikedSongs =
         (await _libraryDao.watchAllStarredSongs().first).isNotEmpty;
-    return [
-      if (hasLikedSongs)
+    final items = [
+      if (hasLikedSongs && layout.shows(AutoMediaRoot.shuffleLiked))
         _playableItem(
           id: AutoMediaRoot.shuffleLiked,
           title: 'Shuffle Liked',
           extras: _statusExtras(groupTitle: 'Quick Play'),
         ),
-      _playableItem(
-        id: AutoMediaRoot.instantMix,
-        title: 'Instant Mix',
-        extras: _statusExtras(groupTitle: 'Quick Play'),
-      ),
-      _playableItem(
-        id: AutoMediaRoot.instantRadio,
-        title: 'Instant Radio',
-        extras: _statusExtras(groupTitle: 'Quick Play'),
-      ),
-      _browsableItem(
-        id: AutoMediaRoot.likedSongs,
-        title: 'Songs',
-        extras: {
-          ...AutoContentStyle.listBrowsableListPlayable,
-          ..._statusExtras(groupTitle: 'Library'),
-        },
-      ),
-      _browsableItem(
-        id: AutoMediaRoot.likedAlbums,
-        title: 'Albums',
-        extras: {
-          ...AutoContentStyle.gridBrowsableListPlayable,
-          ..._statusExtras(groupTitle: 'Library'),
-        },
-      ),
+      if (layout.shows(AutoMediaRoot.instantMix))
+        _playableItem(
+          id: AutoMediaRoot.instantMix,
+          title: 'Instant Mix',
+          extras: _statusExtras(groupTitle: 'Quick Play'),
+        ),
+      if (layout.shows(AutoMediaRoot.instantRadio))
+        _playableItem(
+          id: AutoMediaRoot.instantRadio,
+          title: 'Instant Radio',
+          extras: _statusExtras(groupTitle: 'Quick Play'),
+        ),
+      if (layout.shows(AutoMediaRoot.likedSongs))
+        _browsableItem(
+          id: AutoMediaRoot.likedSongs,
+          title: 'Songs',
+          extras: {
+            ...AutoContentStyle.listBrowsableListPlayable,
+            ..._statusExtras(groupTitle: 'Library'),
+          },
+        ),
+      if (layout.shows(AutoMediaRoot.likedAlbums))
+        _browsableItem(
+          id: AutoMediaRoot.likedAlbums,
+          title: 'Albums',
+          extras: {
+            ...AutoContentStyle.gridBrowsableListPlayable,
+            ..._statusExtras(groupTitle: 'Library'),
+          },
+        ),
     ];
+    // Only Shuffle Liked left on, with no liked songs.
+    return items.isEmpty
+        ? _emptyItems(AutoMediaRoot.liked, 'No liked songs')
+        : items;
   }
 
   Future<List<MediaItem>> _getLikedSongs() async {
@@ -259,10 +283,14 @@ class AutoMediaTreeService {
   }
 
   Future<List<MediaItem>> _getRecentChildren() async {
-    final songs = await _historyDao.watchRecentlyPlayedSongs(limit: 50).first;
+    final layout = await _layout();
+    final songs = layout.shows(AndroidAutoLayout.recentlyPlayed)
+        ? await _historyDao.watchRecentlyPlayedSongs(limit: 50).first
+        : const <SongsTableData>[];
     final downloadedSongIds = await _readDownloadedSongIdsSafe();
     final items = <MediaItem>[];
-    if ((await _playQueueDao.getQueueItems()).isNotEmpty) {
+    if (layout.shows(AutoMediaRoot.resumeQueue) &&
+        (await _playQueueDao.getQueueItems()).isNotEmpty) {
       items.add(
         _playableItem(
           id: AutoMediaRoot.resumeQueue,

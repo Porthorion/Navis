@@ -1934,6 +1934,7 @@ Future<(NavisAudioHandler, ControllableAudioPlayer, NavisDatabase)>
 createHandler(
   Directory directory,
   int count, {
+  bool withAppSettings = false,
   bool crossfade = false,
   bool fastSeeking = true,
   RollingCacheSidecarDownloader? sidecarDownloader,
@@ -2093,6 +2094,7 @@ createHandler(
     readRadioPlaybackAllowed: readRadioPlaybackAllowed,
     readRadioArtworkAllowed: readRadioArtworkAllowed,
     libraryDao: createLibraryDao?.call(database) ?? database.libraryDao,
+    appSettingsDao: withAppSettings ? database.appSettingsDao : null,
     playlistDao: database.playlistDao,
     playQueueDao: createPlayQueueDao?.call(database) ?? database.playQueueDao,
     matchFlowDao: database.matchFlowDao,

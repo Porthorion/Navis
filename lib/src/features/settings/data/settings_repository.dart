@@ -503,6 +503,7 @@ class SettingsRepository {
       homeSectionOrder: _decodeStringList(row.homeSectionOrder),
       homeSectionsHidden: _decodeStringList(row.homeSectionsHidden),
       libraryPageOrder: _decodeStringList(row.libraryPageOrder),
+      androidAutoLayout: row.androidAutoLayout,
       desktopNavbarStyle: row.desktopNavbarStyle,
       desktopNavbarAutohide: row.desktopNavbarAutohide,
       nowPlayingLayout: _choice(

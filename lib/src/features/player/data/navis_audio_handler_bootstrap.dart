@@ -84,6 +84,7 @@ CoverArtHttpFileService createSystemArtworkFileService({
 
 Future<NavisPlaybackHandler> initNavisAudioHandler({
   required LibraryDao libraryDao,
+  required AppSettingsDao appSettingsDao,
   required PlaylistDao playlistDao,
   required PlayQueueDao playQueueDao,
   required MatchFlowDao matchFlowDao,
@@ -131,6 +132,7 @@ Future<NavisPlaybackHandler> initNavisAudioHandler({
 
   NavisAudioHandler createBaseHandler() {
     return NavisAudioHandler(
+      appSettingsDao: appSettingsDao,
       reconcileNetwork: reconcileNetwork,
       checkDeviceConnected: checkDeviceConnected,
       recoveredNetwork: recoveredNetwork,

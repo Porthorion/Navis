@@ -151,11 +151,24 @@ Located in `lib/src/providers/app_providers.dart`:
     plugin's explicit base-service binding and foreground start to it. The plugin
     still delegates browse requests to the shared `NavisAudioHandler`.
   - `AutoMediaTreeService` builds the local database-backed browse tree. Its
-    four root tabs are Liked, Recent, Playlists, and Library, stored once per
-    service instance. Collection projections cap browse lists and liked songs
+    four root tabs are Liked, Recent, Playlists, and Library, built on each
+    browse from the stored layout (below). Collection projections cap browse lists and liked songs
     at 500 items; album and playlist tracks remain uncapped. Liked exposes
     quick-play actions plus liked songs/albums; Library contains Downloads
     when available, followed by Albums and Artists.
+  - **Tabs and rows (schema 142).** Settings > Interface > Android Auto
+    (`AndroidAutoSettingsScreen`, Android outside the desktop runtime) orders
+    the tabs and hides tabs and fixed rows. `AndroidAutoLayout` owns the ids
+    and the sanitiser for `app_settings.android_auto_layout`
+    (`from141To142`; JSON `tabs` and `hidden`, null is the default): unknown
+    ids are skipped, missing tabs appended, a group with everything hidden or
+    broken JSON reads as not hidden. The last tab and the last row of a tab
+    are locked. The tree reads the row from the DAO on each browse (Android
+    Auto can start the app cold) and falls back to the default on a failed
+    read; a tab whose remaining rows have nothing to show returns an empty
+    item. Hiding only changes browsing: media ids still resolve and play.
+    `AndroidAutoBrowseNotifier.followLayout` refreshes the root, Liked, Recent
+    and Library when the stored value changes.
   - Song browse IDs are opaque and retain album, playlist, liked, recent,
     or download context. `NavisAudioHandler` uses that context to build the
     expected collection queue while keeping raw Subsonic IDs in playback and

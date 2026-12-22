@@ -302,7 +302,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 141;
+  static const currentSchemaVersion = 142;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -504,6 +504,7 @@ class NavisDatabase extends _$NavisDatabase {
       from138To139,
       from139To140,
       from140To141,
+      from141To142,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -980,6 +981,17 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.largeSeekTime,
+      );
+    }
+  }
+
+  /// The Android Auto layout: one nullable `app_settings` column, no backfill
+  /// (null is the default tree). Re-running changes nothing.
+  Future<void> from141To142(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'android_auto_layout')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.androidAutoLayout,
       );
     }
   }

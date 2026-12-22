@@ -19,6 +19,7 @@ import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -1500,6 +1501,55 @@ void main() {
         },
       );
     }
+
+    test(
+      'a stored Android Auto layout reaches the car, hidden rows play',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'navis-auto-layout-',
+        );
+        final (handler, _, database) = await createHandler(
+          directory,
+          3,
+          withAppSettings: true,
+          seed: (database) async {
+            await database.libraryDao.setEntityStarred(
+              'song',
+              'song-0',
+              DateTime(2026),
+            );
+          },
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final refresh = handler
+            .subscribeToChildren(AutoMediaRoot.root)
+            .skip(1)
+            .first;
+        await pumpEventQueue();
+        await database.appSettingsDao.updateAndroidAutoLayout(
+          (_) => jsonEncode({
+            'tabs': [AutoMediaRoot.library],
+            'hidden': [AutoMediaRoot.liked, AutoMediaRoot.shuffleLiked],
+          }),
+        );
+        await refresh.timeout(const Duration(seconds: 5));
+        expect(
+          (await handler.getChildren(AutoMediaRoot.root)).map((i) => i.id),
+          [
+            AutoMediaRoot.library,
+            AutoMediaRoot.recent,
+            AutoMediaRoot.playlists,
+          ],
+        );
+        await handler.prepareFromMediaId(AutoMediaRoot.shuffleLiked);
+        await settleQueue(handler);
+        expect(handler.snapshot.queueSongIds, ['song-0']);
+      },
+    );
 
     for (final (type, root, order) in [
       (AutoMediaContextType.downloads, AutoMediaRoot.downloads, [2, 1, 0]),

@@ -15,6 +15,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -1270,6 +1271,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(router.state.matchedLocation, IntegrationsPage.deezer.location);
+
+      // The Android Auto page exists on Android only.
+      router.go(SettingsPage.androidAuto.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, AppRoutes.settings);
+      expect(find.byType(AndroidAutoSettingsScreen), findsNothing);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      router.go(SettingsPage.androidAuto.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, SettingsPage.androidAuto.location);
       debugDefaultTargetPlatformOverride = null;
 
       await tester.pump(const Duration(milliseconds: 500));

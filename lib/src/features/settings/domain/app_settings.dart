@@ -143,6 +143,7 @@ class AppSettingsModel {
     required this.homeSectionOrder,
     required this.homeSectionsHidden,
     required this.libraryPageOrder,
+    this.androidAutoLayout,
     this.desktopNavbarStyle = 'compact',
     this.desktopNavbarAutohide = false,
     this.nowPlayingLayout = 'coverFirst',
@@ -278,6 +279,7 @@ class AppSettingsModel {
       homeSectionOrder = null,
       homeSectionsHidden = null,
       libraryPageOrder = null,
+      androidAutoLayout = null,
       desktopNavbarStyle = 'compact',
       desktopNavbarAutohide = false,
       nowPlayingLayout = 'coverFirst',
@@ -472,6 +474,9 @@ class AppSettingsModel {
 
   /// Ordered list of library page IDs, or null for default order.
   final List<String>? libraryPageOrder;
+
+  /// JSON read by `AndroidAutoLayout.decode`; null is the default.
+  final String? androidAutoLayout;
 
   /// Desktop navigation sidebar style: 'compact' (Default) or 'icons'; a stored
   /// 'comfortable' (the retired Large style) reads as Default.
@@ -777,6 +782,8 @@ class AppSettingsModel {
     List<String>? homeSectionOrder,
     List<String>? homeSectionsHidden,
     List<String>? libraryPageOrder,
+    String? androidAutoLayout,
+    bool clearAndroidAutoLayout = false,
     String? desktopNavbarStyle,
     bool? desktopNavbarAutohide,
     String? nowPlayingLayout,
@@ -969,6 +976,9 @@ class AppSettingsModel {
       libraryPageOrder: clearLibraryPageOrder
           ? null
           : libraryPageOrder ?? this.libraryPageOrder,
+      androidAutoLayout: clearAndroidAutoLayout
+          ? null
+          : androidAutoLayout ?? this.androidAutoLayout,
       desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
       desktopNavbarAutohide:
           desktopNavbarAutohide ?? this.desktopNavbarAutohide,

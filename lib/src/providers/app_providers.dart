@@ -1539,6 +1539,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
       checkDeviceConnected: () => ref.read(deviceConnectionCheckProvider)(),
       recoveredNetwork: recoveredNetwork.stream,
       libraryDao: database.libraryDao,
+      appSettingsDao: database.appSettingsDao,
       playlistDao: database.playlistDao,
       playQueueDao: database.playQueueDao,
       matchFlowDao: database.matchFlowDao,

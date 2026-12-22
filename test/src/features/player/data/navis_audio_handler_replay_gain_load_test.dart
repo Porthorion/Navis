@@ -519,6 +519,7 @@ void main() {
       startPreferredMix: (_) async {},
       togglePreferredMix: (_) async {},
       libraryDao: database.libraryDao,
+      appSettingsDao: null,
       playlistDao: database.playlistDao,
       playQueueDao: database.playQueueDao,
       matchFlowDao: database.matchFlowDao,

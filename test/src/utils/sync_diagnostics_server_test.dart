@@ -4160,6 +4160,7 @@ void main() {
         'lyricWhileSeeking': true,
         'lyricFollowSeeking': true,
         'largeSeekTime': true,
+        'androidAutoLayout': null,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,

@@ -2,6 +2,7 @@ import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -1105,4 +1106,16 @@ void main() {
       );
     });
   });
+
+  testWidgets('Android has an Android Auto row', (tester) async {
+    tallView(tester);
+    await pumpInterface(tester);
+    expect(find.text('Android Auto'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('other platforms have no Android Auto row', (tester) async {
+    tallView(tester);
+    await pumpInterface(tester);
+    expect(find.text('Android Auto'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

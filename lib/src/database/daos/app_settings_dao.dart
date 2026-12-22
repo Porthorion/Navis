@@ -115,8 +115,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
   );
 
   /// Saves general device settings. Appearance (including layout and Looks),
-  /// Home section order/visibility and setup release markers are targeted-only,
-  /// so stale screen snapshots cannot revert newer writes.
+  /// Home section order/visibility, the Android Auto layout and setup release
+  /// markers are targeted-only, so stale screen snapshots cannot revert newer
+  /// writes.
   ///
   /// The integration-owned columns
   /// (`updateCheckEnabled`, `useLrclib`, `legacyInstantMixEnabled`, the
@@ -1323,6 +1324,19 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     return _writeSettings(
       AppSettingsTableCompanion(libraryPageOrder: Value(json)),
     );
+  }
+
+  /// Applies [change] to the stored Android Auto layout JSON (null = default)
+  /// in one transaction, so two quick taps cannot lose one.
+  Future<void> updateAndroidAutoLayout(
+    String? Function(String? current) change,
+  ) {
+    return transaction(() async {
+      final current = (await getSettings())?.androidAutoLayout;
+      await _writeSettings(
+        AppSettingsTableCompanion(androidAutoLayout: Value(change(current))),
+      );
+    });
   }
 
   /// Targeted update for desktop navigation sidebar style.

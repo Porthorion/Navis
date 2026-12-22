@@ -27,6 +27,7 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
@@ -120,6 +121,18 @@ final _unindexed = <String, Map<String, String>>{
         'Home & Library option listed under the indexed Pages section',
     'Show and Order Sections':
         'unmigrated control, becomes an entry in SS1 P5c',
+  },
+  'androidAuto': {
+    '<unlabelled>': 'drag handles and switches of the data-driven tab rows',
+    'Shuffle Liked': 'data-driven tab or row switch; the page is indexed',
+    'Instant Mix': 'data-driven tab or row switch; the page is indexed',
+    'Instant Radio': 'data-driven tab or row switch; the page is indexed',
+    'Songs': 'data-driven tab or row switch; the page is indexed',
+    'Albums': 'data-driven tab or row switch; the page is indexed',
+    'Resume Queue': 'data-driven tab or row switch; the page is indexed',
+    'Recently Played': 'data-driven tab or row switch; the page is indexed',
+    'Downloads': 'data-driven tab or row switch; the page is indexed',
+    'Artists': 'data-driven tab or row switch; the page is indexed',
   },
   'haptics': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -496,6 +509,9 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
   SettingsPage.interface => [
     _case(page.name, page.location, (f) => InterfaceSettingsScreen(focus: f)),
   ],
+  SettingsPage.androidAuto => [
+    _case(page.name, page.location, (f) => AndroidAutoSettingsScreen(focus: f)),
+  ],
   SettingsPage.haptics => [
     _case(page.name, page.location, (f) => HapticsSettingsScreen(focus: f)),
   ],
@@ -656,6 +672,7 @@ void main() {
             phoneNav: !page.desktop,
             playerMerge: !page.desktop,
             desktop: page.desktop,
+            android: !page.desktop,
           ),
     );
     testWidgets('${page.name}: items mount and controls are covered', (

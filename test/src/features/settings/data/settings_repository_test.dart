@@ -187,6 +187,7 @@ void main() {
         expect(nav.largeSeekTime, isTrue);
         await repository.saveSettings(nav.copyWith(largeSeekTime: false));
         expect((await repository.getSettings()).largeSeekTime, isFalse);
+        expect(nav.androidAutoLayout, isNull);
         // Waveform seek bar: defaults, stored, unknown keys read as defaults.
         expect(nav.waveformSeekBar, 'always');
         expect(nav.waveformStyle, 'bars');
@@ -301,6 +302,7 @@ void main() {
       await dao.updateDesktopSidePanelStyle('floating');
       await dao.updateLyricsModeStyle('immersive');
       await dao.updateNowPlayingTitleAlign('start');
+      await dao.updateAndroidAutoLayout((_) => '{}');
       await repository.saveSettings(
         initial.copyWith(fastSeekingEnabled: false),
       );
@@ -315,6 +317,9 @@ void main() {
       expect(stored.desktopSidePanelStyle, 'floating');
       expect(stored.lyricsModeStyle, 'immersive');
       expect(stored.nowPlayingTitleAlign, 'start');
+      expect(stored.androidAutoLayout, '{}');
+      await repository.resetPlaybackDefaults();
+      expect((await repository.getSettings()).androidAutoLayout, '{}');
     }, skip: !sqliteAvailable);
 
     test(

@@ -19,6 +19,7 @@ List<SettingsSearchEntry> _entries(
   bool desktop = false,
   bool mobileData = true,
   bool casting = true,
+  bool android = false,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
     for (final page in pages)
@@ -44,6 +45,7 @@ List<SettingsSearchEntry> _entries(
   desktop: desktop,
   mobileData: mobileData,
   casting: casting,
+  android: android,
 );
 
 const _phone = <SettingsPage>{
@@ -414,6 +416,21 @@ void main() {
     expect(
       _entries(_phone).any((e) => e.item?.page == SettingsPage.notifications),
       isTrue,
+    );
+  });
+
+  test('Android Auto is found on Android only', () {
+    List<SettingsSearchItem?> find({required bool android}) => [
+      for (final hit in searchSettings(
+        'android auto',
+        _entries(_phone, android: android),
+      ))
+        hit.entry.item,
+    ];
+    expect(find(android: true), contains(SettingsSearchItem.androidAuto));
+    expect(
+      find(android: false),
+      isNot(contains(SettingsSearchItem.androidAuto)),
     );
   });
 
