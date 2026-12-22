@@ -2,6 +2,8 @@
 // under the Floating bar (#1406). Gesture navigation keeps no band.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
@@ -241,6 +243,106 @@ void main() {
       await tuck(tester);
       expect(tester.getRect(find.byKey(_bandKey)).bottom, _phone.height);
       expect(fill(), findsOneWidget);
+    });
+
+    // Docked bar + floating card: the tuck gives up the bar, never the system
+    // inset under it, so the card stays off the buttons.
+    for (final style in ['floating', 'compact']) {
+      for (final (label, inset, gesture) in <(String, double, double)>[
+        ('3-button', 48, 48),
+        ('gesture', 24, 32),
+        ('no inset', 0, 0),
+      ]) {
+        testDockApp('docked bar + $style card, $label, tucked: card rests '
+            'above the system inset with its halo', (tester) async {
+          final container = await pumpDockShell(
+            tester,
+            _phone,
+            padding: EdgeInsets.only(bottom: inset),
+            gestureBottom: gesture,
+            style: style,
+            navStyle: 'docked',
+            hideOnScroll: true,
+          );
+          Rect card() => tester.getRect(find.byType(MiniDockCard).first);
+          Rect halo() =>
+              tester.getRect(find.byKey(const ValueKey<String>('dockHalo')));
+          void expectAligned() {
+            expect(halo().bottom, moreOrLessEquals(card().bottom));
+            expect(halo().top, moreOrLessEquals(card().top));
+          }
+
+          final list = await pushList(tester);
+          final shown = card();
+          final gap =
+              tester.getRect(find.byType(NavigationBar)).top - shown.bottom;
+          expectAligned();
+
+          await tester.drag(list, const Offset(0, -300));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(card().bottom, greaterThan(shown.bottom));
+          expect(card().bottom, lessThan(_phone.height - inset - gap));
+          expectAligned();
+          await settleDock(tester, 6);
+          expect(card().bottom, moreOrLessEquals(_phone.height - inset - gap));
+          expectAligned();
+
+          AppNoticeScope.maybeOf(tester.element(find.byType(Scaffold).first))!
+              .show(message: 'Saved', duration: const Duration(seconds: 30));
+          await settleDock(tester, 6);
+          final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+          expect(tester.getRect(pill).bottom, moreOrLessEquals(card().top - 8));
+
+          await tester.drag(list, const Offset(0, 300));
+          await settleDock(tester, 6);
+          expect(card(), shown);
+          expectAligned();
+
+          // Opening Now Playing while tucked brings the bar back.
+          await tester.drag(list, const Offset(0, -300));
+          await settleDock(tester, 6);
+          container.read(playerOverlayStackProvider.notifier).expand();
+          await settleDock(tester, 12);
+          container.read(playerOverlayStackProvider.notifier).collapse();
+          await settleDock(tester, 12);
+          expect(card(), shown);
+        });
+      }
+    }
+
+    testDockApp('docked bar + card, tucked, keyboard up: the notice rests '
+        'where it does with the bar shown', (tester) async {
+      Future<double> noticeBottom() async {
+        setDockInsets(tester, const EdgeInsets.only(bottom: 48), 300);
+        await settleDock(tester, 8);
+        AppNoticeScope.maybeOf(tester.element(find.byType(Scaffold).first))!
+            .show(message: 'Saved', duration: const Duration(seconds: 30));
+        await settleDock(tester, 6);
+        return tester
+            .getRect(find.byKey(const ValueKey<String>('appNoticePill')))
+            .bottom;
+      }
+
+      Future<Finder> pump() async {
+        await pumpDockShell(
+          tester,
+          _phone,
+          padding: const EdgeInsets.only(bottom: 48),
+          gestureBottom: 48,
+          navStyle: 'docked',
+          hideOnScroll: true,
+        );
+        return pushList(tester);
+      }
+
+      await pump();
+      final shown = await noticeBottom();
+      await tester.pumpWidget(const SizedBox.shrink());
+      setDockInsets(tester, const EdgeInsets.only(bottom: 48), 0);
+      await tester.drag(await pump(), const Offset(0, -300));
+      await settleDock(tester, 6);
+      expect(await noticeBottom(), moreOrLessEquals(shown));
     });
   });
 

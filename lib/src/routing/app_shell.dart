@@ -3000,6 +3000,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 navRow: mergedNavRow,
                                                 pageUnderBar: underNav,
                                                 bottomOffset: navInset,
+                                                tuckFloor:
+                                                    mediaViewPadding.bottom,
                                                 presence: mergedObject
                                                     ? _dockPresence
                                                     : null,
@@ -3091,17 +3093,25 @@ class _AppShellState extends ConsumerState<AppShell>
                                           !_KeyboardUp.of(sheetContext)) &&
                                       !(npOwnsQueue && showQueueOverlay),
                                   bottomInset: _BottomNavInset.of(sheetContext),
-                                  // Merged: the tuck gives up only the nav
-                                  // row, the player row rests at the object's
-                                  // bottom edge.
+                                  // The tuck gives up only the bar: the
+                                  // merged object its nav row, the card all but
+                                  // the system inset. The Docked strip fills
+                                  // that inset itself (_DockedTuckFill).
                                   bottomInsetGiven: navStyle == null
                                       ? null
-                                      : mergedObject
-                                      ? _navHide.drive(
+                                      : dockedPhone
+                                      ? _navHide
+                                      : _navHide.drive(
                                           Tween<double>(
                                             begin: 0,
                                             end:
-                                                mergedNavRow /
+                                                (mergedObject
+                                                    ? mergedNavRow
+                                                    : _BottomNavInset.of(
+                                                            sheetContext,
+                                                          ) -
+                                                          mediaViewPadding
+                                                              .bottom) /
                                                 math.max(
                                                   1.0,
                                                   _BottomNavInset.of(
@@ -3109,8 +3119,7 @@ class _AppShellState extends ConsumerState<AppShell>
                                                   ),
                                                 ),
                                           ),
-                                        )
-                                      : _navHide,
+                                        ),
                                   collapsedInsets: dockStyle.isDocked
                                       ? EdgeInsets.zero
                                       : EdgeInsets.fromLTRB(
@@ -3492,10 +3501,21 @@ class _AppShellState extends ConsumerState<AppShell>
                                         : null)
                                   : hasBottomNav && !(showPlayer && isExpanded)
                                   ? _BottomNavInset.of(context) +
-                                        // The Docked strip rests on the
-                                        // gesture inset once tucked.
-                                        (dockedPhone
-                                            ? (mediaViewPadding.bottom -
+                                        // Card and Docked strip rest on the
+                                        // system inset once tucked.
+                                        (!mergedObject
+                                            ? ((dockedPhone
+                                                          ? mediaViewPadding
+                                                                .bottom
+                                                          // The keyboard
+                                                          // zeroes the inset.
+                                                          : math.min(
+                                                              mediaViewPadding
+                                                                  .bottom,
+                                                              _BottomNavInset.of(
+                                                                context,
+                                                              ),
+                                                            )) -
                                                       _BottomNavInset.of(
                                                         context,
                                                       )) *

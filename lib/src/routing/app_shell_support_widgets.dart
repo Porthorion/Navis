@@ -550,6 +550,7 @@ class _DockVeil extends StatelessWidget {
     this.merged,
     this.presence,
     this.tuck,
+    this.tuckFloor = 0,
     super.key,
   });
 
@@ -558,6 +559,10 @@ class _DockVeil extends StatelessWidget {
   /// [height] and [bottomOffset] then describe the whole object at rest.
   final ValueListenable<double>? presence;
   final Animation<double>? tuck;
+
+  /// The system bottom inset: where the unmerged card's slot starts once
+  /// tucked (the bar above it is gone, the system buttons are not).
+  final double tuckFloor;
 
   /// The slot: the geometry's `slotHeight`. Only this band absorbs taps; the
   /// nav row under it stays open beside the capsule.
@@ -599,7 +604,7 @@ class _DockVeil extends StatelessWidget {
       if (tuck == null) {
         return _placed(context, height, navRow, bottomOffset, 1);
       }
-      // Unmerged (#1388): the card sinks by the whole bar inset, so the halo
+      // Unmerged (#1388): the card sinks to the system inset, so the halo
       // sinks with it instead of staying behind.
       return AnimatedBuilder(
         animation: tuck,
@@ -607,7 +612,8 @@ class _DockVeil extends StatelessWidget {
           context,
           height,
           navRow,
-          bottomOffset * (1 - tuck.value),
+          // Never above the offset: the keyboard zeroes it, not the floor.
+          bottomOffset - math.max(0, bottomOffset - tuckFloor) * tuck.value,
           1,
         ),
       );

@@ -634,7 +634,7 @@ void main() {
       });
     }
 
-    _testApp('the pill drops to the gesture floor and stays tappable', (
+    _testApp('the pill drops to the system inset and stays tappable', (
       tester,
     ) async {
       final container = await _pump(
@@ -650,8 +650,10 @@ void main() {
       final slot = tester.getSize(find.byType(ShellNavBar)).height;
       await scrollDown(tester, list);
       final after = tester.getRect(_card());
-      expect(after.bottom - before.bottom, closeTo(slot, 0.5));
-      expect(after.bottom, closeTo(screen - 8, 0.5));
+      // The bar is given up, the home bar under it is not.
+      final inset = homeBar.bottom;
+      expect(after.bottom - before.bottom, closeTo(slot - inset, 0.5));
+      expect(after.bottom, closeTo(screen - inset - 8, 0.5));
       await tester.tapAt(after.centerLeft + const Offset(120, 0));
       await _settle(tester, 8);
       expect(container.read(playerSheetExpandedProvider), isTrue);
