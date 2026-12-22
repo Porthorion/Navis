@@ -73,23 +73,51 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _warmMuteArmed && _isLoading && !_loadingSourceInPlayer;
 
   /// The one writer of the playing deck's volume outside a cross-fade ramp:
-  /// the warm mute turns every other value into silence. [volume] defaults to
-  /// the level [_restoreActivePlayerVolume] would pick.
+  /// the warm mute turns every value into silence. While a load has not landed
+  /// the queue already names the next song, so the level is [_heldGain]'s,
+  /// lowered to the entry the player is on: the old queue can move by itself.
   ///
   /// A remote deck's volume is not the renderer's (decision 9): ReplayGain,
   /// warm mute, ducking and ramps never write it.
-  Future<void> _writeActiveVolume([double? volume]) {
+  Future<void> _writeActiveVolume() {
     if (_remoteDeck) return Future<void>.value();
+    if (_warmMuted) return _player.setVolume(0);
     // While a queue reload loads, the player's early index and the loading
     // state of a newer command both name the wrong song.
-    final landed = _reloadingItem;
-    return _player.setVolume(
-      _warmMuted
-          ? 0
-          : landed != null
-          ? _replayGainVolumeFor(landed)
-          : volume ?? _restoreVolumeLevel(),
-    );
+    final reloading = _reloadingItem;
+    if (reloading != null) {
+      return _player.setVolume(_replayGainVolumeFor(reloading));
+    }
+    if (_loadNotLanded) {
+      final sounding = _nativeItemAt(_player.currentIndex);
+      if (sounding != null) _lowerHeldGain(sounding);
+    } else {
+      _heldGain = _replayGainFactorFor(
+        _resolveCurrentQueueMetadata().mediaItem,
+      );
+    }
+    return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
+  }
+
+  /// A load is pending and its song is not the audible one yet.
+  bool get _loadNotLanded =>
+      (_isLoading || _pendingLogicalQueueSongIds != null) &&
+      !_loadingSourceInPlayer;
+
+  /// For a source that can start to sound before its load has landed: it must
+  /// not play above its own level.
+  void _lowerHeldGain(MediaItem? item) =>
+      _heldGain = math.min(_heldGain, _replayGainFactorFor(item));
+
+  /// A superseded load that still swapped the source writes no level of its
+  /// own, and the newer command's writes come later.
+  Future<void> _levelSupersededSource() async {
+    if (_disposeHandlerStarted) return;
+    try {
+      await _writeActiveVolume().timeout(_playerResetTimeout);
+    } on Object catch (error, stack) {
+      AppLogger.warning('Superseded load volume write failed: $error\n$stack');
+    }
   }
 
   /// Desktop holds the old song for a cold [item] only when its sidecar can
@@ -116,6 +144,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _emitSnapshot();
     _applyWarmMute();
   }
+
+  /// The song of the player's entry at [index], also for a rolling-cache
+  /// source, which carries no tag.
+  MediaItem? _nativeItemAt(int? index) => switch (_nativeSourceAt(index)) {
+    final source? => _mediaItemOfSource(source),
+    null => null,
+  };
 
   IndexedAudioSource? _nativeSourceAt(int? index) {
     final sequence = _player.sequence;
@@ -997,6 +1032,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // The gain of the song this player will hold, before it can sound. A
       // write that fails or hangs skips the load.
       _reloadingItem = _queueItems[landed];
+      _lowerHeldGain(_reloadingItem);
       try {
         final written = _player;
         await _writeActiveVolume().timeout(_playerResetTimeout);
@@ -2135,6 +2171,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
             token?.checkCancelled();
             _abortLoadIfDisposing(audioSources);
           }
+          // Per attempt: a DSP rebuild can move the cut out of the pipeline.
+          if (startSource is IndexedAudioSource) {
+            final item = _mediaItemOfSource(startSource);
+            if (item != null) _lowerHeldGain(item);
+          }
           try {
             if (generation > 0) {
               await _runTimedPlayerOperation(
@@ -2177,6 +2218,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _loadedSourceApplied = true;
       final restore = _restoreActivePlayerVolume();
       await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
+    } on OperationCancelledException {
+      await _levelSupersededSource();
+      rethrow;
     } finally {
       if (identical(_reloadingItem, startItem)) _reloadingItem = null;
     }
@@ -2502,17 +2546,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Gives a rebuilt or freshly sourced player its volume: the user volume,
   /// plus the current song's ReplayGain. A queue load that has not applied
-  /// its source yet gets the plain user volume: the old song may still be
+  /// its source yet keeps the old song's gain: the old song may still be
   /// audible, and the new song's gain waits for its own source.
   Future<void> _restoreActivePlayerVolume() => _writeActiveVolume();
-
-  double _restoreVolumeLevel() {
-    if ((_isLoading || _pendingLogicalQueueSongIds != null) &&
-        !_loadingSourceInPlayer) {
-      return _baseVolumeFor().clamp(0.0, 1.0);
-    }
-    return _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem);
-  }
 
   NavisDspRecovery _dspRecoveryFor(Object error) => navisDspRecoveryFor(
     error,

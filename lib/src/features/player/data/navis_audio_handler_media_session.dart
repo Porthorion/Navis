@@ -418,6 +418,7 @@ extension _NavisMediaSession on NavisAudioHandler {
               _queueReplacementMetadataAnchor == null &&
               !_sequenceMatchesQueue(_player))) {
         _captureTranscodeEndOccurrence(indexEvent: true);
+        _levelUnlandedAdvance();
         return;
       }
       final resolved = _resolveCurrentQueueMetadata();
@@ -674,6 +675,12 @@ extension _NavisMediaSession on NavisAudioHandler {
 
   // ── ReplayGain ──────────────────────────────────────────────────────────
 
+  /// The old queue moved to another entry while a load is pending, which no
+  /// other write levels.
+  void _levelUnlandedAdvance() {
+    if (_loadNotLanded && !_isCrossfading) unawaited(_writeActiveVolume());
+  }
+
   /// Apply ReplayGain volume normalization for the current track.
   ///
   /// Scales the user volume by the song's ReplayGain level (see
@@ -694,11 +701,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       // old song may still play and keeps its own level). A fade owns the
       // volume while it runs.
       if (loading && _loadingSourceInPlayer && !_isCrossfading) {
-        unawaited(
-          _writeActiveVolume(
-            _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem),
-          ),
-        );
+        unawaited(_writeActiveVolume());
       }
       return;
     }
@@ -724,7 +727,7 @@ extension _NavisMediaSession on NavisAudioHandler {
             : _player.sequence.elementAtOrNull(heardIndex),
       );
     }
-    unawaited(_writeActiveVolume(_replayGainVolumeFor(current)));
+    unawaited(_writeActiveVolume());
     _applyReplayGainBoost(live: live);
   }
 
@@ -756,17 +759,19 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// processor, iOS's item audio mix) never gets here: its cut is applied in
   /// the pipeline.
   /// Radio has no gain data and is left at the user volume.
-  double _replayGainVolumeFor(MediaItem? item) {
-    final base = _baseVolumeFor();
+  double _replayGainVolumeFor(MediaItem? item) =>
+      (_replayGainFactorFor(item) * _baseVolumeFor()).clamp(0.0, 1.0);
+
+  /// [item]'s ReplayGain cut as a factor of the player volume.
+  double _replayGainFactorFor(MediaItem? item) {
     // The backend applies the gain on the song's own samples: the player
     // volume stays user volume x ducking (x any cross-fade ramp).
-    if (replayGainInPipeline) return base;
+    if (replayGainInPipeline) return 1;
     final gainDb = _replayGainDecisionFor(
       item,
       playOrder: _loadingPlayOrder(item),
     )?.cutDb;
-    if (gainDb == null) return base;
-    return (math.pow(10, gainDb / 20).toDouble() * base).clamp(0.0, 1.0);
+    return gainDb == null ? 1 : math.pow(10, gainDb / 20).toDouble();
   }
 
   /// While a replacement loads, the incoming play order around its start
@@ -1063,7 +1068,12 @@ extension _NavisMediaSession on NavisAudioHandler {
     IndexedAudioSource? heard,
     ({List<String?> albumIds, int index})? playOrder,
   }) {
-    if (_radioStation != null) return null;
+    // By item, not by [_radioStation]: while a station loads, the song still
+    // sounding keeps its level. A landed station can resolve to no item.
+    if (item?.extras?['isRadio'] == true ||
+        (item == null && _radioStation != null)) {
+      return null;
+    }
     final runtime = _readRuntimeSettings();
     final extras = item?.extras;
     final neighbours = runtime.replayGainMode == 'smart' && item != null

@@ -438,50 +438,58 @@ extension _NavisNavigation on NavisAudioHandler {
               coldRemote = _coldRemoteUriAt(index, targetId) != null;
             }
           }
-          if (_player.processingState != ProcessingState.loading) {
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: 'manual queue navigation',
-              action: () => _seekPlayerToIndex(index),
-              songId: targetId,
-              timeout: coldRemote
-                  ? _timeouts.remoteLoad
-                  : _playerControlTimeout,
-            );
-          }
-          _checkQueueWorkCurrent(token, generation);
-          // just_audio ignores seek while loading. Reload the complete source
-          // list at the desired index rather than accepting that no-op as
-          // success; `audioSource` alone is only the first playlist child.
-          if (_player.processingState == ProcessingState.loading ||
-              _player.currentIndex != index) {
-            final sources = List<AudioSource>.of(_player.audioSources);
-            if (sources.isEmpty || index >= sources.length) {
-              throw StateError(
-                'Playback source is unavailable for navigation.',
+          // The target can sound as soon as the player moves to it.
+          _lowerHeldGain(_queueItems.elementAtOrNull(index));
+          try {
+            if (_player.processingState != ProcessingState.loading) {
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: 'manual queue navigation',
+                action: () => _seekPlayerToIndex(index),
+                songId: targetId,
+                timeout: coldRemote
+                    ? _timeouts.remoteLoad
+                    : _playerControlTimeout,
               );
             }
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: 'manual navigation stop loading',
-              action: _player.stop,
-              songId: targetId,
-              timeout: _playerResetTimeout,
-            );
             _checkQueueWorkCurrent(token, generation);
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: 'manual navigation reload',
-              extendWhileDownloading: true,
-              timeout: coldRemote ? _timeouts.remoteLoad : _playerLoadTimeout,
-              action: () => _player.setAudioSources(
-                sources,
-                preload: true,
-                initialIndex: index,
-                initialPosition: Duration.zero,
-              ),
-              songId: targetId,
-            );
+            // just_audio ignores seek while loading. Reload the complete source
+            // list at the desired index rather than accepting that no-op as
+            // success; `audioSource` alone is only the first playlist child.
+            if (_player.processingState == ProcessingState.loading ||
+                _player.currentIndex != index) {
+              final sources = List<AudioSource>.of(_player.audioSources);
+              if (sources.isEmpty || index >= sources.length) {
+                throw StateError(
+                  'Playback source is unavailable for navigation.',
+                );
+              }
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: 'manual navigation stop loading',
+                action: _player.stop,
+                songId: targetId,
+                timeout: _playerResetTimeout,
+              );
+              _checkQueueWorkCurrent(token, generation);
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: 'manual navigation reload',
+                extendWhileDownloading: true,
+                timeout: coldRemote ? _timeouts.remoteLoad : _playerLoadTimeout,
+                action: () => _player.setAudioSources(
+                  sources,
+                  preload: true,
+                  initialIndex: index,
+                  initialPosition: Duration.zero,
+                ),
+                songId: targetId,
+              );
+            }
+            _checkQueueWorkCurrent(token, generation);
+          } on OperationCancelledException {
+            await _levelSupersededSource();
+            rethrow;
           }
         }
 
