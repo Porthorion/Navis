@@ -586,9 +586,10 @@ extension _NavisCrossfade on NavisAudioHandler {
       final incomingPlayer = cfPlayer;
       final shouldKeepPlaying =
           outgoingPlayer.playing || incomingPlayer.playing;
-      final mainTargetVolume = _replayGainVolumeFor(
-        _queueItems.elementAtOrNull(handoffTargetIndex ?? _queueItems.length),
+      final incoming = _queueItems.elementAtOrNull(
+        handoffTargetIndex ?? _queueItems.length,
       );
+      final mainTargetVolume = _replayGainVolumeFor(incoming);
       await _setVolumeIfChanged(
         incomingPlayer,
         mainTargetVolume,
@@ -605,6 +606,8 @@ extension _NavisCrossfade on NavisAudioHandler {
       await _disposePlayerListeners();
       if (!stillWanted()) return;
       _player = incomingPlayer;
+      // A Next or Previous may still be waiting for the queue lane.
+      _lowerHeldGain(incoming);
       _crossfadePlayer = outgoingPlayer;
       _crossfadeIndexSuppressed = false;
       if (_crossfadeLocalOnlyDeck && handoffTargetIndex != null) {
@@ -754,9 +757,7 @@ extension _NavisCrossfade on NavisAudioHandler {
 
     // Restore the main player's volume to the user-requested level.
     unawaited(
-      _writeActiveVolume(
-        _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem),
-      ).catchError((Object error, StackTrace stack) {
+      _writeActiveVolume().catchError((Object error, StackTrace stack) {
         _crossfadeLastFailure = 'restore_volume_failed:${error.runtimeType}';
         AppLogger.warning('Cross-fade volume restore failed: $error\n$stack');
       }),

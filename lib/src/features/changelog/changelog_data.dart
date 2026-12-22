@@ -219,6 +219,7 @@ const List<ChangelogVersion> changelogs = [
     entries: [
       ChangelogEntry(
         'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
+        'With ReplayGain on, changing the volume while the next song is still loading no longer makes the playing song jump to the next song\'s level.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

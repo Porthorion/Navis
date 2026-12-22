@@ -8536,6 +8536,15 @@ fetch the song again; a download ending with no file or no first chunk within
 `remoteLoad` opens it at once. `_syncSidecarRollingCache` and `_syncSidecarChain`
 never displace a download whose song is `_loadingSongId`. Natural gapless advance
 onto a song whose download is in flight is not covered.
+`_writeActiveVolume` takes no level. While a load has not landed (loading or a
+pending queue, and the loading song's source not in the player) the queue already
+names the next song, so it writes `_heldGain` (the ReplayGain factor last written
+for a landed song) times the user volume, ducked or not; only a write for a landed
+song raises it. Where a source can start to sound earlier (a queue apply, a
+navigation seek, a queue reload, the cross-fade swap) `_lowerHeldGain` folds that
+song's factor in, so nothing plays above its own level, at the price of the old
+song being quieter for a moment. A superseded apply or seek writes the held level
+once before it ends (`_levelSupersededSource`).
 A queue move, removal or into-window insert that shifts the playing row sets
 `_reorderMetadataAnchor` (via `_anchorPlayingRow`) before the native edit, because
 the native index event follows the edit late; `_resolveCurrentQueueMetadata` passes

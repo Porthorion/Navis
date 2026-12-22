@@ -41,12 +41,15 @@ import '../../../../helpers/test_database.dart';
 class _GatedResolver extends Fake implements PlaybackSourceResolver {
   new(this.delegate, this.blockedSongId);
   final PlaybackSourceResolver delegate;
-  final String blockedSongId;
-  final entered = Completer<void>();
-  final release = Completer<void>();
+  String blockedSongId;
+  var entered = Completer<void>();
+  var release = Completer<void>();
 
   /// False lets [blockedSongId] resolve at once (an earlier load of the test).
   bool armed = true;
+
+  /// The held resolve of [blockedSongId] fails once released.
+  bool fail = false;
 
   @override
   Uri? resolveArtUri(SongsTableData song) => delegate.resolveArtUri(song);
@@ -70,6 +73,7 @@ class _GatedResolver extends Fake implements PlaybackSourceResolver {
     if (armed && song.id == blockedSongId) {
       if (!entered.isCompleted) entered.complete();
       await release.future;
+      if (fail) throw StateError('resolve failed');
     }
     return await delegate.resolveForSong(
       song,
@@ -156,9 +160,19 @@ class _FakePlayer extends Fake implements NavisPlayer {
   /// platform load finishes).
   Completer<void>? applyGate;
 
+  /// Completes once an apply reaches [applyGate].
+  var applyEntered = Completer<void>();
+
   /// While true a seek returns with [currentIndex] still on the old entry and
   /// the index lands on a timer afterwards (mpv's index lag, #509).
   bool deferIndex = false;
+
+  /// A seek to another entry waits here before the index moves; an error on it
+  /// fails the seek.
+  Completer<void>? indexGate;
+
+  /// An entry removal waits here.
+  Completer<void>? removeGate;
 
   /// Each volume write with the native index it landed on.
   final List<(double, int?)> volumeWrites = [];
@@ -311,6 +325,8 @@ class _FakePlayer extends Fake implements NavisPlayer {
   @override
   Future<void> seek(Duration? position, {int? index}) async {
     if (position != null) _position = position;
+    final moveGate = indexGate;
+    if (moveGate != null && index != null) await moveGate.future;
     if (index != null && deferIndex) {
       Timer(Duration.zero, () {
         this.index = index;
@@ -353,7 +369,10 @@ class _FakePlayer extends Fake implements NavisPlayer {
         : ProcessingState.ready;
     _indices.add(index);
     final gate = applyGate;
-    if (gate != null) await gate.future;
+    if (gate != null) {
+      if (!applyEntered.isCompleted) applyEntered.complete();
+      await gate.future;
+    }
     return const Duration(minutes: 3);
   }
 
@@ -374,6 +393,7 @@ class _FakePlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> removeAudioSourceAt(int index) async {
+    await removeGate?.future;
     _sources.removeAt(index);
     if (this.index != null && index < this.index!) this.index = this.index! - 1;
   }
@@ -411,7 +431,11 @@ void main() {
   // The preset the rig's runtime settings report; Custom at 0 dB is the
   // pre-preset behaviour, and a test changes it before applyRuntimeSettings.
   var loudness = ReplayGainLoudness.custom;
-  setUp(() => loudness = ReplayGainLoudness.custom);
+  String? modeOverride;
+  setUp(() {
+    loudness = ReplayGainLoudness.custom;
+    modeOverride = null;
+  });
 
   /// A handler on [caps] with the Dart cut through the player volume (no
   /// in-pipeline ReplayGain unless [pipeline]; [tap] instead installs the iOS
@@ -429,6 +453,9 @@ void main() {
     bool tap = false,
     double? peak,
     String blocked = 'song-5',
+    NavisPlayer Function()? crossfadeDeck,
+    NavisPlayer Function()? rebuiltPlayer,
+    NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
   }) async {
     final directory = await Directory.systemTemp.createTemp('navis-479a-');
     final database = createTestDatabase();
@@ -503,11 +530,11 @@ void main() {
         gaplessEnabled: true,
         fastSeekingEnabled: true,
         nextSongPrefetchAllowed: true,
-        crossfadeEnabled: false,
+        crossfadeEnabled: crossfadeDeck != null,
         crossfadeAllowStreaming: true,
         crossfadeDurationSeconds: 5,
         crossfadeType: 'normal',
-        replayGainMode: mode,
+        replayGainMode: modeOverride ?? mode,
         replayGainLoudness: loudness,
         replayGainPreamp: 0,
         replayGainUntaggedDb: replayGainFallbackUntaggedDb,
@@ -520,6 +547,9 @@ void main() {
       equalizerCapabilities: tap ? EqCapabilities.available : null,
       starSyncDao: database.starSyncDao,
       player: player,
+      crossfadePlayerFactory: crossfadeDeck,
+      playerFactory: rebuiltPlayer,
+      timeouts: timeouts,
       iosRuntimeOverride: ios,
       desktopRuntimeOverride: !ios,
       shuffleRandom: Random(7),
@@ -1306,4 +1336,571 @@ void main() {
       await expectEntry(rig, 1, -6);
     });
   }
+
+  group('volume writes while a newer pick loads (#1471)', () {
+    // song-0 is the old song (-10 dB); 1 (-3 dB) and 2 (0 dB) are picks.
+    const gains = {0: -10.0, 1: -3.0, 2: 0.0, 3: -6.0, 4: -10.0};
+    double level(double db, [double user = 0.5]) => user * pow(10, db / 20);
+
+    /// [first] settled and playing at user volume 0.5.
+    Future<_Rig> playing({
+      String first = 'song-0',
+      String mode = 'track',
+      Map<int, double> trackGains = gains,
+      Map<int, double> albumGains = const {},
+      Map<int, String> albums = const {},
+      NavisPlayer Function()? crossfadeDeck,
+      NavisPlayer Function()? rebuiltPlayer,
+      NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+    }) async {
+      final rig = await create(
+        PlaybackAdjustmentCapabilities.ios,
+        ios: true,
+        mode: mode,
+        trackGains: trackGains,
+        albumGains: albumGains,
+        albums: albums,
+        crossfadeDeck: crossfadeDeck,
+        rebuiltPlayer: rebuiltPlayer,
+        timeouts: timeouts,
+      );
+      rig.resolver.armed = false;
+      await rig.handler.setVolume(0.5);
+      await rig.handler.replaceQueue([first, 'song-4']);
+      await pumpEventQueue();
+      return rig;
+    }
+
+    /// Picks [song] and holds it at its resolve.
+    Future<({Future<void> done})> pick(_Rig rig, String song) async {
+      rig.resolver
+        ..blockedSongId = song
+        ..armed = true
+        ..fail = false
+        ..entered = Completer<void>()
+        ..release = Completer<void>();
+      final done = rig.handler.replaceQueue([song, 'song-4']);
+      unawaited(done.catchError((Object _) {}));
+      await rig.resolver.entered.future;
+      await pumpEventQueue();
+      return (done: done);
+    }
+
+    Future<void> land(_Rig rig, Future<void> done) async {
+      rig.resolver.release.complete();
+      await done;
+      await pumpEventQueue();
+    }
+
+    /// Picks [song] and holds its apply: its entries are in the sequence.
+    Future<({Future<void> done})> pickApplying(_Rig rig, String song) async {
+      rig.player
+        ..applyGate = Completer<void>()
+        ..applyEntered = Completer<void>();
+      final done = rig.handler.replaceQueue([song, 'song-4']);
+      unawaited(done.catchError((Object _) {}));
+      await rig.player.applyEntered.future;
+      await pumpEventQueue();
+      expect(
+        navisNativeSourceSongId(rig.player.sequence[rig.player.index!]),
+        song,
+      );
+      return (done: done);
+    }
+
+    Future<void> openApply(_Rig rig) async {
+      final gate = rig.player.applyGate!;
+      rig.player.applyGate = null;
+      gate.complete();
+      await pumpEventQueue();
+    }
+
+    /// Every write [action] causes is [expected], and there is one.
+    Future<void> writes(
+      _Rig rig,
+      double expected,
+      Future<void> Function() action, {
+      String? reason,
+    }) async {
+      final before = rig.player.appliedVolumes.length;
+      await action();
+      await pumpEventQueue();
+      final after = rig.player.appliedVolumes.skip(before).toList();
+      expect(after, isNotEmpty, reason: reason);
+      expect(after, everyElement(closeTo(expected, 0.00001)), reason: reason);
+    }
+
+    test('a: the slider during a resolving pick', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-1');
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      await land(rig, done);
+      expect(rig.player.volume, closeTo(level(-3, 0.6), 0.00001));
+    });
+
+    test('b: a duck begins and ends during a resolving pick', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-1');
+      for (final (begin, expected) in [
+        (true, level(-10, 0.2)),
+        (false, level(-10)),
+      ]) {
+        await writes(rig, expected, () async {
+          rig.session.interruptions.add(
+            AudioInterruptionEvent(begin, AudioInterruptionType.duck),
+          );
+        });
+      }
+      await land(rig, done);
+    });
+
+    test('c: a ReplayGain mode change during a resolving pick', () async {
+      final rig = await playing(albumGains: const {0: -6, 1: -1});
+      final (:done) = await pick(rig, 'song-1');
+      modeOverride = 'album';
+      await rig.handler.applyRuntimeSettings();
+      // The old song keeps the factor last written for it until a load lands.
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      await land(rig, done);
+      expect(rig.player.volume, closeTo(level(-1, 0.6), 0.00001));
+    });
+
+    test('d: a cross-fade cancelled by a pick', () async {
+      final deck = _FakePlayer();
+      final rig = await playing(crossfadeDeck: () => deck);
+      await rig.handler.debugStartCrossfade();
+      await pumpEventQueue();
+      expect(deck.playing, isTrue, reason: 'the fade started');
+      late Future<void> done;
+      await writes(rig, level(-10), () async {
+        done = (await pick(rig, 'song-1')).done;
+      });
+      await land(rig, done);
+      expect(rig.player.volume, closeTo(level(-3), 0.00001));
+    });
+
+    test('d: a cross-fade cancelled by a skip to a queue item', () async {
+      final deck = _FakePlayer();
+      final rig = await playing(crossfadeDeck: () => deck);
+      await rig.handler.debugStartCrossfade();
+      await pumpEventQueue();
+      expect(deck.playing, isTrue, reason: 'the fade started');
+      rig.player.seekGate = Completer<void>();
+      final before = rig.player.volumeWrites.length;
+      final skip = rig.handler.skipToQueueItem(1);
+      await pumpEventQueue();
+      for (final (value, index) in rig.player.volumeWrites.skip(before)) {
+        if (index == 0) {
+          expect(value, closeTo(level(-10), 0.00001), reason: 'old entry');
+        }
+      }
+      rig.player.seekGate!.complete();
+      await skip;
+    });
+
+    test('e: a warm mute released by a failed pick', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-1');
+      await writes(rig, 0, () async {
+        rig.handler.debugArmWarmMute(null);
+      });
+      rig.resolver.fail = true;
+      await writes(rig, level(-10), () async {
+        rig.resolver.release.complete();
+        await expectLater(done, throwsA(anything));
+      });
+      expect(rig.handler.debugWarmMuteArmed, isFalse);
+    });
+
+    test('e: a warm mute released after a superseded pick', () async {
+      final rig = await playing();
+      final (done: first) = await pick(rig, 'song-1');
+      rig.handler.debugArmWarmMute(null);
+      await pumpEventQueue();
+      final firstRelease = rig.resolver.release;
+      rig.resolver
+        ..blockedSongId = 'song-2'
+        ..release = Completer<void>();
+      final second = rig.handler.replaceQueue(['song-2', 'song-4']);
+      unawaited(second.catchError((Object _) {}));
+      final before = rig.player.appliedVolumes.length;
+      firstRelease.complete();
+      await pumpEventQueue();
+      expect(rig.player.appliedVolumes.skip(before), everyElement(0));
+      rig.resolver.fail = true;
+      await writes(rig, level(-10), () async {
+        rig.resolver.release.complete();
+        await expectLater(second, throwsA(anything));
+      });
+      await first.catchError((Object _) {});
+    });
+
+    test('e: a warm mute released by a stop during a pick', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-1');
+      rig.handler.debugArmWarmMute(null);
+      await pumpEventQueue();
+      await writes(rig, level(-10), () async {
+        final stopped = rig.handler.stop();
+        rig.resolver.release.complete();
+        await stopped;
+        await done.catchError((Object _) {});
+      });
+    });
+
+    for (final (name, oldSong, newDb, held) in [
+      ('a quieter', 'song-0', -3.0, -10.0),
+      ('a louder', 'song-3', 0.0, -6.0),
+    ]) {
+      test(
+        'f: a superseded finished load ($name pick), then the slider',
+        () async {
+          final rig = await playing(first: oldSong);
+          final newSong = newDb == 0 ? 'song-2' : 'song-1';
+          rig.resolver.armed = false;
+          final (done: first) = await pickApplying(rig, newSong);
+          rig.resolver
+            ..blockedSongId = 'song-0'
+            ..armed = true;
+          final second = rig.handler.replaceQueue(['song-0', 'song-4']);
+          unawaited(second.catchError((Object _) {}));
+          await writes(
+            rig,
+            level(held),
+            () => openApply(rig),
+            reason: 'never louder than the song that last landed, or itself',
+          );
+          await writes(rig, level(held, 0.6), () => rig.handler.setVolume(0.6));
+          await land(rig, second);
+          await first.catchError((Object _) {});
+          expect(rig.player.volume, closeTo(level(-10, 0.6), 0.00001));
+        },
+      );
+    }
+
+    for (final (name, oldSong, newSong, lowest) in [
+      ('quieter old song', 'song-0', 'song-1', -10.0),
+      ('quieter new song', 'song-2', 'song-0', -10.0),
+    ]) {
+      test('g: the slider during a held apply, $name', () async {
+        final rig = await playing(first: oldSong);
+        final (:done) = await pickApplying(rig, newSong);
+        await writes(rig, level(lowest, 0.6), () => rig.handler.setVolume(0.6));
+        await openApply(rig);
+        await done;
+      });
+    }
+
+    test(
+      'g: Smart keeps the old song on its album gain during a held apply',
+      () async {
+        final rig = await playing(
+          mode: 'smart',
+          trackGains: const {0: -3, 1: -3, 4: -3},
+          albumGains: const {0: -10, 4: -10},
+          albums: const {0: 'A', 1: 'B', 4: 'A'},
+        );
+        expect(rig.player.volume, closeTo(level(-10), 0.00001));
+        final (:done) = await pickApplying(rig, 'song-1');
+        await writes(rig, level(-10, 0.4), () => rig.handler.setVolume(0.4));
+        await openApply(rig);
+        await done;
+      },
+    );
+
+    test('h: a station starts over a song', () async {
+      final rig = await playing();
+      rig.player.applyGate = Completer<void>();
+      final done = rig.handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      await writes(
+        rig,
+        level(-10, 0.6),
+        () => rig.handler.setVolume(0.6),
+        reason: 'before the station source is in',
+      );
+      await rig.player.applyEntered.future;
+      await writes(
+        rig,
+        level(-10, 0.4),
+        () => rig.handler.setVolume(0.4),
+        reason: 'while the station apply is held',
+      );
+      await openApply(rig);
+      await done;
+      await pumpEventQueue();
+      expect(rig.player.volume, closeTo(0.4, 0.00001));
+    });
+
+    test('h: a song picked over a station', () async {
+      final rig = await playing();
+      await rig.handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      await pumpEventQueue();
+      final (:done) = await pick(rig, 'song-1');
+      await writes(rig, 0.6, () => rig.handler.setVolume(0.6));
+      await land(rig, done);
+      expect(rig.player.volume, closeTo(level(-3, 0.6), 0.00001));
+    });
+
+    for (final (song, db) in [('song-1', -3.0), ('song-2', 0.0)]) {
+      test(
+        'i: after landing the new song has exactly its level ($db dB)',
+        () async {
+          final rig = await playing();
+          final (:done) = await pick(rig, song);
+          await writes(rig, level(db), () => land(rig, done));
+        },
+      );
+    }
+
+    test('j: a failed pick leaves the old song at its own level', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-1');
+      await rig.handler.setVolume(0.6);
+      rig.resolver.fail = true;
+      await writes(rig, level(-10, 0.6), () async {
+        rig.resolver.release.complete();
+        await expectLater(done, throwsA(anything));
+      });
+    });
+
+    test('k: the same song replaced by itself keeps its level', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-0');
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      await land(rig, done);
+      expect(rig.player.volume, closeTo(level(-10, 0.6), 0.00001));
+    });
+
+    test('l: ReplayGain off writes the plain user volume', () async {
+      final rig = await playing(mode: 'off');
+      final (:done) = await pick(rig, 'song-1');
+      await writes(rig, 0.6, () => rig.handler.setVolume(0.6));
+      await writes(rig, 0.6, () => land(rig, done));
+    });
+
+    test('m: a second pick while the first one is applying', () async {
+      final rig = await playing();
+      final (done: first) = await pickApplying(rig, 'song-1');
+      final second = rig.handler.replaceQueue(['song-2', 'song-4']);
+      unawaited(second.catchError((Object _) {}));
+      await pumpEventQueue();
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      await openApply(rig);
+      await second;
+      await first.catchError((Object _) {});
+      await pumpEventQueue();
+      expect(rig.player.volume, closeTo(level(0, 0.6), 0.00001));
+    });
+
+    /// [playing] on a 0 dB song, with a -10 dB and a -3 dB song queued.
+    Future<_Rig> queued({
+      NavisPlayer Function()? rebuiltPlayer,
+      NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+    }) async {
+      final rig = await playing(
+        first: 'song-2',
+        rebuiltPlayer: rebuiltPlayer,
+        timeouts: timeouts,
+      );
+      await rig.handler.replaceQueue(['song-2', 'song-4', 'song-1']);
+      await pumpEventQueue();
+      expect(rig.player.volume, closeTo(level(0), 0.00001));
+      return rig;
+    }
+
+    test('n: a superseded in-queue pick whose seek still completes', () async {
+      final rig = await queued();
+      final first = rig.player.indexGate = Completer<void>();
+      final a = rig.handler.skipToQueueItem(1);
+      await pumpEventQueue();
+      final second = rig.player.indexGate = Completer<void>();
+      final b = rig.handler.skipToQueueItem(2);
+      await pumpEventQueue();
+      first.complete();
+      await pumpEventQueue();
+      expect(rig.player.index, 1, reason: 'the first pick is audible');
+      expect(rig.player.volume, closeTo(level(-10), 0.00001));
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      second.complete();
+      await a;
+      await b;
+      await pumpEventQueue();
+      expect(rig.player.volume, closeTo(level(-3, 0.6), 0.00001));
+    });
+
+    test(
+      'o: a station and the song after it land at their own level',
+      () async {
+        final rig = await playing();
+        await writes(
+          rig,
+          0.5,
+          () => rig.handler.playRadioStream(
+            stationId: 'fixture',
+            stationName: 'Fixture',
+            streamUrl: 'https://radio.example.invalid/live',
+          ),
+        );
+        await rig.handler.replaceQueue(['song-1', 'song-4']);
+        await pumpEventQueue();
+        expect(rig.player.volume, closeTo(level(-3), 0.00001));
+      },
+    );
+
+    test('p: a failed pick raises the playing song back', () async {
+      final rig = await queued();
+      final gate = rig.player.indexGate = Completer<void>();
+      final skip = rig.handler.skipToQueueItem(1);
+      unawaited(skip.catchError((Object _) {}));
+      await pumpEventQueue();
+      await writes(rig, level(-10, 0.6), () => rig.handler.setVolume(0.6));
+      rig.player.indexGate = null;
+      await writes(rig, level(0, 0.6), () async {
+        gate.completeError(StateError('seek failed'));
+        await skip.catchError((Object _) {});
+      });
+      expect(rig.player.index, 0);
+    });
+
+    test('q: a slider during a pick after a cross-fade hand-over', () async {
+      final deck = _FakePlayer();
+      final rig = await playing(first: 'song-2', crossfadeDeck: () => deck);
+      await rig.handler.debugStartCrossfade();
+      await pumpEventQueue();
+      expect(deck.playing, isTrue, reason: 'the fade started');
+      await rig.handler.debugCompleteCrossfade();
+      await pumpEventQueue();
+      expect(deck.volume, closeTo(level(-10), 0.00001));
+      final (:done) = await pick(rig, 'song-1');
+      final before = deck.appliedVolumes.length;
+      await rig.handler.setVolume(0.6);
+      await pumpEventQueue();
+      final after = deck.appliedVolumes.skip(before);
+      expect(after, isNotEmpty);
+      expect(after, everyElement(closeTo(level(-10, 0.6), 0.00001)));
+      await land(rig, done);
+    });
+
+    test('r: a duck begins during a load and ends after it landed', () async {
+      final rig = await playing();
+      final (:done) = await pick(rig, 'song-1');
+      Future<void> duck(bool begin) async => rig.session.interruptions.add(
+        AudioInterruptionEvent(begin, AudioInterruptionType.duck),
+      );
+      await writes(rig, level(-10, 0.2), () => duck(true));
+      await writes(rig, level(-3, 0.2), () => land(rig, done));
+      await writes(rig, level(-3), () => duck(false));
+    });
+
+    test(
+      'p: a failed apply leaves the playing song at its own level',
+      () async {
+        final rig = await playing(first: 'song-2');
+        final (:done) = await pickApplying(rig, 'song-0');
+        final gate = rig.player.applyGate!;
+        rig.player.applyGate = null;
+        gate.completeError(StateError('apply failed'));
+        await done.catchError((Object _) {});
+        await pumpEventQueue();
+        final songId = navisNativeSourceSongId(
+          rig.player.sequence[rig.player.index!],
+        )!;
+        final db = gains[int.parse(songId.split('-').last)]!;
+        expect(rig.player.volume, closeTo(level(db), 0.00001), reason: songId);
+      },
+    );
+
+    test('s: a queue reload that lands while a pick waits', () async {
+      final rebuilt = _FakePlayer()..applyGate = Completer<void>();
+      final rig = await queued(
+        rebuiltPlayer: () => rebuilt,
+        timeouts: const NavisPlaybackTimeouts(
+          reset: Duration(milliseconds: 200),
+        ),
+      );
+      // An entry removal hangs and its timeout reloads the queue. The playing
+      // song no longer resolves, so the reload lands on the -10 dB one.
+      rig.player.removeGate = Completer<void>();
+      rig.resolver
+        ..blockedSongId = 'song-2'
+        ..armed = true
+        ..fail = true
+        ..release = (Completer<void>()..complete());
+      final removed = rig.handler
+          .removeQueueItemAt(2)
+          .catchError((Object _) {});
+      await rebuilt.applyEntered.future;
+      rig.resolver
+        ..blockedSongId = 'song-3'
+        ..release = Completer<void>();
+      final done = rig.handler.replaceQueue(['song-3', 'song-4']);
+      unawaited(done.catchError((Object _) {}));
+      await pumpEventQueue();
+      rebuilt.applyGate!.complete();
+      rebuilt.applyGate = null;
+      await removed;
+      await pumpEventQueue();
+      expect(rebuilt.volume, closeTo(level(-10), 0.00001));
+      await rig.handler.setVolume(0.6);
+      await pumpEventQueue();
+      expect(rebuilt.volume, closeTo(level(-10, 0.6), 0.00001));
+      rig.resolver
+        ..fail = false
+        ..release.complete();
+      await done.catchError((Object _) {});
+    });
+
+    test('t: a superseded load writes nothing once disposal began', () async {
+      final rig = await playing();
+      final (done: first) = await pickApplying(rig, 'song-1');
+      final second = rig.handler.replaceQueue(['song-2', 'song-4']);
+      unawaited(second.catchError((Object _) {}));
+      await pumpEventQueue();
+      final disposed = rig.handler.disposeHandler();
+      await pumpEventQueue();
+      final before = rig.player.appliedVolumes.length;
+      await openApply(rig);
+      await disposed;
+      await first.catchError((Object _) {});
+      expect(rig.player.appliedVolumes.skip(before), isEmpty);
+    });
+
+    test('u: a hand-over that finishes while a Next waits', () async {
+      final deck = _FakePlayer();
+      final rig = await playing(first: 'song-2', crossfadeDeck: () => deck);
+      await rig.handler.replaceQueue(['song-2', 'song-4', 'song-1', 'song-3']);
+      await pumpEventQueue();
+      // An edit holds the queue lane, which the two Nexts wait behind.
+      final edit = rig.player.removeGate = Completer<void>();
+      final removed = rig.handler.removeQueueItemAt(3);
+      await pumpEventQueue();
+      await rig.handler.debugStartCrossfade();
+      await pumpEventQueue();
+      final first = rig.handler.skipToNext();
+      final second = rig.handler.skipToNext();
+      await rig.handler.debugCompleteCrossfade();
+      await pumpEventQueue();
+      expect(deck.volume, closeTo(level(-10), 0.00001), reason: 'swapped');
+      await rig.handler.setVolume(0.6);
+      await pumpEventQueue();
+      expect(deck.volume, closeTo(level(-10, 0.6), 0.00001));
+      edit.complete();
+      await removed;
+      await first;
+      await second;
+    });
+
+    test('v: the first write, with no song yet, is the user volume', () async {
+      final rig = await playing();
+      expect(rig.player.appliedVolumes.first, 1);
+    });
+  });
 }

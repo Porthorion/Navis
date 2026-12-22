@@ -539,6 +539,11 @@ class NavisAudioHandler extends BaseAudioHandler
   /// ReplayGain level of every volume write until the load returns.
   MediaItem? _reloadingItem;
 
+  /// The ReplayGain factor last written for the song that sounds. While a load
+  /// has not landed the queue already names the next song, so writes keep this
+  /// one. Only a write for a landed song raises it ([_writeActiveVolume]).
+  double _heldGain = 1;
+
   /// A rebuilt player whose volume write has not landed. A load on it writes
   /// the level of the song it starts at first (silence when the source names
   /// none), and fails if that hangs too.
@@ -1320,7 +1325,8 @@ class NavisAudioHandler extends BaseAudioHandler
 
   Future<void> _initialize() async {
     AppLogger.info('Audio handler init: start.');
-    await _writeActiveVolume(_userVolume);
+    // No song yet: not [_writeActiveVolume], which cuts an untagged one.
+    if (!_remoteDeck) await _player.setVolume(_userVolume);
     AppLogger.info(
       'Audio handler init: user volume applied '
       '(${_userVolume.toStringAsFixed(2)}).',
@@ -3628,9 +3634,7 @@ class NavisAudioHandler extends BaseAudioHandler
         );
       }
     } else {
-      await _writeActiveVolume(
-        _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem),
-      );
+      await _writeActiveVolume();
     }
   }
 
