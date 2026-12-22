@@ -3079,6 +3079,17 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   on, lyrics shown beside the cover (stage, split panel) are the only copy of
   the line: the scrub veil shows the time alone and the stage strip has no
   bubble. Surfaces without a seek bar are unchanged.
+- **Large Seek Time (schema 141).** With lyrics open in place of the cover,
+  `NowPlayingSeekTime` (`now_playing_scrub_veil.dart`) fades the title, artist
+  and album block out and the drag target in, in the same box; release fades
+  back (instant under Reduce Motion). The time is hidden from semantics, the
+  title is not. `AppSettingsModel.largeSeekTime` (`large_seek_time`, default
+  on, `from140To141`) turns it off. Where the cover shows (the split panel,
+  the stage with room for it) the scrub veil already shows the time. The
+  Cover Stays stage in header mode (cover side under 240: a narrow or short
+  window, desktop or touch tablet) has no cover, so its title block takes the
+  time the same way; never two large times at once. The immersive stage has
+  neither this block nor a veiled cover and shows no large time.
 - **Lyric line while seeking (#1422, schema 138).** The synced lyric line at
   the drag position shows under the seek time while scrubbing.
   `AppSettingsModel.lyricWhileSeeking` (`lyric_while_seeking`, default on,

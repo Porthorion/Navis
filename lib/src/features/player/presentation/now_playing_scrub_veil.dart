@@ -174,3 +174,84 @@ class _ScrubVeilState extends ConsumerState<NowPlayingScrubVeil> {
     );
   }
 }
+
+/// The title block while lyrics are open (schema 141): a seek drag fades
+/// [child] out and the target time in, inside the child's own box, so nothing
+/// moves. The time is hidden from screen readers (the seek bar announces the
+/// position); the title stays readable. Off ([enabled] false), it is [child].
+class NowPlayingSeekTime extends StatelessWidget {
+  const new({
+    super.key,
+    required this.scrub,
+    required this.enabled,
+    required this.child,
+    this.startAligned = false,
+  });
+
+  final ValueListenable<NowPlayingScrub?> scrub;
+  final bool enabled;
+  final bool startAligned;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = MotionPolicy.of(context).surface;
+    final style = Theme.of(context).textTheme.displayMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+    return SizedBox(
+      // A shrink-wrapped short title must not squash the time.
+      width: enabled ? double.infinity : null,
+      child: ValueListenableBuilder<NowPlayingScrub?>(
+        valueListenable: scrub,
+        child: child,
+        builder: (context, value, child) {
+          final target = enabled ? value?.target : null;
+          return Stack(
+            fit: StackFit.passthrough,
+            children: <Widget>[
+              AnimatedOpacity(
+                key: const ValueKey<String>('nowPlayingSeekTimeTitle'),
+                opacity: target == null ? 1 : 0,
+                duration: duration,
+                alwaysIncludeSemantics: true,
+                child: child,
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      // Fill the block, so the time can sit at its start.
+                      layoutBuilder: (current, previous) => Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[...previous, ?current],
+                      ),
+                      child: target == null
+                          ? const SizedBox.shrink()
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: startAligned
+                                  ? AlignmentDirectional.centerStart
+                                  : Alignment.center,
+                              child: Text(
+                                formatDuration(target, showHours: true),
+                                key: const ValueKey<String>(
+                                  'nowPlayingSeekTime',
+                                ),
+                                textDirection: TextDirection.ltr,
+                                style: style,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

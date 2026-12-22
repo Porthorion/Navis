@@ -250,6 +250,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'With lyrics open in Now Playing, dragging the seek bar shows the time in large digits in place of the title. Turn it off in Settings > Playback > Lyrics > Large Seek Time.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'The phone navigation bar now has two settings in Settings > Appearance > Layout > Navigation: Nav Bar Style, Floating or Docked, and Nav Bar Labels, Icon Only, Labels or Classic (icons with only the current page labelled). Docked replaces the Slim Bar and Icon Only styles and is shorter, with no line above it; your old choice carries over.',
         type: ChangelogEntryType.improvement,
       ),

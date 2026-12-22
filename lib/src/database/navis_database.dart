@@ -302,7 +302,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 140;
+  static const currentSchemaVersion = 141;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -503,6 +503,7 @@ class NavisDatabase extends _$NavisDatabase {
       from137To138,
       from138To139,
       from139To140,
+      from140To141,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -969,6 +970,17 @@ class NavisDatabase extends _$NavisDatabase {
     if (!await _columnExists('albums', 'max_song_count')) {
       await migrator.addColumn(albumsTable, albumsTable.maxSongCount);
       await customStatement('UPDATE albums SET max_song_count = song_count');
+    }
+  }
+
+  /// Large Seek Time: one `app_settings` column, no backfill (the default,
+  /// on, is the upgrade value). Re-running changes nothing.
+  Future<void> from140To141(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'large_seek_time')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.largeSeekTime,
+      );
     }
   }
 

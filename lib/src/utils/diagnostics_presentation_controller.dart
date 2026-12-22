@@ -182,6 +182,7 @@ class DiagnosticsPresentationController {
     'fastSeeking': 'playbackSettingsFastSeekingToggle',
     'lyricWhileSeeking': 'playbackSettingsLyricWhileSeekingToggle',
     'lyricFollowSeeking': 'playbackSettingsLyricFollowSeekingToggle',
+    'largeSeekTime': 'playbackSettingsLargeSeekTimeToggle',
   };
 
   /// The English row title of a toggle whose switch carries no key.
@@ -189,6 +190,7 @@ class DiagnosticsPresentationController {
     'fastSeeking': 'Fast Seeking',
     'lyricWhileSeeking': 'Show Lyric Line While Seeking',
     'lyricFollowSeeking': 'Lyrics Follow Seeking',
+    'largeSeekTime': 'Large Seek Time',
   };
 
   Future<void> activateArtistControl({required String action}) async {

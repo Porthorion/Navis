@@ -955,6 +955,21 @@ class $AppSettingsTableTable extends AppSettingsTable
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _largeSeekTimeMeta = const VerificationMeta(
+    'largeSeekTime',
+  );
+  @override
+  late final GeneratedColumn<bool> largeSeekTime = GeneratedColumn<bool>(
+    'large_seek_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("large_seek_time" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   static const VerificationMeta _prefetchNextOnMobileDataMeta =
       const VerificationMeta('prefetchNextOnMobileData');
   @override
@@ -2862,6 +2877,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     fastSeekingEnabled,
     lyricWhileSeeking,
     lyricFollowSeeking,
+    largeSeekTime,
     prefetchNextOnMobileData,
     gaplessEnabled,
     skipSilenceEnabled,
@@ -3109,6 +3125,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         lyricFollowSeeking.isAcceptableOrUnknown(
           data['lyric_follow_seeking']!,
           _lyricFollowSeekingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('large_seek_time')) {
+      context.handle(
+        _largeSeekTimeMeta,
+        largeSeekTime.isAcceptableOrUnknown(
+          data['large_seek_time']!,
+          _largeSeekTimeMeta,
         ),
       );
     }
@@ -4469,6 +4494,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}lyric_follow_seeking'],
       )!,
+      largeSeekTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}large_seek_time'],
+      )!,
       prefetchNextOnMobileData: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}prefetch_next_on_mobile_data'],
@@ -5089,6 +5118,9 @@ class AppSettingsTableData extends DataClass
 
   /// The lyrics view moves with a seek drag.
   final bool lyricFollowSeeking;
+
+  /// The big scrub time takes the title block while lyrics are open.
+  final bool largeSeekTime;
   final bool prefetchNextOnMobileData;
   final bool gaplessEnabled;
   final bool skipSilenceEnabled;
@@ -5565,6 +5597,7 @@ class AppSettingsTableData extends DataClass
     required this.fastSeekingEnabled,
     required this.lyricWhileSeeking,
     required this.lyricFollowSeeking,
+    required this.largeSeekTime,
     required this.prefetchNextOnMobileData,
     required this.gaplessEnabled,
     required this.skipSilenceEnabled,
@@ -5735,6 +5768,7 @@ class AppSettingsTableData extends DataClass
     map['fast_seeking_enabled'] = Variable<bool>(fastSeekingEnabled);
     map['lyric_while_seeking'] = Variable<bool>(lyricWhileSeeking);
     map['lyric_follow_seeking'] = Variable<bool>(lyricFollowSeeking);
+    map['large_seek_time'] = Variable<bool>(largeSeekTime);
     map['prefetch_next_on_mobile_data'] = Variable<bool>(
       prefetchNextOnMobileData,
     );
@@ -5996,6 +6030,7 @@ class AppSettingsTableData extends DataClass
       fastSeekingEnabled: Value(fastSeekingEnabled),
       lyricWhileSeeking: Value(lyricWhileSeeking),
       lyricFollowSeeking: Value(lyricFollowSeeking),
+      largeSeekTime: Value(largeSeekTime),
       prefetchNextOnMobileData: Value(prefetchNextOnMobileData),
       gaplessEnabled: Value(gaplessEnabled),
       skipSilenceEnabled: Value(skipSilenceEnabled),
@@ -6215,6 +6250,7 @@ class AppSettingsTableData extends DataClass
       fastSeekingEnabled: serializer.fromJson<bool>(json['fastSeekingEnabled']),
       lyricWhileSeeking: serializer.fromJson<bool>(json['lyricWhileSeeking']),
       lyricFollowSeeking: serializer.fromJson<bool>(json['lyricFollowSeeking']),
+      largeSeekTime: serializer.fromJson<bool>(json['largeSeekTime']),
       prefetchNextOnMobileData: serializer.fromJson<bool>(
         json['prefetchNextOnMobileData'],
       ),
@@ -6519,6 +6555,7 @@ class AppSettingsTableData extends DataClass
       'fastSeekingEnabled': serializer.toJson<bool>(fastSeekingEnabled),
       'lyricWhileSeeking': serializer.toJson<bool>(lyricWhileSeeking),
       'lyricFollowSeeking': serializer.toJson<bool>(lyricFollowSeeking),
+      'largeSeekTime': serializer.toJson<bool>(largeSeekTime),
       'prefetchNextOnMobileData': serializer.toJson<bool>(
         prefetchNextOnMobileData,
       ),
@@ -6743,6 +6780,7 @@ class AppSettingsTableData extends DataClass
     bool? fastSeekingEnabled,
     bool? lyricWhileSeeking,
     bool? lyricFollowSeeking,
+    bool? largeSeekTime,
     bool? prefetchNextOnMobileData,
     bool? gaplessEnabled,
     bool? skipSilenceEnabled,
@@ -6908,6 +6946,7 @@ class AppSettingsTableData extends DataClass
     fastSeekingEnabled: fastSeekingEnabled ?? this.fastSeekingEnabled,
     lyricWhileSeeking: lyricWhileSeeking ?? this.lyricWhileSeeking,
     lyricFollowSeeking: lyricFollowSeeking ?? this.lyricFollowSeeking,
+    largeSeekTime: largeSeekTime ?? this.largeSeekTime,
     prefetchNextOnMobileData:
         prefetchNextOnMobileData ?? this.prefetchNextOnMobileData,
     gaplessEnabled: gaplessEnabled ?? this.gaplessEnabled,
@@ -7162,6 +7201,9 @@ class AppSettingsTableData extends DataClass
       lyricFollowSeeking: data.lyricFollowSeeking.present
           ? data.lyricFollowSeeking.value
           : this.lyricFollowSeeking,
+      largeSeekTime: data.largeSeekTime.present
+          ? data.largeSeekTime.value
+          : this.largeSeekTime,
       prefetchNextOnMobileData: data.prefetchNextOnMobileData.present
           ? data.prefetchNextOnMobileData.value
           : this.prefetchNextOnMobileData,
@@ -7613,6 +7655,7 @@ class AppSettingsTableData extends DataClass
           ..write('fastSeekingEnabled: $fastSeekingEnabled, ')
           ..write('lyricWhileSeeking: $lyricWhileSeeking, ')
           ..write('lyricFollowSeeking: $lyricFollowSeeking, ')
+          ..write('largeSeekTime: $largeSeekTime, ')
           ..write('prefetchNextOnMobileData: $prefetchNextOnMobileData, ')
           ..write('gaplessEnabled: $gaplessEnabled, ')
           ..write('skipSilenceEnabled: $skipSilenceEnabled, ')
@@ -7787,6 +7830,7 @@ class AppSettingsTableData extends DataClass
     fastSeekingEnabled,
     lyricWhileSeeking,
     lyricFollowSeeking,
+    largeSeekTime,
     prefetchNextOnMobileData,
     gaplessEnabled,
     skipSilenceEnabled,
@@ -7950,6 +7994,7 @@ class AppSettingsTableData extends DataClass
           other.fastSeekingEnabled == this.fastSeekingEnabled &&
           other.lyricWhileSeeking == this.lyricWhileSeeking &&
           other.lyricFollowSeeking == this.lyricFollowSeeking &&
+          other.largeSeekTime == this.largeSeekTime &&
           other.prefetchNextOnMobileData == this.prefetchNextOnMobileData &&
           other.gaplessEnabled == this.gaplessEnabled &&
           other.skipSilenceEnabled == this.skipSilenceEnabled &&
@@ -8120,6 +8165,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<bool> fastSeekingEnabled;
   final Value<bool> lyricWhileSeeking;
   final Value<bool> lyricFollowSeeking;
+  final Value<bool> largeSeekTime;
   final Value<bool> prefetchNextOnMobileData;
   final Value<bool> gaplessEnabled;
   final Value<bool> skipSilenceEnabled;
@@ -8279,6 +8325,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.fastSeekingEnabled = const Value.absent(),
     this.lyricWhileSeeking = const Value.absent(),
     this.lyricFollowSeeking = const Value.absent(),
+    this.largeSeekTime = const Value.absent(),
     this.prefetchNextOnMobileData = const Value.absent(),
     this.gaplessEnabled = const Value.absent(),
     this.skipSilenceEnabled = const Value.absent(),
@@ -8439,6 +8486,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.fastSeekingEnabled = const Value.absent(),
     this.lyricWhileSeeking = const Value.absent(),
     this.lyricFollowSeeking = const Value.absent(),
+    this.largeSeekTime = const Value.absent(),
     this.prefetchNextOnMobileData = const Value.absent(),
     this.gaplessEnabled = const Value.absent(),
     this.skipSilenceEnabled = const Value.absent(),
@@ -8599,6 +8647,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<bool>? fastSeekingEnabled,
     Expression<bool>? lyricWhileSeeking,
     Expression<bool>? lyricFollowSeeking,
+    Expression<bool>? largeSeekTime,
     Expression<bool>? prefetchNextOnMobileData,
     Expression<bool>? gaplessEnabled,
     Expression<bool>? skipSilenceEnabled,
@@ -8763,6 +8812,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (lyricWhileSeeking != null) 'lyric_while_seeking': lyricWhileSeeking,
       if (lyricFollowSeeking != null)
         'lyric_follow_seeking': lyricFollowSeeking,
+      if (largeSeekTime != null) 'large_seek_time': largeSeekTime,
       if (prefetchNextOnMobileData != null)
         'prefetch_next_on_mobile_data': prefetchNextOnMobileData,
       if (gaplessEnabled != null) 'gapless_enabled': gaplessEnabled,
@@ -9003,6 +9053,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<bool>? fastSeekingEnabled,
     Value<bool>? lyricWhileSeeking,
     Value<bool>? lyricFollowSeeking,
+    Value<bool>? largeSeekTime,
     Value<bool>? prefetchNextOnMobileData,
     Value<bool>? gaplessEnabled,
     Value<bool>? skipSilenceEnabled,
@@ -9163,6 +9214,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       fastSeekingEnabled: fastSeekingEnabled ?? this.fastSeekingEnabled,
       lyricWhileSeeking: lyricWhileSeeking ?? this.lyricWhileSeeking,
       lyricFollowSeeking: lyricFollowSeeking ?? this.lyricFollowSeeking,
+      largeSeekTime: largeSeekTime ?? this.largeSeekTime,
       prefetchNextOnMobileData:
           prefetchNextOnMobileData ?? this.prefetchNextOnMobileData,
       gaplessEnabled: gaplessEnabled ?? this.gaplessEnabled,
@@ -9389,6 +9441,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     }
     if (lyricFollowSeeking.present) {
       map['lyric_follow_seeking'] = Variable<bool>(lyricFollowSeeking.value);
+    }
+    if (largeSeekTime.present) {
+      map['large_seek_time'] = Variable<bool>(largeSeekTime.value);
     }
     if (prefetchNextOnMobileData.present) {
       map['prefetch_next_on_mobile_data'] = Variable<bool>(
@@ -9962,6 +10017,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('fastSeekingEnabled: $fastSeekingEnabled, ')
           ..write('lyricWhileSeeking: $lyricWhileSeeking, ')
           ..write('lyricFollowSeeking: $lyricFollowSeeking, ')
+          ..write('largeSeekTime: $largeSeekTime, ')
           ..write('prefetchNextOnMobileData: $prefetchNextOnMobileData, ')
           ..write('gaplessEnabled: $gaplessEnabled, ')
           ..write('skipSilenceEnabled: $skipSilenceEnabled, ')
@@ -40403,6 +40459,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<bool> fastSeekingEnabled,
       Value<bool> lyricWhileSeeking,
       Value<bool> lyricFollowSeeking,
+      Value<bool> largeSeekTime,
       Value<bool> prefetchNextOnMobileData,
       Value<bool> gaplessEnabled,
       Value<bool> skipSilenceEnabled,
@@ -40564,6 +40621,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<bool> fastSeekingEnabled,
       Value<bool> lyricWhileSeeking,
       Value<bool> lyricFollowSeeking,
+      Value<bool> largeSeekTime,
       Value<bool> prefetchNextOnMobileData,
       Value<bool> gaplessEnabled,
       Value<bool> skipSilenceEnabled,
@@ -40774,6 +40832,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get lyricFollowSeeking => $composableBuilder(
     column: $table.lyricFollowSeeking,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get largeSeekTime => $composableBuilder(
+    column: $table.largeSeekTime,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -41579,6 +41642,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get largeSeekTime => $composableBuilder(
+    column: $table.largeSeekTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get prefetchNextOnMobileData => $composableBuilder(
     column: $table.prefetchNextOnMobileData,
     builder: (column) => ColumnOrderings(column),
@@ -42380,6 +42448,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get largeSeekTime => $composableBuilder(
+    column: $table.largeSeekTime,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get prefetchNextOnMobileData => $composableBuilder(
     column: $table.prefetchNextOnMobileData,
     builder: (column) => column,
@@ -43157,6 +43230,7 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> fastSeekingEnabled = const Value.absent(),
                 Value<bool> lyricWhileSeeking = const Value.absent(),
                 Value<bool> lyricFollowSeeking = const Value.absent(),
+                Value<bool> largeSeekTime = const Value.absent(),
                 Value<bool> prefetchNextOnMobileData = const Value.absent(),
                 Value<bool> gaplessEnabled = const Value.absent(),
                 Value<bool> skipSilenceEnabled = const Value.absent(),
@@ -43322,6 +43396,7 @@ class $$AppSettingsTableTableTableManager
                 fastSeekingEnabled: fastSeekingEnabled,
                 lyricWhileSeeking: lyricWhileSeeking,
                 lyricFollowSeeking: lyricFollowSeeking,
+                largeSeekTime: largeSeekTime,
                 prefetchNextOnMobileData: prefetchNextOnMobileData,
                 gaplessEnabled: gaplessEnabled,
                 skipSilenceEnabled: skipSilenceEnabled,
@@ -43485,6 +43560,7 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> fastSeekingEnabled = const Value.absent(),
                 Value<bool> lyricWhileSeeking = const Value.absent(),
                 Value<bool> lyricFollowSeeking = const Value.absent(),
+                Value<bool> largeSeekTime = const Value.absent(),
                 Value<bool> prefetchNextOnMobileData = const Value.absent(),
                 Value<bool> gaplessEnabled = const Value.absent(),
                 Value<bool> skipSilenceEnabled = const Value.absent(),
@@ -43650,6 +43726,7 @@ class $$AppSettingsTableTableTableManager
                 fastSeekingEnabled: fastSeekingEnabled,
                 lyricWhileSeeking: lyricWhileSeeking,
                 lyricFollowSeeking: lyricFollowSeeking,
+                largeSeekTime: largeSeekTime,
                 prefetchNextOnMobileData: prefetchNextOnMobileData,
                 gaplessEnabled: gaplessEnabled,
                 skipSilenceEnabled: skipSilenceEnabled,

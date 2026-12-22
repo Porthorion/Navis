@@ -59,6 +59,7 @@ class AppSettingsModel {
     this.fastSeekingEnabled = true,
     this.lyricWhileSeeking = true,
     this.lyricFollowSeeking = true,
+    this.largeSeekTime = true,
     this.prefetchNextOnMobileData = true,
     required this.skipSilenceEnabled,
     required this.showAlbumsPage,
@@ -194,6 +195,7 @@ class AppSettingsModel {
       fastSeekingEnabled = true,
       lyricWhileSeeking = true,
       lyricFollowSeeking = true,
+      largeSeekTime = true,
       prefetchNextOnMobileData = true,
       skipSilenceEnabled = false,
       showAlbumsPage = true,
@@ -328,6 +330,7 @@ class AppSettingsModel {
   /// Shows the synced lyric line while the seek bar is dragged (#1422).
   final bool lyricWhileSeeking;
   final bool lyricFollowSeeking;
+  final bool largeSeekTime;
   final bool prefetchNextOnMobileData;
   // Compatibility-only persisted field retained to keep schema upgrades safe.
   // Runtime playback behavior intentionally does not consume this setting.
@@ -687,6 +690,7 @@ class AppSettingsModel {
     bool? fastSeekingEnabled,
     bool? lyricWhileSeeking,
     bool? lyricFollowSeeking,
+    bool? largeSeekTime,
     bool? prefetchNextOnMobileData,
     bool? skipSilenceEnabled,
     bool? showAlbumsPage,
@@ -845,6 +849,7 @@ class AppSettingsModel {
       fastSeekingEnabled: fastSeekingEnabled ?? this.fastSeekingEnabled,
       lyricWhileSeeking: lyricWhileSeeking ?? this.lyricWhileSeeking,
       lyricFollowSeeking: lyricFollowSeeking ?? this.lyricFollowSeeking,
+      largeSeekTime: largeSeekTime ?? this.largeSeekTime,
       prefetchNextOnMobileData:
           prefetchNextOnMobileData ?? this.prefetchNextOnMobileData,
       skipSilenceEnabled: skipSilenceEnabled ?? this.skipSilenceEnabled,

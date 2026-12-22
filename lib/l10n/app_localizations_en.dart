@@ -1726,6 +1726,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Dragging the seek bar moves synced lyrics on screen to that position.';
 
   @override
+  String get playbackSettingsLargeSeekTimeTitle => 'Large Seek Time';
+
+  @override
+  String get playbackSettingsLargeSeekTimeSubtitle =>
+      'With lyrics open, dragging the seek bar shows the time in place of the title.';
+
+  @override
   String get playbackSettingsPrefetchNextTitle =>
       'Prefetch the next song on mobile data';
 
@@ -9084,6 +9091,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSearchKeywordsLyricFollowSeeking =>
       'lyrics follow scrub seek drag scroll karaoke synced';
+
+  @override
+  String get settingsSearchKeywordsLargeSeekTime =>
+      'large big time scrub seek drag lyrics title position';
 
   @override
   String get settingsSearchKeywordsResetPlayback =>

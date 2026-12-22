@@ -515,6 +515,18 @@ void main() {
       }
     });
 
+    test('Large Seek Time is searchable on every shell', () {
+      for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
+        for (final query in ['large seek time', 'big time drag']) {
+          expect(
+            _items(query, pages),
+            contains(SettingsSearchItem.largeSeekTime),
+            reason: query,
+          );
+        }
+      }
+    });
+
     test('Lyrics Follow Seeking is searchable on every shell', () {
       for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
         for (final query in ['lyrics follow seeking', 'lyrics drag']) {

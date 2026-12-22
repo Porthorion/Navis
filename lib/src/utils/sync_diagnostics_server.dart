@@ -1488,6 +1488,7 @@ class SyncDiagnosticsServer {
           'fastSeekingEnabled': settings?.fastSeekingEnabled ?? true,
           'lyricWhileSeeking': settings?.lyricWhileSeeking ?? true,
           'lyricFollowSeeking': settings?.lyricFollowSeeking ?? true,
+          'largeSeekTime': settings?.largeSeekTime ?? true,
           'backgroundSyncUnmeteredOnly':
               settings?.backgroundSyncUnmeteredOnly ?? true,
           'listenBrainzTokenValid': settings?.listenBrainzTokenValid ?? false,
