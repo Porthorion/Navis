@@ -5155,6 +5155,22 @@ void main() {
         });
       }
 
+      test('a cancel seen as a lost connection still cancels', () async {
+        await seed();
+        server([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        final gate = api.albumGates['old'] = Completer<void>();
+        api.albumErrors['old'] = const SubsonicConnectionException('down');
+        final running = run(incremental);
+        while (!api.calls.contains('getAlbum:old')) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        engine.cancelSync();
+        gate.complete();
+        expect((await running).status, LibrarySyncStatus.cancelled);
+      });
+
       group('before a second absence clears an album or artist like', () {
         const starredTarget = LibrarySyncTarget.starred();
 
@@ -5516,6 +5532,37 @@ void main() {
           expect(await artistLiked('solo'), isFalse);
           expect(await artistLiked('ar'), isTrue);
         });
+
+        test('an external like with a plain id clears unasked', () async {
+          await seed(likeAlbum: false);
+          await database.libraryDao.upsertProvisionalAlbums([
+            AlbumsTableCompanion.insert(
+              id: 'outside',
+              name: 'Outside',
+              starred: Value(likedAt),
+              isExternal: const Value(true),
+            ),
+          ], snapshotStartedAt: DateTime.now());
+          await starred();
+          await starred();
+          expect(asked(), isEmpty);
+          expect(await albumLiked('outside'), isFalse);
+        });
+
+        for (final (name, error) in const [
+          ('login', SubsonicAuthException(message: 'no')),
+          ('permission', SubsonicForbiddenException(message: 'no')),
+        ]) {
+          test('a refused $name ends the checks', () async {
+            await seed(likeArtist: true);
+            api.starredContent = const StarredContent();
+            api.albumErrors['old'] = error;
+            api.artistErrors['ar'] = error;
+            await starred();
+            await starred();
+            expect(asked(), hasLength(1));
+          });
+        }
 
         test('checks leave the hydration budget alone', () async {
           await unlikedElsewhere(6);

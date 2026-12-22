@@ -2058,11 +2058,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           if (error is SyncCancelledException) rethrow;
           _checkCancelled();
         }
-        // Without a connection nothing else will answer either.
+        // Without a connection nothing else will answer either. A stopped
+        // scope needs no flag: _canCheckParent refuses it.
         halted =
-            stopped ||
-            error is SubsonicConnectionException ||
-            _isFatalEntityError(error);
+            error is SubsonicConnectionException || _isFatalEntityError(error);
         AppLogger.debug('$type $id could not be checked: $error');
         return null;
       }
