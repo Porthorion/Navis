@@ -428,6 +428,61 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     ],
   };
 
+  /// Which side's local star and rating writes survive a remap. The canonical
+  /// id's write wins while it is still queued, or when its journal row is newer
+  /// than anything the old id has. Journal rows are restamped at delivery, so a
+  /// delivered write counts as of its delivery.
+  Future<_AnnotationWrites> _annotationWrites(
+    _IdentityKind kind,
+    String oldId,
+    String canonicalId, {
+    required DateTime? oldStarred,
+  }) async {
+    final ids = [oldId, canonicalId];
+    final queued = await (select(
+      starSyncQueueTable,
+    )..where((t) => t.itemType.equals(kind.name) & t.itemId.isIn(ids))).get();
+    final journal =
+        await (attachedDatabase.select(
+              attachedDatabase.librarySyncLocalMutationsTable,
+            )..where(
+              (t) => t.entityType.equals(kind.name) & t.entityId.isIn(ids),
+            ))
+            .get();
+    DateTime? latest(Iterable<DateTime?> times) => times.nonNulls.fold(
+      null,
+      (max, time) => max == null || time.isAfter(max) ? time : max,
+    );
+    final keepNew = <String>{};
+    final oldPending = <String, String>{};
+    for (final operation in const ['star', 'rating']) {
+      final rows = queued.where((row) => row.operation == operation);
+      final newJournal = latest([
+        for (final row in journal)
+          if (row.operation == operation && row.entityId == canonicalId)
+            row.createdAt,
+      ]);
+      final oldWrite = latest([
+        if (operation == 'star') oldStarred,
+        for (final row in journal)
+          if (row.operation == operation && row.entityId == oldId)
+            row.createdAt,
+        for (final row in rows)
+          if (row.itemId == oldId) row.queuedAt,
+      ]);
+      if (rows.any((row) => row.itemId == canonicalId) ||
+          (newJournal != null &&
+              (oldWrite == null || newJournal.isAfter(oldWrite)))) {
+        keepNew.add(operation);
+      } else {
+        for (final row in rows) {
+          oldPending[operation] = row.action;
+        }
+      }
+    }
+    return _AnnotationWrites(keepNew: keepNew, oldPending: oldPending);
+  }
+
   Future<bool> _remapIdentity(
     _IdentityKind kind,
     String oldIdentity,
@@ -493,6 +548,24 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       // the library song has no pending unlike (see the carry below).
       final remoteCopy =
           kind == _IdentityKind.song && !isServerAddressableSongId(oldId);
+      // Read before the rows move, while the two sides can still be told apart.
+      final writes = remoteCopy
+          ? const _AnnotationWrites()
+          : await _annotationWrites(
+              kind,
+              oldId,
+              canonicalId,
+              oldStarred: old?.readNullable<DateTime>('starred'),
+            );
+      for (final operation in writes.keepNew) {
+        await (delete(starSyncQueueTable)..where(
+              (t) =>
+                  t.itemType.equals(kind.name) &
+                  t.itemId.equals(oldId) &
+                  t.operation.equals(operation),
+            ))
+            .go();
+      }
       var carryRemoteLike = false;
       if (remoteCopy) {
         final pending = await attachedDatabase.starSyncDao.getPendingActions(
@@ -549,27 +622,50 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         updateKind: UpdateKind.update,
       );
 
-      // An explicit canonical annotation wins; otherwise carry the old local value.
+      // A newer local write on the canonical id wins, then a pending one on the
+      // old id (removals included). Otherwise an explicit canonical annotation
+      // wins over the old local value.
+      final unlike = writes.oldPending['star'] == 'unstar';
       final starred =
-          canonical.readNullable<DateTime>('starred') == null &&
+          !unlike &&
+              !writes.keepNew.contains('star') &&
+              canonical.readNullable<DateTime>('starred') == null &&
               (!remoteCopy || carryRemoteLike)
           ? old?.readNullable<DateTime>('starred')
           : null;
-      final rating =
-          kind.hasRating && canonical.readNullable<int>('user_rating') == null
+      // '0' is a pending removal; the column stores it as NULL.
+      final pendingRating = int.tryParse(writes.oldPending['rating'] ?? '');
+      final carriedRating =
+          kind.hasRating &&
+              pendingRating == null &&
+              !writes.keepNew.contains('rating') &&
+              canonical.readNullable<int>('user_rating') == null
           ? old?.readNullable<int>('user_rating')
           : null;
-      if (starred != null || rating != null) {
+      final rating = pendingRating == null
+          ? carriedRating
+          : (pendingRating == 0 ? null : pendingRating);
+      final setStarred = starred != null || unlike;
+      final setRating = rating != null || pendingRating != null;
+      if (setStarred || setRating) {
         await customUpdate(
           'UPDATE ${table.actualTableName} SET '
-          '${[if (starred != null) 'starred = ?', if (rating != null) 'user_rating = ?'].join(', ')} WHERE id = ?',
+          '${[if (setStarred) 'starred = ?', if (setRating) 'user_rating = ?'].join(', ')} WHERE id = ?',
           variables: [
-            if (starred != null) Variable<DateTime>(starred),
-            if (rating != null) Variable<int>(rating),
+            if (setStarred) Variable<DateTime>(starred),
+            if (setRating) Variable<int>(rating),
             Variable<String>(canonicalId),
           ],
           updates: {table},
           updateKind: UpdateKind.update,
+        );
+      }
+      // Queued so a later server value cannot overwrite it.
+      if (carriedRating != null && !remoteCopy) {
+        await attachedDatabase.starSyncDao.setRating(
+          itemId: canonicalId,
+          itemType: kind.name,
+          rating: carriedRating,
         );
       }
       // An unsent remote like is queued for the library song even when the
@@ -793,6 +889,16 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       winner.toCompanion(false).copyWith(songId: Value(canonicalSongId)),
     );
   }
+}
+
+class _AnnotationWrites {
+  const new({this.keepNew = const {}, this.oldPending = const {}});
+
+  /// Operations (`star`, `rating`) where the canonical id's write wins.
+  final Set<String> keepNew;
+
+  /// Queued actions of the old id that still have to apply, by operation.
+  final Map<String, String> oldPending;
 }
 
 class _CacheChoice {

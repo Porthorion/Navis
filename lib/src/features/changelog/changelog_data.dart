@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Downloads screen no longer overflows at large text sizes while the download folder notice shows: the notice scrolls when space is short.',
         type: ChangelogEntryType.fix,
       ),
