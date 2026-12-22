@@ -317,9 +317,9 @@ class EntityIdentityReconciler {
           next.isExternal) {
         return null;
       }
-      // The stored count shrinks while a retag is synced in steps; the rows on
-      // record remember the songs that already left.
-      final stored = old.songCount;
+      // The stored count shrinks while a retag is synced in steps; the largest
+      // one seen and the rows on record remember the songs that already left.
+      final stored = old.maxSongCount;
       final count = stored == null
           ? null
           : math.max(stored, parent.songs.length);

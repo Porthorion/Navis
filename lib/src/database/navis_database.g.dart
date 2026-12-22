@@ -11675,6 +11675,17 @@ class $AlbumsTableTable extends AlbumsTable
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _maxSongCountMeta = const VerificationMeta(
+    'maxSongCount',
+  );
+  @override
+  late final GeneratedColumn<int> maxSongCount = GeneratedColumn<int>(
+    'max_song_count',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _durationMeta = const VerificationMeta(
     'duration',
   );
@@ -11882,6 +11893,7 @@ class $AlbumsTableTable extends AlbumsTable
     artistName,
     artists,
     songCount,
+    maxSongCount,
     duration,
     year,
     coverArt,
@@ -11941,6 +11953,15 @@ class $AlbumsTableTable extends AlbumsTable
       context.handle(
         _songCountMeta,
         songCount.isAcceptableOrUnknown(data['song_count']!, _songCountMeta),
+      );
+    }
+    if (data.containsKey('max_song_count')) {
+      context.handle(
+        _maxSongCountMeta,
+        maxSongCount.isAcceptableOrUnknown(
+          data['max_song_count']!,
+          _maxSongCountMeta,
+        ),
       );
     }
     if (data.containsKey('duration')) {
@@ -12107,6 +12128,10 @@ class $AlbumsTableTable extends AlbumsTable
         DriftSqlType.int,
         data['${effectivePrefix}song_count'],
       ),
+      maxSongCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_song_count'],
+      ),
       duration: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}duration'],
@@ -12200,6 +12225,11 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   /// [artistId]/[artistName] pair in that case.
   final List<ArtistRef> artists;
   final int? songCount;
+
+  /// The largest [songCount] ever stored for this id: an album that shrinks
+  /// during a retag keeps its old size for the relink of its like (#1454).
+  /// Call `LibraryDao.raiseMaxSongCounts` after writing [songCount].
+  final int? maxSongCount;
   final int? duration;
   final int? year;
   final String? coverArt;
@@ -12257,6 +12287,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     this.artistName,
     required this.artists,
     this.songCount,
+    this.maxSongCount,
     this.duration,
     this.year,
     this.coverArt,
@@ -12293,6 +12324,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     }
     if (!nullToAbsent || songCount != null) {
       map['song_count'] = Variable<int>(songCount);
+    }
+    if (!nullToAbsent || maxSongCount != null) {
+      map['max_song_count'] = Variable<int>(maxSongCount);
     }
     if (!nullToAbsent || duration != null) {
       map['duration'] = Variable<int>(duration);
@@ -12356,6 +12390,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
       songCount: songCount == null && nullToAbsent
           ? const Value.absent()
           : Value(songCount),
+      maxSongCount: maxSongCount == null && nullToAbsent
+          ? const Value.absent()
+          : Value(maxSongCount),
       duration: duration == null && nullToAbsent
           ? const Value.absent()
           : Value(duration),
@@ -12414,6 +12451,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
       artistName: serializer.fromJson<String?>(json['artistName']),
       artists: serializer.fromJson<List<ArtistRef>>(json['artists']),
       songCount: serializer.fromJson<int?>(json['songCount']),
+      maxSongCount: serializer.fromJson<int?>(json['maxSongCount']),
       duration: serializer.fromJson<int?>(json['duration']),
       year: serializer.fromJson<int?>(json['year']),
       coverArt: serializer.fromJson<String?>(json['coverArt']),
@@ -12445,6 +12483,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
       'artistName': serializer.toJson<String?>(artistName),
       'artists': serializer.toJson<List<ArtistRef>>(artists),
       'songCount': serializer.toJson<int?>(songCount),
+      'maxSongCount': serializer.toJson<int?>(maxSongCount),
       'duration': serializer.toJson<int?>(duration),
       'year': serializer.toJson<int?>(year),
       'coverArt': serializer.toJson<String?>(coverArt),
@@ -12472,6 +12511,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     Value<String?> artistName = const Value.absent(),
     List<ArtistRef>? artists,
     Value<int?> songCount = const Value.absent(),
+    Value<int?> maxSongCount = const Value.absent(),
     Value<int?> duration = const Value.absent(),
     Value<int?> year = const Value.absent(),
     Value<String?> coverArt = const Value.absent(),
@@ -12496,6 +12536,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     artistName: artistName.present ? artistName.value : this.artistName,
     artists: artists ?? this.artists,
     songCount: songCount.present ? songCount.value : this.songCount,
+    maxSongCount: maxSongCount.present ? maxSongCount.value : this.maxSongCount,
     duration: duration.present ? duration.value : this.duration,
     year: year.present ? year.value : this.year,
     coverArt: coverArt.present ? coverArt.value : this.coverArt,
@@ -12536,6 +12577,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
           : this.artistName,
       artists: data.artists.present ? data.artists.value : this.artists,
       songCount: data.songCount.present ? data.songCount.value : this.songCount,
+      maxSongCount: data.maxSongCount.present
+          ? data.maxSongCount.value
+          : this.maxSongCount,
       duration: data.duration.present ? data.duration.value : this.duration,
       year: data.year.present ? data.year.value : this.year,
       coverArt: data.coverArt.present ? data.coverArt.value : this.coverArt,
@@ -12587,6 +12631,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
           ..write('artistName: $artistName, ')
           ..write('artists: $artists, ')
           ..write('songCount: $songCount, ')
+          ..write('maxSongCount: $maxSongCount, ')
           ..write('duration: $duration, ')
           ..write('year: $year, ')
           ..write('coverArt: $coverArt, ')
@@ -12616,6 +12661,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     artistName,
     artists,
     songCount,
+    maxSongCount,
     duration,
     year,
     coverArt,
@@ -12644,6 +12690,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
           other.artistName == this.artistName &&
           other.artists == this.artists &&
           other.songCount == this.songCount &&
+          other.maxSongCount == this.maxSongCount &&
           other.duration == this.duration &&
           other.year == this.year &&
           other.coverArt == this.coverArt &&
@@ -12670,6 +12717,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   final Value<String?> artistName;
   final Value<List<ArtistRef>> artists;
   final Value<int?> songCount;
+  final Value<int?> maxSongCount;
   final Value<int?> duration;
   final Value<int?> year;
   final Value<String?> coverArt;
@@ -12695,6 +12743,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     this.artistName = const Value.absent(),
     this.artists = const Value.absent(),
     this.songCount = const Value.absent(),
+    this.maxSongCount = const Value.absent(),
     this.duration = const Value.absent(),
     this.year = const Value.absent(),
     this.coverArt = const Value.absent(),
@@ -12721,6 +12770,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     this.artistName = const Value.absent(),
     this.artists = const Value.absent(),
     this.songCount = const Value.absent(),
+    this.maxSongCount = const Value.absent(),
     this.duration = const Value.absent(),
     this.year = const Value.absent(),
     this.coverArt = const Value.absent(),
@@ -12748,6 +12798,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     Expression<String>? artistName,
     Expression<String>? artists,
     Expression<int>? songCount,
+    Expression<int>? maxSongCount,
     Expression<int>? duration,
     Expression<int>? year,
     Expression<String>? coverArt,
@@ -12774,6 +12825,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
       if (artistName != null) 'artist_name': artistName,
       if (artists != null) 'artists': artists,
       if (songCount != null) 'song_count': songCount,
+      if (maxSongCount != null) 'max_song_count': maxSongCount,
       if (duration != null) 'duration': duration,
       if (year != null) 'year': year,
       if (coverArt != null) 'cover_art': coverArt,
@@ -12803,6 +12855,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     Value<String?>? artistName,
     Value<List<ArtistRef>>? artists,
     Value<int?>? songCount,
+    Value<int?>? maxSongCount,
     Value<int?>? duration,
     Value<int?>? year,
     Value<String?>? coverArt,
@@ -12829,6 +12882,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
       artistName: artistName ?? this.artistName,
       artists: artists ?? this.artists,
       songCount: songCount ?? this.songCount,
+      maxSongCount: maxSongCount ?? this.maxSongCount,
       duration: duration ?? this.duration,
       year: year ?? this.year,
       coverArt: coverArt ?? this.coverArt,
@@ -12872,6 +12926,9 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     }
     if (songCount.present) {
       map['song_count'] = Variable<int>(songCount.value);
+    }
+    if (maxSongCount.present) {
+      map['max_song_count'] = Variable<int>(maxSongCount.value);
     }
     if (duration.present) {
       map['duration'] = Variable<int>(duration.value);
@@ -12939,6 +12996,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
           ..write('artistName: $artistName, ')
           ..write('artists: $artists, ')
           ..write('songCount: $songCount, ')
+          ..write('maxSongCount: $maxSongCount, ')
           ..write('duration: $duration, ')
           ..write('year: $year, ')
           ..write('coverArt: $coverArt, ')
@@ -44753,6 +44811,7 @@ typedef $$AlbumsTableTableCreateCompanionBuilder =
       Value<String?> artistName,
       Value<List<ArtistRef>> artists,
       Value<int?> songCount,
+      Value<int?> maxSongCount,
       Value<int?> duration,
       Value<int?> year,
       Value<String?> coverArt,
@@ -44780,6 +44839,7 @@ typedef $$AlbumsTableTableUpdateCompanionBuilder =
       Value<String?> artistName,
       Value<List<ArtistRef>> artists,
       Value<int?> songCount,
+      Value<int?> maxSongCount,
       Value<int?> duration,
       Value<int?> year,
       Value<String?> coverArt,
@@ -44873,6 +44933,11 @@ class $$AlbumsTableTableFilterComposer
 
   ColumnFilters<int> get songCount => $composableBuilder(
     column: $table.songCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxSongCount => $composableBuilder(
+    column: $table.maxSongCount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -45044,6 +45109,11 @@ class $$AlbumsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get maxSongCount => $composableBuilder(
+    column: $table.maxSongCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get duration => $composableBuilder(
     column: $table.duration,
     builder: (column) => ColumnOrderings(column),
@@ -45178,6 +45248,11 @@ class $$AlbumsTableTableAnnotationComposer
 
   GeneratedColumn<int> get songCount =>
       $composableBuilder(column: $table.songCount, builder: (column) => column);
+
+  GeneratedColumn<int> get maxSongCount => $composableBuilder(
+    column: $table.maxSongCount,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get duration =>
       $composableBuilder(column: $table.duration, builder: (column) => column);
@@ -45335,6 +45410,7 @@ class $$AlbumsTableTableTableManager
                 Value<String?> artistName = const Value.absent(),
                 Value<List<ArtistRef>> artists = const Value.absent(),
                 Value<int?> songCount = const Value.absent(),
+                Value<int?> maxSongCount = const Value.absent(),
                 Value<int?> duration = const Value.absent(),
                 Value<int?> year = const Value.absent(),
                 Value<String?> coverArt = const Value.absent(),
@@ -45360,6 +45436,7 @@ class $$AlbumsTableTableTableManager
                 artistName: artistName,
                 artists: artists,
                 songCount: songCount,
+                maxSongCount: maxSongCount,
                 duration: duration,
                 year: year,
                 coverArt: coverArt,
@@ -45387,6 +45464,7 @@ class $$AlbumsTableTableTableManager
                 Value<String?> artistName = const Value.absent(),
                 Value<List<ArtistRef>> artists = const Value.absent(),
                 Value<int?> songCount = const Value.absent(),
+                Value<int?> maxSongCount = const Value.absent(),
                 Value<int?> duration = const Value.absent(),
                 Value<int?> year = const Value.absent(),
                 Value<String?> coverArt = const Value.absent(),
@@ -45412,6 +45490,7 @@ class $$AlbumsTableTableTableManager
                 artistName: artistName,
                 artists: artists,
                 songCount: songCount,
+                maxSongCount: maxSongCount,
                 duration: duration,
                 year: year,
                 coverArt: coverArt,

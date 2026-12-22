@@ -4710,8 +4710,8 @@ CREATE TABLE scrobble_queue (
       final file = File(p.join(directory.path, 'fixture.sqlite'));
       final seed = createTestDatabase(file: file);
       await seed.customStatement(
-        'INSERT INTO albums (id, name, starred, user_rating) '
-        "VALUES ('a', 'A', 1, 4)",
+        'INSERT INTO albums (id, name, starred, user_rating, song_count) '
+        "VALUES ('a', 'A', 1, 4, 7), ('n', 'N', NULL, NULL, NULL)",
       );
       await seed.customStatement(
         'INSERT INTO star_sync_queue '
@@ -4719,6 +4719,9 @@ CREATE TABLE scrobble_queue (
         "VALUES ('a', 'album', 'star', 'star', 1)",
       );
       await seed.customStatement('DROP TABLE parent_moves');
+      await seed.customStatement(
+        'ALTER TABLE albums DROP COLUMN max_song_count',
+      );
       await seed.customStatement('PRAGMA user_version = 139');
       await seed.close();
 
@@ -4728,6 +4731,18 @@ CREATE TABLE scrobble_queue (
       final album = (await db.libraryDao.getAlbumById('a'))!;
       expect(album.starred, isNotNull);
       expect(album.userRating, 4);
+      expect(
+        [
+          for (final row
+              in await db
+                  .customSelect(
+                    'SELECT max_song_count AS n FROM albums ORDER BY id',
+                  )
+                  .get())
+            row.read<int?>('n'),
+        ],
+        [7, null],
+      );
       expect(await db.starSyncDao.getPendingActions(), hasLength(1));
       expect(
         await db

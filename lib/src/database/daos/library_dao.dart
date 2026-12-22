@@ -2001,6 +2001,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       await (update(albumsTable)..where((t) => t.syncedAt.isNull())).write(
         AlbumsTableCompanion(syncedAt: Value(now)),
       );
+      await raiseMaxSongCounts([for (final album in albums) album.id.value]);
     });
   }
 
@@ -2082,6 +2083,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// Keeps `albums.max_song_count` up; call it in the transaction of every
+  /// write that sets `song_count`.
+  Future<void> raiseMaxSongCounts(Iterable<String> albumIds) => customUpdate(
+    'UPDATE albums SET max_song_count = song_count '
+    'WHERE id IN (SELECT value FROM json_each(?)) '
+    'AND song_count > COALESCE(max_song_count, 0)',
+    variables: [Variable<String>(jsonEncode(albumIds.toList()))],
+    updates: {albumsTable},
+  );
+
   Future<void> upsertProvisionalAlbums(
     List<AlbumsTableCompanion> albums, {
     DateTime? snapshotStartedAt,
@@ -2135,6 +2146,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           ),
         );
       }
+      await raiseMaxSongCounts([
+        for (final album in albums)
+          if (album.id.present) album.id.value,
+      ]);
     });
   }
 
@@ -2257,6 +2272,9 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             );
           }
         });
+        await raiseMaxSongCounts([
+          for (final album in albumMetadata) album.id.value,
+        ]);
       }
       final existingRows = await (select(
         songsTable,

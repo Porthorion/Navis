@@ -960,10 +960,15 @@ class NavisDatabase extends _$NavisDatabase {
     }
   }
 
-  /// Moved album and artist evidence (#1454): one new, empty table.
+  /// Moved album and artist evidence (#1454): one new, empty table, and the
+  /// largest song count of each album, starting at the current one.
   Future<void> from139To140(Migrator migrator) async {
     if (!await _tableExists('parent_moves')) {
       await migrator.createTable(parentMoveTable);
+    }
+    if (!await _columnExists('albums', 'max_song_count')) {
+      await migrator.addColumn(albumsTable, albumsTable.maxSongCount);
+      await customStatement('UPDATE albums SET max_song_count = song_count');
     }
   }
 
