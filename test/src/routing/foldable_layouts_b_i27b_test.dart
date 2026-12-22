@@ -3,6 +3,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/home/presentation/home_shelves.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
@@ -160,8 +161,21 @@ void main() {
         await flGo(tester, route);
 
         expect(tester.takeException(), isNull);
-        final texts = find.byType(Text);
+        // Quick Picks scrolls sideways, so a peeking tile's title runs past
+        // the pane's clip; the grid itself is checked instead.
+        final texts = find.byElementPredicate(
+          (e) =>
+              e.widget is Text &&
+              e.findAncestorWidgetOfExactType<HomeQuickPicksGrid>() == null,
+        );
         expectLeftOfStrip(tester, texts, name);
+        if (name == 'home') {
+          expectLeftOfStrip(
+            tester,
+            find.byType(HomeQuickPicksGrid),
+            'quick picks',
+          );
+        }
       });
     }
 

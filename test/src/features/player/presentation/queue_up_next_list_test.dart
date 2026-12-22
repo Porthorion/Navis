@@ -100,6 +100,17 @@ class _Pumped {
       container.read(_snapshotProvider.notifier).set(value);
 }
 
+/// A touch grip drag: a short hold, then the move.
+Future<void> _holdDrag(WidgetTester tester, Finder grip, Offset by) async {
+  final gesture = await tester.startGesture(tester.getCenter(grip));
+  await tester.pump(const Duration(milliseconds: 200));
+  for (var i = 0; i < 10; i++) {
+    await gesture.moveBy(by / 10);
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  await gesture.up();
+}
+
 Future<_Pumped> _pump(
   WidgetTester tester, {
   required List<String> ids,
@@ -177,6 +188,11 @@ int _rowsBuilt() =>
     find.byType(QueueTrackTile).evaluate().length;
 Finder _grips() => find.byIcon(Icons.drag_indicator_rounded);
 const _extent = 56.0;
+
+/// Every reorder start listener, the touch grip's delayed subclass included.
+final Finder _reorderListeners = find.byWidgetPredicate(
+  (widget) => widget is ReorderableDragStartListener,
+);
 
 void main() {
   group('History fold', () {
@@ -369,13 +385,37 @@ void main() {
     ) async {
       final p = await _pump(tester, ids: _ids(20), current: 4);
       final grip = find.descendant(of: _row('s5'), matching: _grips());
-      await tester.timedDrag(
-        grip,
-        const Offset(0, 2.4 * _extent),
-        const Duration(milliseconds: 600),
-      );
+      await _holdDrag(tester, grip, const Offset(0, 2.4 * _extent));
       await tester.pumpAndSettle();
       expect(p.queue.reorders, [(5, 8)]);
+    });
+
+    for (final fromGrip in <bool>[false, true]) {
+      testWidgets('a vertical flick on ${fromGrip ? 'a grip' : 'a row'} '
+          'scrolls and reorders nothing', (tester) async {
+        final p = await _pump(tester, ids: _ids(30), current: 4);
+        final from = fromGrip
+            ? find.descendant(of: _row('s8'), matching: _grips())
+            : _title('s8');
+        await tester.fling(from, const Offset(0, -200), 1000);
+        await tester.pumpAndSettle();
+        expect(p.scroll.offset, greaterThan(0));
+        expect(p.queue.reorders, isEmpty);
+      });
+    }
+
+    testWidgets('a sideways flick on a grip does not remove the row', (
+      tester,
+    ) async {
+      final p = await _pump(tester, ids: _ids(20), current: 4);
+      await tester.fling(
+        find.descendant(of: _row('s7'), matching: _grips()),
+        const Offset(-300, 0),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      expect(p.queue.removed, isEmpty);
+      expect(p.queue.reorders, isEmpty);
     });
 
     testWidgets('swiping an upcoming row removes that queue index', (
@@ -421,9 +461,7 @@ void main() {
       );
       expect(
         tester
-            .widgetList<ReorderableDragStartListener>(
-              find.byType(ReorderableDragStartListener),
-            )
+            .widgetList<ReorderableDragStartListener>(_reorderListeners)
             .any((l) => l.enabled),
         isFalse,
       );
@@ -522,10 +560,7 @@ void main() {
         moreOrLessEquals(390 - 52, epsilon: 4),
       );
       final slot = tester.getSize(
-        find.ancestor(
-          of: _grips().first,
-          matching: find.byType(ReorderableDragStartListener),
-        ),
+        find.ancestor(of: _grips().first, matching: _reorderListeners),
       );
       expect(slot, const Size(48, 48));
       expect(tester.getSize(_tileOf('s5')).height, _extent);

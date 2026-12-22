@@ -177,9 +177,8 @@ class QueueSheet extends ConsumerWidget {
                         : const ClampingScrollPhysics(),
                     padding: EdgeInsets.only(bottom: listBottomPadding),
                     itemCount: queueIds.length,
-                    // The row draws its own handle on desktop; phones keep long-press drag.
-                    buildDefaultDragHandles: !resolveAdaptiveContextFor(context)
-                        .desktopRuntime,
+                    // Rows drag from their own grip only, never by a long press.
+                    buildDefaultDragHandles: false,
                     onReorderStart: (_) {
                       NavisHaptics.dragStart(HapticCategory.listsAndMenus);
                       onReorderDragChanged?.call(true);

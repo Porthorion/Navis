@@ -33,6 +33,11 @@ class _QueueSpyController extends QueueController {
   }
 }
 
+/// Every reorder start listener, the touch grip's delayed subclass included.
+final Finder _reorderListeners = find.byWidgetPredicate(
+  (widget) => widget is ReorderableDragStartListener,
+);
+
 void main() {
   testWidgets(
     'full Queue blocks item actions while the queue is still loading',
@@ -87,7 +92,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(ReorderableDragStartListener), findsNothing);
+      expect(_reorderListeners, findsNothing);
 
       await tester.tap(find.text('Track song-2'));
       await tester.pump();

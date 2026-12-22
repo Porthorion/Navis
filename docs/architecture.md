@@ -240,8 +240,11 @@ unique songs; a move that reorders the copies of a duplicated song can mark
 another copy until the handler publishes). `playFromIndex` during that window
 waits for the moves (`_reordersIdle`), then plays the tapped row's
 `queueRowKey` in the handler's order, or nothing if the queue was replaced. The queue
-sheet and screen turn Flutter's default drag handles off on desktop, where
-`QueueTrackRow` draws its own; phones keep long-press drag.
+sheet and screen turn Flutter's default drag handles off everywhere, where
+`QueueTrackRow` draws its own. Rows reorder only from that grip, never by a
+long press on the row. Desktop grips drag at once; touch grips are 48 dp and
+drag after a 170 ms hold (`_HoldDragStartListener`), so a flick that begins on
+one scrolls the list and a sideways flick does not swipe the row away.
 
 `QueueController.removeForUndo` removes a row through a serial lane
 (`_removalTail`, like `_recommendationCommitTail`), so rapid swipes run one at
@@ -3372,8 +3375,12 @@ Full mounts the F2 queue list (`QueueUpNextList`): a History fold on top
 (reorderable by the grip, swipe to remove) and the repeat-all tail in one scroll
 view, under an "Up Next · n of N" header; the bottom bar is three equal buttons
 (Clear in the error colour). `QueueSheetDragTracker` owns the pull-down from the
-top edge. A pointer that lands on a live grip never drags the sheet
-(`queueGripMarker`, checked by `queueListAtTopAt`).
+top edge. A pointer that lands on a live grip never drags the sheet. Every
+live touch grip carries `queueGripMarker` (the F2 list, the tablet rows and
+unknown-track rows), checked by `queueListAtTopAt`, and by the tracker at
+pointer down, since a flick scrolls the grip away from that point. The tracker
+releases its reorder lock when the last pointer goes up or is cancelled,
+because a cancelled drag never calls `onReorderEnd`.
 
 Gestures: a drag settles by position or velocity (`_settle`). A slow release
 under halfway from Peek to Full settles at the Peek, a slow pull down from Peek
@@ -5772,7 +5779,11 @@ upgraders get each one next to its default neighbour.
   downloaded-ids load is an error with Retry, not a shimmer.
 - **Look.** Every section title is one style (`titleLarge`); list rows keep
   duration and a More button on touch; Quick Picks tiles are 164 x 56 with
-  flush art and titles on up to two lines; Genre and Radio tiles share `homeTileGradient` (six dark hues,
+  flush art and titles on up to two lines. A word never breaks across lines:
+  tiles widen until the built-in titles (Liked Songs, Downloaded) fit at the
+  text size, a longer word elsewhere scales the title to 85% at most and then
+  ellipsizes on one line, and Track Info's shortcut rows give the label its
+  longest word before the value (`textMinIntrinsicWidth`); Genre and Radio tiles share `homeTileGradient` (six dark hues,
   white text, any theme); the By Decade row scrolls the selected chip into
   view.
 - **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, Downloaded (only

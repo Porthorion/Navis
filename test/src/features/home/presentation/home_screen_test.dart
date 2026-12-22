@@ -6484,7 +6484,16 @@ void main() {
     testWidgets('Quick Picks tiles are 164 x 56 with flush art', (
       tester,
     ) async {
-      await pump(tester, played: albums(9), order: const <String>[qp]);
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        // Ahem makes 'Downloaded' widen every tile; see
+        // quick_picks_word_fit_test.dart for the real-font widths.
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
+      );
 
       final tile = tester.getSize(pick('album', 'a2'));
       expect(tile, const Size(164, 56));
@@ -6698,6 +6707,11 @@ void main() {
         tester,
         played: albums(9),
         order: const <String>[qp],
+        // Ahem makes 'Downloaded' widen every tile; see
+        // quick_picks_word_fit_test.dart for the real-font widths.
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
         size: const Size(412, 915),
       );
       expect(tester.getSize(pick('album', 'a1')).width, 164);
@@ -6719,7 +6733,8 @@ void main() {
     });
 
     // Test font is Ahem (every glyph 14 px wide): 'Blue Sky' is two lines in
-    // the 88 px title column, a longer word would break mid-word.
+    // the 88 px title column. A word never breaks: it scales down to 85%,
+    // then ellipsizes on one line.
     group('Quick Picks titles use two lines', () {
       Future<void> pumpNamed(
         WidgetTester tester,
@@ -6733,6 +6748,11 @@ void main() {
             for (var i = 2; i <= 9; i++) album('a$i'),
           ],
           order: const <String>[qp],
+          // Ahem makes 'Downloaded' widen every tile; see
+          // quick_picks_word_fit_test.dart for the real-font widths.
+          settings: const AppSettingsModel.defaults().copyWith(
+            libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+          ),
           size: const Size(320, 844),
           textScaler: TextScaler.linear(scale),
         );
@@ -6777,7 +6797,32 @@ void main() {
         });
       }
 
-      testWidgets('a 60-char single word ellipsizes after two lines at 2.0', (
+      testWidgets('a single word a little too wide scales down on one line', (
+        tester,
+      ) async {
+        await pumpNamed(tester, 'Abcdefg');
+
+        final title = tester.renderObject<RenderParagraph>(titleOf('Abcdefg'));
+        expect(title.didExceedMaxLines, isFalse);
+        expect(title.size.height, lessThan(30));
+        expect(tester.getRect(titleOf('Abcdefg')).width, closeTo(88, 0.5));
+      });
+
+      testWidgets('a word too wide at 85% ellipsizes without breaking', (
+        tester,
+      ) async {
+        await pumpNamed(tester, 'Abcdefghij');
+
+        expect(tester.widget<Text>(titleOf('Abcdefghij')).maxLines, 1);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(titleOf('Abcdefghij'))
+              .didExceedMaxLines,
+          isTrue,
+        );
+      });
+
+      testWidgets('a 60-char single word ellipsizes on one line at 2.0', (
         tester,
       ) async {
         final long = 'W' * 60;

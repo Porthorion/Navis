@@ -230,6 +230,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Words such as Downloaded on a Home Quick Picks tile, or ReplayGain in Track Info, no longer break across two lines on a phone.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On a phone or tablet, the queue reorders only from the drag grip after a short hold, so scrolling no longer moves songs by accident. Long-pressing a row no longer picks it up.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Quick Picks on Home now has a Downloaded tile, right after Liked Songs, that opens your downloads. It appears only while the Downloaded page is on in Settings, Home & Library.',
         type: ChangelogEntryType.newFeature,
       ),
