@@ -5498,6 +5498,25 @@ void main() {
           });
         });
 
+        test('an empty artist clears only without a stored album', () async {
+          await seed(likeAlbum: false, likeArtist: true);
+          // A track-only performer: liked, no album of its own.
+          await database.libraryDao.upsertProvisionalArtists([
+            ArtistsTableCompanion.insert(
+              id: 'solo',
+              name: 'Solo',
+              starred: Value(likedAt),
+            ),
+          ], snapshotStartedAt: DateTime.now());
+          api.artistDetails['solo'] = const Artist(id: 'solo', name: 'Solo');
+          api.artistDetails['ar'] = const Artist(id: 'ar', name: 'N ar');
+          api.starredContent = const StarredContent();
+          await starred();
+          await starred();
+          expect(await artistLiked('solo'), isFalse);
+          expect(await artistLiked('ar'), isTrue);
+        });
+
         test('checks leave the hydration budget alone', () async {
           await unlikedElsewhere(6);
           api.starredContent = StarredContent(

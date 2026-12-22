@@ -9799,8 +9799,9 @@ collaborators does not read locale settings or open the database for localizatio
    An album or artist the server moved to a new id is just as absent, possibly
    before any catalog pass has seen the move. So before the second absence
    clears such a like, the old id is asked for: it clears only when the id
-   still lists songs (an artist: albums). Not found, empty, an error or no
-   budget keeps the like; after a full sync a deleted one is listed in
+   still lists songs (an artist: albums; also none, when Navis stores no album
+   for that artist, as with track-only performers). Not found, empty, an error
+   or no budget keeps the like; after a full sync a deleted one is listed in
    Unavailable Items and no longer asked about. External ids, and a parent whose
    songs went to an id the server lists as starred, clear without asking; song
    likes are not checked. A run asks at most 20 and starts none after 10 s, within

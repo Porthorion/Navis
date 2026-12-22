@@ -2153,7 +2153,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       if (!_canCheckParent(type, 1)) continue;
       checks++;
       final answer = await asker.ask(type, id);
-      (answer != null && answer.hasContent ? present : kept)[type]!.add(id);
+      var clears = answer != null && answer.hasContent;
+      // A track-only performer lists no albums and must still be unlikeable
+      // from another client; an artist Navis has albums for should list some.
+      if (!clears && type == 'artist' && (answer?.found ?? false)) {
+        clears = (await _database.libraryDao.getAlbumsByArtist(id)).isEmpty;
+      }
+      (clears ? present : kept)[type]!.add(id);
     }
     return (present: present, kept: kept, halted: asker.halted());
   }
