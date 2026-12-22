@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/library/data/entity_identity_reconciler.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 
 import '../../../helpers/test_database.dart';
@@ -508,6 +509,148 @@ void main() {
       'server-song',
     );
   }, skip: !sqliteAvailable);
+
+  Future<int?> maxSongCount(String id) async =>
+      (await database
+              .customSelect(
+                'SELECT max_song_count AS n FROM albums WHERE id = ?',
+                variables: [Variable<String>(id)],
+              )
+              .getSingle())
+          .read<int?>('n');
+
+  test('the largest song count of an album is never lost', () async {
+    AlbumsTableCompanion sized(String id, int? count) => AlbumsTableCompanion(
+      id: Value(id),
+      name: const Value('A'),
+      songCount: Value(count),
+    );
+    final dao = database.libraryDao;
+    Future<void> provisional(int count) =>
+        dao.upsertProvisionalAlbums([sized('p', count)]);
+    Future<void> detail(int count) => dao.reconcileSongsForAlbumsChunk(
+      {'m': const <SongsTableCompanion>[]},
+      albumMetadata: [sized('m', count)],
+    );
+    for (final (write, id) in [
+      ((int count) => dao.upsertAlbums([sized('u', count)]), 'u'),
+      (provisional, 'p'),
+      (detail, 'm'),
+    ]) {
+      await write(10);
+      expect(await maxSongCount(id), 10, reason: id);
+      await write(2);
+      expect(await maxSongCount(id), 10, reason: id);
+      await write(12);
+      expect(await maxSongCount(id), 12, reason: id);
+    }
+    await dao.upsertAlbums([sized('u', null)]);
+    expect(await maxSongCount('u'), 12);
+  }, skip: !sqliteAvailable);
+
+  test('every writer of the albums table keeps the largest count', () {
+    // A new write to albums must be followed by raiseMaxSongCounts if it can
+    // set song_count; then update the number here.
+    final write = RegExp(
+      r'\b(?:into|update)\(\s*(?:\w+\.)*albumsTable\b'
+      r'|\bbatch\.(?:insert|update|replace)\w*\(\s*(?:\w+\.)*albumsTable\b'
+      r'|\b(?:INSERT(?: OR \w+)? INTO|UPDATE(?: OR \w+)?) albums\b',
+    );
+    final found = <String, int>{};
+    for (final file in Directory('lib').listSync(recursive: true)) {
+      if (file is! File ||
+          !file.path.endsWith('.dart') ||
+          file.path.endsWith('.g.dart')) {
+        continue;
+      }
+      final count = write.allMatches(file.readAsStringSync()).length;
+      if (count > 0) found[file.uri.pathSegments.last] = count;
+    }
+    expect(found, <String, int>{
+      'library_dao.dart': 14,
+      'song_identity_dao.dart': 1,
+      'navis_database.dart': 2,
+      'library_sync_engine.dart': 1,
+    });
+  });
+
+  group('large libraries', () {
+    /// `WITH RECURSIVE` prefix numbering rows 0 to [count] - 1.
+    String numbers(int count) =>
+        'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL '
+        'SELECT i + 1 FROM n WHERE i < ${count - 1}) ';
+
+    test('removing 100k songs of liked albums records them quickly', () async {
+      await database.customStatement(
+        'INSERT INTO albums (id, name, starred, song_count) '
+        '${numbers(1000)}'
+        "SELECT 'big' || i, 'A', 1, 100 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO songs (id, title, album_id) ${numbers(100000)}'
+        "SELECT 'bs' || i, 'T', 'big' || (i / 100) FROM n",
+      );
+      final songs = (await database.select(database.songsTable).get())
+          .where((s) => s.id.startsWith('bs'))
+          .toList();
+      final watch = Stopwatch()..start();
+      await database.transaction(
+        () => database.libraryDao.retainOrRemoveServerSongs(songs),
+      );
+      // ignore: avoid_print
+      print('100k removal: ${watch.elapsedMilliseconds} ms');
+      expect(
+        await database.songIdentityDao.getParentMoves(),
+        hasLength(100000),
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 90)));
+    }, skip: !sqliteAvailable);
+
+    test('a relink run is not slowed by 50k sleeping rows', () async {
+      await database.customStatement(
+        'INSERT INTO albums (id, name, starred) ${numbers(500)}'
+        "SELECT 'sleep' || i, 'S', 1 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO parent_moves '
+        '(parent_type, old_id, song_id, target_id, settled) ${numbers(50000)}'
+        "SELECT 'album', 'sleep' || (i / 100), 'gone' || i, '', 1 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO albums (id, name, starred, song_count, max_song_count) '
+        '${numbers(20)}'
+        "SELECT 'old' || i, 'N' || i, 1, 2, 2 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO albums (id, name) ${numbers(20)}'
+        "SELECT 'new' || i, 'N' || i FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO songs (id, title, album_id) ${numbers(40)}'
+        "SELECT 'mv' || i, 'T', 'new' || (i / 2) FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        '${numbers(40)}'
+        "SELECT 'album', 'old' || (i / 2), 'mv' || i, 'new' || (i / 2) FROM n",
+      );
+      final watch = Stopwatch()..start();
+      await EntityIdentityReconciler(database).relinkMovedParents(
+        serverId: 1,
+        canStart: (_) => true,
+        ask: (type, id) async =>
+            (found: !id.startsWith('old'), hasContent: true, songCount: 2),
+      );
+      // ignore: avoid_print
+      print('relink over 50k sleeping rows: ${watch.elapsedMilliseconds} ms');
+      final aliases = await database
+          .select(database.entityIdentityAliasTable)
+          .get();
+      expect(aliases.where((a) => a.entityType == 'album'), hasLength(20));
+      expect(await database.songIdentityDao.getParentMoves(), hasLength(50000));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+    }, skip: !sqliteAvailable);
+  });
 
   test('cache collision keeps a valid permanent canonical entry', () async {
     final remoteFile = File('${tempDirectory.path}/remote.audio')

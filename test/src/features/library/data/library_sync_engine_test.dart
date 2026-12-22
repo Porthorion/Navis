@@ -5212,6 +5212,245 @@ void main() {
         expect(await relinks(), hasLength(2));
       });
 
+      List<Album> rest({String name = 'Name (Remaster)'}) => [
+        album('old', 'Name', ten.sublist(8), liked: true),
+        album('a', name, ten.sublist(0, 8)),
+      ];
+
+      /// One sync that lists what is left of `old` in an earlier batch than
+      /// the album the other eight songs moved to, [between] albums later.
+      /// -1: the album is also opened before that sync.
+      Future<void> batched(
+        int between, {
+        String name = 'Name (Remaster)',
+      }) async {
+        await seed(songs: ten);
+        final [old, next] = rest(name: name);
+        final liked = [old.copyWith(songs: const [])];
+        if (between < 0) {
+          server([old], likedAlbums: liked);
+          await engine.hydrateAlbum('old');
+        }
+        server([
+          old,
+          for (var i = 0; i < between; i++)
+            album('m$i', 'M$i', ['ms$i'], artist: 'ma$i'),
+          next,
+        ], likedAlbums: liked);
+        await run(incremental);
+      }
+
+      for (final between in [-1, 0, 8, 40, 120]) {
+        test('a split listed $between albums apart is not relinked', () async {
+          await batched(between);
+          server(
+            [rest().last, album('bonus', 'Bonus Tracks', ten.sublist(8))],
+            gone: {'old'},
+          );
+          await run(incremental);
+          expect(await relinks(), isEmpty);
+          expect(await queued(), isEmpty);
+          expect(await review(), ['old']);
+          expect(await albumLiked('old'), isTrue);
+        });
+
+        test('one target listed $between albums apart relinks', () async {
+          await batched(between);
+          server([album('a', 'Name (Remaster)', ten)], gone: {'old'});
+          await run(incremental);
+          expect(await relinks(), {'old>a'});
+          expect(await albumLiked('a'), isTrue);
+        });
+      }
+
+      test('one target of the same name in two batches relinks', () async {
+        await batched(40, name: 'Name');
+        server([album('a', 'Name', ten)], gone: {'old'});
+        await run(incremental);
+        expect(await relinks(), {'old>a'});
+      });
+
+      test('an artist split listed in two batches is not relinked', () async {
+        await seed(likeAlbum: false, likeArtist: true, songs: ten);
+        server(
+          [
+            // Its artist's name folds to the old one's.
+            album('old', 'Name', ten.sublist(8), artist: 'AR'),
+            for (var i = 0; i < 40; i++)
+              album('m$i', 'M$i', ['ms$i'], artist: 'ma$i'),
+            album('a', 'Other', ten.sublist(0, 8), artist: 'b1'),
+          ],
+          gone: {'ar'},
+        );
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await queued(), isEmpty);
+        expect(await review(), ['ar']);
+      });
+
+      /// s1 left the server while `old` was liked.
+      Future<void> deleteOne() async {
+        await seed(songs: ten);
+        final left = album('old', 'Name', ten.sublist(1), liked: true);
+        server([left], likedAlbums: [left.copyWith(songs: const [])]);
+        await run(incremental);
+      }
+
+      for (final name in ['Name', 'Name (Remaster)']) {
+        test('a song deleted for good counts as not moved ($name)', () async {
+          await deleteOne();
+          expect(await evidence(), 1);
+          await run(incremental);
+          expect(checks(), isEmpty);
+          server([album('a', name, ten.sublist(1))], gone: {'old'});
+          await run(incremental);
+          if (name == 'Name') {
+            expect(await relinks(), {'old>a'});
+          } else {
+            expect(await relinks(), isEmpty);
+            expect(await review(), ['old']);
+          }
+        });
+      }
+
+      test('a removed song back on the old album leaves no record', () async {
+        await deleteOne();
+        expect(await evidence(), 1);
+        final back = album('old', 'Name', ten, liked: true);
+        server([back], likedAlbums: [back.copyWith(songs: const [])]);
+        await run(incremental);
+        expect(await evidence(), 0);
+      });
+
+      test('a retained song is recorded and wakes when it returns', () async {
+        await seed(songs: ten);
+        await database.customStatement(
+          "UPDATE songs SET user_rating = 5 WHERE id = 's1'",
+        );
+        final left = album('old', 'Name', ten.sublist(8), liked: true);
+        server([left], likedAlbums: [left.copyWith(songs: const [])]);
+        await run(incremental);
+        expect(await evidence(), 8);
+        expect((await database.libraryDao.getSongById('s1'))!.albumId, isNull);
+        server([album('a', 'Name (Remaster)', ten)], gone: {'old'});
+        await run(incremental);
+        expect(await relinks(), {'old>a'});
+      });
+
+      test('a full sync after a batched split queues nothing', () async {
+        await batched(8);
+        server(
+          [rest().last, album('bonus', 'Bonus Tracks', ten.sublist(8))],
+          gone: {'old'},
+        );
+        await run(fullRepair);
+        expect(await queued(), isEmpty);
+        expect(await relinks(), isEmpty);
+        expect(await albumLiked('old'), isTrue);
+      });
+
+      test('an album that is not liked records nothing', () async {
+        await seed(likeAlbum: false, songs: ten);
+        server([album('old', 'Name', ten.sublist(8))]);
+        await run(incremental);
+        expect(await evidence(), 0);
+      });
+
+      /// `old` loses eight songs while not liked.
+      Future<void> likedAfterwards() async {
+        final left = album('old', 'Name', ten.sublist(8), liked: true);
+        server([left], likedAlbums: [left.copyWith(songs: const [])]);
+        await starredSyncs(1);
+        expect(await albumLiked('old'), isTrue);
+        server([album('b', 'Name (Deluxe)', ten.sublist(8))], gone: {'old'});
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await queued(), isEmpty);
+        expect(await review(), ['old']);
+      }
+
+      test('a like set after most songs left is not moved', () async {
+        await seed(likeAlbum: false, songs: ten);
+        server([album('old', 'Name', ten.sublist(8))]);
+        await run(incremental);
+        await likedAfterwards();
+      });
+
+      test('an unlike, a sync and a new like keep the old size', () async {
+        await seed(songs: ten);
+        server([album('old', 'Name', ten)]);
+        await starredSyncs();
+        expect(await albumLiked('old'), isFalse);
+        server([album('old', 'Name', ten.sublist(8))]);
+        await run(incremental);
+        await likedAfterwards();
+      });
+
+      test('a provisional copy on the target does not stop the wake', () async {
+        await seed(songs: ten);
+        final left = album('old', 'Name', ten.sublist(8), liked: true);
+        server([left], likedAlbums: [left.copyWith(songs: const [])]);
+        await run(incremental);
+        await database.libraryDao.upsertProvisionalAlbums([
+          const AlbumsTableCompanion(id: Value('a'), name: Value('Name')),
+        ]);
+        await database.libraryDao.upsertProvisionalSongs([
+          for (final id in ten.sublist(0, 8))
+            SongsTableCompanion(
+              id: Value(id),
+              title: Value(id),
+              albumId: const Value('a'),
+            ),
+        ]);
+        server(
+          [left, album('a', 'Name', ten.sublist(0, 8))],
+          likedAlbums: [left.copyWith(songs: const [])],
+        );
+        await run(incremental);
+        final rows = await database.songIdentityDao.getParentMoves();
+        expect({for (final row in rows) row.targetId}, {'a'});
+        expect(rows, hasLength(8));
+      });
+
+      test('evidence with no destination decides nothing', () async {
+        await seed();
+        await database.customStatement(
+          'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+          "VALUES ('album', 'old', 'gone', '')",
+        );
+        server([], gone: {'old'});
+        api.starredContent = const StarredContent();
+        await run(incremental);
+        expect(await review(), isEmpty);
+        expect(await relinks(), isEmpty);
+      });
+
+      for (final like in ['server', 'queued']) {
+        test('a full sync keeps a gone album\'s $like like', () async {
+          await seed(likeAlbum: like == 'server');
+          if (like == 'queued') {
+            await database.starSyncDao.queueStarAction(
+              itemId: 'old',
+              itemType: 'album',
+              action: 'star',
+            );
+          }
+          server(
+            [
+              album('new', 'Unrelated', ['n1']),
+            ],
+            gone: {'old'},
+          );
+          await run(fullRepair);
+          await run(fullRepair);
+          if (like == 'server') {
+            expect(await albumLiked('old'), isTrue);
+          } else {
+            expect(await queued(), {'album:old:star:star'});
+          }
+        });
+      }
+
       group('before a second absence clears an album or artist like', () {
         const starredTarget = LibrarySyncTarget.starred();
 
