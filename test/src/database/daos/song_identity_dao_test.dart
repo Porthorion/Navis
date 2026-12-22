@@ -1062,38 +1062,95 @@ void main() {
     skip: !sqliteAvailable,
   );
 
-  test('provisional collection keeps a songless album or artist the user liked, not one only rated', () async {
-    await database.libraryDao.upsertProvisionalArtists([
-      ArtistsTableCompanion.insert(
-        id: 'artist-liked',
-        name: 'Liked',
-        starred: Value(DateTime.utc(2026, 9, 5)),
+  test(
+    'provisional collection keeps a songless album or artist the user liked',
+    () async {
+      await database.libraryDao.upsertProvisionalArtists([
+        ArtistsTableCompanion.insert(
+          id: 'artist-liked',
+          name: 'Liked',
+          starred: Value(DateTime.utc(2026, 9, 5)),
+        ),
+        ArtistsTableCompanion.insert(id: 'artist-plain', name: 'Plain'),
+      ]);
+      await database.libraryDao.upsertProvisionalAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'album-liked',
+          name: 'Liked',
+          starred: Value(DateTime.utc(2026, 9, 5)),
+        ),
+        AlbumsTableCompanion.insert(
+          id: 'album-rated',
+          name: 'Rated',
+          userRating: const Value(4),
+        ),
+        AlbumsTableCompanion.insert(id: 'album-plain', name: 'Plain'),
+      ]);
+
+      await database.songIdentityDao
+          .garbageCollectUnreferencedProvisionalMetadata();
+
+      expect(await database.libraryDao.getAlbumById('album-liked'), isNotNull);
+      // Rated with no review row, so nothing holds it.
+      expect(await database.libraryDao.getAlbumById('album-rated'), isNull);
+      expect(await database.libraryDao.getAlbumById('album-plain'), isNull);
+      expect(
+        await database.libraryDao.getArtistById('artist-liked'),
+        isNotNull,
+      );
+      expect(await database.libraryDao.getArtistById('artist-plain'), isNull);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('provisional collection keeps a rated album only while it waits in Unavailable Items', () async {
+    // Album id: (rating, external, review disposition or null for no row).
+    const rows = <String, (int?, bool, String?)>{
+      'pending': (4, false, 'pending'),
+      'kept': (4, false, 'keptForLater'),
+      'closed': (4, false, 'relinked'),
+      'no-row': (4, false, null),
+      'zero': (0, false, 'pending'),
+      'unrated': (null, false, 'pending'),
+      'external': (4, true, 'pending'),
+    };
+    await database.serverDao.saveServer(
+      ServerConfigTableCompanion.insert(
+        url: 'https://example.test',
+        username: 'fixture',
+        apiVersion: '1.16.1',
       ),
-      ArtistsTableCompanion.insert(id: 'artist-plain', name: 'Plain'),
-    ]);
+    );
     await database.libraryDao.upsertProvisionalAlbums([
-      AlbumsTableCompanion.insert(
-        id: 'album-liked',
-        name: 'Liked',
-        starred: Value(DateTime.utc(2026, 9, 5)),
-      ),
-      AlbumsTableCompanion.insert(
-        id: 'album-rated',
-        name: 'Rated',
-        userRating: const Value(4),
-      ),
-      AlbumsTableCompanion.insert(id: 'album-plain', name: 'Plain'),
+      for (final MapEntry(key: id, value: (rating, external, _))
+          in rows.entries)
+        AlbumsTableCompanion.insert(
+          id: id,
+          name: id,
+          userRating: Value(rating),
+          isExternal: Value(external),
+        ),
     ]);
+    for (final MapEntry(key: id, value: (_, _, disposition)) in rows.entries) {
+      if (disposition == null) continue;
+      await database.customStatement(
+        'INSERT INTO library_recovery_review (server_id, entity_type, old_id, '
+        'reason, disposition, created_at, updated_at) '
+        "VALUES (1, 'album', ?, 'missingFromCatalog', ?, 0, 0)",
+        [id, disposition],
+      );
+    }
 
     await database.songIdentityDao
         .garbageCollectUnreferencedProvisionalMetadata();
 
-    expect(await database.libraryDao.getAlbumById('album-liked'), isNotNull);
-    // Rated-only rows are not preserved by #716, so nothing holds them.
-    expect(await database.libraryDao.getAlbumById('album-rated'), isNull);
-    expect(await database.libraryDao.getAlbumById('album-plain'), isNull);
-    expect(await database.libraryDao.getArtistById('artist-liked'), isNotNull);
-    expect(await database.libraryDao.getArtistById('artist-plain'), isNull);
+    expect(
+      {
+        for (final id in rows.keys)
+          if (await database.libraryDao.getAlbumById(id) != null) id,
+      },
+      {'pending', 'kept'},
+    );
   }, skip: !sqliteAvailable);
 
   test('provisional collection drops a liked and rated album once the like is removed', () async {
@@ -1705,6 +1762,53 @@ void main() {
         expect(await rating(), 5);
         expect(await queue(), isEmpty);
       }, skip: !sqliteAvailable);
+
+      if (rated) {
+        // A server that stores 0 for "unrated" (Navidrome albums) must not
+        // block the carry, and an old 0 is no rating.
+        test('a rating is carried onto a stored 0', () async {
+          await row(oldId, rating: 4);
+          await row(newId, rating: 0);
+
+          await remap();
+
+          expect(await rating(), 4);
+          expect(await queue(), ['$newId 4']);
+        }, skip: !sqliteAvailable);
+
+        test('an old stored 0 is not queued', () async {
+          await row(oldId, rating: 0);
+          await row(newId);
+
+          await remap();
+
+          expect(await rating(), isNull);
+          expect(await queue(), isEmpty);
+        }, skip: !sqliteAvailable);
+
+        test('a queued rating removal stays a removal', () async {
+          await row(oldId);
+          await row(newId, rating: 0);
+          await pending(oldId, '0', t1);
+
+          await remap();
+
+          expect(await rating(), isNull);
+          expect(await queue(), ['$newId 0']);
+        }, skip: !sqliteAvailable);
+
+        test('chain: a carried rating moves onto a stored 0', () async {
+          await row(oldId, rating: 3);
+          await row('hop');
+          await row(newId, rating: 0);
+
+          await remap(oldId, 'hop');
+          await remap('hop');
+
+          expect(await rating(), 3);
+          expect(await queue(), ['$newId 3']);
+        }, skip: !sqliteAvailable);
+      }
 
       test('a pending like on the old id stays a user write', () async {
         await row(oldId, starred: t1);

@@ -1558,7 +1558,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
-  /// SQL for "the user chose this song": starred, rated, or in a local
+  /// SQL for "the user chose this song": starred, rated above 0, or in a local
   /// playlist or one the user owns (one `?` for the owner, bound by the
   /// caller after the other variables). Remote rows (`is_external`, `ext-`,
   /// legacy `remote-`) never qualify. The playlist test is the SQL form of
@@ -1566,7 +1566,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   static String _userChosenSongSql(String a) =>
       "($a.is_external = 0 AND $a.id NOT LIKE 'ext-%' "
       "AND $a.id NOT LIKE 'remote-%' AND "
-      '($a.starred IS NOT NULL OR $a.user_rating IS NOT NULL OR EXISTS '
+      '($a.starred IS NOT NULL OR $a.user_rating > 0 OR EXISTS '
       '(SELECT 1 FROM playlist_songs ps JOIN playlists p '
       'ON p.id = ps.playlist_id WHERE ps.song_id = $a.id '
       'AND (p.is_local = 1 OR (COALESCE(p.read_only, 0) = 0 '
@@ -1574,10 +1574,11 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       "AND COALESCE(p.comment, '') NOT LIKE 'Auto-imported from ''%')))))";
 
   /// Of [ids] (songs, albums or artists, by [entityType]), those carrying
-  /// something the user chose: a favorite or rating, or a song they put in a
-  /// local or own playlist. With [ownStateOnly] (parents #716 keeps through a
-  /// promotion), an album or artist counts only for its own favorite, and an
-  /// external one never, not for a rating or for what its songs carry.
+  /// something the user chose: a favorite or a rating above 0 (0 is how a
+  /// server says "unrated"), or a song they put in a local or own playlist.
+  /// With [ownStateOnly] (parents #716 keeps through a promotion), an album or
+  /// artist counts only for its own favorite or album rating, not for what its
+  /// songs carry, and an external one never.
   /// Chunked, so cost follows rows, not statements.
   Future<Set<String>> userChosenIds(
     String entityType,
@@ -1589,11 +1590,11 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       'song' => ('songs', _userChosenSongSql('x')),
       'album' when ownStateOnly => (
         'albums',
-        '(x.starred IS NOT NULL AND x.is_external = 0)',
+        '((x.starred IS NOT NULL OR x.user_rating > 0) AND x.is_external = 0)',
       ),
       'album' => (
         'albums',
-        '(x.starred IS NOT NULL OR x.user_rating IS NOT NULL OR EXISTS '
+        '(x.starred IS NOT NULL OR x.user_rating > 0 OR EXISTS '
             '(SELECT 1 FROM songs s WHERE s.album_id = x.id AND '
             '${_userChosenSongSql('s')}))',
       ),

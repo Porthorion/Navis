@@ -186,7 +186,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// that is liked, a rated album, or has a like or rating queued.
   String _hasSomethingToLose(String kind) {
     final id = 's.${kind}_id';
-    final rated = kind == 'album' ? ' OR p.user_rating IS NOT NULL' : '';
+    final rated = kind == 'album' ? ' OR p.user_rating > 0' : '';
     return "$id NOT LIKE 'ext-%' AND $id NOT LIKE 'remote-%' "
         'AND NOT EXISTS (SELECT 1 FROM ${kind}s p '
         'WHERE p.id = $id AND p.is_external = 1) '
@@ -271,7 +271,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       "(SELECT item_id FROM star_sync_queue WHERE item_type = 'artist')) "
       "AND NOT EXISTS (SELECT 1 FROM albums a WHERE parent_type = 'album' "
       'AND a.id = old_id '
-      'AND (a.starred IS NOT NULL OR a.user_rating IS NOT NULL)) '
+      'AND (a.starred IS NOT NULL OR a.user_rating > 0)) '
       "AND NOT EXISTS (SELECT 1 FROM artists r WHERE parent_type = 'artist' "
       'AND r.id = old_id AND r.starred IS NOT NULL)',
       variables: [
@@ -817,6 +817,15 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       // the library song has no pending unlike (see the carry below).
       final remoteCopy =
           kind == _IdentityKind.song && !isServerAddressableSongId(oldId);
+      // A stored 0 is "unrated" (Navidrome albums), the same as null.
+      int? storedRating(QueryRow? row) {
+        final value = kind.hasRating
+            ? row?.readNullable<int>('user_rating')
+            : null;
+        return value == 0 ? null : value;
+      }
+
+      final canonicalRating = storedRating(canonical);
       // Read before the rows move, while the two sides can still be told apart.
       final writes = remoteCopy
           ? const _AnnotationWrites()
@@ -825,9 +834,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
               oldId,
               canonicalId,
               oldStarred: old?.readNullable<DateTime>('starred'),
-              canonicalRating: kind.hasRating
-                  ? canonical.readNullable<int>('user_rating')
-                  : null,
+              canonicalRating: canonicalRating,
             );
       final starSync = attachedDatabase.starSyncDao;
       DateTime? remoteLikedAt;
@@ -907,11 +914,10 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         writes.oldPending['rating']?.action ?? '',
       );
       final carriedRating =
-          kind.hasRating &&
-              pendingRating == null &&
+          pendingRating == null &&
               !writes.keepNew.contains('rating') &&
-              canonical.readNullable<int>('user_rating') == null
-          ? old?.readNullable<int>('user_rating')
+              canonicalRating == null
+          ? storedRating(old)
           : null;
       final rating = pendingRating == null
           ? carriedRating
@@ -1069,6 +1075,13 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           AND starred IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM songs s WHERE s.album_id = albums.id
+          )
+          -- A rated album waiting in Unavailable Items keeps its rating.
+          AND NOT EXISTS (
+            SELECT 1 FROM library_recovery_review r
+            WHERE r.entity_type = 'album' AND r.old_id = albums.id
+              AND r.disposition IN ('pending', 'keptForLater')
+              AND albums.user_rating > 0 AND albums.is_external = 0
           );
         ''',
         updates: <TableInfo<Table, Object?>>{albumsTable},

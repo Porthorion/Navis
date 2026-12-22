@@ -341,29 +341,31 @@ class EntityIdentityReconciler {
   }
 
   /// The old id is gone and no replacement is proven. A liked or rated row is
-  /// listed in Unavailable Items; a liked one turns provisional, which keeps
-  /// its like until the user decides (a provisional row without a like would
-  /// be garbage collected, rating and all). A queued action alone has nothing
-  /// to review. Either way the evidence is done.
+  /// listed in Unavailable Items and turns provisional, which keeps its like or
+  /// rating until the user decides. A queued action alone has nothing to
+  /// review. Either way the evidence is done.
   Future<void> _reviewMovedParent(int serverId, MovedParent parent) async {
     final String? name;
     final String? subtitle;
-    final bool liked;
+    final bool keeps;
     final bool listable;
     if (parent.type == 'album') {
       final row = await _database.libraryDao.getAlbumById(parent.oldId);
       name = row?.name;
       subtitle = row?.artistName;
-      liked = row != null && row.starred != null && !row.isExternal;
+      keeps =
+          row != null &&
+          (row.starred != null || (row.userRating ?? 0) > 0) &&
+          !row.isExternal;
       listable = row != null && await _albumNeedsReview(row);
     } else {
       final row = await _database.libraryDao.getArtistById(parent.oldId);
       name = row?.name;
       subtitle = null;
-      liked = row != null && row.starred != null && !row.isExternal;
+      keeps = row != null && row.starred != null && !row.isExternal;
       listable = row != null && await _artistNeedsReview(row);
     }
-    if (liked) {
+    if (keeps) {
       final table = parent.type == 'album' ? 'albums' : 'artists';
       await _database.customUpdate(
         'UPDATE $table SET is_provisional = 1 WHERE id = ?',

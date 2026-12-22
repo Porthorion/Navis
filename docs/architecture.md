@@ -10311,6 +10311,9 @@ contract.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries, absence evidence, and local mutations, merge
   favorites and ratings with local precedence, and record typed aliases.
+  A stored rating of 0 means unrated (Navidrome stores it for every unrated
+  album): it reads as no rating on both sides of a remap, so it neither blocks
+  a carried rating nor is queued as one.
   Star and rating are decided separately, the same way for songs, albums and
   artists (remote copies excepted). A write on the new ID wins while it is
   still queued (unless the old ID queued a later one; on a same-second tie
@@ -10336,13 +10339,14 @@ contract.
   drain and song identity pass remove copies the sync could not match (#707).
   A full-sync album upsert keeps such an album pending until the drain ran.
   Provisional songs with a like (`starred`) are never garbage collected.
-  Stale albums and artists the user liked themselves (#716; their own like
-  only: not a rating, not a liked song, never an external row,
+  Stale albums and artists the user liked (#716) and albums they rated above 0
+  (their own state only, not a liked song, never an external row,
   `LibrarySyncDao.userChosenIds(ownStateOnly: true)`) are kept by
   `preserveCachedLegacyRowsAsProvisional` as bare provisional rows
   (`chosenAlbumIds`/`chosenArtistIds`, no songs retained), so the reconciler
-  can move the like to a re-tagged album or artist even without downloads. An
-  unmatched one waits in review (the reconciler never reviews external rows).
+  can move the like or rating to a re-tagged album or artist even without
+  downloads. An unmatched one waits in review (the reconciler never reviews
+  external rows).
   Rows held for review (a pending or kept-for-later review row, one shared
   predicate `_heldForReviewSql`) keep their like: star reconciliation does not
   treat them as absence candidates (`getStarredIds(excludeUnavailable)`; other
@@ -10350,7 +10354,8 @@ contract.
   the server's unlike as before), and the liked lists leave a songless held
   album or artist out. Provisional collection spares a songless provisional
   album or artist that is starred, so an external liked album is no longer
-  collected while it is liked.
+  collected while it is liked, and a library album rated above 0 while its
+  review is pending or kept for later.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
@@ -10374,8 +10379,8 @@ contract.
   `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
   split or unproven move instead
   lists a liked or rated old row with a `missingFromCatalog` review and drops
-  the evidence; a liked one also turns provisional, so the review holds the
-  like from then on. A closed review of the same id is replaced by a new
+  the evidence; a liked or rated one also turns provisional, so the review holds
+  the like or rating from then on. A closed review of the same id is replaced by a new
   pending one; a review already open learns the replacement candidates if it
   names none. A queued action alone is just dropped. Requests stay
   within the run's remaining budget (two per parent plus a free slot for a
@@ -10408,7 +10413,7 @@ contract.
   local-mutation journal is read only by the next sync's snapshot guard and
   sends nothing) and drop the pending star deliveries of the row, while a live song queues the unstar as before. Sync
   evidence never overwrites a user disposition.
-  Only items the user chose are listed: starred, rated, or in a local or own
+  Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
   the promoted server's user), never external (`ext-`, `remote-`) rows and never songs kept only by history,

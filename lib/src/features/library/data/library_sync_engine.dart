@@ -4252,11 +4252,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 ..where((t) => t.id.equals(serverId)))
               .map((row) => row.username)
               .getSingleOrNull();
-      // Stale albums and artists the user liked themselves stay as
-      // bare provisional rows (a subset of what the reconciler's review gate
-      // accepts), so a re-tag can carry the like to the new id instead of
-      // losing it with the row. A liked song alone does not keep its album:
-      // the song is retained and reviewed on its own.
+      // Stale albums and artists the user liked (or, for albums, rated)
+      // themselves stay as bare provisional rows (a subset of what the
+      // reconciler's review gate accepts), so a re-tag can carry the like or
+      // rating to the new id instead of losing it with the row. A liked song
+      // alone does not keep its album: the song is retained and reviewed on
+      // its own.
       final preserved = await _database.libraryDao
           .preserveCachedLegacyRowsAsProvisional(
             staleArtistIds: staleArtistIds,
