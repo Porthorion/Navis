@@ -2957,6 +2957,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                                     : 0,
                                                 tuck: _navHide,
                                                 tuckRow: mergedNavRow,
+                                                tuckFloor:
+                                                    mediaViewPadding.bottom,
                                                 docked: dockStyle.isDocked,
                                                 // Pages clear a right system strip
                                                 // or a notch here, once; the player

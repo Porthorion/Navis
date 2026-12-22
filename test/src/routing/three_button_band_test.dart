@@ -1,11 +1,13 @@
 // Android 3-button navigation: a page-colour band behind the system buttons
 // under the Floating bar (#1406). Gesture navigation keeps no band.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/routing/shell_nav_bar.dart';
@@ -310,6 +312,45 @@ void main() {
         });
       }
     }
+
+    // Settings draws one card around its field and the mini player.
+    testDockApp('docked bar + card, tucked: the shared page card stays around '
+        'the mini player', (tester) async {
+      await pumpDockShell(
+        tester,
+        _phone,
+        padding: const EdgeInsets.only(bottom: 48),
+        gestureBottom: 48,
+        navStyle: 'docked',
+        hideOnScroll: true,
+      );
+      GoRouter.of(tester.element(find.byType(Scaffold).first))
+          .go(AppRoutes.settings);
+      await settleDock(tester, 15);
+      Rect mini() => tester.getRect(
+        find.descendant(
+          of: find.byType(ExpandablePlayerSheet),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+      Rect page() =>
+          tester.getRect(find.byKey(const ValueKey<String>('dockFieldCard')));
+      final shown = page();
+      expect(shown.bottom, moreOrLessEquals(mini().bottom));
+
+      final list = find.byType(Scrollable).first;
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(page().bottom, moreOrLessEquals(mini().bottom));
+      await settleDock(tester, 6);
+      expect(page().bottom, greaterThan(shown.bottom));
+      expect(page().bottom, moreOrLessEquals(mini().bottom));
+
+      await tester.drag(list, const Offset(0, 300));
+      await settleDock(tester, 6);
+      expect(page(), shown);
+    });
 
     testDockApp('docked bar + card, tucked, keyboard up: the notice rests '
         'where it does with the bar shown', (tester) async {
