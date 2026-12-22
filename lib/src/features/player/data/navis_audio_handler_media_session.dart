@@ -215,27 +215,6 @@ extension _NavisMediaSession on NavisAudioHandler {
         error.runtimeType,
         stackTrace,
       );
-      // A float or EQ engine failure that surfaced after the apply resolved
-      // (#1428): the same recovery as the apply catch sites, once.
-      if (_canRecoverLateDspFailure(error, wiredPlayer)) {
-        unawaited(_recoverFromLateDspFailure(error, wiredPlayer));
-        return;
-      }
-      // A radio start refused float output: the native flag is set, so one
-      // reconnect on 16-bit plays the station. The refusal is sticky, so an
-      // event while float is already off (or while the start is still
-      // applying and retries itself) is stale: nothing more to do.
-      if (_radioStation != null &&
-          navisIsAndroidFloatOutputFailure(
-            error,
-            isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
-          )) {
-        if (_radioStartApplying || !_floatOutputEnabled) return;
-        _floatOutputEnabled = false;
-        _anomalies.event('reload', {'via': 'floatOutput', 'radio': true});
-        _beginRadioRecovery(reason: 'float output refused');
-        return;
-      }
       // Network failures retain the station and its requested playback.
       if (_radioStation != null && _isTransientRadioFailure(error)) {
         _beginRadioRecovery(reason: 'playback event stream error');
@@ -1190,7 +1169,6 @@ extension _NavisMediaSession on NavisAudioHandler {
   EqualizerConfigurationMessage _equalizerMessage(EqConfiguration values) =>
       EqualizerConfigurationMessage(
         diagnostics: diagnosticsBuildEnabled,
-        floatOutput: _floatOutputEnabled,
         enabled: values.enabled,
         preampDb: values.preampDb,
         autoHeadroom: values.autoHeadroom,

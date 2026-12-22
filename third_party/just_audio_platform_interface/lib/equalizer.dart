@@ -31,13 +31,7 @@ class EqualizerConfigurationMessage {
     required this.autoHeadroom,
     required List<EqualizerFilterMessage> filters,
     this.diagnostics = false,
-    this.floatOutput = true,
   }) : filters = List.unmodifiable(filters);
-
-  /// Android decodes and processes in float PCM (#1428). Dart turns it off for
-  /// the rest of the session when float output fails and escapes the native
-  /// fallback; other backends ignore it.
-  final bool floatOutput;
 
   /// Lets the Darwin player run its transition gap meter (a main-thread timer
   /// while playing). Set only in builds that can run the diagnostics API.
@@ -54,7 +48,6 @@ class EqualizerConfigurationMessage {
         'autoHeadroom': autoHeadroom,
         'filters': filters.map((filter) => filter.toMap()).toList(),
         if (diagnostics) 'diagnostics': true,
-        if (!floatOutput) 'floatOutput': false,
       };
 }
 
