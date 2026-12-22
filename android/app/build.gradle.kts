@@ -178,10 +178,8 @@ dependencies {
     implementation("com.google.guava:guava:33.7.1-android")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
-    // The vendored just_audio keeps Media3 as `implementation`; its resampler tests need the types. Same version
-    // as third_party/just_audio/android/build.gradle.kts (keep both in step).
-    testImplementation("androidx.media3:media3-exoplayer:1.11.2")
-    testImplementation("androidx.media3:media3-inspector:1.11.2")
+    // The vendored just_audio keeps Media3 as `implementation`; its resampler tests need the types. Same version.
+    testImplementation("androidx.media3:media3-exoplayer:1.4.1")
     testImplementation("androidx.work:work-testing:$workManagerVersion")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

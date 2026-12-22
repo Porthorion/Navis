@@ -24,7 +24,7 @@ import java.util.Map;
  * {@code onFlush} (never in {@code queueInput}) and kept per scale in a small LRU, so toggling between
  * recent ratios builds nothing.
  *
- * <p>Lifecycle (Media3 1.4.1, unchanged in 1.11.2; see the sink sequences in the tests):
+ * <p>Lifecycle (Media3 1.4.1, see the sink sequences in the tests):
  * <ul>
  *   <li>{@link #onConfigure} only returns the input format. The sink configures the next track's format
  *   before the old stream is drained, so nothing may be cleared or resized there.</li>
