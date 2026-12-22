@@ -8432,7 +8432,15 @@ void main() {
           artistId: 'artist-099',
           artist: 'artist-099',
         );
-        api.fastPathPages[0] = const <Album>[album];
+        // This one's artist is verified already and must not block the other.
+        const verifiedAlbum = Album(
+          id: 'album-verified',
+          name: 'Verified Album',
+          artistId: 'artist-000',
+          artist: 'artist-000',
+        );
+        api.fastPathPages[0] = const <Album>[verifiedAlbum, album];
+        api.albumDetails[verifiedAlbum.id] = verifiedAlbum;
         api.artistDetails['artist-099'] = const Artist(
           id: 'artist-099',
           name: 'artist-099',

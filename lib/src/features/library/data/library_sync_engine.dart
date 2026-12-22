@@ -4919,17 +4919,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
     if (healthProbe.artistIds.isNotEmpty && samePendingSnapshot) {
       final remaining = orderedArtistIds.sublist(pendingOffset);
-      final prioritizedRemaining = _dedupeArtistIds(<Iterable<String>>[
-        healthProbe.artistIds.toList(growable: false)..sort(),
-        remaining,
-      ]);
-      if (prioritizedRemaining.length == remaining.length) {
-        // A new list: the stored pending IDs are fixed-length.
-        orderedArtistIds = <String>[
-          ...orderedArtistIds.take(pendingOffset),
-          ...prioritizedRemaining,
-        ];
-      }
+      final pending = remaining.toSet();
+      // A new list: the stored pending IDs are fixed-length. Reported artists
+      // that are not pending were verified already.
+      orderedArtistIds = <String>[
+        ...orderedArtistIds.take(pendingOffset),
+        ..._dedupeArtistIds(<Iterable<String>>[
+          healthProbe.artistIds.where(pending.contains).toList()..sort(),
+          remaining,
+        ]),
+      ];
     }
 
     var passLimit = fallbackVerification
